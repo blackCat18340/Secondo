@@ -73,11 +73,11 @@ Create the single-file Windows installer:
 .\scripts\build-installer.ps1 -Version 0.1.0
 ```
 
-The installer and SHA-256 checksum are written to `artifacts/installer`. The
-managed applications are published self-contained for `win-x64`, so end users
-do not need to install .NET separately. Build output and installer payloads
-remain ignored by Git; attach the final `.exe` and `.sha256` files to a GitHub
-Release instead of committing them to the repository.
+The installer is written to `artifacts/installer`. The managed applications
+are published self-contained for `win-x64`, so end users do not need to install
+.NET separately. Build output and installer payloads remain ignored by Git;
+attach the final `.exe` file to a GitHub Release instead of committing it to
+the repository.
 
 ## Driver
 

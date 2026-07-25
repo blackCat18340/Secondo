@@ -6,12 +6,12 @@ does not send video through the LAN.
 
 ## Installing a release
 
-Download `ScreenBridge-<version>-win-x64-setup.exe` and its `.sha256` file
-from the matching GitHub Release. The installer contains the Windows
-application, .NET 10 runtime, ADB runtime, Android APK, virtual display driver,
-and uninstaller. Users do not need Visual Studio, the .NET SDK, Android SDK, or
-Inno Setup. A Start menu shortcut is always created, and the desktop-shortcut
-option is selected by default.
+Download `ScreenBridge-<version>-win-x64-setup.exe` from the matching GitHub
+Release. The installer contains the Windows application, .NET 10 runtime, ADB
+runtime, Android APK, virtual display driver, and uninstaller. Users do not
+need Visual Studio, the .NET SDK, Android SDK, or Inno Setup. A Start menu
+shortcut is always created, and the desktop-shortcut option is selected by
+default.
 
 The current 0.x package is an alpha build for Windows 11 x64 and NVIDIA NVENC.
 It requests administrator access because it installs the virtual display
@@ -27,7 +27,7 @@ USB connection.
 This repository is the source of truth. Generated packages under `artifacts/`,
 downloaded SDKs, local settings, logs, signing keys, certificates, and user
 pairing data are excluded from Git. GitHub Releases contain only the compiled
-installer and checksum.
+installer.
 
 The installer does not copy the source tree or signing secrets onto a user's
 computer. However, managed .NET assemblies can be decompiled, so keeping the

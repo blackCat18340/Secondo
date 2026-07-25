@@ -186,16 +186,7 @@ try {
         throw "Installer was not created: $installerPath"
     }
 
-    $installerHash =
-        (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash
-    $hashPath = "$installerPath.sha256"
-    [System.IO.File]::WriteAllText(
-        $hashPath,
-        "$installerHash  $([System.IO.Path]::GetFileName($installerPath))`r`n",
-        [System.Text.UTF8Encoding]::new($false))
-
     Write-Host "Installer: $installerPath"
-    Write-Host "SHA-256: $installerHash"
 }
 finally {
     if (-not $KeepPayload -and
