@@ -8,10 +8,17 @@ internal static class Program
     [STAThread]
     private static async Task<int> Main(string[] args)
     {
-        if (args.Length != 1
-            || !args[0].Equals(
-                "--ensure-adapter",
-                StringComparison.Ordinal))
+        if (args.Length != 1)
+        {
+            return 2;
+        }
+        bool probeOnly = args[0].Equals(
+            "--probe-adapter",
+            StringComparison.Ordinal);
+        bool ensureAdapter = args[0].Equals(
+            "--ensure-adapter",
+            StringComparison.Ordinal);
+        if (!probeOnly && !ensureAdapter)
         {
             return 2;
         }
@@ -24,12 +31,16 @@ internal static class Program
                     await VirtualDisplayController.OpenAsync(
                         TimeSpan.FromMilliseconds(500),
                         CancellationToken.None).ConfigureAwait(false);
-                return 0;
+                return controller.DriverVersion.Major >= 10 ? 0 : 1;
             }
             catch (COMException error)
                 when (VirtualDisplayController.IsInterfaceUnavailable(
                     error.HResult))
             {
+                if (probeOnly)
+                {
+                    return 1;
+                }
             }
 
             using PersistentDisplayAdapter adapter =
