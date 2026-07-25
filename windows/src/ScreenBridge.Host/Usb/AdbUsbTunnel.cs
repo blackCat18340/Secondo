@@ -23,21 +23,32 @@ internal sealed class AdbUsbTunnel : IAsyncDisposable
             TimeSpan.FromSeconds(20),
             allowDaemonRestart: false,
             cancellationToken).ConfigureAwait(false);
-        await RunAdbAsync(
+        int userId = await _adbClient.GetCurrentUserIdAsync(
+            TimeSpan.FromSeconds(20),
+            allowDaemonRestart: false,
+            cancellationToken).ConfigureAwait(false);
+        string socketName = AdbBridgeEndpoint.SocketName(userId);
+        AdbCommandResult launch = await RunAdbAsync(
             cancellationToken,
             "shell",
             "am",
             "start",
+            "--user",
+            userId.ToString(
+                System.Globalization.CultureInfo.InvariantCulture),
             "-n",
-            "com.screenbridge.client/.MainActivity").ConfigureAwait(false);
-        await WaitForBridgeSocketAsync(cancellationToken).ConfigureAwait(false);
+            AdbBridgeEndpoint.ActivityName).ConfigureAwait(false);
+        EnsureActivityStarted(launch);
+        await WaitForBridgeSocketAsync(
+            socketName,
+            cancellationToken).ConfigureAwait(false);
 
         await RemoveForwardAsync(cancellationToken).ConfigureAwait(false);
         await RunAdbAsync(
             cancellationToken,
             "forward",
             $"tcp:{_port}",
-            "localabstract:screenbridge").ConfigureAwait(false);
+            $"localabstract:{socketName}").ConfigureAwait(false);
         _forwarded = true;
 
         DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(8);
@@ -72,6 +83,7 @@ internal sealed class AdbUsbTunnel : IAsyncDisposable
     }
 
     private async Task WaitForBridgeSocketAsync(
+        string socketName,
         CancellationToken cancellationToken)
     {
         DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(12);
@@ -88,7 +100,7 @@ internal sealed class AdbUsbTunnel : IAsyncDisposable
                         "shell",
                         "grep",
                         "-q",
-                        "@screenbridge",
+                        $"@{socketName}",
                         "/proc/net/unix")
                     .ConfigureAwait(false);
             }
@@ -114,7 +126,7 @@ internal sealed class AdbUsbTunnel : IAsyncDisposable
             "The Android ScreenBridge receiver did not finish starting.");
     }
 
-    private async Task RunAdbAsync(
+    private async Task<AdbCommandResult> RunAdbAsync(
         CancellationToken cancellationToken,
         params string[] arguments)
     {
@@ -128,6 +140,29 @@ internal sealed class AdbUsbTunnel : IAsyncDisposable
         {
             throw new IOException(
                 $"ADB failed ({result.ExitCode}): {result.Message}");
+        }
+        return result;
+    }
+
+    private static void EnsureActivityStarted(AdbCommandResult result)
+    {
+        string response = result.Output + Environment.NewLine + result.Error;
+        if (response.Contains(
+                "Error:",
+                StringComparison.OrdinalIgnoreCase)
+            || response.Contains(
+                "Error type",
+                StringComparison.OrdinalIgnoreCase)
+            || response.Contains(
+                "Status: timeout",
+                StringComparison.OrdinalIgnoreCase)
+            || response.Contains(
+                "Status: canceled",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new IOException(
+                "Android ScreenBridge could not start for the current "
+                + $"Android user: {result.Message}");
         }
     }
 

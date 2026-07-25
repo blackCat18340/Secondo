@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -9,12 +10,9 @@ namespace ScreenBridge.App;
 
 internal sealed class AndroidPairingService
 {
-    internal const int PackagedVersionCode = 7;
-    internal const string PackagedVersionName = "0.3.4";
+    internal const int PackagedVersionCode = 8;
+    internal const string PackagedVersionName = "0.3.5";
 
-    private const string PackageName = "com.screenbridge.client";
-    private const string ActivityName =
-        "com.screenbridge.client/.MainActivity";
     private const int PairingPort = 28184;
 
     private readonly AdbClient _adbClient;
@@ -32,20 +30,49 @@ internal sealed class AndroidPairingService
     internal async Task<bool> IsInstalledAsync(
         CancellationToken cancellationToken)
     {
-        AdbCommandResult result = await RunAdbAsync(
+        int userId = await GetCurrentUserIdAsync(cancellationToken);
+        string user = UserArgument(userId);
+        AdbCommandResult packages = await RunAdbAsync(
             TimeSpan.FromSeconds(20),
             cancellationToken,
             "shell",
             "pm",
             "list",
             "packages",
-            PackageName);
-        return result.Output
+            "--user",
+            user,
+            AdbBridgeEndpoint.PackageName);
+        bool packageInstalled = packages.Output
             .Split(
                 new[] { '\r', '\n' },
                 StringSplitOptions.RemoveEmptyEntries)
             .Any(line => line.Trim().Equals(
-                $"package:{PackageName}",
+                $"package:{AdbBridgeEndpoint.PackageName}",
+                StringComparison.OrdinalIgnoreCase));
+        if (!packageInstalled)
+        {
+            return false;
+        }
+
+        AdbCommandResult activity = await RunAdbAsync(
+            TimeSpan.FromSeconds(20),
+            cancellationToken,
+            "shell",
+            "cmd",
+            "package",
+            "resolve-activity",
+            "--brief",
+            "--user",
+            user,
+            "-c",
+            "android.intent.category.LAUNCHER",
+            AdbBridgeEndpoint.PackageName);
+        return activity.Output
+            .Split(
+                new[] { '\r', '\n' },
+                StringSplitOptions.RemoveEmptyEntries)
+            .Any(line => line.Trim().Equals(
+                AdbBridgeEndpoint.ActivityName,
                 StringComparison.OrdinalIgnoreCase));
     }
 
@@ -60,10 +87,13 @@ internal sealed class AndroidPairingService
                 apkPath);
         }
 
+        int userId = await GetCurrentUserIdAsync(cancellationToken);
         AdbCommandResult result = await RunAdbAsync(
             TimeSpan.FromMinutes(2),
             cancellationToken,
             "install",
+            "--user",
+            UserArgument(userId),
             "-r",
             apkPath);
         if (!result.Output.Contains(
@@ -89,7 +119,7 @@ internal sealed class AndroidPairingService
             "shell",
             "dumpsys",
             "package",
-            PackageName);
+            AdbBridgeEndpoint.PackageName);
         foreach (string line in result.Output.Split(
                      new[] { '\r', '\n' },
                      StringSplitOptions.RemoveEmptyEntries))
@@ -123,6 +153,9 @@ internal sealed class AndroidPairingService
         Func<PairingChallenge, PairingDecision?> showChallenge,
         CancellationToken cancellationToken)
     {
+        int userId = await GetCurrentUserIdAsync(cancellationToken);
+        string user = UserArgument(userId);
+        string socketName = AdbBridgeEndpoint.SocketName(userId);
         await RemoveForwardBestEffortAsync();
         await RunAdbAsync(
             TimeSpan.FromSeconds(15),
@@ -130,27 +163,34 @@ internal sealed class AndroidPairingService
             "shell",
             "am",
             "force-stop",
-            PackageName);
+            "--user",
+            user,
+            AdbBridgeEndpoint.PackageName);
         await WaitForBridgeSocketStateAsync(
+            socketName,
             listening: false,
             TimeSpan.FromSeconds(5),
             cancellationToken);
-        await RunAdbAsync(
+        AdbCommandResult launch = await RunAdbAsync(
             TimeSpan.FromSeconds(25),
             cancellationToken,
             "shell",
             "am",
             "start",
+            "--user",
+            user,
             "-W",
             "-n",
-            ActivityName,
+            AdbBridgeEndpoint.ActivityName,
             "--ei",
             "screenbridge_width",
             streamWidth.ToString(),
             "--ei",
             "screenbridge_height",
             streamHeight.ToString());
+        EnsureActivityStarted(launch);
         await WaitForBridgeSocketStateAsync(
+            socketName,
             listening: true,
             TimeSpan.FromSeconds(12),
             cancellationToken);
@@ -162,7 +202,7 @@ internal sealed class AndroidPairingService
                 cancellationToken,
                 "forward",
                 $"tcp:{PairingPort}",
-                "localabstract:screenbridge");
+                $"localabstract:{socketName}");
 
             using TcpClient client = await ConnectAsync(cancellationToken);
             await using NetworkStream stream = client.GetStream();
@@ -239,6 +279,7 @@ internal sealed class AndroidPairingService
     }
 
     private async Task WaitForBridgeSocketStateAsync(
+        string socketName,
         bool listening,
         TimeSpan timeout,
         CancellationToken cancellationToken)
@@ -255,7 +296,9 @@ internal sealed class AndroidPairingService
                     "shell",
                     "cat",
                     "/proc/net/unix");
-                if (HasListeningBridgeSocket(sockets.Output) == listening)
+                if (HasListeningBridgeSocket(
+                        sockets.Output,
+                        socketName) == listening)
                 {
                     return;
                 }
@@ -277,8 +320,11 @@ internal sealed class AndroidPairingService
             "Android ScreenBridge 已開啟，但 USB 接收服務沒有完成啟動。");
     }
 
-    private static bool HasListeningBridgeSocket(string socketTable)
+    private static bool HasListeningBridgeSocket(
+        string socketTable,
+        string socketName)
     {
+        string expectedPath = $"@{socketName}";
         foreach (string line in socketTable.Split(
                      new[] { '\r', '\n' },
                      StringSplitOptions.RemoveEmptyEntries))
@@ -288,7 +334,7 @@ internal sealed class AndroidPairingService
                 StringSplitOptions.RemoveEmptyEntries);
             if (fields.Length >= 8
                 && fields[5] == "01"
-                && fields[^1] == "@screenbridge")
+                && fields[^1] == expectedPath)
             {
                 return true;
             }
@@ -325,6 +371,42 @@ internal sealed class AndroidPairingService
         }
         throw new TimeoutException(
             "Android ScreenBridge 已啟動，但配對服務沒有回應。");
+    }
+
+    private async Task<int> GetCurrentUserIdAsync(
+        CancellationToken cancellationToken)
+    {
+        return await _adbClient.GetCurrentUserIdAsync(
+            TimeSpan.FromSeconds(20),
+            _allowDaemonRestart,
+            cancellationToken);
+    }
+
+    private static string UserArgument(int userId)
+    {
+        return userId.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static void EnsureActivityStarted(AdbCommandResult result)
+    {
+        string response = result.Output + Environment.NewLine + result.Error;
+        if (response.Contains(
+                "Error:",
+                StringComparison.OrdinalIgnoreCase)
+            || response.Contains(
+                "Error type",
+                StringComparison.OrdinalIgnoreCase)
+            || response.Contains(
+                "Status: timeout",
+                StringComparison.OrdinalIgnoreCase)
+            || response.Contains(
+                "Status: canceled",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new IOException(
+                "Android ScreenBridge 無法在目前的手機使用者中啟動："
+                + CombinedOutput(result));
+        }
     }
 
     private async Task<AdbCommandResult> RunAdbAsync(

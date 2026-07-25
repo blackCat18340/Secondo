@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 
 namespace ScreenBridge.Windows.Adb;
 
@@ -237,6 +238,33 @@ public sealed class AdbClient
             Remaining(deadline),
             cancellationToken,
             arguments).ConfigureAwait(false);
+    }
+
+    public async Task<int> GetCurrentUserIdAsync(
+        TimeSpan timeout,
+        bool allowDaemonRestart,
+        CancellationToken cancellationToken)
+    {
+        AdbCommandResult result = await ExecuteDeviceAsync(
+            timeout,
+            allowDaemonRestart,
+            cancellationToken,
+            "shell",
+            "am",
+            "get-current-user").ConfigureAwait(false);
+        string value = result.Output.Trim();
+        if (!result.Succeeded
+            || !int.TryParse(
+                value,
+                NumberStyles.None,
+                CultureInfo.InvariantCulture,
+                out int userId)
+            || userId < 0)
+        {
+            throw new IOException(
+                $"ADB 無法判斷 Android 目前使用者：{result.Message}");
+        }
+        return userId;
     }
 
     public static bool IsDaemonFailure(AdbCommandResult result)

@@ -13,6 +13,7 @@ import android.graphics.Typeface;
 import android.net.LocalSocket;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Process;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.Surface;
@@ -37,6 +38,7 @@ public final class MainActivity extends Activity
         "screenbridge_width";
     private static final String EXTRA_STREAM_HEIGHT =
         "screenbridge_height";
+    private static final int UID_PER_ANDROID_USER = 100_000;
 
     private SurfaceView surfaceView;
     private TextView statusView;
@@ -264,6 +266,7 @@ public final class MainActivity extends Activity
         for (int attempt = 0; attempt < 30 && !destroyed; ++attempt) {
             try {
                 AdbBridgeServer candidate = new AdbBridgeServer(
+                    getAdbSocketName(),
                     this::dispatchAdbSocket
                 );
                 boolean keep;
@@ -300,6 +303,11 @@ public final class MainActivity extends Activity
                 }
             });
         }
+    }
+
+    private static String getAdbSocketName() {
+        int userId = Process.myUid() / UID_PER_ANDROID_USER;
+        return "screenbridge_" + userId;
     }
 
     private void dispatchAdbSocket(LocalSocket socket) {

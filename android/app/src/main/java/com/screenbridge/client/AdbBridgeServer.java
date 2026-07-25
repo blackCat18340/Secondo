@@ -6,8 +6,6 @@ import android.net.LocalSocket;
 import java.io.IOException;
 
 public final class AdbBridgeServer implements AutoCloseable {
-    private static final String SOCKET_NAME = "screenbridge";
-
     public interface Listener {
         void onConnected(LocalSocket socket);
     }
@@ -17,9 +15,12 @@ public final class AdbBridgeServer implements AutoCloseable {
     private final Thread thread;
     private volatile boolean closed;
 
-    public AdbBridgeServer(Listener listener) throws IOException {
+    public AdbBridgeServer(
+        String socketName,
+        Listener listener
+    ) throws IOException {
         this.listener = listener;
-        server = new LocalServerSocket(SOCKET_NAME);
+        server = new LocalServerSocket(socketName);
         thread = new Thread(this::acceptLoop, "ScreenBridge-ADB");
         thread.setPriority(Thread.MAX_PRIORITY);
         thread.start();
