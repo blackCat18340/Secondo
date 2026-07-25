@@ -10,7 +10,8 @@ Download `ScreenBridge-<version>-win-x64-setup.exe` and its `.sha256` file
 from the matching GitHub Release. The installer contains the Windows
 application, .NET 10 runtime, ADB runtime, Android APK, virtual display driver,
 and uninstaller. Users do not need Visual Studio, the .NET SDK, Android SDK, or
-Inno Setup.
+Inno Setup. A Start menu shortcut is always created, and the desktop-shortcut
+option is selected by default.
 
 The current 0.x package is an alpha build for Windows 11 x64 and NVIDIA NVENC.
 It requests administrator access because it installs the virtual display

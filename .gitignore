@@ -44,3 +44,8 @@ secrets/
 # Runtime logs
 *.log
 *.etl
+
+# Local reference screenshots
+/image.png
+/android_icon.png
+/win_icon.png

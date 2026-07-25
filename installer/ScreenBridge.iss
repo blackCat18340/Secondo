@@ -36,7 +36,7 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern
-CloseApplications=yes
+CloseApplications=force
 RestartApplications=no
 SetupLogging=yes
 InfoBeforeFile={#ProjectRoot}\installer\ALPHA-NOTICE.txt
@@ -53,9 +53,10 @@ DesktopIcon=Create a &desktop shortcut
 StartWithWindows=Start ScreenBridge automatically with &Windows
 InstallingDriver=Installing the ScreenBridge display driver...
 DriverInstallFailed=The ScreenBridge display driver could not be installed. Setup cannot continue.
+StoppingApplications=Stopping running ScreenBridge components...
 
 [Tasks]
-Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "startup"; Description: "{cm:StartWithWindows}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
@@ -80,6 +81,46 @@ Filename: "{app}\app\{#MyAppExeName}"; Description: "{cm:LaunchProgram,ScreenBri
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\scripts\uninstall-driver.ps1"""; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "RemoveScreenBridgeDriver"
 
 [Code]
+procedure StopScreenBridgeProcess(const ImageName: String);
+var
+  ResultCode: Integer;
+begin
+  Exec(
+    ExpandConstant('{sys}\taskkill.exe'),
+    '/F /T /IM "' + ImageName + '"',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode);
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ResultCode: Integer;
+  AdbPath: String;
+begin
+  WizardForm.StatusLabel.Caption := CustomMessage('StoppingApplications');
+
+  StopScreenBridgeProcess('ScreenBridge.App.exe');
+  StopScreenBridgeProcess('ScreenBridge.Host.exe');
+  StopScreenBridgeProcess('ScreenBridge.Capture.exe');
+  StopScreenBridgeProcess('ScreenBridge.DisplayAgent.exe');
+
+  AdbPath := ExpandConstant('{app}\app\tools\adb\adb.exe');
+  if FileExists(AdbPath) then
+  begin
+    Exec(
+      AdbPath,
+      'kill-server',
+      ExtractFileDir(AdbPath),
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode);
+  end;
+
+  Result := '';
+end;
+
 procedure InstallDisplayDriver;
 var
   ResultCode: Integer;
