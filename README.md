@@ -1,8 +1,19 @@
-# ScreenBridge
+<p align="center">
+  <img src="windows/src/ScreenBridge.App/Assets/ScreenBridge-Windows.png"
+       alt="ScreenBridge icon"
+       width="180">
+</p>
 
-ScreenBridge turns up to four USB-connected Android phones or tablets into
-wired Windows 11 extended displays. It does not depend on ParsecVDisplay and
-does not send video through the LAN.
+<h1 align="center">ScreenBridge</h1>
+
+<p align="center">
+  <strong>把 Android 裝置變成 Windows 的有線 USB 外接螢幕。</strong><br>
+  Turn an Android device into a wired USB external display for Windows.
+</p>
+
+ScreenBridge extends the Windows desktop to an Android device through a direct
+USB connection. It does not depend on ParsecVDisplay and does not send video
+through the LAN.
 
 ## Installing a release
 
@@ -58,7 +69,7 @@ Default mode:
 - Four stable monitor slots that restore their last Windows layout and
   per-stream resolution, refresh rate, bitrate, and Android assignment
 - Simultaneous ADB data transfer and USB charging; the available charge rate
-  remains controlled by the phone, cable, and USB port
+  remains controlled by the Android device, cable, and USB port
 - User-confirmed Android APK installation over the selected USB device
 - Six-digit first-connection pairing with independent remember choices on
   Windows and Android
