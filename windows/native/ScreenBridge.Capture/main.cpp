@@ -1,0 +1,2183 @@
+#include <windows.h>
+
+#include <d3d10_1.h>
+#include <d3d11_4.h>
+#include <d3dcompiler.h>
+#include <dxgi1_6.h>
+#include <wrl/client.h>
+
+#include <ffnvcodec/nvEncodeAPI.h>
+
+#include <algorithm>
+#include <chrono>
+#include <condition_variable>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <cwchar>
+#include <exception>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+using Microsoft::WRL::ComPtr;
+
+namespace
+{
+struct Options
+{
+    std::wstring DeviceName = L"\\\\.\\DISPLAY25";
+    uint32_t Width = 2560;
+    uint32_t Height = 1600;
+    uint32_t Fps = 120;
+    uint32_t BitrateMbps = 120;
+    std::wstring PipePath;
+};
+
+[[noreturn]] void ThrowHr(const char* operation, HRESULT result)
+{
+    char message[256]{};
+    std::snprintf(
+        message,
+        sizeof(message),
+        "%s failed (HRESULT 0x%08lx)",
+        operation,
+        static_cast<unsigned long>(result));
+    throw std::runtime_error(message);
+}
+
+void CheckHr(const char* operation, HRESULT result)
+{
+    if (FAILED(result))
+    {
+        ThrowHr(operation, result);
+    }
+}
+
+class HighPrecisionTimer
+{
+public:
+    HighPrecisionTimer()
+    {
+        _handle = CreateWaitableTimerExW(
+            nullptr,
+            nullptr,
+            CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+            TIMER_ALL_ACCESS);
+        if (_handle == nullptr)
+        {
+            _handle = CreateWaitableTimerExW(
+                nullptr,
+                nullptr,
+                0,
+                TIMER_ALL_ACCESS);
+        }
+    }
+
+    HighPrecisionTimer(const HighPrecisionTimer&) = delete;
+    HighPrecisionTimer& operator=(const HighPrecisionTimer&) = delete;
+
+    ~HighPrecisionTimer()
+    {
+        if (_handle != nullptr)
+        {
+            CloseHandle(_handle);
+        }
+    }
+
+    void SleepUntil(
+        std::chrono::steady_clock::time_point target) const
+    {
+        auto remaining = target - std::chrono::steady_clock::now();
+        if (remaining <= std::chrono::steady_clock::duration::zero())
+        {
+            return;
+        }
+        if (_handle == nullptr)
+        {
+            std::this_thread::sleep_until(target);
+            return;
+        }
+
+        int64_t nanoseconds =
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                remaining)
+                .count();
+        LARGE_INTEGER dueTime{};
+        dueTime.QuadPart = -std::max<int64_t>(
+            1,
+            (nanoseconds + 99) / 100);
+        if (!SetWaitableTimer(
+                _handle,
+                &dueTime,
+                0,
+                nullptr,
+                nullptr,
+                FALSE))
+        {
+            std::this_thread::sleep_until(target);
+            return;
+        }
+        WaitForSingleObject(_handle, INFINITE);
+    }
+
+private:
+    HANDLE _handle = nullptr;
+};
+
+std::string NvStatusName(NVENCSTATUS status)
+{
+    switch (status)
+    {
+        case NV_ENC_SUCCESS:
+            return "NV_ENC_SUCCESS";
+        case NV_ENC_ERR_NO_ENCODE_DEVICE:
+            return "NV_ENC_ERR_NO_ENCODE_DEVICE";
+        case NV_ENC_ERR_UNSUPPORTED_DEVICE:
+            return "NV_ENC_ERR_UNSUPPORTED_DEVICE";
+        case NV_ENC_ERR_INVALID_ENCODERDEVICE:
+            return "NV_ENC_ERR_INVALID_ENCODERDEVICE";
+        case NV_ENC_ERR_INVALID_DEVICE:
+            return "NV_ENC_ERR_INVALID_DEVICE";
+        case NV_ENC_ERR_DEVICE_NOT_EXIST:
+            return "NV_ENC_ERR_DEVICE_NOT_EXIST";
+        case NV_ENC_ERR_INVALID_PTR:
+            return "NV_ENC_ERR_INVALID_PTR";
+        case NV_ENC_ERR_INVALID_PARAM:
+            return "NV_ENC_ERR_INVALID_PARAM";
+        case NV_ENC_ERR_INVALID_CALL:
+            return "NV_ENC_ERR_INVALID_CALL";
+        case NV_ENC_ERR_OUT_OF_MEMORY:
+            return "NV_ENC_ERR_OUT_OF_MEMORY";
+        case NV_ENC_ERR_ENCODER_NOT_INITIALIZED:
+            return "NV_ENC_ERR_ENCODER_NOT_INITIALIZED";
+        case NV_ENC_ERR_UNSUPPORTED_PARAM:
+            return "NV_ENC_ERR_UNSUPPORTED_PARAM";
+        case NV_ENC_ERR_LOCK_BUSY:
+            return "NV_ENC_ERR_LOCK_BUSY";
+        case NV_ENC_ERR_NEED_MORE_INPUT:
+            return "NV_ENC_ERR_NEED_MORE_INPUT";
+        case NV_ENC_ERR_GENERIC:
+            return "NV_ENC_ERR_GENERIC";
+        default:
+            return "NVENC error " + std::to_string(status);
+    }
+}
+
+void CheckNv(const char* operation, NVENCSTATUS status)
+{
+    if (status != NV_ENC_SUCCESS)
+    {
+        throw std::runtime_error(
+            std::string(operation) + " failed (" + NvStatusName(status) + ")");
+    }
+}
+
+uint32_t ReadUInt(const wchar_t* value, const wchar_t* option)
+{
+    wchar_t* end = nullptr;
+    unsigned long parsed = std::wcstoul(value, &end, 10);
+    if (end == value || *end != L'\0' || parsed == 0 || parsed > UINT32_MAX)
+    {
+        throw std::invalid_argument(
+            "Invalid numeric value for command-line option.");
+    }
+    (void) option;
+    return static_cast<uint32_t>(parsed);
+}
+
+Options ParseOptions(int argc, wchar_t** argv)
+{
+    Options options;
+    for (int index = 1; index < argc; ++index)
+    {
+        std::wstring_view option(argv[index]);
+        auto next = [&]() -> const wchar_t*
+        {
+            if (++index >= argc)
+            {
+                throw std::invalid_argument("Missing command-line option value.");
+            }
+            return argv[index];
+        };
+
+        if (option == L"--device")
+        {
+            options.DeviceName = next();
+        }
+        else if (option == L"--width")
+        {
+            options.Width = ReadUInt(next(), L"--width");
+        }
+        else if (option == L"--height")
+        {
+            options.Height = ReadUInt(next(), L"--height");
+        }
+        else if (option == L"--fps")
+        {
+            options.Fps = ReadUInt(next(), L"--fps");
+        }
+        else if (option == L"--bitrate")
+        {
+            options.BitrateMbps = ReadUInt(next(), L"--bitrate");
+        }
+        else if (option == L"--pipe")
+        {
+            options.PipePath = next();
+        }
+        else
+        {
+            throw std::invalid_argument("Unknown command-line option.");
+        }
+    }
+    if (options.PipePath.empty())
+    {
+        throw std::invalid_argument("--pipe is required.");
+    }
+    return options;
+}
+
+HMONITOR FindMonitor(const std::wstring& deviceName)
+{
+    struct Search
+    {
+        const std::wstring* DeviceName;
+        HMONITOR Monitor = nullptr;
+    } search{&deviceName};
+
+    EnumDisplayMonitors(
+        nullptr,
+        nullptr,
+        [](HMONITOR monitor, HDC, LPRECT, LPARAM context) -> BOOL
+        {
+            auto* searchState = reinterpret_cast<Search*>(context);
+            MONITORINFOEXW info{};
+            info.cbSize = sizeof(info);
+            if (GetMonitorInfoW(monitor, &info)
+                && _wcsicmp(
+                       info.szDevice,
+                       searchState->DeviceName->c_str())
+                    == 0)
+            {
+                searchState->Monitor = monitor;
+                return FALSE;
+            }
+            return TRUE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+
+    if (search.Monitor == nullptr)
+    {
+        throw std::runtime_error("The requested Windows display was not found.");
+    }
+    return search.Monitor;
+}
+
+HANDLE g_outputHandle = INVALID_HANDLE_VALUE;
+
+void WriteAllToHost(const void* data, uint32_t size)
+{
+    const auto* bytes = static_cast<const uint8_t*>(data);
+    while (size > 0)
+    {
+        DWORD written = 0;
+        if (!WriteFile(g_outputHandle, bytes, size, &written, nullptr))
+        {
+            ThrowHr(
+                "WriteFile(capture pipe)",
+                HRESULT_FROM_WIN32(GetLastError()));
+        }
+        if (written == 0)
+        {
+            throw std::runtime_error(
+                "The ScreenBridge Host closed the capture pipe.");
+        }
+        bytes += written;
+        size -= written;
+    }
+}
+
+struct EncodedPacket
+{
+    std::vector<uint8_t> Data;
+    bool KeyFrame = false;
+};
+
+void WritePacketToPipe(const EncodedPacket& packet)
+{
+    struct Header
+    {
+        uint32_t Size;
+        uint8_t Flags;
+        uint8_t Reserved[3];
+    } header{
+        static_cast<uint32_t>(packet.Data.size()),
+        packet.KeyFrame ? static_cast<uint8_t>(1) : uint8_t{0},
+        {0, 0, 0}};
+    WriteAllToHost(&header, sizeof(header));
+    WriteAllToHost(
+        packet.Data.data(),
+        static_cast<uint32_t>(packet.Data.size()));
+}
+
+class OutputWriter
+{
+public:
+    OutputWriter()
+        : _thread([this] { Run(); })
+    {
+    }
+
+    OutputWriter(const OutputWriter&) = delete;
+    OutputWriter& operator=(const OutputWriter&) = delete;
+
+    ~OutputWriter()
+    {
+        try
+        {
+            Finish();
+        }
+        catch (...)
+        {
+        }
+    }
+
+    void Submit(EncodedPacket packet)
+    {
+        std::unique_lock lock(_mutex);
+        _condition.wait(
+            lock,
+            [&] { return !_pending.has_value() || _failure; });
+        RethrowIfFailed();
+        _pending = std::move(packet);
+        _condition.notify_all();
+    }
+
+    void Finish()
+    {
+        {
+            std::lock_guard lock(_mutex);
+            if (!_thread.joinable())
+            {
+                RethrowIfFailed();
+                return;
+            }
+            _stop = true;
+        }
+        _condition.notify_all();
+        _thread.join();
+        std::lock_guard lock(_mutex);
+        RethrowIfFailed();
+    }
+
+private:
+    void Run() noexcept
+    {
+        try
+        {
+            for (;;)
+            {
+                EncodedPacket packet;
+                {
+                    std::unique_lock lock(_mutex);
+                    _condition.wait(
+                        lock,
+                        [&] { return _pending.has_value() || _stop; });
+                    if (!_pending)
+                    {
+                        break;
+                    }
+                    packet = std::move(*_pending);
+                    _pending.reset();
+                    _condition.notify_all();
+                }
+                WritePacketToPipe(packet);
+            }
+        }
+        catch (...)
+        {
+            std::lock_guard lock(_mutex);
+            _failure = std::current_exception();
+            _pending.reset();
+            _stop = true;
+            _condition.notify_all();
+        }
+    }
+
+    void RethrowIfFailed() const
+    {
+        if (_failure)
+        {
+            std::rethrow_exception(_failure);
+        }
+    }
+
+    std::mutex _mutex;
+    std::condition_variable _condition;
+    std::optional<EncodedPacket> _pending;
+    std::exception_ptr _failure;
+    bool _stop = false;
+    std::thread _thread;
+};
+
+class NvEncoder
+{
+public:
+    NvEncoder(
+        ID3D11Device* device,
+        ID3D11Texture2D* inputTexture,
+        const Options& options)
+        : _inputTexture(inputTexture)
+    {
+        _library = LoadLibraryExW(
+            L"nvEncodeAPI64.dll",
+            nullptr,
+            LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (_library == nullptr)
+        {
+            ThrowHr(
+                "LoadLibraryExW(nvEncodeAPI64.dll)",
+                HRESULT_FROM_WIN32(GetLastError()));
+        }
+
+        auto createInstance =
+            reinterpret_cast<decltype(&NvEncodeAPICreateInstance)>(
+                GetProcAddress(_library, "NvEncodeAPICreateInstance"));
+        if (createInstance == nullptr)
+        {
+            throw std::runtime_error(
+                "NvEncodeAPICreateInstance was not exported by the NVIDIA driver.");
+        }
+
+        _api.version = NV_ENCODE_API_FUNCTION_LIST_VER;
+        CheckNv("NvEncodeAPICreateInstance", createInstance(&_api));
+
+        NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS session{};
+        session.version = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;
+        session.device = device;
+        session.deviceType = NV_ENC_DEVICE_TYPE_DIRECTX;
+        session.apiVersion = NVENCAPI_VERSION;
+        CheckNv(
+            "nvEncOpenEncodeSessionEx",
+            _api.nvEncOpenEncodeSessionEx(&session, &_encoder));
+
+        _asyncEvent = CreateEventW(
+            nullptr,
+            FALSE,
+            FALSE,
+            nullptr);
+        if (_asyncEvent != nullptr)
+        {
+            NV_ENC_CAPS_PARAM capability{};
+            capability.version = NV_ENC_CAPS_PARAM_VER;
+            capability.capsToQuery =
+                NV_ENC_CAPS_ASYNC_ENCODE_SUPPORT;
+            int supported = 0;
+            if (_api.nvEncGetEncodeCaps(
+                    _encoder,
+                    NV_ENC_CODEC_H264_GUID,
+                    &capability,
+                    &supported) == NV_ENC_SUCCESS
+                && supported != 0)
+            {
+                _asyncEnabled = true;
+            }
+            else
+            {
+                CloseHandle(_asyncEvent);
+                _asyncEvent = nullptr;
+            }
+        }
+
+        NV_ENC_PRESET_CONFIG preset{};
+        preset.version = NV_ENC_PRESET_CONFIG_VER;
+        preset.presetCfg.version = NV_ENC_CONFIG_VER;
+        CheckNv(
+            "nvEncGetEncodePresetConfigEx",
+            _api.nvEncGetEncodePresetConfigEx(
+                _encoder,
+                NV_ENC_CODEC_H264_GUID,
+                NV_ENC_PRESET_P1_GUID,
+                NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY,
+                &preset));
+
+        NV_ENC_CONFIG config = preset.presetCfg;
+        config.profileGUID = NV_ENC_H264_PROFILE_HIGH_GUID;
+        config.gopLength = std::max<uint32_t>(1, options.Fps * 2);
+        config.frameIntervalP = 1;
+        config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
+        config.rcParams.averageBitRate =
+            options.BitrateMbps * 1'000'000U;
+        config.rcParams.maxBitRate =
+            options.BitrateMbps * 1'000'000U;
+        config.rcParams.vbvBufferSize = std::max<uint32_t>(
+            1,
+            config.rcParams.averageBitRate / options.Fps);
+        config.rcParams.vbvInitialDelay = config.rcParams.vbvBufferSize;
+        config.rcParams.zeroReorderDelay = 1;
+        config.rcParams.enableLookahead = 0;
+        config.rcParams.lowDelayKeyFrameScale = 1;
+        config.rcParams.multiPass = NV_ENC_MULTI_PASS_DISABLED;
+
+        auto& h264 = config.encodeCodecConfig.h264Config;
+        h264.idrPeriod = config.gopLength;
+        h264.repeatSPSPPS = 1;
+        h264.outputAUD = 1;
+        h264.maxNumRefFrames = 1;
+        h264.numRefL0 = NV_ENC_NUM_REF_FRAMES_1;
+        h264.h264VUIParameters.videoSignalTypePresentFlag = 1;
+        h264.h264VUIParameters.videoFullRangeFlag = 1;
+        h264.h264VUIParameters.colourDescriptionPresentFlag = 1;
+        h264.h264VUIParameters.colourPrimaries =
+            NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+        h264.h264VUIParameters.transferCharacteristics =
+            NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
+        h264.h264VUIParameters.colourMatrix =
+            NV_ENC_VUI_MATRIX_COEFFS_BT709;
+        h264.h264VUIParameters.bitstreamRestrictionFlag = 1;
+
+        NV_ENC_INITIALIZE_PARAMS initialize{};
+        initialize.version = NV_ENC_INITIALIZE_PARAMS_VER;
+        initialize.encodeGUID = NV_ENC_CODEC_H264_GUID;
+        initialize.presetGUID = NV_ENC_PRESET_P1_GUID;
+        initialize.tuningInfo = NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY;
+        initialize.encodeWidth = options.Width;
+        initialize.encodeHeight = options.Height;
+        initialize.darWidth = options.Width;
+        initialize.darHeight = options.Height;
+        initialize.frameRateNum = options.Fps;
+        initialize.frameRateDen = 1;
+        initialize.enablePTD = 1;
+        initialize.enableEncodeAsync = _asyncEnabled ? 1 : 0;
+        initialize.encodeConfig = &config;
+        CheckNv(
+            "nvEncInitializeEncoder",
+            _api.nvEncInitializeEncoder(_encoder, &initialize));
+
+        if (_asyncEnabled)
+        {
+            NV_ENC_EVENT_PARAMS event{};
+            event.version = NV_ENC_EVENT_PARAMS_VER;
+            event.completionEvent = _asyncEvent;
+            CheckNv(
+                "nvEncRegisterAsyncEvent",
+                _api.nvEncRegisterAsyncEvent(_encoder, &event));
+        }
+
+        NV_ENC_CREATE_BITSTREAM_BUFFER output{};
+        output.version = NV_ENC_CREATE_BITSTREAM_BUFFER_VER;
+        CheckNv(
+            "nvEncCreateBitstreamBuffer",
+            _api.nvEncCreateBitstreamBuffer(_encoder, &output));
+        _bitstream = output.bitstreamBuffer;
+
+        NV_ENC_REGISTER_RESOURCE registration{};
+        registration.version = NV_ENC_REGISTER_RESOURCE_VER;
+        registration.resourceType = NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX;
+        registration.width = options.Width;
+        registration.height = options.Height;
+        registration.resourceToRegister = _inputTexture.Get();
+        registration.bufferFormat = NV_ENC_BUFFER_FORMAT_NV12;
+        registration.bufferUsage = NV_ENC_INPUT_IMAGE;
+        CheckNv(
+            "nvEncRegisterResource",
+            _api.nvEncRegisterResource(_encoder, &registration));
+        _registered = registration.registeredResource;
+    }
+
+    NvEncoder(const NvEncoder&) = delete;
+    NvEncoder& operator=(const NvEncoder&) = delete;
+
+    ~NvEncoder()
+    {
+        if (_encoder != nullptr && _registered != nullptr)
+        {
+            _api.nvEncUnregisterResource(_encoder, _registered);
+        }
+        if (_encoder != nullptr && _bitstream != nullptr)
+        {
+            _api.nvEncDestroyBitstreamBuffer(_encoder, _bitstream);
+        }
+        if (_encoder != nullptr && _asyncEnabled)
+        {
+            NV_ENC_EVENT_PARAMS event{};
+            event.version = NV_ENC_EVENT_PARAMS_VER;
+            event.completionEvent = _asyncEvent;
+            _api.nvEncUnregisterAsyncEvent(_encoder, &event);
+        }
+        if (_encoder != nullptr)
+        {
+            _api.nvEncDestroyEncoder(_encoder);
+        }
+        if (_asyncEvent != nullptr)
+        {
+            CloseHandle(_asyncEvent);
+        }
+        if (_library != nullptr)
+        {
+            FreeLibrary(_library);
+        }
+    }
+
+    struct Result
+    {
+        const uint8_t* Data = nullptr;
+        uint32_t Size = 0;
+        bool KeyFrame = false;
+        NV_ENC_LOCK_BITSTREAM Lock{};
+    };
+
+    Result Encode(uint64_t frameIndex, bool forceIdr)
+    {
+        NV_ENC_MAP_INPUT_RESOURCE mapped{};
+        mapped.version = NV_ENC_MAP_INPUT_RESOURCE_VER;
+        mapped.registeredResource = _registered;
+        CheckNv(
+            "nvEncMapInputResource",
+            _api.nvEncMapInputResource(_encoder, &mapped));
+        NV_ENC_PIC_PARAMS picture{};
+        picture.version = NV_ENC_PIC_PARAMS_VER;
+        picture.inputWidth = _width();
+        picture.inputHeight = _height();
+        picture.inputPitch = 0;
+        picture.inputBuffer = mapped.mappedResource;
+        picture.bufferFmt = mapped.mappedBufferFmt;
+        picture.pictureStruct = NV_ENC_PIC_STRUCT_FRAME;
+        picture.outputBitstream = _bitstream;
+        picture.inputTimeStamp = frameIndex;
+        picture.completionEvent =
+            _asyncEnabled ? _asyncEvent : nullptr;
+        if (forceIdr)
+        {
+            picture.encodePicFlags =
+                NV_ENC_PIC_FLAG_FORCEIDR
+                | NV_ENC_PIC_FLAG_OUTPUT_SPSPPS;
+        }
+
+        NVENCSTATUS encodeStatus =
+            _api.nvEncEncodePicture(_encoder, &picture);
+        if (encodeStatus != NV_ENC_SUCCESS)
+        {
+            _api.nvEncUnmapInputResource(
+                _encoder,
+                mapped.mappedResource);
+            CheckNv("nvEncEncodePicture", encodeStatus);
+        }
+
+        if (_asyncEnabled)
+        {
+            DWORD waitResult = WaitForSingleObject(
+                _asyncEvent,
+                100);
+            if (waitResult != WAIT_OBJECT_0)
+            {
+                _api.nvEncUnmapInputResource(
+                    _encoder,
+                    mapped.mappedResource);
+                if (waitResult == WAIT_TIMEOUT)
+                {
+                    throw std::runtime_error(
+                        "NVENC async completion timed out.");
+                }
+                ThrowHr(
+                    "WaitForSingleObject(NVENC)",
+                    HRESULT_FROM_WIN32(GetLastError()));
+            }
+        }
+
+        NV_ENC_LOCK_BITSTREAM lock{};
+        lock.version = NV_ENC_LOCK_BITSTREAM_VER;
+        lock.outputBitstream = _bitstream;
+        lock.doNotWait = _asyncEnabled ? 1 : 0;
+        NVENCSTATUS lockStatus =
+            _api.nvEncLockBitstream(_encoder, &lock);
+        _api.nvEncUnmapInputResource(_encoder, mapped.mappedResource);
+        CheckNv("nvEncLockBitstream", lockStatus);
+
+        Result result;
+        result.Data =
+            static_cast<const uint8_t*>(lock.bitstreamBufferPtr);
+        result.Size = lock.bitstreamSizeInBytes;
+        result.KeyFrame = lock.pictureType == NV_ENC_PIC_TYPE_IDR;
+        result.Lock = lock;
+        return result;
+    }
+
+    void Unlock(const Result& result)
+    {
+        CheckNv(
+            "nvEncUnlockBitstream",
+            _api.nvEncUnlockBitstream(
+                _encoder,
+                result.Lock.outputBitstream));
+    }
+
+    void SetDimensions(uint32_t width, uint32_t height)
+    {
+        _frameWidth = width;
+        _frameHeight = height;
+    }
+
+private:
+    uint32_t _width() const noexcept
+    {
+        return _frameWidth;
+    }
+
+    uint32_t _height() const noexcept
+    {
+        return _frameHeight;
+    }
+
+    HMODULE _library = nullptr;
+    NV_ENCODE_API_FUNCTION_LIST _api{};
+    void* _encoder = nullptr;
+    NV_ENC_REGISTERED_PTR _registered = nullptr;
+    NV_ENC_OUTPUT_PTR _bitstream = nullptr;
+    HANDLE _asyncEvent = nullptr;
+    bool _asyncEnabled = false;
+    ComPtr<ID3D11Texture2D> _inputTexture;
+    uint32_t _frameWidth = 0;
+    uint32_t _frameHeight = 0;
+};
+
+ComPtr<ID3DBlob> CompileCursorShader(
+    const char* source,
+    const char* entryPoint,
+    const char* target)
+{
+    ComPtr<ID3DBlob> shader;
+    ComPtr<ID3DBlob> errors;
+    HRESULT result = D3DCompile(
+        source,
+        std::strlen(source),
+        "ScreenBridge.DdaCursor",
+        nullptr,
+        nullptr,
+        entryPoint,
+        target,
+        D3DCOMPILE_ENABLE_STRICTNESS
+            | D3DCOMPILE_OPTIMIZATION_LEVEL3,
+        0,
+        &shader,
+        &errors);
+    if (FAILED(result))
+    {
+        std::string details;
+        if (errors)
+        {
+            details.assign(
+                static_cast<const char*>(errors->GetBufferPointer()),
+                errors->GetBufferSize());
+        }
+        if (!details.empty())
+        {
+            throw std::runtime_error(
+                std::string("D3DCompile(cursor) failed: ") + details);
+        }
+        ThrowHr("D3DCompile(cursor)", result);
+    }
+    return shader;
+}
+
+class DdaCursorCompositor
+{
+public:
+    DdaCursorCompositor(
+        ID3D11Device* device,
+        ID3D11DeviceContext* context,
+        uint32_t width,
+        uint32_t height,
+        DXGI_MODE_ROTATION rotation)
+        : _device(device),
+          _context(context),
+          _width(width),
+          _height(height),
+          _rotation(rotation)
+    {
+        CreateFrameTextures();
+        CreatePipeline();
+    }
+
+    DdaCursorCompositor(const DdaCursorCompositor&) = delete;
+    DdaCursorCompositor& operator=(const DdaCursorCompositor&) = delete;
+
+    bool ProcessFrame(
+        IDXGIOutputDuplication* duplication,
+        const DXGI_OUTDUPL_FRAME_INFO& frameInfo,
+        IDXGIResource* resource,
+        ComPtr<ID3D11Texture2D>& output)
+    {
+        const bool cursorUpdated =
+            frameInfo.LastMouseUpdateTime.QuadPart != 0
+            || frameInfo.PointerShapeBufferSize != 0;
+        const bool desktopUpdated =
+            frameInfo.LastPresentTime.QuadPart != 0
+            || frameInfo.AccumulatedFrames != 0;
+        const bool initializingDesktop = !_haveDesktop;
+
+        if (frameInfo.PointerShapeBufferSize != 0)
+        {
+            ReadCursorShape(
+                duplication,
+                frameInfo.PointerShapeBufferSize);
+        }
+        if (frameInfo.LastMouseUpdateTime.QuadPart != 0)
+        {
+            _cursorLeft = frameInfo.PointerPosition.Position.x;
+            _cursorTop = frameInfo.PointerPosition.Position.y;
+            _cursorVisible =
+                frameInfo.PointerPosition.Visible != FALSE;
+        }
+
+        if (desktopUpdated || !_haveDesktop)
+        {
+            ComPtr<ID3D11Texture2D> source;
+            CheckHr(
+                "IDXGIResource::QueryInterface(ID3D11Texture2D)",
+                resource->QueryInterface(IID_PPV_ARGS(&source)));
+            ValidateDesktopTexture(source.Get());
+            _context->CopyResource(
+                _desktopTexture.Get(),
+                source.Get());
+            _haveDesktop = true;
+        }
+
+        if (!_haveDesktop)
+        {
+            return false;
+        }
+        if (!desktopUpdated
+            && !cursorUpdated
+            && !initializingDesktop)
+        {
+            return false;
+        }
+
+        if (_cursorVisible
+            && (_cursorAlphaView || _cursorXorView))
+        {
+            CompositeCursor();
+            output = _compositedTexture;
+        }
+        else
+        {
+            output = _desktopTexture;
+        }
+        return true;
+    }
+
+private:
+    struct UvTransform
+    {
+        float OffsetX;
+        float OffsetY;
+        float ScaleX;
+        float ScaleY;
+    };
+
+    static constexpr const char* CursorVertexShader = R"(
+cbuffer CursorTransform : register(b0)
+{
+    float4 uvTransform;
+};
+
+struct VertexOutput
+{
+    float4 Position : SV_Position;
+    float2 TexCoord : TEXCOORD0;
+};
+
+VertexOutput main(uint vertexId : SV_VertexID)
+{
+    float2 corner = float2(
+        (vertexId << 1) & 2,
+        vertexId & 2);
+    VertexOutput output;
+    output.Position = float4(
+        corner.x * 2.0f - 1.0f,
+        1.0f - corner.y * 2.0f,
+        0.0f,
+        1.0f);
+    output.TexCoord =
+        uvTransform.xy + corner * uvTransform.zw;
+    return output;
+}
+)";
+
+    static constexpr const char* CursorPixelShader = R"(
+Texture2D cursorTexture : register(t0);
+SamplerState cursorSampler : register(s0);
+
+float4 main(float4 position : SV_Position, float2 texCoord : TEXCOORD0)
+    : SV_Target
+{
+    return cursorTexture.Sample(cursorSampler, texCoord);
+}
+)";
+
+    void CreateFrameTextures()
+    {
+        D3D11_TEXTURE2D_DESC description{};
+        description.Width = _width;
+        description.Height = _height;
+        description.MipLevels = 1;
+        description.ArraySize = 1;
+        description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        description.SampleDesc.Count = 1;
+        description.Usage = D3D11_USAGE_DEFAULT;
+        description.BindFlags =
+            D3D11_BIND_RENDER_TARGET
+            | D3D11_BIND_SHADER_RESOURCE;
+
+        CheckHr(
+            "ID3D11Device::CreateTexture2D(DDA desktop)",
+            _device->CreateTexture2D(
+                &description,
+                nullptr,
+                &_desktopTexture));
+        CheckHr(
+            "ID3D11Device::CreateTexture2D(DDA cursor output)",
+            _device->CreateTexture2D(
+                &description,
+                nullptr,
+                &_compositedTexture));
+        CheckHr(
+            "ID3D11Device::CreateRenderTargetView(DDA cursor output)",
+            _device->CreateRenderTargetView(
+                _compositedTexture.Get(),
+                nullptr,
+                &_compositedView));
+    }
+
+    void CreatePipeline()
+    {
+        ComPtr<ID3DBlob> vertexShader = CompileCursorShader(
+            CursorVertexShader,
+            "main",
+            "vs_5_0");
+        CheckHr(
+            "ID3D11Device::CreateVertexShader(DDA cursor)",
+            _device->CreateVertexShader(
+                vertexShader->GetBufferPointer(),
+                vertexShader->GetBufferSize(),
+                nullptr,
+                &_vertexShader));
+
+        ComPtr<ID3DBlob> pixelShader = CompileCursorShader(
+            CursorPixelShader,
+            "main",
+            "ps_5_0");
+        CheckHr(
+            "ID3D11Device::CreatePixelShader(DDA cursor)",
+            _device->CreatePixelShader(
+                pixelShader->GetBufferPointer(),
+                pixelShader->GetBufferSize(),
+                nullptr,
+                &_pixelShader));
+
+        D3D11_BUFFER_DESC transform{};
+        transform.ByteWidth = sizeof(UvTransform);
+        transform.Usage = D3D11_USAGE_DEFAULT;
+        transform.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        CheckHr(
+            "ID3D11Device::CreateBuffer(DDA cursor transform)",
+            _device->CreateBuffer(
+                &transform,
+                nullptr,
+                &_transformBuffer));
+
+        D3D11_SAMPLER_DESC sampler{};
+        sampler.Filter = D3D11_FILTER_MIN_MAG_MIP_POINT;
+        sampler.AddressU = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sampler.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sampler.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
+        sampler.ComparisonFunc = D3D11_COMPARISON_NEVER;
+        sampler.MinLOD = 0.0f;
+        sampler.MaxLOD = D3D11_FLOAT32_MAX;
+        CheckHr(
+            "ID3D11Device::CreateSamplerState(DDA cursor)",
+            _device->CreateSamplerState(
+                &sampler,
+                &_sampler));
+
+        D3D11_BLEND_DESC alphaBlend{};
+        auto& alphaTarget = alphaBlend.RenderTarget[0];
+        alphaTarget.BlendEnable = TRUE;
+        alphaTarget.SrcBlend = D3D11_BLEND_SRC_ALPHA;
+        alphaTarget.DestBlend = D3D11_BLEND_INV_SRC_ALPHA;
+        alphaTarget.BlendOp = D3D11_BLEND_OP_ADD;
+        alphaTarget.SrcBlendAlpha = D3D11_BLEND_ONE;
+        alphaTarget.DestBlendAlpha = D3D11_BLEND_ZERO;
+        alphaTarget.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        alphaTarget.RenderTargetWriteMask =
+            static_cast<UINT8>(
+                D3D11_COLOR_WRITE_ENABLE_RED
+                | D3D11_COLOR_WRITE_ENABLE_GREEN
+                | D3D11_COLOR_WRITE_ENABLE_BLUE);
+        CheckHr(
+            "ID3D11Device::CreateBlendState(DDA cursor alpha)",
+            _device->CreateBlendState(
+                &alphaBlend,
+                &_alphaBlend));
+
+        D3D11_BLEND_DESC xorBlend{};
+        auto& xorTarget = xorBlend.RenderTarget[0];
+        xorTarget.BlendEnable = TRUE;
+        xorTarget.SrcBlend = D3D11_BLEND_INV_DEST_COLOR;
+        xorTarget.DestBlend = D3D11_BLEND_INV_SRC_COLOR;
+        xorTarget.BlendOp = D3D11_BLEND_OP_ADD;
+        xorTarget.SrcBlendAlpha = D3D11_BLEND_ONE;
+        xorTarget.DestBlendAlpha = D3D11_BLEND_ZERO;
+        xorTarget.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+        xorTarget.RenderTargetWriteMask =
+            static_cast<UINT8>(
+                D3D11_COLOR_WRITE_ENABLE_RED
+                | D3D11_COLOR_WRITE_ENABLE_GREEN
+                | D3D11_COLOR_WRITE_ENABLE_BLUE);
+        CheckHr(
+            "ID3D11Device::CreateBlendState(DDA cursor XOR)",
+            _device->CreateBlendState(
+                &xorBlend,
+                &_xorBlend));
+    }
+
+    void ReadCursorShape(
+        IDXGIOutputDuplication* duplication,
+        UINT initialSize)
+    {
+        std::vector<uint8_t> bytes(initialSize);
+        DXGI_OUTDUPL_POINTER_SHAPE_INFO shape{};
+        UINT requiredSize = 0;
+        HRESULT result = duplication->GetFramePointerShape(
+            initialSize,
+            bytes.data(),
+            &requiredSize,
+            &shape);
+        if (result == DXGI_ERROR_MORE_DATA
+            && requiredSize > initialSize)
+        {
+            bytes.resize(requiredSize);
+            result = duplication->GetFramePointerShape(
+                requiredSize,
+                bytes.data(),
+                &requiredSize,
+                &shape);
+        }
+        CheckHr(
+            "IDXGIOutputDuplication::GetFramePointerShape",
+            result);
+        bytes.resize(requiredSize);
+        UpdateCursorTextures(bytes, shape);
+    }
+
+    void UpdateCursorTextures(
+        const std::vector<uint8_t>& bytes,
+        const DXGI_OUTDUPL_POINTER_SHAPE_INFO& shape)
+    {
+        if (shape.Width == 0 || shape.Height == 0)
+        {
+            _cursorAlphaView.Reset();
+            _cursorXorView.Reset();
+            return;
+        }
+
+        const bool monochrome =
+            shape.Type
+            == DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME;
+        if (monochrome && (shape.Height & 1U) != 0)
+        {
+            throw std::runtime_error(
+                "DDA returned an invalid monochrome cursor height.");
+        }
+        const UINT sourceHeight =
+            monochrome ? shape.Height / 2U : shape.Height;
+        if (sourceHeight == 0)
+        {
+            throw std::runtime_error(
+                "DDA returned an empty cursor shape.");
+        }
+
+        const uint64_t byteCount =
+            static_cast<uint64_t>(shape.Pitch)
+            * static_cast<uint64_t>(shape.Height);
+        if (byteCount > bytes.size())
+        {
+            throw std::runtime_error(
+                "DDA cursor shape buffer is smaller than its metadata.");
+        }
+        if (!monochrome
+            && shape.Pitch
+                < static_cast<uint64_t>(shape.Width) * 4ULL)
+        {
+            throw std::runtime_error(
+                "DDA color cursor pitch is too small.");
+        }
+        if (monochrome
+            && shape.Pitch < (shape.Width + 7U) / 8U)
+        {
+            throw std::runtime_error(
+                "DDA monochrome cursor pitch is too small.");
+        }
+        if (sourceHeight
+            > std::numeric_limits<size_t>::max() / shape.Width)
+        {
+            throw std::runtime_error(
+                "DDA cursor dimensions are too large.");
+        }
+
+        const size_t pixelCount =
+            static_cast<size_t>(shape.Width)
+            * static_cast<size_t>(sourceHeight);
+        std::vector<uint32_t> alphaPixels(pixelCount, 0);
+        std::vector<uint32_t> xorPixels(pixelCount, 0);
+
+        switch (shape.Type)
+        {
+            case DXGI_OUTDUPL_POINTER_SHAPE_TYPE_COLOR:
+                ReadColorCursor(
+                    bytes,
+                    shape,
+                    sourceHeight,
+                    false,
+                    alphaPixels,
+                    xorPixels);
+                break;
+            case DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MASKED_COLOR:
+                ReadColorCursor(
+                    bytes,
+                    shape,
+                    sourceHeight,
+                    true,
+                    alphaPixels,
+                    xorPixels);
+                break;
+            case DXGI_OUTDUPL_POINTER_SHAPE_TYPE_MONOCHROME:
+                ReadMonochromeCursor(
+                    bytes,
+                    shape,
+                    sourceHeight,
+                    alphaPixels,
+                    xorPixels);
+                break;
+            default:
+                throw std::runtime_error(
+                    "DDA returned an unsupported cursor shape type.");
+        }
+
+        UINT textureWidth = shape.Width;
+        UINT textureHeight = sourceHeight;
+        alphaPixels = RotatePixels(
+            alphaPixels,
+            shape.Width,
+            sourceHeight,
+            textureWidth,
+            textureHeight);
+        UINT xorWidth = shape.Width;
+        UINT xorHeight = sourceHeight;
+        xorPixels = RotatePixels(
+            xorPixels,
+            shape.Width,
+            sourceHeight,
+            xorWidth,
+            xorHeight);
+        if (textureWidth != xorWidth
+            || textureHeight != xorHeight)
+        {
+            throw std::runtime_error(
+                "DDA cursor rotation produced mismatched textures.");
+        }
+
+        _cursorSourceWidth = shape.Width;
+        _cursorSourceHeight = sourceHeight;
+        _cursorTextureWidth = textureWidth;
+        _cursorTextureHeight = textureHeight;
+        CreateCursorView(
+            alphaPixels,
+            textureWidth,
+            textureHeight,
+            false,
+            _cursorAlphaView);
+        CreateCursorView(
+            xorPixels,
+            textureWidth,
+            textureHeight,
+            true,
+            _cursorXorView);
+
+    }
+
+    static void ReadColorCursor(
+        const std::vector<uint8_t>& bytes,
+        const DXGI_OUTDUPL_POINTER_SHAPE_INFO& shape,
+        UINT height,
+        bool masked,
+        std::vector<uint32_t>& alphaPixels,
+        std::vector<uint32_t>& xorPixels)
+    {
+        for (UINT y = 0; y < height; ++y)
+        {
+            for (UINT x = 0; x < shape.Width; ++x)
+            {
+                uint32_t pixel = 0;
+                const size_t sourceOffset =
+                    static_cast<size_t>(y) * shape.Pitch
+                    + static_cast<size_t>(x) * 4U;
+                std::memcpy(
+                    &pixel,
+                    bytes.data() + sourceOffset,
+                    sizeof(pixel));
+                const size_t outputOffset =
+                    static_cast<size_t>(y) * shape.Width + x;
+                if (!masked)
+                {
+                    alphaPixels[outputOffset] = pixel;
+                    continue;
+                }
+
+                const uint8_t alpha =
+                    static_cast<uint8_t>(pixel >> 24);
+                if (alpha == 0)
+                {
+                    alphaPixels[outputOffset] =
+                        pixel | 0xFF000000U;
+                }
+                else if (alpha == 0xFF)
+                {
+                    xorPixels[outputOffset] = pixel;
+                }
+                else
+                {
+                    alphaPixels[outputOffset] = pixel;
+                }
+            }
+        }
+    }
+
+    static void ReadMonochromeCursor(
+        const std::vector<uint8_t>& bytes,
+        const DXGI_OUTDUPL_POINTER_SHAPE_INFO& shape,
+        UINT height,
+        std::vector<uint32_t>& alphaPixels,
+        std::vector<uint32_t>& xorPixels)
+    {
+        for (UINT y = 0; y < height; ++y)
+        {
+            const size_t andRow =
+                static_cast<size_t>(y) * shape.Pitch;
+            const size_t xorRow =
+                static_cast<size_t>(y + height) * shape.Pitch;
+            for (UINT x = 0; x < shape.Width; ++x)
+            {
+                const uint8_t bit =
+                    static_cast<uint8_t>(0x80U >> (x & 7U));
+                const bool andSet =
+                    (bytes[andRow + x / 8U] & bit) != 0;
+                const bool xorSet =
+                    (bytes[xorRow + x / 8U] & bit) != 0;
+                const size_t outputOffset =
+                    static_cast<size_t>(y) * shape.Width + x;
+
+                if (!andSet && !xorSet)
+                {
+                    alphaPixels[outputOffset] = 0xFF000000U;
+                }
+                else if (!andSet && xorSet)
+                {
+                    alphaPixels[outputOffset] = 0xFFFFFFFFU;
+                }
+                else if (andSet && xorSet)
+                {
+                    xorPixels[outputOffset] = 0xFFFFFFFFU;
+                }
+            }
+        }
+    }
+
+    std::vector<uint32_t> RotatePixels(
+        const std::vector<uint32_t>& source,
+        UINT width,
+        UINT height,
+        UINT& outputWidth,
+        UINT& outputHeight) const
+    {
+        if (_rotation == DXGI_MODE_ROTATION_UNSPECIFIED
+            || _rotation == DXGI_MODE_ROTATION_IDENTITY)
+        {
+            outputWidth = width;
+            outputHeight = height;
+            return source;
+        }
+
+        outputWidth =
+            _rotation == DXGI_MODE_ROTATION_ROTATE180
+                ? width
+                : height;
+        outputHeight =
+            _rotation == DXGI_MODE_ROTATION_ROTATE180
+                ? height
+                : width;
+        std::vector<uint32_t> rotated(source.size());
+        for (UINT y = 0; y < height; ++y)
+        {
+            for (UINT x = 0; x < width; ++x)
+            {
+                UINT destinationX = 0;
+                UINT destinationY = 0;
+                switch (_rotation)
+                {
+                    case DXGI_MODE_ROTATION_ROTATE90:
+                        destinationX = y;
+                        destinationY = width - 1U - x;
+                        break;
+                    case DXGI_MODE_ROTATION_ROTATE180:
+                        destinationX = width - 1U - x;
+                        destinationY = height - 1U - y;
+                        break;
+                    case DXGI_MODE_ROTATION_ROTATE270:
+                        destinationX = height - 1U - y;
+                        destinationY = x;
+                        break;
+                    default:
+                        throw std::runtime_error(
+                            "DDA returned an unsupported display rotation.");
+                }
+                rotated[
+                    static_cast<size_t>(destinationY) * outputWidth
+                    + destinationX] =
+                    source[static_cast<size_t>(y) * width + x];
+            }
+        }
+        return rotated;
+    }
+
+    void CreateCursorView(
+        const std::vector<uint32_t>& pixels,
+        UINT width,
+        UINT height,
+        bool xorTexture,
+        ComPtr<ID3D11ShaderResourceView>& view)
+    {
+        const bool contributes = std::any_of(
+            pixels.begin(),
+            pixels.end(),
+            [xorTexture](uint32_t pixel)
+            {
+                return xorTexture
+                    ? (pixel & 0x00FFFFFFU) != 0
+                    : (pixel & 0xFF000000U) != 0;
+            });
+        if (!contributes)
+        {
+            view.Reset();
+            return;
+        }
+
+        D3D11_TEXTURE2D_DESC description{};
+        description.Width = width;
+        description.Height = height;
+        description.MipLevels = 1;
+        description.ArraySize = 1;
+        description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        description.SampleDesc.Count = 1;
+        description.Usage = D3D11_USAGE_IMMUTABLE;
+        description.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+
+        D3D11_SUBRESOURCE_DATA initial{};
+        initial.pSysMem = pixels.data();
+        initial.SysMemPitch = width * sizeof(uint32_t);
+
+        ComPtr<ID3D11Texture2D> texture;
+        CheckHr(
+            "ID3D11Device::CreateTexture2D(DDA cursor shape)",
+            _device->CreateTexture2D(
+                &description,
+                &initial,
+                &texture));
+        CheckHr(
+            "ID3D11Device::CreateShaderResourceView(DDA cursor shape)",
+            _device->CreateShaderResourceView(
+                texture.Get(),
+                nullptr,
+                &view));
+    }
+
+    void CompositeCursor()
+    {
+        _context->CopyResource(
+            _compositedTexture.Get(),
+            _desktopTexture.Get());
+
+        if (!SetCursorViewport())
+        {
+            return;
+        }
+
+        ID3D11RenderTargetView* target =
+            _compositedView.Get();
+        _context->OMSetRenderTargets(1, &target, nullptr);
+        _context->IASetInputLayout(nullptr);
+        _context->IASetPrimitiveTopology(
+            D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        _context->VSSetShader(
+            _vertexShader.Get(),
+            nullptr,
+            0);
+        ID3D11Buffer* transform = _transformBuffer.Get();
+        _context->VSSetConstantBuffers(0, 1, &transform);
+        _context->PSSetShader(
+            _pixelShader.Get(),
+            nullptr,
+            0);
+        ID3D11SamplerState* sampler = _sampler.Get();
+        _context->PSSetSamplers(0, 1, &sampler);
+
+        DrawCursorTexture(
+            _cursorAlphaView.Get(),
+            _alphaBlend.Get());
+        DrawCursorTexture(
+            _cursorXorView.Get(),
+            _xorBlend.Get());
+
+        ID3D11ShaderResourceView* emptyResource = nullptr;
+        _context->PSSetShaderResources(
+            0,
+            1,
+            &emptyResource);
+        ID3D11RenderTargetView* emptyTarget = nullptr;
+        _context->OMSetRenderTargets(
+            1,
+            &emptyTarget,
+            nullptr);
+        _context->OMSetBlendState(
+            nullptr,
+            nullptr,
+            0xFFFFFFFFU);
+    }
+
+    bool SetCursorViewport()
+    {
+        int64_t left = _cursorLeft;
+        int64_t top = _cursorTop;
+        switch (_rotation)
+        {
+            case DXGI_MODE_ROTATION_UNSPECIFIED:
+            case DXGI_MODE_ROTATION_IDENTITY:
+                break;
+            case DXGI_MODE_ROTATION_ROTATE90:
+                left = _cursorTop;
+                top =
+                    static_cast<int64_t>(_width)
+                    - _cursorSourceWidth
+                    - _cursorLeft;
+                break;
+            case DXGI_MODE_ROTATION_ROTATE180:
+                left =
+                    static_cast<int64_t>(_width)
+                    - _cursorSourceWidth
+                    - _cursorLeft;
+                top =
+                    static_cast<int64_t>(_height)
+                    - _cursorSourceHeight
+                    - _cursorTop;
+                break;
+            case DXGI_MODE_ROTATION_ROTATE270:
+                left =
+                    static_cast<int64_t>(_height)
+                    - _cursorSourceHeight
+                    - _cursorTop;
+                top = _cursorLeft;
+                break;
+            default:
+                return false;
+        }
+
+        const int64_t right =
+            left + _cursorTextureWidth;
+        const int64_t bottom =
+            top + _cursorTextureHeight;
+        const int64_t clippedLeft = std::max<int64_t>(0, left);
+        const int64_t clippedTop = std::max<int64_t>(0, top);
+        const int64_t clippedRight = std::min<int64_t>(
+            _width,
+            right);
+        const int64_t clippedBottom = std::min<int64_t>(
+            _height,
+            bottom);
+        if (clippedRight <= clippedLeft
+            || clippedBottom <= clippedTop)
+        {
+            return false;
+        }
+
+        D3D11_VIEWPORT viewport{};
+        viewport.TopLeftX = static_cast<float>(clippedLeft);
+        viewport.TopLeftY = static_cast<float>(clippedTop);
+        viewport.Width =
+            static_cast<float>(clippedRight - clippedLeft);
+        viewport.Height =
+            static_cast<float>(clippedBottom - clippedTop);
+        viewport.MinDepth = 0.0f;
+        viewport.MaxDepth = 1.0f;
+        _context->RSSetViewports(1, &viewport);
+
+        UvTransform transform{};
+        transform.OffsetX =
+            static_cast<float>(clippedLeft - left)
+            / _cursorTextureWidth;
+        transform.OffsetY =
+            static_cast<float>(clippedTop - top)
+            / _cursorTextureHeight;
+        transform.ScaleX =
+            static_cast<float>(clippedRight - clippedLeft)
+            / _cursorTextureWidth;
+        transform.ScaleY =
+            static_cast<float>(clippedBottom - clippedTop)
+            / _cursorTextureHeight;
+        _context->UpdateSubresource(
+            _transformBuffer.Get(),
+            0,
+            nullptr,
+            &transform,
+            0,
+            0);
+        return true;
+    }
+
+    void DrawCursorTexture(
+        ID3D11ShaderResourceView* view,
+        ID3D11BlendState* blend)
+    {
+        if (view == nullptr)
+        {
+            return;
+        }
+        _context->OMSetBlendState(
+            blend,
+            nullptr,
+            0xFFFFFFFFU);
+        _context->PSSetShaderResources(0, 1, &view);
+        _context->Draw(3, 0);
+    }
+
+    void ValidateDesktopTexture(ID3D11Texture2D* texture) const
+    {
+        D3D11_TEXTURE2D_DESC description{};
+        texture->GetDesc(&description);
+        if (description.Width != _width
+            || description.Height != _height
+            || description.Format
+                != DXGI_FORMAT_B8G8R8A8_UNORM)
+        {
+            throw std::runtime_error(
+                "Desktop Duplication returned an unexpected texture.");
+        }
+    }
+
+    ComPtr<ID3D11Device> _device;
+    ComPtr<ID3D11DeviceContext> _context;
+    uint32_t _width;
+    uint32_t _height;
+    DXGI_MODE_ROTATION _rotation;
+
+    ComPtr<ID3D11Texture2D> _desktopTexture;
+    ComPtr<ID3D11Texture2D> _compositedTexture;
+    ComPtr<ID3D11RenderTargetView> _compositedView;
+    ComPtr<ID3D11VertexShader> _vertexShader;
+    ComPtr<ID3D11PixelShader> _pixelShader;
+    ComPtr<ID3D11Buffer> _transformBuffer;
+    ComPtr<ID3D11SamplerState> _sampler;
+    ComPtr<ID3D11BlendState> _alphaBlend;
+    ComPtr<ID3D11BlendState> _xorBlend;
+    ComPtr<ID3D11ShaderResourceView> _cursorAlphaView;
+    ComPtr<ID3D11ShaderResourceView> _cursorXorView;
+
+    bool _haveDesktop = false;
+    bool _cursorVisible = false;
+    LONG _cursorLeft = 0;
+    LONG _cursorTop = 0;
+    UINT _cursorSourceWidth = 0;
+    UINT _cursorSourceHeight = 0;
+    UINT _cursorTextureWidth = 0;
+    UINT _cursorTextureHeight = 0;
+};
+
+class CapturePipeline
+{
+public:
+    explicit CapturePipeline(const Options& options)
+        : _options(options),
+          _monitor(FindMonitor(options.DeviceName))
+    {
+        CreateDevice();
+        CreateDesktopDuplication();
+        CreateVideoProcessor();
+        _encoder = std::make_unique<NvEncoder>(
+            _device.Get(),
+            _nv12Texture.Get(),
+            options);
+        _encoder->SetDimensions(options.Width, options.Height);
+    }
+
+    ~CapturePipeline()
+    {
+        ReleaseDesktopDuplicationFrame();
+    }
+
+    int Run()
+    {
+        auto nextEncodeTime = std::chrono::steady_clock::now();
+        const auto frameInterval = std::chrono::nanoseconds(
+            1'000'000'000ULL / _options.Fps);
+        HighPrecisionTimer frameTimer;
+        bool pacingStarted = false;
+        uint64_t totalFrames = 0;
+        OutputWriter outputWriter;
+
+        for (;;)
+        {
+            if (pacingStarted)
+            {
+                frameTimer.SleepUntil(nextEncodeTime);
+            }
+
+            ComPtr<ID3D11Texture2D> texture;
+            bool sourceFrameAvailable =
+                TryAcquireDesktopDuplicationFrame(
+                    pacingStarted ? 0U : 200U,
+                    texture);
+            if (!sourceFrameAvailable && !pacingStarted)
+            {
+                continue;
+            }
+
+            if (!pacingStarted)
+            {
+                nextEncodeTime = std::chrono::steady_clock::now();
+                pacingStarted = true;
+            }
+
+            if (sourceFrameAvailable)
+            {
+                Convert(texture.Get());
+            }
+
+            NvEncoder::Result encoded = _encoder->Encode(
+                totalFrames,
+                totalFrames == 0
+                    || totalFrames % (_options.Fps * 2ULL) == 0);
+
+            EncodedPacket packet;
+            packet.Data.assign(
+                encoded.Data,
+                encoded.Data + encoded.Size);
+            packet.KeyFrame = encoded.KeyFrame;
+            _encoder->Unlock(encoded);
+            outputWriter.Submit(std::move(packet));
+
+            ++totalFrames;
+
+            auto now = std::chrono::steady_clock::now();
+            nextEncodeTime += frameInterval;
+            while (nextEncodeTime <= now)
+            {
+                nextEncodeTime += frameInterval;
+            }
+        }
+    }
+
+private:
+    void CreateDevice()
+    {
+        ComPtr<IDXGIFactory1> factory;
+        CheckHr(
+            "CreateDXGIFactory1",
+            CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+
+        for (UINT adapterIndex = 0; ; ++adapterIndex)
+        {
+            ComPtr<IDXGIAdapter1> adapter;
+            HRESULT adapterResult =
+                factory->EnumAdapters1(adapterIndex, &adapter);
+            if (adapterResult == DXGI_ERROR_NOT_FOUND)
+            {
+                break;
+            }
+            CheckHr("IDXGIFactory1::EnumAdapters1", adapterResult);
+
+            for (UINT outputIndex = 0; ; ++outputIndex)
+            {
+                ComPtr<IDXGIOutput> output;
+                HRESULT outputResult =
+                    adapter->EnumOutputs(outputIndex, &output);
+                if (outputResult == DXGI_ERROR_NOT_FOUND)
+                {
+                    break;
+                }
+                CheckHr("IDXGIAdapter1::EnumOutputs", outputResult);
+
+                DXGI_OUTPUT_DESC description{};
+                CheckHr(
+                    "IDXGIOutput::GetDesc",
+                    output->GetDesc(&description));
+                if (description.Monitor != _monitor)
+                {
+                    continue;
+                }
+
+                UINT flags =
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT
+                    | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+                D3D_FEATURE_LEVEL featureLevel{};
+                CheckHr(
+                    "D3D11CreateDevice",
+                    D3D11CreateDevice(
+                        adapter.Get(),
+                        D3D_DRIVER_TYPE_UNKNOWN,
+                        nullptr,
+                        flags,
+                        nullptr,
+                        0,
+                        D3D11_SDK_VERSION,
+                        &_device,
+                        &featureLevel,
+                        &_context));
+                _output = output;
+
+                ComPtr<ID3D10Multithread> multithread;
+                if (SUCCEEDED(_device.As(&multithread)))
+                {
+                    multithread->SetMultithreadProtected(TRUE);
+                }
+
+                ComPtr<IDXGIDevice1> dxgiDevice;
+                if (SUCCEEDED(_device.As(&dxgiDevice)))
+                {
+                    // Keep the D3D queue shallow so capture never builds a
+                    // backlog that makes the desktop feel several frames
+                    // behind.
+                    dxgiDevice->SetMaximumFrameLatency(1);
+                }
+                return;
+            }
+        }
+        throw std::runtime_error(
+            "No D3D11 adapter exposes the requested display.");
+    }
+
+    void CreateDesktopDuplication()
+    {
+        _ddaCursorCompositor.reset();
+        ComPtr<IDXGIOutput1> output;
+        CheckHr(
+            "IDXGIOutput::QueryInterface(IDXGIOutput1)",
+            _output.As(&output));
+        CheckHr(
+            "IDXGIOutput1::DuplicateOutput",
+            output->DuplicateOutput(
+                _device.Get(),
+                &_duplication));
+
+        DXGI_OUTDUPL_DESC description{};
+        _duplication->GetDesc(&description);
+        if (description.ModeDesc.Width != _options.Width
+            || description.ModeDesc.Height != _options.Height)
+        {
+            _duplication.Reset();
+            throw std::runtime_error(
+                "Desktop Duplication returned an unexpected frame size.");
+        }
+        _ddaCursorCompositor =
+            std::make_unique<DdaCursorCompositor>(
+                _device.Get(),
+                _context.Get(),
+                _options.Width,
+                _options.Height,
+                description.Rotation);
+    }
+
+    void RebindOutput()
+    {
+        _monitor = FindMonitor(_options.DeviceName);
+
+        ComPtr<IDXGIDevice> device;
+        CheckHr(
+            "ID3D11Device::QueryInterface(IDXGIDevice)",
+            _device.As(&device));
+        ComPtr<IDXGIAdapter> deviceAdapter;
+        CheckHr(
+            "IDXGIDevice::GetAdapter",
+            device->GetAdapter(&deviceAdapter));
+        DXGI_ADAPTER_DESC deviceDescription{};
+        CheckHr(
+            "IDXGIAdapter::GetDesc",
+            deviceAdapter->GetDesc(&deviceDescription));
+
+        ComPtr<IDXGIFactory1> factory;
+        CheckHr(
+            "CreateDXGIFactory1",
+            CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+        for (UINT adapterIndex = 0; ; ++adapterIndex)
+        {
+            ComPtr<IDXGIAdapter1> adapter;
+            HRESULT adapterResult =
+                factory->EnumAdapters1(adapterIndex, &adapter);
+            if (adapterResult == DXGI_ERROR_NOT_FOUND)
+            {
+                break;
+            }
+            CheckHr("IDXGIFactory1::EnumAdapters1", adapterResult);
+
+            DXGI_ADAPTER_DESC1 adapterDescription{};
+            CheckHr(
+                "IDXGIAdapter1::GetDesc1",
+                adapter->GetDesc1(&adapterDescription));
+            if (adapterDescription.AdapterLuid.HighPart
+                    != deviceDescription.AdapterLuid.HighPart
+                || adapterDescription.AdapterLuid.LowPart
+                    != deviceDescription.AdapterLuid.LowPart)
+            {
+                continue;
+            }
+
+            for (UINT outputIndex = 0; ; ++outputIndex)
+            {
+                ComPtr<IDXGIOutput> output;
+                HRESULT outputResult =
+                    adapter->EnumOutputs(outputIndex, &output);
+                if (outputResult == DXGI_ERROR_NOT_FOUND)
+                {
+                    break;
+                }
+                CheckHr(
+                    "IDXGIAdapter1::EnumOutputs",
+                    outputResult);
+
+                DXGI_OUTPUT_DESC outputDescription{};
+                CheckHr(
+                    "IDXGIOutput::GetDesc",
+                    output->GetDesc(&outputDescription));
+                if (outputDescription.Monitor == _monitor)
+                {
+                    _output = output;
+                    return;
+                }
+            }
+        }
+        throw std::runtime_error(
+            "The refreshed D3D11 adapter no longer exposes "
+            "the requested display.");
+    }
+
+    void RecreateDesktopDuplicationAfterAccessLost()
+    {
+        _desktopDuplicationFrameHeld = false;
+        _duplication.Reset();
+        _ddaCursorCompositor.reset();
+
+        std::exception_ptr lastError;
+        const auto deadline =
+            std::chrono::steady_clock::now()
+            + std::chrono::seconds(8);
+        do
+        {
+            try
+            {
+                RebindOutput();
+                CreateDesktopDuplication();
+                return;
+            }
+            catch (...)
+            {
+                lastError = std::current_exception();
+                _duplication.Reset();
+                _ddaCursorCompositor.reset();
+            }
+            std::this_thread::sleep_for(
+                std::chrono::milliseconds(100));
+        }
+        while (std::chrono::steady_clock::now() < deadline);
+
+        if (lastError)
+        {
+            std::rethrow_exception(lastError);
+        }
+        throw std::runtime_error(
+            "Desktop Duplication could not recover after "
+            "the display topology changed.");
+    }
+
+    bool TryAcquireDesktopDuplicationFrame(
+        UINT timeoutMilliseconds,
+        ComPtr<ID3D11Texture2D>& texture)
+    {
+        ReleaseDesktopDuplicationFrame();
+
+        DXGI_OUTDUPL_FRAME_INFO frameInfo{};
+        ComPtr<IDXGIResource> resource;
+        HRESULT result = _duplication->AcquireNextFrame(
+            timeoutMilliseconds,
+            &frameInfo,
+            &resource);
+        if (result == DXGI_ERROR_WAIT_TIMEOUT)
+        {
+            return false;
+        }
+        if (result == DXGI_ERROR_ACCESS_LOST)
+        {
+            RecreateDesktopDuplicationAfterAccessLost();
+            return false;
+        }
+        CheckHr(
+            "IDXGIOutputDuplication::AcquireNextFrame",
+            result);
+        _desktopDuplicationFrameHeld = true;
+
+        if (!_ddaCursorCompositor)
+        {
+            throw std::runtime_error(
+                "DDA cursor compositor is not initialized.");
+        }
+
+        bool frameAvailable = false;
+        try
+        {
+            frameAvailable = _ddaCursorCompositor->ProcessFrame(
+                _duplication.Get(),
+                frameInfo,
+                resource.Get(),
+                texture);
+            // The compositor has copied the DDA surface into an owned GPU
+            // texture. Release the duplication frame before conversion and
+            // encoding so the desktop compositor is never held behind them.
+            ReleaseDesktopDuplicationFrame();
+        }
+        catch (...)
+        {
+            ReleaseDesktopDuplicationFrame();
+            throw;
+        }
+
+        return frameAvailable;
+    }
+
+    void ReleaseDesktopDuplicationFrame() noexcept
+    {
+        if (!_desktopDuplicationFrameHeld || !_duplication)
+        {
+            return;
+        }
+        HRESULT result = _duplication->ReleaseFrame();
+        _desktopDuplicationFrameHeld = false;
+        if (FAILED(result)
+            && result != DXGI_ERROR_INVALID_CALL
+            && result != DXGI_ERROR_ACCESS_LOST)
+        {
+            std::fprintf(
+                stderr,
+                "IDXGIOutputDuplication::ReleaseFrame failed "
+                "(HRESULT 0x%08lx)\n",
+                static_cast<unsigned long>(result));
+        }
+    }
+
+    void CreateVideoProcessor()
+    {
+        CheckHr(
+            "ID3D11Device::QueryInterface(ID3D11VideoDevice)",
+            _device.As(&_videoDevice));
+        CheckHr(
+            "ID3D11DeviceContext::QueryInterface(ID3D11VideoContext)",
+            _context.As(&_videoContext));
+
+        D3D11_VIDEO_PROCESSOR_CONTENT_DESC content{};
+        content.InputFrameFormat =
+            D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
+        content.InputFrameRate.Numerator = _options.Fps;
+        content.InputFrameRate.Denominator = 1;
+        content.InputWidth = _options.Width;
+        content.InputHeight = _options.Height;
+        content.OutputFrameRate.Numerator = _options.Fps;
+        content.OutputFrameRate.Denominator = 1;
+        content.OutputWidth = _options.Width;
+        content.OutputHeight = _options.Height;
+        // This processor only converts BGRA to NV12 at the same dimensions.
+        // The speed path avoids expensive quality filters that provide no
+        // visible benefit for this conversion.
+        content.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
+
+        CheckHr(
+            "ID3D11VideoDevice::CreateVideoProcessorEnumerator",
+            _videoDevice->CreateVideoProcessorEnumerator(
+                &content,
+                &_videoEnumerator));
+        CheckHr(
+            "ID3D11VideoDevice::CreateVideoProcessor",
+            _videoDevice->CreateVideoProcessor(
+                _videoEnumerator.Get(),
+                0,
+                &_videoProcessor));
+
+        D3D11_TEXTURE2D_DESC texture{};
+        texture.Width = _options.Width;
+        texture.Height = _options.Height;
+        texture.MipLevels = 1;
+        texture.ArraySize = 1;
+        texture.Format = DXGI_FORMAT_NV12;
+        texture.SampleDesc.Count = 1;
+        texture.Usage = D3D11_USAGE_DEFAULT;
+        texture.BindFlags =
+            D3D11_BIND_RENDER_TARGET
+            | D3D11_BIND_SHADER_RESOURCE;
+        CheckHr(
+            "ID3D11Device::CreateTexture2D(NV12)",
+            _device->CreateTexture2D(
+                &texture,
+                nullptr,
+                &_nv12Texture));
+
+        D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC output{};
+        output.ViewDimension =
+            D3D11_VPOV_DIMENSION_TEXTURE2D;
+        output.Texture2D.MipSlice = 0;
+        CheckHr(
+            "ID3D11VideoDevice::CreateVideoProcessorOutputView",
+            _videoDevice->CreateVideoProcessorOutputView(
+                _nv12Texture.Get(),
+                _videoEnumerator.Get(),
+                &output,
+                &_outputView));
+
+        RECT rectangle{
+            0,
+            0,
+            static_cast<LONG>(_options.Width),
+            static_cast<LONG>(_options.Height)};
+        _videoContext->VideoProcessorSetStreamSourceRect(
+            _videoProcessor.Get(),
+            0,
+            TRUE,
+            &rectangle);
+        _videoContext->VideoProcessorSetStreamDestRect(
+            _videoProcessor.Get(),
+            0,
+            TRUE,
+            &rectangle);
+        _videoContext->VideoProcessorSetOutputTargetRect(
+            _videoProcessor.Get(),
+            TRUE,
+            &rectangle);
+    }
+
+    void Convert(ID3D11Texture2D* source)
+    {
+        D3D11_TEXTURE2D_DESC sourceDescription{};
+        source->GetDesc(&sourceDescription);
+        if (sourceDescription.Width != _options.Width
+            || sourceDescription.Height != _options.Height)
+        {
+            throw std::runtime_error(
+                "Desktop Duplication returned an unexpected frame size.");
+        }
+
+        D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC input{};
+        input.FourCC = 0;
+        input.ViewDimension =
+            D3D11_VPIV_DIMENSION_TEXTURE2D;
+        input.Texture2D.MipSlice = 0;
+        input.Texture2D.ArraySlice = 0;
+
+        ComPtr<ID3D11VideoProcessorInputView> inputView;
+        CheckHr(
+            "ID3D11VideoDevice::CreateVideoProcessorInputView",
+            _videoDevice->CreateVideoProcessorInputView(
+                source,
+                _videoEnumerator.Get(),
+                &input,
+                &inputView));
+
+        D3D11_VIDEO_PROCESSOR_STREAM stream{};
+        stream.Enable = TRUE;
+        stream.OutputIndex = 0;
+        stream.InputFrameOrField = 0;
+        stream.PastFrames = 0;
+        stream.FutureFrames = 0;
+        stream.pInputSurface = inputView.Get();
+
+        CheckHr(
+            "ID3D11VideoContext::VideoProcessorBlt",
+            _videoContext->VideoProcessorBlt(
+                _videoProcessor.Get(),
+                _outputView.Get(),
+                0,
+                1,
+                &stream));
+    }
+
+    Options _options;
+    HMONITOR _monitor = nullptr;
+    ComPtr<IDXGIOutput> _output;
+    ComPtr<IDXGIOutputDuplication> _duplication;
+    bool _desktopDuplicationFrameHeld = false;
+    std::unique_ptr<DdaCursorCompositor>
+        _ddaCursorCompositor;
+    ComPtr<ID3D11Device> _device;
+    ComPtr<ID3D11DeviceContext> _context;
+    ComPtr<ID3D11VideoDevice> _videoDevice;
+    ComPtr<ID3D11VideoContext> _videoContext;
+    ComPtr<ID3D11VideoProcessorEnumerator> _videoEnumerator;
+    ComPtr<ID3D11VideoProcessor> _videoProcessor;
+    ComPtr<ID3D11Texture2D> _nv12Texture;
+    ComPtr<ID3D11VideoProcessorOutputView> _outputView;
+    std::unique_ptr<NvEncoder> _encoder;
+};
+}
+
+int wmain(int argc, wchar_t** argv)
+{
+    try
+    {
+        Options options = ParseOptions(argc, argv);
+        if (!WaitNamedPipeW(options.PipePath.c_str(), 5'000)
+            && GetLastError() != ERROR_SEM_TIMEOUT)
+        {
+            ThrowHr(
+                "WaitNamedPipeW",
+                HRESULT_FROM_WIN32(GetLastError()));
+        }
+        g_outputHandle = CreateFileW(
+            options.PipePath.c_str(),
+            GENERIC_WRITE,
+            0,
+            nullptr,
+            OPEN_EXISTING,
+            FILE_ATTRIBUTE_NORMAL,
+            nullptr);
+        if (g_outputHandle == INVALID_HANDLE_VALUE)
+        {
+            ThrowHr(
+                "CreateFileW(capture pipe)",
+                HRESULT_FROM_WIN32(GetLastError()));
+        }
+        CapturePipeline pipeline(options);
+        int result = pipeline.Run();
+        if (g_outputHandle != INVALID_HANDLE_VALUE)
+        {
+            FlushFileBuffers(g_outputHandle);
+            CloseHandle(g_outputHandle);
+            g_outputHandle = INVALID_HANDLE_VALUE;
+        }
+        return result;
+    }
+    catch (const std::exception& error)
+    {
+        std::fprintf(stderr, "Capture error: %s\n", error.what());
+        return 1;
+    }
+}

@@ -1,0 +1,147 @@
+namespace ScreenBridge.Host;
+
+internal enum HostCommand
+{
+    Help,
+    Stream,
+}
+
+internal sealed record HostOptions(
+    HostCommand Command,
+    int Width,
+    int Height,
+    int Fps,
+    int BitrateMbps,
+    int OutputIndex,
+    string CapturePath,
+    string AdbPath,
+    string AdbSerial,
+    int AdbPort,
+    string HostId,
+    string PairingToken)
+{
+    public static HostOptions Parse(string[] args)
+    {
+        if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
+        {
+            return Defaults(HostCommand.Help);
+        }
+        if (!args[0].Equals("stream", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ArgumentException($"Unknown command: {args[0]}");
+        }
+
+        HostOptions options = Defaults(HostCommand.Stream);
+        for (int index = 1; index < args.Length; index++)
+        {
+            string option = args[index];
+            options = option switch
+            {
+                "--width" => options with
+                {
+                    Width = ReadInt(args, ref index, option),
+                },
+                "--height" => options with
+                {
+                    Height = ReadInt(args, ref index, option),
+                },
+                "--fps" => options with
+                {
+                    Fps = ReadInt(args, ref index, option),
+                },
+                "--bitrate" => options with
+                {
+                    BitrateMbps = ReadInt(args, ref index, option),
+                },
+                "--output" => options with
+                {
+                    OutputIndex = ReadInt(args, ref index, option),
+                },
+                "--capture" => options with
+                {
+                    CapturePath = Read(args, ref index),
+                },
+                "--adb" => options with
+                {
+                    AdbPath = Read(args, ref index),
+                },
+                "--adb-serial" => options with
+                {
+                    AdbSerial = Read(args, ref index),
+                },
+                "--adb-port" => options with
+                {
+                    AdbPort = ReadInt(args, ref index, option),
+                },
+                "--host-id" => options with
+                {
+                    HostId = Read(args, ref index),
+                },
+                "--pairing-token" => options with
+                {
+                    PairingToken = Read(args, ref index),
+                },
+                _ => throw new ArgumentException($"Unknown option: {option}"),
+            };
+        }
+
+        if (options.Width <= 0 || options.Height <= 0 || options.Fps <= 0)
+        {
+            throw new ArgumentException("Width, height, and fps must be positive.");
+        }
+        if (options.BitrateMbps is < 1 or > 150)
+        {
+            throw new ArgumentException("--bitrate must be between 1 and 150 Mbps.");
+        }
+        if (options.OutputIndex < 0)
+        {
+            throw new ArgumentException("--output must identify an active DXGI output.");
+        }
+        if (string.IsNullOrWhiteSpace(options.AdbSerial))
+        {
+            throw new ArgumentException("--adb-serial is required.");
+        }
+        if (string.IsNullOrWhiteSpace(options.HostId)
+            || string.IsNullOrWhiteSpace(options.PairingToken))
+        {
+            throw new ArgumentException(
+                "A ScreenBridge pairing identity and token are required. "
+                + "Start the stream from ScreenBridge.App.");
+        }
+        return options;
+    }
+
+    private static HostOptions Defaults(HostCommand command)
+    {
+        return new HostOptions(
+            command,
+            2560,
+            1600,
+            120,
+            120,
+            1,
+            "ScreenBridge.Capture.exe",
+            "adb.exe",
+            string.Empty,
+            27183,
+            string.Empty,
+            string.Empty);
+    }
+
+    private static string Read(string[] args, ref int index)
+    {
+        if (++index >= args.Length)
+        {
+            throw new ArgumentException("Missing option value.");
+        }
+        return args[index];
+    }
+
+    private static int ReadInt(string[] args, ref int index, string option)
+    {
+        string value = Read(args, ref index);
+        return int.TryParse(value, out int result)
+            ? result
+            : throw new ArgumentException($"{option} requires an integer.");
+    }
+}

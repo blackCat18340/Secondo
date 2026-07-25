@@ -1,0 +1,46 @@
+# Build output
+**/bin/
+**/obj/
+**/.gradle/
+**/build/
+**/.cxx/
+**/.idea/
+**/.vs/
+windows/driver/**/x64/
+windows/native/**/x64/
+windows/native/**/ScreenBr.*/
+artifacts/
+*.user
+*.suo
+*.pdb
+*.obj
+*.iobj
+*.ipdb
+*.tlog
+*.lastbuildstate
+*.VC.db
+
+# Local SDKs and downloaded tools
+.tools/
+.agents/
+.vscode/
+local.properties
+
+# Signing keys, certificates, and release secrets
+**/*.cer
+**/*.pfx
+**/*.p12
+**/*.cat
+**/*.cab
+**/*.jks
+**/*.keystore
+**/*.snk
+**/*.pvk
+**/*.key
+**/*.pem
+**/signing.properties
+secrets/
+
+# Runtime logs
+*.log
+*.etl
