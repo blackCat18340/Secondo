@@ -12,13 +12,9 @@ internal static class Program
         {
             return 2;
         }
-        bool probeOnly = args[0].Equals(
-            "--probe-adapter",
-            StringComparison.Ordinal);
-        bool ensureAdapter = args[0].Equals(
-            "--ensure-adapter",
-            StringComparison.Ordinal);
-        if (!probeOnly && !ensureAdapter)
+        if (!args[0].Equals(
+                "--ensure-adapter",
+                StringComparison.Ordinal))
         {
             return 2;
         }
@@ -37,10 +33,6 @@ internal static class Program
                 when (VirtualDisplayController.IsInterfaceUnavailable(
                     error.HResult))
             {
-                if (probeOnly)
-                {
-                    return 1;
-                }
             }
 
             using PersistentDisplayAdapter adapter =

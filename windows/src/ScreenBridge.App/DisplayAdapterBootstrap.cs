@@ -39,9 +39,23 @@ internal static class DisplayAdapterBootstrap
                 cancellationToken))
         {
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
-            await process
-                .WaitForExitAsync(timeout.Token)
-                .ConfigureAwait(false);
+            try
+            {
+                await process
+                    .WaitForExitAsync(timeout.Token)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process
+                        .WaitForExitAsync(CancellationToken.None)
+                        .ConfigureAwait(false);
+                }
+                throw;
+            }
             if (process.ExitCode != 0)
             {
                 throw new InvalidOperationException(

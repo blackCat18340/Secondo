@@ -77,7 +77,6 @@ public partial class MainWindow : Window
     private bool _updatingSettings;
     private bool _resolutionPortrait;
     private bool _closing;
-    private bool _exitRequested;
     private bool _trayHintShown;
 
     private Border? _draggedCard;
@@ -186,7 +185,7 @@ public partial class MainWindow : Window
     {
         _ = sender;
         _ = eventArgs;
-        Close();
+        HideToTray();
     }
 
     private void HideToTray()
@@ -219,7 +218,6 @@ public partial class MainWindow : Window
 
     private void ExitFromTray()
     {
-        _exitRequested = true;
         Close();
     }
 
@@ -935,8 +933,7 @@ public partial class MainWindow : Window
             RefreshDisplayTopology();
             MessageBox.Show(
                 this,
-                "ScreenBridge 自有驅動尚未安裝、未啟動，"
-                    + "版本過舊，或所有螢幕插槽已被占用。\n\n"
+                "無法啟用新的 ScreenBridge 顯示器。\n\n"
                     + error.Message,
                 "無法新增顯示器",
                 MessageBoxButton.OK,
@@ -3341,13 +3338,7 @@ public partial class MainWindow : Window
         CancelEventArgs eventArgs)
     {
         _ = sender;
-        if (!_exitRequested)
-        {
-            eventArgs.Cancel = true;
-            HideToTray();
-            return;
-        }
-
+        _ = eventArgs;
         _closing = true;
         CaptureOwnedDisplaySettings();
         DisposeTrayIcon();
@@ -3361,8 +3352,79 @@ public partial class MainWindow : Window
             state.Process.Dispose();
         }
         _streamProcesses.Clear();
+        StopBundledAdbServer();
         _displayController?.Dispose();
         _displayController = null;
+    }
+
+    private static void StopBundledAdbServer()
+    {
+        try
+        {
+            string adbPath = ToolLocator.FindAdb();
+            Process[] adbProcesses = Process.GetProcessesByName("adb");
+            bool bundledServerIsRunning = false;
+            try
+            {
+                foreach (Process process in adbProcesses)
+                {
+                    try
+                    {
+                        if (string.Equals(
+                                process.MainModule?.FileName,
+                                adbPath,
+                                StringComparison.OrdinalIgnoreCase))
+                        {
+                            bundledServerIsRunning = true;
+                        }
+                    }
+                    catch (InvalidOperationException)
+                    {
+                    }
+                    catch (SystemException)
+                    {
+                    }
+                }
+            }
+            finally
+            {
+                foreach (Process process in adbProcesses)
+                {
+                    process.Dispose();
+                }
+            }
+            if (!bundledServerIsRunning)
+            {
+                return;
+            }
+
+            using var stopProcess = new Process
+            {
+                StartInfo = new ProcessStartInfo
+                {
+                    FileName = adbPath,
+                    WorkingDirectory = Path.GetDirectoryName(adbPath)!,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                },
+            };
+            stopProcess.StartInfo.ArgumentList.Add("kill-server");
+            if (!stopProcess.Start())
+            {
+                return;
+            }
+            if (!stopProcess.WaitForExit(3000))
+            {
+                stopProcess.Kill(entireProcessTree: true);
+                stopProcess.WaitForExit();
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (SystemException)
+        {
+        }
     }
 
     private async Task<VirtualDisplayController>

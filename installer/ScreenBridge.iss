@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.2"
+  #define MyAppVersion "0.1.3"
 #endif
 
 #ifndef PayloadDir
@@ -36,7 +36,7 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern
-CloseApplications=force
+CloseApplications=yes
 RestartApplications=no
 SetupLogging=yes
 InfoBeforeFile={#ProjectRoot}\installer\ALPHA-NOTICE.txt
@@ -52,8 +52,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 DesktopIcon=Create a &desktop shortcut
 StartWithWindows=Start ScreenBridge automatically with &Windows
 InstallingDriver=Installing the ScreenBridge display driver...
-DriverInstallFailed=The ScreenBridge display driver could not be installed. Setup cannot continue.
-StoppingApplications=Stopping running ScreenBridge components...
+DriverInstallFailed=The ScreenBridge display driver could not be installed or started. Setup cannot continue.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -67,7 +66,7 @@ Source: "{#PayloadDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignorevers
 Source: "{#PayloadDir}\QUICKSTART.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\scripts\uninstall-driver.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
-Source: "{#PayloadDir}\scripts\install-driver.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; AfterInstall: InstallDisplayDriver
+Source: "{#PayloadDir}\scripts\install-driver.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\ScreenBridge"; Filename: "{app}\app\{#MyAppExeName}"; WorkingDir: "{app}\app"
@@ -96,16 +95,21 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  ResultCode: Integer;
   AdbPath: String;
+  ResultCode: Integer;
 begin
-  WizardForm.StatusLabel.Caption := CustomMessage('StoppingApplications');
-
+  { Graphics overlay DLLs can crash while a WPF process handles Restart
+    Manager shutdown and leave runtime files mapped by Windows Error
+    Reporting. Terminate only ScreenBridge-owned processes before Setup
+    scans files. The driver adapter remains installed and is never rebound
+    during a routine application upgrade. }
   StopScreenBridgeProcess('ScreenBridge.App.exe');
   StopScreenBridgeProcess('ScreenBridge.Host.exe');
   StopScreenBridgeProcess('ScreenBridge.Capture.exe');
   StopScreenBridgeProcess('ScreenBridge.DisplayAgent.exe');
 
+  { The ADB server forks away from the app and keeps adb.exe mapped after
+    its parent exits, so ask it to stop separately. }
   AdbPath := ExpandConstant('{app}\app\tools\adb\adb.exe');
   if FileExists(AdbPath) then
   begin
@@ -128,7 +132,8 @@ var
   ScriptPath: String;
   Parameters: String;
 begin
-  WizardForm.StatusLabel.Caption := CustomMessage('InstallingDriver');
+  WizardForm.StatusLabel.Caption :=
+    CustomMessage('InstallingDriver');
   PowerShellPath :=
     ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
   ScriptPath :=
@@ -146,5 +151,16 @@ begin
       ResultCode)) or (ResultCode <> 0) then
   begin
     RaiseException(CustomMessage('DriverInstallFailed'));
+  end;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  { ssPostInstall runs after Inno Setup has finalized the uninstaller data.
+    A driver failure is therefore reported without leaving a zero-byte
+    unins000.dat, which happened when this check ran from [Files]. }
+  if CurStep = ssPostInstall then
+  begin
+    InstallDisplayDriver();
   end;
 end;

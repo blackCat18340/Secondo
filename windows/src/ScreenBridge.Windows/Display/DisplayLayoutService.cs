@@ -44,6 +44,7 @@ public sealed class DisplayLayoutService
     private const int DmDisplayFixedOutput = 0x20000000;
     private const uint CdsUpdateRegistry = 0x00000001;
     private const uint CdsTest = 0x00000002;
+    private const uint CdsReset = 0x40000000;
 
     private string? _knownScreenBridgeDeviceName;
 
@@ -71,7 +72,10 @@ public sealed class DisplayLayoutService
                 continue;
             }
 
-            (string monitorName, bool monitorLooksScreenBridge) =
+            (
+                string monitorName,
+                bool monitorLooksScreenBridge,
+                bool _) =
                 ReadMonitorIdentity(device.DeviceName);
             bool isScreenBridge =
                 string.Equals(
@@ -152,7 +156,11 @@ public sealed class DisplayLayoutService
         IReadOnlyCollection<string>? deviceNamesBeforeCreate = null,
         TimeSpan? timeout = null)
     {
-        DateTime deadline = DateTime.UtcNow.Add(timeout ?? TimeSpan.FromSeconds(12));
+        TimeSpan effectiveTimeout =
+            timeout ?? TimeSpan.FromSeconds(30);
+        DateTime deadline = DateTime.UtcNow.Add(effectiveTimeout);
+        DateTime nextActivationAttempt = DateTime.MinValue;
+        int? lastActivationResult = null;
         while (DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -177,10 +185,39 @@ public sealed class DisplayLayoutService
                 _knownScreenBridgeDeviceName = display.DeviceName;
                 return display;
             }
+
+            // Monitor arrival and desktop activation are separate Windows
+            // operations. A fresh PC, or a PC left in "PC screen only"
+            // projection mode, can keep a successfully arrived IddCx monitor
+            // detached from the desktop. Attach only the newly connected
+            // ScreenBridge output with a conservative mode; saved per-monitor
+            // settings are restored by the caller after it becomes active.
+            if (DateTime.UtcNow >= nextActivationAttempt)
+            {
+                int? activationResult =
+                    TryActivatePendingScreenBridgeDisplay(
+                        deviceNamesBeforeCreate);
+                if (activationResult.HasValue)
+                {
+                    lastActivationResult = activationResult;
+                }
+                nextActivationAttempt =
+                    DateTime.UtcNow.AddSeconds(1);
+            }
             await Task.Delay(150, cancellationToken).ConfigureAwait(false);
         }
+
+        if (lastActivationResult is int result && result != 0)
+        {
+            throw new InvalidOperationException(
+                "Windows 已辨識 ScreenBridge 顯示器，"
+                    + "但拒絕將它加入延伸桌面"
+                    + $"（DISP_CHANGE {result}）。");
+        }
         throw new TimeoutException(
-            "Windows 已建立 ScreenBridge 裝置，但 12 秒內沒有啟用顯示輸出。");
+            "Windows 已建立 ScreenBridge 裝置，"
+                + $"但 {effectiveTimeout.TotalSeconds:0} 秒內"
+                + "沒有完成顯示輸出初始化。");
     }
 
     public async Task<DisplayInfo> WaitForScreenBridgeReplacementAsync(
@@ -529,11 +566,145 @@ public sealed class DisplayLayoutService
         return value.Contains("ScreenBridge", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static (string FriendlyName, bool IsScreenBridge)
+    private int? TryActivatePendingScreenBridgeDisplay(
+        IReadOnlyCollection<string>? deviceNamesBeforeCreate)
+    {
+        for (uint index = 0; ; index++)
+        {
+            DisplayDevice device = DisplayDevice.Create();
+            if (!EnumDisplayDevices(null, index, ref device, 0))
+            {
+                return null;
+            }
+            if ((device.StateFlags & DisplayDeviceActive) != 0
+                || deviceNamesBeforeCreate?.Contains(
+                    device.DeviceName,
+                    StringComparer.OrdinalIgnoreCase) == true)
+            {
+                continue;
+            }
+
+            (
+                string _,
+                bool monitorLooksScreenBridge,
+                bool monitorConnected) =
+                ReadMonitorIdentity(device.DeviceName);
+            bool isScreenBridge =
+                ContainsScreenBridge(device.DeviceString)
+                || ContainsScreenBridge(device.DeviceId)
+                || ContainsScreenBridge(device.DeviceKey)
+                || monitorLooksScreenBridge;
+            if (!isScreenBridge || !monitorConnected)
+            {
+                continue;
+            }
+
+            List<DevMode> modes = GetDeviceModes(device.DeviceName);
+            if (modes.Count == 0)
+            {
+                continue;
+            }
+
+            // Use a low-bandwidth mode only for the initial desktop attach.
+            // The caller immediately restores the saved resolution, refresh
+            // rate, orientation and position once Windows exposes the output.
+            DevMode mode = modes
+                .OrderBy(GetActivationModeRank)
+                .ThenBy(candidate =>
+                    (long)candidate.PelsWidth
+                    * candidate.PelsHeight
+                    * candidate.DisplayFrequency)
+                .First();
+            IReadOnlyList<DisplayInfo> activeDisplays =
+                GetActiveDisplays();
+            DisplayInfo? primary = activeDisplays.FirstOrDefault(
+                display => display.IsPrimary);
+            mode.PositionX = activeDisplays.Count == 0
+                ? 0
+                : activeDisplays.Max(
+                    display => display.X + display.Width);
+            mode.PositionY = primary?.Y ?? 0;
+            mode.Fields =
+                DmPosition
+                | DmPelsWidth
+                | DmPelsHeight
+                | DmDisplayFrequency;
+
+            int result = ChangeDisplaySettingsEx(
+                device.DeviceName,
+                ref mode,
+                IntPtr.Zero,
+                CdsTest,
+                IntPtr.Zero);
+            if (result != 0)
+            {
+                return result;
+            }
+            return ChangeDisplaySettingsEx(
+                device.DeviceName,
+                ref mode,
+                IntPtr.Zero,
+                CdsUpdateRegistry | CdsReset,
+                IntPtr.Zero);
+        }
+    }
+
+    private static int GetActivationModeRank(DevMode mode)
+    {
+        if (mode.PelsWidth == 1920
+            && mode.PelsHeight == 1080
+            && mode.DisplayFrequency == 60)
+        {
+            return 0;
+        }
+        if (mode.PelsWidth == 1920
+            && mode.PelsHeight == 1200
+            && mode.DisplayFrequency == 60)
+        {
+            return 1;
+        }
+        if (mode.DisplayFrequency == 60
+            && mode.PelsWidth <= 1920
+            && mode.PelsHeight <= 1200)
+        {
+            return 2;
+        }
+        if (mode.DisplayFrequency == 60)
+        {
+            return 3;
+        }
+        return 4;
+    }
+
+    private static List<DevMode> GetDeviceModes(string deviceName)
+    {
+        var modes = new List<DevMode>();
+        for (int index = 0; ; index++)
+        {
+            DevMode mode = DevMode.Create();
+            if (!EnumDisplaySettings(deviceName, index, ref mode))
+            {
+                break;
+            }
+            if (mode.PelsWidth > 0
+                && mode.PelsHeight > 0
+                && mode.DisplayFrequency > 0)
+            {
+                modes.Add(mode);
+            }
+        }
+        return modes;
+    }
+
+    private static (
+        string FriendlyName,
+        bool IsScreenBridge,
+        bool IsConnected)
         ReadMonitorIdentity(string adapterDeviceName)
     {
         string friendlyName = string.Empty;
         bool isScreenBridge = false;
+        bool isConnected = false;
         for (uint index = 0; ; index++)
         {
             DisplayDevice monitor = DisplayDevice.Create();
@@ -545,10 +716,14 @@ public sealed class DisplayLayoutService
             {
                 break;
             }
-            if ((monitor.StateFlags & DisplayDeviceAttached) == 0)
+            bool connected =
+                (monitor.StateFlags
+                    & (DisplayDeviceActive | DisplayDeviceAttached)) != 0;
+            if (!connected)
             {
                 continue;
             }
+            isConnected = true;
             if (string.IsNullOrWhiteSpace(friendlyName)
                 && !string.IsNullOrWhiteSpace(monitor.DeviceString))
             {
@@ -559,7 +734,7 @@ public sealed class DisplayLayoutService
                 || ContainsScreenBridge(monitor.DeviceId)
                 || ContainsScreenBridge(monitor.DeviceKey);
         }
-        return (friendlyName, isScreenBridge);
+        return (friendlyName, isScreenBridge, isConnected);
     }
 
     private static int ResolveDxgiOutputIndex(string deviceName)
