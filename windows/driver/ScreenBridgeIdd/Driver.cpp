@@ -1035,12 +1035,15 @@ NTSTATUS IndirectDeviceContext::ReplaceMonitor(
 {
     lock_guard<mutex> lock(m_MonitorMutex);
     if (Replacement.MonitorIndex >= SCREENBRIDGE_MAX_MONITORS
-        || Replacement.NativeWidth < 320
-        || Replacement.NativeHeight < 320
+        || (Replacement.NativeWidth == 0)
+            != (Replacement.NativeHeight == 0)
         || Replacement.NativeWidth > 8192
         || Replacement.NativeHeight > 8192
-        || (Replacement.NativeWidth & 1) != 0
-        || (Replacement.NativeHeight & 1) != 0
+        || (Replacement.NativeWidth != 0
+            && (Replacement.NativeWidth < 320
+                || Replacement.NativeHeight < 320
+                || (Replacement.NativeWidth & 1) != 0
+                || (Replacement.NativeHeight & 1) != 0))
         || (Replacement.PhysicalWidthMm == 0)
             != (Replacement.PhysicalHeightMm == 0)
         || Replacement.PhysicalWidthMm > 2000

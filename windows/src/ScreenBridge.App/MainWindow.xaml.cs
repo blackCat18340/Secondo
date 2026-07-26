@@ -323,18 +323,23 @@ public partial class MainWindow : Window
         _displays = _layout.GetActiveDisplays();
         RebindOwnedDisplays(_displays);
         foreach (DisplayInfo display in _displays.Where(
-                     display => display.IsScreenBridge))
+                     display => IsOwnedDisplay(display, out _)))
         {
             EnsurePreference(display);
         }
 
         string? selected = _settingsDisplayDeviceName;
-        if (selected != null
-            && !_displays.Any(display => display.DeviceName.Equals(
-                selected,
-                StringComparison.OrdinalIgnoreCase)))
+        if (selected != null)
         {
-            CloseSettingsPanel();
+            DisplayInfo? selectedDisplay = _displays.FirstOrDefault(
+                display => display.DeviceName.Equals(
+                    selected,
+                    StringComparison.OrdinalIgnoreCase));
+            if (selectedDisplay == null
+                || !IsOwnedDisplay(selectedDisplay, out _))
+            {
+                CloseSettingsPanel();
+            }
         }
 
         RenderDisplayTopology();
@@ -343,6 +348,45 @@ public partial class MainWindow : Window
         {
             PopulateSettingsPanel();
         }
+    }
+
+    private DisplayInfo? FindOwnedDisplay(
+        IReadOnlyList<DisplayInfo> displays,
+        int monitorIndex)
+    {
+        if (!_ownedMonitorDevicePaths.TryGetValue(
+                monitorIndex,
+                out string? monitorDevicePath)
+            || string.IsNullOrWhiteSpace(monitorDevicePath))
+        {
+            return null;
+        }
+        return displays.FirstOrDefault(display =>
+            display.IsScreenBridge
+            && display.MonitorDevicePath.Equals(
+                monitorDevicePath,
+                StringComparison.OrdinalIgnoreCase));
+    }
+
+    private bool IsOwnedDisplay(
+        DisplayInfo display,
+        out int monitorIndex)
+    {
+        if (!display.IsScreenBridge
+            || !_ownedMonitorIndices.TryGetValue(
+                display.DeviceName,
+                out monitorIndex)
+            || !_ownedMonitorDevicePaths.TryGetValue(
+                monitorIndex,
+                out string? monitorDevicePath)
+            || string.IsNullOrWhiteSpace(monitorDevicePath))
+        {
+            monitorIndex = -1;
+            return false;
+        }
+        return display.MonitorDevicePath.Equals(
+            monitorDevicePath,
+            StringComparison.OrdinalIgnoreCase);
     }
 
     private void RebindOwnedDisplays(
@@ -525,7 +569,9 @@ public partial class MainWindow : Window
         // rectangles overlap even though the Windows topology does not.
         double width = Math.Max(1, display.Width * _canvasScale);
         double height = Math.Max(1, display.Height * _canvasScale);
-        bool selected = display.IsScreenBridge
+        bool isOwnedScreenBridge =
+            IsOwnedDisplay(display, out _);
+        bool selected = isOwnedScreenBridge
             && display.DeviceName.Equals(
                 _settingsDisplayDeviceName,
                 StringComparison.OrdinalIgnoreCase);
@@ -545,7 +591,7 @@ public partial class MainWindow : Window
                     ? ScreenBridgeBorderBrush
                     : PhysicalBorderBrush,
             BorderThickness = new Thickness(selected ? 2 : 1),
-            Cursor = display.IsScreenBridge
+            Cursor = isOwnedScreenBridge
                 ? Cursors.Hand
                 : Cursors.Arrow,
             Tag = display,
@@ -555,7 +601,7 @@ public partial class MainWindow : Window
                 + $"{display.RefreshRate} Hz\n"
                 + $"位置：{display.X}, {display.Y}",
         };
-        if (display.IsScreenBridge)
+        if (isOwnedScreenBridge)
         {
             card.MouseLeftButtonDown += MonitorCard_MouseLeftButtonDown;
             card.MouseMove += MonitorCard_MouseMove;
@@ -821,6 +867,24 @@ public partial class MainWindow : Window
         {
             return;
         }
+        int? knownMonitorIndex =
+            _ownedMonitorIndices.TryGetValue(
+                display.DeviceName,
+                out int monitorIndex)
+                ? monitorIndex
+                : null;
+        IReadOnlyList<DisplayInfo> displays =
+            _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
+        DisplayInfo? current = knownMonitorIndex is int ownedIndex
+            ? FindOwnedDisplay(displays, ownedIndex)
+            : null;
+        if (current == null)
+        {
+            RefreshDisplayTopology();
+            return;
+        }
+        display = current;
         _busy = true;
         bool restartStream = HasActiveStream(display.DeviceName);
         DisplayPreference? restartPreference =
@@ -935,46 +999,56 @@ public partial class MainWindow : Window
                             preference.DeviceSerial))
                     .Select(preference => preference.DeviceSerial),
                 StringComparer.OrdinalIgnoreCase);
-            bool restoreSavedDevice =
-                saved != null
-                && !string.IsNullOrWhiteSpace(saved.DeviceSerial)
-                && !assignedDevices.Contains(saved.DeviceSerial);
-            AdbDeviceInfo? assignedDevice = restoreSavedDevice
-                ? _adbDevices.FirstOrDefault(device =>
+            AdbDeviceInfo? savedDevice = saved == null
+                ? null
+                : _adbDevices.FirstOrDefault(device =>
                     device.Serial.Equals(
-                        saved!.DeviceSerial,
-                        StringComparison.OrdinalIgnoreCase))
+                        saved.DeviceSerial,
+                        StringComparison.OrdinalIgnoreCase));
+            bool restoreSavedDevice =
+                savedDevice != null
+                && !assignedDevices.Contains(savedDevice.Serial);
+            AdbDeviceInfo? assignedDevice = restoreSavedDevice
+                ? savedDevice
                 : _adbDevices.FirstOrDefault(device =>
                     !assignedDevices.Contains(device.Serial));
-            string assignedSerial = restoreSavedDevice
-                ? saved!.DeviceSerial
-                : assignedDevice?.Serial ?? string.Empty;
-            int nativeWidth = saved?.IsNative == true
-                ? saved.Width
+            string assignedSerial =
+                assignedDevice?.Serial ?? string.Empty;
+            SavedDisplaySettings? effectiveSaved = saved == null
+                ? null
+                : AdaptSavedSettingsToDevice(
+                    saved,
+                    assignedDevice);
+            int nativeWidth = effectiveSaved?.IsNative == true
+                ? effectiveSaved.Width
                 : assignedDevice?.HasNativeResolution == true
                 ? Math.Max(
                     assignedDevice.NativeWidth,
                     assignedDevice.NativeHeight)
-                : saved?.NativeWidth > 0
-                    ? Math.Max(saved.NativeWidth, saved.NativeHeight)
+                : effectiveSaved?.NativeWidth > 0
+                    ? Math.Max(
+                        effectiveSaved.NativeWidth,
+                        effectiveSaved.NativeHeight)
                 : 0;
-            int nativeHeight = saved?.IsNative == true
-                ? saved.Height
+            int nativeHeight = effectiveSaved?.IsNative == true
+                ? effectiveSaved.Height
                 : assignedDevice?.HasNativeResolution == true
                 ? Math.Min(
                     assignedDevice.NativeWidth,
                     assignedDevice.NativeHeight)
-                : saved?.NativeHeight > 0
-                    ? Math.Min(saved.NativeWidth, saved.NativeHeight)
+                : effectiveSaved?.NativeHeight > 0
+                    ? Math.Min(
+                        effectiveSaved.NativeWidth,
+                        effectiveSaved.NativeHeight)
                 : 0;
             int physicalWidthMm =
                 assignedDevice?.HasPhysicalSize == true
                     ? assignedDevice.PhysicalWidthMm
-                    : saved?.PhysicalWidthMm ?? 0;
+                    : effectiveSaved?.PhysicalWidthMm ?? 0;
             int physicalHeightMm =
                 assignedDevice?.HasPhysicalSize == true
                     ? assignedDevice.PhysicalHeightMm
-                    : saved?.PhysicalHeightMm ?? 0;
+                    : effectiveSaved?.PhysicalHeightMm ?? 0;
             (physicalWidthMm, physicalHeightMm) =
                 OrientPhysicalSize(
                     physicalWidthMm,
@@ -1001,12 +1075,12 @@ public partial class MainWindow : Window
                 addedMonitorIndex.Value;
             _ownedMonitorDevicePaths[addedMonitorIndex.Value] =
                 info.MonitorDevicePath;
-            if (saved != null)
+            if (effectiveSaved != null)
             {
                 _preferences[info.DeviceName] =
                     RestoreDeviceRefreshRate(
                         CreatePreference(
-                            saved,
+                            effectiveSaved,
                             assignedSerial));
             }
             else
@@ -1022,11 +1096,11 @@ public partial class MainWindow : Window
                 ?? throw new InvalidOperationException(
                     "Windows 在更新顯示拓撲後未保留新建立的 "
                     + "ScreenBridge 顯示器。");
-            if (saved != null)
+            if (effectiveSaved != null)
             {
                 info = await RestoreSavedDisplaySettingsAsync(
                     info.DeviceName,
-                    saved);
+                    effectiveSaved);
             }
             RefreshDisplayTopology();
             CaptureDisplaySettings(info.DeviceName);
@@ -1084,8 +1158,13 @@ public partial class MainWindow : Window
 
     private void OpenSettingsPanel(string deviceName)
     {
-        DisplayInfo? display = _layout.FindDisplay(deviceName);
-        if (display == null || !display.IsScreenBridge)
+        IReadOnlyList<DisplayInfo> displays = _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
+        DisplayInfo? display = displays.FirstOrDefault(candidate =>
+            candidate.DeviceName.Equals(
+                deviceName,
+                StringComparison.OrdinalIgnoreCase));
+        if (display == null || !IsOwnedDisplay(display, out _))
         {
             return;
         }
@@ -1118,9 +1197,13 @@ public partial class MainWindow : Window
         {
             return;
         }
-        DisplayInfo? display =
-            _layout.FindDisplay(_settingsDisplayDeviceName);
-        if (display == null)
+        IReadOnlyList<DisplayInfo> displays = _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
+        DisplayInfo? display = displays.FirstOrDefault(candidate =>
+            candidate.DeviceName.Equals(
+                _settingsDisplayDeviceName,
+                StringComparison.OrdinalIgnoreCase));
+        if (display == null || !IsOwnedDisplay(display, out _))
         {
             CloseSettingsPanel();
             return;
@@ -1147,6 +1230,10 @@ public partial class MainWindow : Window
                 bitrates.Contains(preference.BitrateMbps)
                     ? preference.BitrateMbps
                     : 120;
+            GpuNameText.Text =
+                VirtualDisplayController.GetDisplayGpuName(
+                    display.MonitorDevicePath)
+                ?? "無法辨識";
             StreamProcessState? activeStream =
                 GetActiveStream(display.DeviceName);
             StreamStateText.Text = activeStream == null
@@ -1178,8 +1265,16 @@ public partial class MainWindow : Window
                 previousDevice.Serial,
                 previousFps);
         }
+        IReadOnlyList<DisplayInfo> displays =
+            _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
         DisplayInfo? display =
-            _layout.FindDisplay(_settingsDisplayDeviceName);
+            _settingsDisplayDeviceName != null
+            && _ownedMonitorIndices.TryGetValue(
+                _settingsDisplayDeviceName,
+                out int monitorIndex)
+                ? FindOwnedDisplay(displays, monitorIndex)
+                : null;
         if (display == null)
         {
             return;
@@ -1224,6 +1319,10 @@ public partial class MainWindow : Window
         _selectedDisplayModes = _layout.GetSupportedModes(
             display.DeviceName);
         ResolutionChoice[] standardResolutions = _selectedDisplayModes
+            .Where(mode =>
+                SavedDisplaySettings.IsBuiltInResolution(
+                    mode.Width,
+                    mode.Height))
             .Select(mode => new ResolutionChoice(
                 mode.Width,
                 mode.Height,
@@ -1330,8 +1429,16 @@ public partial class MainWindow : Window
         {
             return;
         }
+        IReadOnlyList<DisplayInfo> displays =
+            _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
         DisplayInfo? display =
-            _layout.FindDisplay(_settingsDisplayDeviceName);
+            _settingsDisplayDeviceName != null
+            && _ownedMonitorIndices.TryGetValue(
+                _settingsDisplayDeviceName,
+                out int monitorIndex)
+                ? FindOwnedDisplay(displays, monitorIndex)
+                : null;
         if (display == null)
         {
             return;
@@ -1733,12 +1840,55 @@ public partial class MainWindow : Window
             physicalHeightMm);
     }
 
+    private static MonitorReplacementProfile
+        CreateMonitorRollbackProfile(
+            DisplayInfo display,
+            DisplayPreference preference,
+            SavedDisplaySettings? settings)
+    {
+        int nativeWidth = settings?.NativeWidth ?? 0;
+        int nativeHeight = settings?.NativeHeight ?? 0;
+        if ((nativeWidth <= 0 || nativeHeight <= 0)
+            && preference.IsNative)
+        {
+            nativeWidth = display.Width;
+            nativeHeight = display.Height;
+        }
+        if (nativeWidth > 0 && nativeHeight > 0)
+        {
+            int longer = Math.Max(nativeWidth, nativeHeight);
+            int shorter = Math.Min(nativeWidth, nativeHeight);
+            bool landscape = display.Width >= display.Height;
+            nativeWidth = landscape ? longer : shorter;
+            nativeHeight = landscape ? shorter : longer;
+        }
+        else
+        {
+            nativeWidth = 0;
+            nativeHeight = 0;
+        }
+
+        int physicalWidthMm = settings?.PhysicalWidthMm ?? 0;
+        int physicalHeightMm = settings?.PhysicalHeightMm ?? 0;
+        (physicalWidthMm, physicalHeightMm) = OrientPhysicalSize(
+            physicalWidthMm,
+            physicalHeightMm,
+            display.Width,
+            display.Height);
+        return new MonitorReplacementProfile(
+            nativeWidth,
+            nativeHeight,
+            physicalWidthMm,
+            physicalHeightMm);
+    }
+
     private async Task<string> ReplaceOwnedDisplayAsync(
-        string deviceName,
         int monitorIndex,
         DisplayInfo previousDisplay,
+        DisplayPreference previousPreference,
         DisplayPreference requested,
         MonitorReplacementProfile profile,
+        MonitorReplacementProfile rollbackProfile,
         IReadOnlyList<OwnedDisplaySnapshot> otherDisplaySnapshots)
     {
         string displayAgent = ToolLocator.FindDisplayAgent();
@@ -1752,56 +1902,194 @@ public partial class MainWindow : Window
             .Select(entry => entry.Value)
             .Where(path => !string.IsNullOrWhiteSpace(path))
             .ToArray();
+        bool replacementStarted = false;
+        try
+        {
+            _displayController.ReplaceMonitor(
+                monitorIndex,
+                profile.NativeWidth,
+                profile.NativeHeight,
+                profile.PhysicalWidthMm,
+                profile.PhysicalHeightMm);
+            replacementStarted = true;
+
+            DisplayInfo replacement =
+                await _layout.WaitForScreenBridgeReplacementAsync(
+                    CancellationToken.None,
+                    otherOwnedMonitorDevicePaths,
+                    profile.NativeWidth,
+                    profile.NativeHeight,
+                    requested.Fps);
+
+            _ownedMonitorDevicePaths[monitorIndex] =
+                replacement.MonitorDevicePath;
+            RebindOwnedDisplays(_layout.GetActiveDisplays());
+
+            await RestoreOwnedDisplaySnapshotsAsync(
+                otherDisplaySnapshots);
+            RebindOwnedDisplays(_layout.GetActiveDisplays());
+            replacement = _layout.FindDisplayByMonitorDevicePath(
+                    replacement.MonitorDevicePath)
+                ?? throw new InvalidOperationException(
+                    "Windows 在切換裝置後未保留 ScreenBridge 顯示器。");
+            await EnsureDisplayModeAvailableAsync(
+                replacement.DeviceName,
+                requested);
+            int centeredX = previousDisplay.X
+                + (previousDisplay.Width - requested.Width) / 2;
+            int centeredY = previousDisplay.Y
+                + (previousDisplay.Height - requested.Height) / 2;
+            replacement = _layout.RestoreDisplayState(
+                replacement.DeviceName,
+                requested.Width,
+                requested.Height,
+                requested.Fps,
+                centeredX,
+                centeredY,
+                previousDisplay.Orientation,
+                previousDisplay.FixedOutput);
+            await Task.Delay(450);
+            RebindOwnedDisplays(_layout.GetActiveDisplays());
+            string activeDeviceName =
+                _layout.FindDisplayByMonitorDevicePath(
+                    replacement.MonitorDevicePath)
+                ?.DeviceName
+                ?? throw new InvalidOperationException(
+                    "Windows 在套用顯示設定後未保留 ScreenBridge 顯示器。");
+            _preferences[activeDeviceName] = requested;
+            return activeDeviceName;
+        }
+        catch (Exception replacementError) when (replacementStarted)
+        {
+            try
+            {
+                await RollbackOwnedDisplayAsync(
+                    monitorIndex,
+                    previousDisplay,
+                    previousPreference,
+                    rollbackProfile,
+                    otherDisplaySnapshots);
+            }
+            catch (Exception rollbackError)
+            {
+                bool slotReleased =
+                    TryReleaseFailedMonitorSlot(monitorIndex);
+                throw new InvalidOperationException(
+                    replacementError.Message
+                        + "\n\n切換失敗後也無法自動還原原本的 "
+                        + $"ScreenBridge 顯示器：{rollbackError.Message}"
+                        + (slotReleased
+                            ? "\n\n失敗的顯示器插槽已安全釋放，"
+                                + "可以重新按＋新增。"
+                            : "\n\n驅動沒有釋放失敗的顯示器插槽，"
+                                + "請重新啟動 ScreenBridge。"),
+                    replacementError);
+            }
+            throw;
+        }
+    }
+
+    private bool TryReleaseFailedMonitorSlot(int monitorIndex)
+    {
+        if (_displayController == null)
+        {
+            return false;
+        }
+        try
+        {
+            _displayController.RemoveMonitor(monitorIndex);
+        }
+        catch (COMException)
+        {
+            return false;
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+
+        foreach (string deviceName in _ownedMonitorIndices
+                     .Where(entry => entry.Value == monitorIndex)
+                     .Select(entry => entry.Key)
+                     .ToArray())
+        {
+            _ownedMonitorIndices.Remove(deviceName);
+            _preferences.Remove(deviceName);
+        }
+        _ownedMonitorDevicePaths.Remove(monitorIndex);
+        return true;
+    }
+
+    private async Task RollbackOwnedDisplayAsync(
+        int monitorIndex,
+        DisplayInfo previousDisplay,
+        DisplayPreference previousPreference,
+        MonitorReplacementProfile rollbackProfile,
+        IReadOnlyList<OwnedDisplaySnapshot> otherDisplaySnapshots)
+    {
+        if (_displayController == null)
+        {
+            throw new InvalidOperationException(
+                "ScreenBridge 顯示驅動控制器已關閉。");
+        }
+        string[] otherOwnedMonitorDevicePaths =
+            _ownedMonitorDevicePaths
+                .Where(entry => entry.Key != monitorIndex)
+                .Select(entry => entry.Value)
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .ToArray();
         _displayController.ReplaceMonitor(
             monitorIndex,
-            profile.NativeWidth,
-            profile.NativeHeight,
-            profile.PhysicalWidthMm,
-            profile.PhysicalHeightMm);
-
-        DisplayInfo replacement =
+            rollbackProfile.NativeWidth,
+            rollbackProfile.NativeHeight,
+            rollbackProfile.PhysicalWidthMm,
+            rollbackProfile.PhysicalHeightMm);
+        DisplayInfo restored =
             await _layout.WaitForScreenBridgeReplacementAsync(
                 CancellationToken.None,
                 otherOwnedMonitorDevicePaths,
-                profile.NativeWidth,
-                profile.NativeHeight,
-                requested.Fps);
-
-        _preferences[deviceName] = requested;
+                rollbackProfile.NativeWidth,
+                rollbackProfile.NativeHeight,
+                previousDisplay.RefreshRate);
         _ownedMonitorDevicePaths[monitorIndex] =
-            replacement.MonitorDevicePath;
+            restored.MonitorDevicePath;
         RebindOwnedDisplays(_layout.GetActiveDisplays());
-
         await RestoreOwnedDisplaySnapshotsAsync(
             otherDisplaySnapshots);
         RebindOwnedDisplays(_layout.GetActiveDisplays());
-        replacement = _layout.FindDisplayByMonitorDevicePath(
-                replacement.MonitorDevicePath)
+
+        restored = _layout.FindDisplayByMonitorDevicePath(
+                restored.MonitorDevicePath)
             ?? throw new InvalidOperationException(
-                "Windows 在切換裝置後未保留 ScreenBridge 顯示器。");
+                "Windows 沒有保留還原後的 ScreenBridge 顯示器。");
+        var previousMode = previousPreference with
+        {
+            Width = previousDisplay.Width,
+            Height = previousDisplay.Height,
+            Fps = previousDisplay.RefreshRate,
+        };
         await EnsureDisplayModeAvailableAsync(
-            replacement.DeviceName,
-            requested);
-        int centeredX = previousDisplay.X
-            + (previousDisplay.Width - requested.Width) / 2;
-        int centeredY = previousDisplay.Y
-            + (previousDisplay.Height - requested.Height) / 2;
-        replacement = _layout.RestoreDisplayState(
-            replacement.DeviceName,
-            requested.Width,
-            requested.Height,
-            requested.Fps,
-            centeredX,
-            centeredY,
+            restored.DeviceName,
+            previousMode);
+        restored = _layout.RestoreDisplayState(
+            restored.DeviceName,
+            previousDisplay.Width,
+            previousDisplay.Height,
+            previousDisplay.RefreshRate,
+            previousDisplay.X,
+            previousDisplay.Y,
             previousDisplay.Orientation,
             previousDisplay.FixedOutput);
         await Task.Delay(450);
         RebindOwnedDisplays(_layout.GetActiveDisplays());
-        return _layout.FindDisplayByMonitorDevicePath(
-                replacement.MonitorDevicePath)
+        string activeDeviceName =
+            _layout.FindDisplayByMonitorDevicePath(
+                restored.MonitorDevicePath)
             ?.DeviceName
             ?? throw new InvalidOperationException(
-                "Windows 在套用顯示設定後未保留 ScreenBridge 顯示器。");
+                "Windows 在還原設定後移除了 ScreenBridge 顯示器。");
+        _preferences[activeDeviceName] = previousPreference;
+        _settingsDisplayDeviceName = activeDeviceName;
     }
 
     private async Task ApplyDisplaySettingsAsync(
@@ -1809,12 +2097,32 @@ public partial class MainWindow : Window
         DisplayPreference requested,
         bool startStreamWhenStopped = false)
     {
-        DisplayInfo? current = _layout.FindDisplay(deviceName);
+        int? knownMonitorIndex =
+            _ownedMonitorIndices.TryGetValue(
+                deviceName,
+                out int existingMonitorIndex)
+                ? existingMonitorIndex
+                : null;
+        IReadOnlyList<DisplayInfo> displays =
+            _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
+        if (knownMonitorIndex == null
+            && _ownedMonitorIndices.TryGetValue(
+                deviceName,
+                out int reboundMonitorIndex))
+        {
+            knownMonitorIndex = reboundMonitorIndex;
+        }
+        DisplayInfo? current = knownMonitorIndex is int ownedIndex
+            ? FindOwnedDisplay(displays, ownedIndex)
+            : null;
         if (current == null)
         {
             throw new InvalidOperationException(
                 "Windows 找不到選取的 ScreenBridge 顯示器。");
         }
+        deviceName = current.DeviceName;
+        _settingsDisplayDeviceName = deviceName;
 
         DisplayPreference previousPreference = EnsurePreference(current);
         bool restartStream = HasActiveStream(deviceName);
@@ -1862,6 +2170,7 @@ public partial class MainWindow : Window
 
             int monitorIndex = -1;
             MonitorReplacementProfile? replacementProfile = null;
+            MonitorReplacementProfile? rollbackProfile = null;
             IReadOnlyList<OwnedDisplaySnapshot>
                 otherDisplaySnapshots =
                     Array.Empty<OwnedDisplaySnapshot>();
@@ -1883,8 +2192,13 @@ public partial class MainWindow : Window
                         requested,
                         previousSettings,
                         deviceChanged);
+                rollbackProfile =
+                    CreateMonitorRollbackProfile(
+                        current,
+                        previousPreference,
+                        previousSettings);
                 otherDisplaySnapshots =
-                    CaptureOwnedDisplaySnapshots(deviceName);
+                    CaptureOwnedDisplaySnapshots(monitorIndex);
             }
             else if (modeChanged)
             {
@@ -1902,11 +2216,12 @@ public partial class MainWindow : Window
                 StreamStateText.Text =
                     "正在切換 Android 顯示器…";
                 activeDeviceName = await ReplaceOwnedDisplayAsync(
-                    deviceName,
                     monitorIndex,
                     current,
+                    previousPreference,
                     requested,
                     replacementProfile!,
+                    rollbackProfile!,
                     otherDisplaySnapshots);
                 activeMonitorDevicePath =
                     _ownedMonitorDevicePaths[monitorIndex];
@@ -2023,29 +2338,34 @@ public partial class MainWindow : Window
         string displayDeviceName,
         DisplayPreference preference)
     {
-        DisplayInfo? resolvedDisplay = null;
-        if (_ownedMonitorIndices.TryGetValue(
+        int? knownMonitorIndex =
+            _ownedMonitorIndices.TryGetValue(
                 displayDeviceName,
-                out int ownedMonitorIndex)
-            && _ownedMonitorDevicePaths.TryGetValue(
-                ownedMonitorIndex,
-                out string? ownedMonitorDevicePath))
-        {
-            resolvedDisplay =
-                _layout.FindDisplayByMonitorDevicePath(
-                    ownedMonitorDevicePath);
-        }
-        DisplayInfo display = resolvedDisplay
-            ?? _layout.FindDisplay(displayDeviceName)
-            ?? throw new InvalidOperationException(
-                "Windows 找不到 ScreenBridge 延伸螢幕。");
-        if (!display.DeviceName.Equals(
+                out int existingMonitorIndex)
+                ? existingMonitorIndex
+                : null;
+        IReadOnlyList<DisplayInfo> displays =
+            _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
+        if (knownMonitorIndex == null
+            && _ownedMonitorIndices.TryGetValue(
                 displayDeviceName,
-                StringComparison.OrdinalIgnoreCase))
+                out int reboundMonitorIndex))
         {
-            RebindOwnedDisplays(_layout.GetActiveDisplays());
-            displayDeviceName = display.DeviceName;
+            knownMonitorIndex = reboundMonitorIndex;
         }
+        DisplayInfo display = knownMonitorIndex is int ownedIndex
+            ? FindOwnedDisplay(displays, ownedIndex)
+                ?? throw new InvalidOperationException(
+                    "Windows 找不到 ScreenBridge 延伸螢幕。")
+            : throw new InvalidOperationException(
+                "無法識別這個 ScreenBridge 顯示器的驅動插槽。");
+        if (!display.IsScreenBridge)
+        {
+            throw new InvalidOperationException(
+                "選取的顯示器不是 ScreenBridge 虛擬螢幕。");
+        }
+        displayDeviceName = display.DeviceName;
         if (string.IsNullOrWhiteSpace(display.MonitorDevicePath))
         {
             throw new InvalidOperationException(
@@ -2526,10 +2846,15 @@ public partial class MainWindow : Window
         {
             return;
         }
+        IReadOnlyList<DisplayInfo> displays =
+            _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
+        string selectedDeviceName = _settingsDisplayDeviceName;
         if (_displayController == null
             || !_ownedMonitorIndices.TryGetValue(
-                _settingsDisplayDeviceName,
-                out int monitorIndex))
+                selectedDeviceName,
+                out int monitorIndex)
+            || FindOwnedDisplay(displays, monitorIndex) == null)
         {
             MessageBox.Show(
                 this,
@@ -2549,13 +2874,13 @@ public partial class MainWindow : Window
             IReadOnlyList<OwnedDisplaySnapshot>
                 remainingDisplaySnapshots =
                     CaptureOwnedDisplaySnapshots(
-                        _settingsDisplayDeviceName);
-            CaptureDisplaySettings(_settingsDisplayDeviceName);
-            await StopStreamingAsync(_settingsDisplayDeviceName);
+                        monitorIndex);
+            CaptureDisplaySettings(selectedDeviceName);
+            await StopStreamingAsync(selectedDeviceName);
             _displayController.RemoveMonitor(monitorIndex);
-            _ownedMonitorIndices.Remove(_settingsDisplayDeviceName);
+            _ownedMonitorIndices.Remove(selectedDeviceName);
             _ownedMonitorDevicePaths.Remove(monitorIndex);
-            _preferences.Remove(_settingsDisplayDeviceName);
+            _preferences.Remove(selectedDeviceName);
             await Task.Delay(500);
             CloseSettingsPanel();
             RefreshDisplayTopology();
@@ -2680,70 +3005,93 @@ public partial class MainWindow : Window
             foreach (string key in _preferences.Keys.ToArray())
             {
                 DisplayPreference preference = _preferences[key];
-                if (!string.IsNullOrWhiteSpace(
+                if (string.IsNullOrWhiteSpace(
                         preference.DeviceSerial))
                 {
-                    if (assignedDevices.Add(
-                            preference.DeviceSerial))
-                    {
-                        _preferences[key] =
-                            ClampPreferenceRefreshRate(preference);
-                        continue;
-                    }
+                    continue;
+                }
+                if (!assignedDevices.Add(preference.DeviceSerial))
+                {
                     preference = preference with
                     {
                         DeviceSerial = string.Empty,
                     };
-                    _preferences[key] = preference;
-                }
-
-                if (devices.FirstOrDefault(device =>
-                        !assignedDevices.Contains(device.Serial))
-                    is AdbDeviceInfo available)
-                {
-                    _preferences[key] = preference with
-                    {
-                        DeviceSerial = available.Serial,
-                    };
-                    assignedDevices.Add(available.Serial);
                 }
                 _preferences[key] =
-                    ClampPreferenceRefreshRate(_preferences[key]);
+                    ClampPreferenceRefreshRate(preference);
             }
             if (changed && _settingsDisplayDeviceName != null)
             {
-                DisplayPreference preference =
-                    _preferences[_settingsDisplayDeviceName];
-                ResolutionChoice? selectedResolution =
-                    ResolutionComboBox.SelectedItem
-                        as ResolutionChoice;
-                int selectedFps =
-                    FpsComboBox.SelectedItem is int fps
-                        ? fps
-                        : preference.Fps;
-                string preferredSerial =
-                    (DeviceComboBox.SelectedItem
-                        as AdbDeviceInfo)?.Serial
-                    ?? preference.DeviceSerial;
-                DisplayInfo? display =
-                    _layout.FindDisplay(
-                        _settingsDisplayDeviceName);
-                _updatingSettings = true;
-                try
+                IReadOnlyList<DisplayInfo> activeDisplays =
+                    _layout.GetActiveDisplays();
+                RebindOwnedDisplays(activeDisplays);
+                _displays = activeDisplays;
+                DisplayInfo? display = null;
+                if (_settingsDisplayDeviceName != null
+                    && _ownedMonitorIndices.TryGetValue(
+                        _settingsDisplayDeviceName,
+                        out int monitorIndex))
                 {
-                    PopulateDeviceChoices(preferredSerial);
-                    if (display != null)
-                    {
-                        PopulateResolutionChoices(
-                            display,
-                            preference,
-                            selectedResolution);
-                        PopulateFpsChoices(selectedFps);
-                    }
+                    display = FindOwnedDisplay(
+                        activeDisplays,
+                        monitorIndex);
                 }
-                finally
+                if (display == null)
                 {
-                    _updatingSettings = false;
+                    CloseSettingsPanel();
+                }
+                else
+                {
+                    DisplayPreference preference =
+                        EnsurePreference(display);
+                    ResolutionChoice? selectedResolution =
+                        ResolutionComboBox.SelectedItem
+                            as ResolutionChoice;
+                    int selectedFps =
+                        FpsComboBox.SelectedItem is int fps
+                            ? fps
+                            : preference.Fps;
+                    string preferredSerial =
+                        (DeviceComboBox.SelectedItem
+                            as AdbDeviceInfo)?.Serial
+                        ?? preference.DeviceSerial;
+                    string previousSelectedSerial = preferredSerial;
+                    _updatingSettings = true;
+                    try
+                    {
+                        PopulateDeviceChoices(preferredSerial);
+                        AdbDeviceInfo? selectedDevice =
+                            DeviceComboBox.SelectedItem
+                                as AdbDeviceInfo;
+                        if (selectedDevice != null)
+                        {
+                            bool selectedDeviceChanged =
+                                !string.Equals(
+                                    previousSelectedSerial,
+                                    selectedDevice.Serial,
+                                    StringComparison.OrdinalIgnoreCase);
+                            bool resetNativeResolution =
+                                selectedDeviceChanged
+                                && (selectedResolution?.IsNative == true
+                                    || preference.IsNative);
+                            PopulateResolutionChoices(
+                                display,
+                                preference,
+                                resetNativeResolution
+                                    ? null
+                                    : selectedResolution);
+                            PopulateFpsChoices(
+                                selectedDeviceChanged
+                                    ? GetPreferredDeviceRefreshRate(
+                                        selectedDevice,
+                                        preference.Fps)
+                                    : selectedFps);
+                        }
+                    }
+                    finally
+                    {
+                        _updatingSettings = false;
+                    }
                 }
             }
             if (changed && _draggedCard == null)
@@ -3074,19 +3422,27 @@ public partial class MainWindow : Window
 
     private IReadOnlyList<OwnedDisplaySnapshot>
         CaptureOwnedDisplaySnapshots(
-            string? excludedDeviceName = null)
+            int? excludedMonitorIndex = null)
     {
-        CaptureOwnedDisplaySettings();
+        IReadOnlyList<DisplayInfo> displays =
+            _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
         var snapshots = new List<OwnedDisplaySnapshot>();
         foreach (KeyValuePair<string, int> owned in
-                 _ownedMonitorIndices)
+                  _ownedMonitorIndices)
         {
-            if (owned.Key.Equals(
-                    excludedDeviceName,
-                    StringComparison.OrdinalIgnoreCase))
+            if (owned.Value == excludedMonitorIndex)
             {
                 continue;
             }
+            DisplayInfo? display = FindOwnedDisplay(
+                displays,
+                owned.Value);
+            if (display == null)
+            {
+                continue;
+            }
+            CaptureDisplaySettings(display, owned.Value);
             SavedDisplaySettings? settings =
                 _displaySettingsStore.Find(owned.Value);
             if (settings != null)
@@ -3094,9 +3450,7 @@ public partial class MainWindow : Window
                 snapshots.Add(
                     new OwnedDisplaySnapshot(
                         owned.Value,
-                        _ownedMonitorDevicePaths.GetValueOrDefault(
-                            owned.Value,
-                            string.Empty),
+                        display.MonitorDevicePath,
                         settings));
             }
         }
@@ -3119,7 +3473,8 @@ public partial class MainWindow : Window
                     + "缺少穩定的顯示器識別。");
             }
             DisplayInfo? current = displays.FirstOrDefault(display =>
-                display.MonitorDevicePath.Equals(
+                display.IsScreenBridge
+                && display.MonitorDevicePath.Equals(
                     snapshot.MonitorDevicePath,
                     StringComparison.OrdinalIgnoreCase));
             if (current == null)
@@ -3150,6 +3505,12 @@ public partial class MainWindow : Window
         DisplayInfo current = _layout.FindDisplay(deviceName)
             ?? throw new InvalidOperationException(
                 "The ScreenBridge display disappeared while restoring it.");
+        if (!IsOwnedDisplay(current, out _))
+        {
+            throw new InvalidOperationException(
+                "Windows 將虛擬螢幕名稱重新指派給其他顯示器，"
+                    + "已停止還原以保護實體螢幕設定。");
+        }
         string monitorDevicePath = current.MonitorDevicePath;
         DisplayPreference preference =
             _preferences.TryGetValue(
@@ -3224,6 +3585,66 @@ public partial class MainWindow : Window
             saved.IsNative);
     }
 
+    private SavedDisplaySettings AdaptSavedSettingsToDevice(
+        SavedDisplaySettings saved,
+        AdbDeviceInfo? device)
+    {
+        SavedDisplaySettings adapted = saved.Clone();
+        if (device == null)
+        {
+            adapted.DeviceSerial = string.Empty;
+            return adapted;
+        }
+
+        adapted.DeviceSerial = device.Serial;
+        adapted.RefreshRate = GetPreferredDeviceRefreshRate(
+            device,
+            saved.RefreshRate);
+        bool landscape = saved.Width >= saved.Height;
+        if (device.HasNativeResolution)
+        {
+            int longer = Math.Max(
+                device.NativeWidth,
+                device.NativeHeight);
+            int shorter = Math.Min(
+                device.NativeWidth,
+                device.NativeHeight);
+            adapted.NativeWidth = device.NativeWidth;
+            adapted.NativeHeight = device.NativeHeight;
+            if (saved.IsNative)
+            {
+                adapted.Width = landscape ? longer : shorter;
+                adapted.Height = landscape ? shorter : longer;
+            }
+        }
+        else
+        {
+            adapted.NativeWidth = 0;
+            adapted.NativeHeight = 0;
+            if (saved.IsNative)
+            {
+                adapted.Width = landscape ? 1920 : 1080;
+                adapted.Height = landscape ? 1080 : 1920;
+                adapted.IsNative = false;
+            }
+        }
+
+        adapted.PhysicalWidthMm = device.HasPhysicalSize
+            ? device.PhysicalWidthMm
+            : 0;
+        adapted.PhysicalHeightMm = device.HasPhysicalSize
+            ? device.PhysicalHeightMm
+            : 0;
+        (
+            adapted.PhysicalWidthMm,
+            adapted.PhysicalHeightMm) = OrientPhysicalSize(
+                adapted.PhysicalWidthMm,
+                adapted.PhysicalHeightMm,
+                adapted.Width,
+                adapted.Height);
+        return adapted;
+    }
+
     private void CaptureOwnedDisplaySettings()
     {
         IReadOnlyList<DisplayInfo> displays;
@@ -3240,10 +3661,9 @@ public partial class MainWindow : Window
         foreach (KeyValuePair<string, int> owned in
                  _ownedMonitorIndices.ToArray())
         {
-            DisplayInfo? display = displays.FirstOrDefault(candidate =>
-                candidate.DeviceName.Equals(
-                    owned.Key,
-                    StringComparison.OrdinalIgnoreCase));
+            DisplayInfo? display = FindOwnedDisplay(
+                displays,
+                owned.Value);
             if (display != null)
             {
                 CaptureDisplaySettings(display, owned.Value);
@@ -3259,7 +3679,11 @@ public partial class MainWindow : Window
         {
             return;
         }
-        DisplayInfo? display = _layout.FindDisplay(deviceName);
+        IReadOnlyList<DisplayInfo> displays = _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
+        DisplayInfo? display = FindOwnedDisplay(
+            displays,
+            monitorIndex);
         if (display != null)
         {
             CaptureDisplaySettings(display, monitorIndex);
@@ -3270,10 +3694,16 @@ public partial class MainWindow : Window
         DisplayInfo display,
         int monitorIndex)
     {
-        if (!string.IsNullOrWhiteSpace(display.MonitorDevicePath))
+        if (!display.IsScreenBridge
+            || !_ownedMonitorDevicePaths.TryGetValue(
+                monitorIndex,
+                out string? ownedMonitorDevicePath)
+            || string.IsNullOrWhiteSpace(ownedMonitorDevicePath)
+            || !display.MonitorDevicePath.Equals(
+                ownedMonitorDevicePath,
+                StringComparison.OrdinalIgnoreCase))
         {
-            _ownedMonitorDevicePaths[monitorIndex] =
-                display.MonitorDevicePath;
+            return;
         }
         DisplayPreference preference = EnsurePreference(display);
         AdbDeviceInfo? device = _adbDevices.FirstOrDefault(candidate =>
@@ -3499,17 +3929,26 @@ public partial class MainWindow : Window
         bool settingsOpen =
             _settingsDisplayDeviceName != null
             && SettingsPanel.Visibility == Visibility.Visible;
+        bool selectedDisplayOwned =
+            settingsOpen
+            && _displays.FirstOrDefault(display =>
+                display.DeviceName.Equals(
+                    _settingsDisplayDeviceName,
+                    StringComparison.OrdinalIgnoreCase))
+                is DisplayInfo selectedDisplay
+            && IsOwnedDisplay(selectedDisplay, out _);
         bool selectedStreamActive =
-            settingsOpen
+            selectedDisplayOwned
             && HasActiveStream(_settingsDisplayDeviceName!);
-        ApplySettingsButton.IsEnabled = settingsOpen && !_busy;
+        ApplySettingsButton.IsEnabled =
+            selectedDisplayOwned && !_busy;
         StreamButton.IsEnabled =
-            settingsOpen
+            selectedDisplayOwned
             && !_busy
             && (DeviceComboBox.SelectedItem is AdbDeviceInfo
                 || selectedStreamActive);
         RemoveDisplayButton.IsEnabled =
-            settingsOpen
+            selectedDisplayOwned
             && !_busy
             && _ownedMonitorIndices.ContainsKey(
                 _settingsDisplayDeviceName!);
@@ -3660,13 +4099,13 @@ public partial class MainWindow : Window
                 TimeSpan.FromSeconds(15),
                 cancellationToken);
         }
-        if (controller.DriverVersion.Major < 10)
+        if (controller.DriverVersion.Major < 11)
         {
             Version version = controller.DriverVersion;
             controller.Dispose();
             throw new InvalidOperationException(
                 $"目前安裝的 ScreenBridge 驅動為 {version}，"
-                + "需要 10.0 以上、支援同槽位裝置切換的驅動。"
+                + "需要 11.0 以上、支援安全裝置切換還原的驅動。"
                 + "請重新執行 scripts\\install-driver.ps1。");
         }
         return controller;

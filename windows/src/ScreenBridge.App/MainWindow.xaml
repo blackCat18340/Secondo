@@ -292,6 +292,16 @@
                                       Margin="0,6,0,0"
                                       FontFamily="Consolas"/>
 
+                            <TextBlock Margin="0,14,0,0"
+                                       Style="{StaticResource SettingsLabel}"
+                                       Text="目前使用的 GPU"/>
+                            <TextBlock x:Name="GpuNameText"
+                                       Margin="0,6,0,0"
+                                       Foreground="{StaticResource PrimaryTextBrush}"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Text="偵測中…"/>
+
                             <Grid Margin="0,14,0,0">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*"/>

@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace ScreenBridge.Windows.Display;
 
@@ -28,6 +29,19 @@ public sealed class VirtualDisplayController : IDisposable
     }
 
     public Version DriverVersion { get; private set; } = new(0, 0);
+
+    public static string? GetDisplayGpuName(string monitorDevicePath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(monitorDevicePath);
+        var gpuName = new StringBuilder(128);
+        int result = ScreenBridgeGetDisplayGpuName(
+            monitorDevicePath,
+            gpuName,
+            checked((uint)gpuName.Capacity));
+        return result >= 0 && gpuName.Length > 0
+            ? gpuName.ToString()
+            : null;
+    }
 
     public static async Task<VirtualDisplayController> OpenAsync(
         TimeSpan timeout,
@@ -200,16 +214,21 @@ public sealed class VirtualDisplayController : IDisposable
             throw new InvalidOperationException(
                 "這個 ScreenBridge 顯示器不屬於目前的控制工作階段。");
         }
-        if (width < 320
-            || height < 320
+        if ((width == 0) != (height == 0)
+            || width < 0
+            || height < 0
             || width > 8192
             || height > 8192
-            || (width & 1) != 0
-            || (height & 1) != 0)
+            || (width != 0
+                && (width < 320
+                    || height < 320
+                    || (width & 1) != 0
+                    || (height & 1) != 0)))
         {
             throw new ArgumentOutOfRangeException(
                 nameof(width),
-                "原生解析度必須是 320～8192 之間的偶數尺寸。");
+                "原生解析度必須同時為 0，或是 "
+                    + "320～8192 之間的偶數尺寸。");
         }
 
         if ((physicalWidthMm == 0) != (physicalHeightMm == 0)
@@ -283,6 +302,15 @@ public sealed class VirtualDisplayController : IDisposable
         _handle = IntPtr.Zero;
         GC.SuppressFinalize(this);
     }
+
+    [DllImport("ScreenBridge.Native.dll", ExactSpelling = true)]
+    [DefaultDllImportSearchPaths(
+        DllImportSearchPath.AssemblyDirectory
+        | DllImportSearchPath.System32)]
+    private static extern int ScreenBridgeGetDisplayGpuName(
+        [MarshalAs(UnmanagedType.LPWStr)] string monitorDevicePath,
+        [Out, MarshalAs(UnmanagedType.LPWStr)] StringBuilder gpuName,
+        uint gpuNameLength);
 
     [DllImport("ScreenBridge.Native.dll", ExactSpelling = true)]
     [DefaultDllImportSearchPaths(

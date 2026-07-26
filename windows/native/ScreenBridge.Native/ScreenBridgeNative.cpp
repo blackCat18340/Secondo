@@ -1,16 +1,26 @@
 #include <windows.h>
 #include <swdevice.h>
 #include <setupapi.h>
+#include <dxgi1_2.h>
+#include <wrl/client.h>
 #include <vector>
 
 #include "../../shared/ScreenBridgeDisplayControl.h"
 
 namespace
 {
+    using Microsoft::WRL::ComPtr;
+
     struct CreateContext
     {
         HANDLE Event;
         HRESULT Result;
+    };
+
+    struct MonitorSearch
+    {
+        PCWSTR DeviceName;
+        HMONITOR Monitor;
     };
 
     void WINAPI OnDeviceCreated(
@@ -26,6 +36,209 @@ namespace
         context->Result = createResult;
         SetEvent(context->Event);
     }
+
+    HRESULT ResolveDisplayDeviceName(
+        PCWSTR monitorDevicePath,
+        PWSTR deviceName,
+        size_t deviceNameLength)
+    {
+        for (DWORD adapterIndex = 0; ; ++adapterIndex)
+        {
+            DISPLAY_DEVICEW adapter{};
+            adapter.cb = sizeof(adapter);
+            if (!EnumDisplayDevicesW(
+                    nullptr,
+                    adapterIndex,
+                    &adapter,
+                    0))
+            {
+                break;
+            }
+
+            for (DWORD monitorIndex = 0; ; ++monitorIndex)
+            {
+                DISPLAY_DEVICEW monitor{};
+                monitor.cb = sizeof(monitor);
+                if (!EnumDisplayDevicesW(
+                        adapter.DeviceName,
+                        monitorIndex,
+                        &monitor,
+                        EDD_GET_DEVICE_INTERFACE_NAME))
+                {
+                    break;
+                }
+                if ((monitor.StateFlags
+                        & (DISPLAY_DEVICE_ACTIVE
+                           | DISPLAY_DEVICE_ATTACHED))
+                        == 0
+                    || _wcsicmp(
+                           monitor.DeviceID,
+                           monitorDevicePath)
+                        != 0)
+                {
+                    continue;
+                }
+
+                errno_t copyResult = wcscpy_s(
+                    deviceName,
+                    deviceNameLength,
+                    adapter.DeviceName);
+                return copyResult == 0
+                    ? S_OK
+                    : E_INVALIDARG;
+            }
+        }
+        return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+    }
+
+    BOOL CALLBACK FindMonitorCallback(
+        HMONITOR monitor,
+        HDC,
+        LPRECT,
+        LPARAM context)
+    {
+        auto* search = reinterpret_cast<MonitorSearch*>(context);
+        MONITORINFOEXW info{};
+        info.cbSize = sizeof(info);
+        if (GetMonitorInfoW(monitor, &info)
+            && _wcsicmp(info.szDevice, search->DeviceName) == 0)
+        {
+            search->Monitor = monitor;
+            return FALSE;
+        }
+        return TRUE;
+    }
+
+    HRESULT ResolveMonitor(
+        PCWSTR monitorDevicePath,
+        HMONITOR* monitor)
+    {
+        WCHAR deviceName[CCHDEVICENAME]{};
+        HRESULT result = ResolveDisplayDeviceName(
+            monitorDevicePath,
+            deviceName,
+            ARRAYSIZE(deviceName));
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        MonitorSearch search{ deviceName, nullptr };
+        BOOL enumerationResult = EnumDisplayMonitors(
+            nullptr,
+            nullptr,
+            FindMonitorCallback,
+            reinterpret_cast<LPARAM>(&search));
+        if (search.Monitor == nullptr)
+        {
+            if (!enumerationResult)
+            {
+                DWORD error = GetLastError();
+                if (error != ERROR_SUCCESS)
+                {
+                    return HRESULT_FROM_WIN32(error);
+                }
+            }
+            return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        }
+        *monitor = search.Monitor;
+        return S_OK;
+    }
+}
+
+extern "C" __declspec(dllexport)
+HRESULT WINAPI ScreenBridgeGetDisplayGpuName(
+    PCWSTR monitorDevicePath,
+    PWSTR gpuName,
+    ULONG gpuNameLength)
+{
+    if (monitorDevicePath == nullptr
+        || monitorDevicePath[0] == L'\0'
+        || gpuName == nullptr
+        || gpuNameLength == 0)
+    {
+        return E_INVALIDARG;
+    }
+    gpuName[0] = L'\0';
+
+    HMONITOR monitor = nullptr;
+    HRESULT result = ResolveMonitor(monitorDevicePath, &monitor);
+    if (FAILED(result))
+    {
+        return result;
+    }
+
+    ComPtr<IDXGIFactory1> factory;
+    result = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
+    if (FAILED(result))
+    {
+        return result;
+    }
+
+    for (UINT adapterIndex = 0; ; ++adapterIndex)
+    {
+        ComPtr<IDXGIAdapter1> adapter;
+        result = factory->EnumAdapters1(
+            adapterIndex,
+            adapter.GetAddressOf());
+        if (result == DXGI_ERROR_NOT_FOUND)
+        {
+            break;
+        }
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        for (UINT outputIndex = 0; ; ++outputIndex)
+        {
+            ComPtr<IDXGIOutput> output;
+            result = adapter->EnumOutputs(
+                outputIndex,
+                output.GetAddressOf());
+            if (result == DXGI_ERROR_NOT_FOUND)
+            {
+                break;
+            }
+            if (FAILED(result))
+            {
+                return result;
+            }
+
+            DXGI_OUTPUT_DESC outputDescription{};
+            result = output->GetDesc(&outputDescription);
+            if (FAILED(result))
+            {
+                return result;
+            }
+            if (outputDescription.Monitor != monitor)
+            {
+                continue;
+            }
+
+            DXGI_ADAPTER_DESC1 adapterDescription{};
+            result = adapter->GetDesc1(&adapterDescription);
+            if (FAILED(result))
+            {
+                return result;
+            }
+            size_t requiredLength =
+                wcslen(adapterDescription.Description) + 1;
+            if (requiredLength > static_cast<size_t>(gpuNameLength))
+            {
+                return HRESULT_FROM_WIN32(
+                    ERROR_INSUFFICIENT_BUFFER);
+            }
+            return wcscpy_s(
+                       gpuName,
+                       gpuNameLength,
+                       adapterDescription.Description)
+                    == 0
+                ? S_OK
+                : E_INVALIDARG;
+        }
+    }
+    return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
 }
 
 extern "C" __declspec(dllexport)
@@ -312,12 +525,14 @@ HRESULT WINAPI ScreenBridgeReplaceMonitor(
 {
     if (controlHandle == nullptr
         || controlHandle == INVALID_HANDLE_VALUE
-        || nativeWidth < 320
-        || nativeHeight < 320
+        || (nativeWidth == 0) != (nativeHeight == 0)
         || nativeWidth > 8192
         || nativeHeight > 8192
-        || (nativeWidth & 1) != 0
-        || (nativeHeight & 1) != 0
+        || (nativeWidth != 0
+            && (nativeWidth < 320
+                || nativeHeight < 320
+                || (nativeWidth & 1) != 0
+                || (nativeHeight & 1) != 0))
         || (physicalWidthMm == 0) != (physicalHeightMm == 0)
         || physicalWidthMm > 2000
         || physicalHeightMm > 2000

@@ -45,8 +45,6 @@ public sealed class DisplayLayoutService
     private const int DmDisplayFixedOutput = 0x20000000;
     private const uint CdsUpdateRegistry = 0x00000001;
     private const uint CdsTest = 0x00000002;
-    private string? _knownScreenBridgeMonitorDevicePath;
-
     public IReadOnlyList<DisplayInfo> GetActiveDisplays()
     {
         var displays = new List<DisplayInfo>();
@@ -73,19 +71,10 @@ public sealed class DisplayLayoutService
 
             (
                 string monitorName,
-                bool monitorLooksScreenBridge,
                 bool _,
                 string monitorDevicePath) =
                 ReadMonitorIdentity(device.DeviceName);
-            bool isScreenBridge =
-                string.Equals(
-                    monitorDevicePath,
-                    _knownScreenBridgeMonitorDevicePath,
-                    StringComparison.OrdinalIgnoreCase)
-                || ContainsScreenBridge(device.DeviceString)
-                || ContainsScreenBridge(device.DeviceId)
-                || ContainsScreenBridge(device.DeviceKey)
-                || monitorLooksScreenBridge;
+            bool isScreenBridge = IsScreenBridgeAdapter(device);
             displays.Add(
                 new DisplayInfo(
                     device.DeviceName,
@@ -219,8 +208,6 @@ public sealed class DisplayLayoutService
             }
             if (display != null)
             {
-                _knownScreenBridgeMonitorDevicePath =
-                    display.MonitorDevicePath;
                 return display;
             }
 
@@ -325,8 +312,6 @@ public sealed class DisplayLayoutService
                 }
                 if (stableObservationCount >= 2)
                 {
-                    _knownScreenBridgeMonitorDevicePath =
-                        replacement.MonitorDevicePath;
                     return replacement;
                 }
             }
@@ -611,7 +596,19 @@ public sealed class DisplayLayoutService
 
     private static bool ContainsScreenBridge(string value)
     {
-        return value.Contains("ScreenBridge", StringComparison.OrdinalIgnoreCase);
+        return value.Contains(
+                "ScreenBridge",
+                StringComparison.OrdinalIgnoreCase)
+            || value.Contains(
+                "DISPLAY#SBR10",
+                StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsScreenBridgeAdapter(DisplayDevice device)
+    {
+        return ContainsScreenBridge(device.DeviceString)
+            || ContainsScreenBridge(device.DeviceId)
+            || ContainsScreenBridge(device.DeviceKey);
     }
 
     private DisplayConfigActivationResult?
@@ -632,15 +629,10 @@ public sealed class DisplayLayoutService
 
             (
                 string _,
-                bool monitorLooksScreenBridge,
                 bool monitorConnected,
                 string monitorDevicePath) =
                 ReadMonitorIdentity(device.DeviceName);
-            bool isScreenBridge =
-                ContainsScreenBridge(device.DeviceString)
-                || ContainsScreenBridge(device.DeviceId)
-                || ContainsScreenBridge(device.DeviceKey)
-                || monitorLooksScreenBridge;
+            bool isScreenBridge = IsScreenBridgeAdapter(device);
             if (!isScreenBridge
                 || !monitorConnected
                 || monitorDevicePathsBeforeCreate?.Contains(
@@ -658,15 +650,13 @@ public sealed class DisplayLayoutService
 
     private static (
         string FriendlyName,
-        bool IsScreenBridge,
         bool IsConnected,
         string MonitorDevicePath)
         ReadMonitorIdentity(string adapterDeviceName)
     {
-        string friendlyName = string.Empty;
-        bool isScreenBridge = false;
+        string fallbackFriendlyName = string.Empty;
         bool isConnected = false;
-        string monitorDevicePath = string.Empty;
+        string fallbackMonitorDevicePath = string.Empty;
         for (uint index = 0; ; index++)
         {
             DisplayDevice monitor = DisplayDevice.Create();
@@ -686,26 +676,32 @@ public sealed class DisplayLayoutService
                 continue;
             }
             isConnected = true;
-            if (string.IsNullOrWhiteSpace(monitorDevicePath)
-                && !string.IsNullOrWhiteSpace(monitor.DeviceId))
-            {
-                monitorDevicePath = monitor.DeviceId;
-            }
-            if (string.IsNullOrWhiteSpace(friendlyName)
-                && !string.IsNullOrWhiteSpace(monitor.DeviceString))
-            {
-                friendlyName = monitor.DeviceString;
-            }
-            isScreenBridge |=
+            bool isScreenBridge =
                 ContainsScreenBridge(monitor.DeviceString)
                 || ContainsScreenBridge(monitor.DeviceId)
                 || ContainsScreenBridge(monitor.DeviceKey);
+            if (isScreenBridge)
+            {
+                return (
+                    monitor.DeviceString,
+                    true,
+                    monitor.DeviceId);
+            }
+            if (string.IsNullOrWhiteSpace(fallbackMonitorDevicePath)
+                && !string.IsNullOrWhiteSpace(monitor.DeviceId))
+            {
+                fallbackMonitorDevicePath = monitor.DeviceId;
+            }
+            if (string.IsNullOrWhiteSpace(fallbackFriendlyName)
+                && !string.IsNullOrWhiteSpace(monitor.DeviceString))
+            {
+                fallbackFriendlyName = monitor.DeviceString;
+            }
         }
         return (
-            friendlyName,
-            isScreenBridge,
+            fallbackFriendlyName,
             isConnected,
-            monitorDevicePath);
+            fallbackMonitorDevicePath);
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

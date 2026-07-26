@@ -322,6 +322,14 @@ internal sealed class SavedDisplaySettings
             PhysicalWidthMm == 0 && PhysicalHeightMm == 0
             || PhysicalWidthMm is >= 10 and <= 2000
                 && PhysicalHeightMm is >= 10 and <= 2000;
+        bool dimensionsMatchNative =
+            NativeWidth > 0
+            && NativeHeight > 0
+            && (Width == NativeWidth && Height == NativeHeight
+                || Width == NativeHeight && Height == NativeWidth);
+        bool selectedModeValid =
+            IsBuiltInResolution(Width, Height)
+            || IsNative && dimensionsMatchNative;
         return MonitorIndex is >= 0
             and < VirtualDisplayController.MaximumMonitors
             && Width is >= 320 and <= 8192
@@ -334,7 +342,21 @@ internal sealed class SavedDisplaySettings
             && BitrateMbps is >= 1 and <= 1000
             && DeviceSerial.Length <= 512
             && nativeSizeValid
-            && physicalSizeValid;
+            && physicalSizeValid
+            && selectedModeValid;
+    }
+
+    internal static bool IsBuiltInResolution(int width, int height)
+    {
+        return (width, height) is
+            (2560, 1600)
+            or (2560, 1440)
+            or (1920, 1200)
+            or (1920, 1080)
+            or (1600, 2560)
+            or (1440, 2560)
+            or (1200, 1920)
+            or (1080, 1920);
     }
 
     internal SavedDisplaySettings Clone()
