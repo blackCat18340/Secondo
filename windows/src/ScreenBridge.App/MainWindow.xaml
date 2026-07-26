@@ -297,7 +297,7 @@
                                        Text="目前使用的 GPU"/>
                             <TextBlock x:Name="GpuNameText"
                                        Margin="0,6,0,0"
-                                       Foreground="{StaticResource PrimaryTextBrush}"
+                                       Foreground="{StaticResource TextBrush}"
                                        FontSize="12"
                                        TextWrapping="Wrap"
                                        Text="偵測中…"/>

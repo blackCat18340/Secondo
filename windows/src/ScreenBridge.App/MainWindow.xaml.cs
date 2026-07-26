@@ -62,7 +62,10 @@ public partial class MainWindow : Window
     private readonly Dictionary<int, string> _ownedMonitorDevicePaths = [];
     private readonly Dictionary<string, StreamProcessState> _streamProcesses =
         new(StringComparer.OrdinalIgnoreCase);
-    private readonly DispatcherTimer _deviceRefreshTimer;
+    private readonly DispatcherTimer _deviceRefreshTimer = new()
+    {
+        Interval = TimeSpan.FromSeconds(4),
+    };
 
     private FormsNotifyIcon? _trayIcon;
     private FormsContextMenuStrip? _trayMenu;
@@ -95,10 +98,6 @@ public partial class MainWindow : Window
         InitializeComponent();
         AppVersionText.Text = GetApplicationVersionLabel();
         InitializeTrayIcon();
-        _deviceRefreshTimer = new DispatcherTimer
-        {
-            Interval = TimeSpan.FromSeconds(4),
-        };
         _deviceRefreshTimer.Tick += DeviceRefreshTimer_Tick;
     }
 
