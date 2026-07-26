@@ -1853,9 +1853,13 @@ public:
 
             auto now = std::chrono::steady_clock::now();
             nextEncodeTime += frameInterval;
-            while (nextEncodeTime <= now)
+            if (nextEncodeTime <= now)
             {
-                nextEncodeTime += frameInterval;
+                // The encoder missed the requested cadence. Resume
+                // immediately instead of sleeping until the next cadence
+                // grid point; the old catch-up loop could turn a small miss
+                // at 120 Hz into a hard drop to 60 Hz.
+                nextEncodeTime = now;
             }
         }
     }
@@ -1880,6 +1884,7 @@ private:
                         _captureDevice.Get(),
                         _nv12Texture.Get(),
                         _captureAdapterLuid,
+                        false,
                         _options.Width,
                         _options.Height,
                         _options.Fps,
@@ -1903,6 +1908,7 @@ private:
                 _captureDevice.Get(),
                 _nv12Texture.Get(),
                 _captureAdapterLuid,
+                _captureAdapterVendorId == 0x8086,
                 _options.Width,
                 _options.Height,
                 _options.Fps,
@@ -2129,6 +2135,8 @@ private:
         _nv12Texture.Reset();
         _videoProcessor.Reset();
         _videoEnumerator.Reset();
+        _videoInputView.Reset();
+        _videoInputTexture.Reset();
         _videoContext.Reset();
         _videoDevice.Reset();
         _output.Reset();
@@ -2360,14 +2368,19 @@ private:
         input.Texture2D.MipSlice = 0;
         input.Texture2D.ArraySlice = 0;
 
-        ComPtr<ID3D11VideoProcessorInputView> inputView;
-        CheckHr(
-            "ID3D11VideoDevice::CreateVideoProcessorInputView",
-            _videoDevice->CreateVideoProcessorInputView(
-                source,
-                _videoEnumerator.Get(),
-                &input,
-                &inputView));
+        if (_videoInputTexture.Get() != source || !_videoInputView)
+        {
+            ComPtr<ID3D11VideoProcessorInputView> inputView;
+            CheckHr(
+                "ID3D11VideoDevice::CreateVideoProcessorInputView",
+                _videoDevice->CreateVideoProcessorInputView(
+                    source,
+                    _videoEnumerator.Get(),
+                    &input,
+                    &inputView));
+            _videoInputTexture = source;
+            _videoInputView = std::move(inputView);
+        }
 
         D3D11_VIDEO_PROCESSOR_STREAM stream{};
         stream.Enable = TRUE;
@@ -2375,7 +2388,7 @@ private:
         stream.InputFrameOrField = 0;
         stream.PastFrames = 0;
         stream.FutureFrames = 0;
-        stream.pInputSurface = inputView.Get();
+        stream.pInputSurface = _videoInputView.Get();
 
         CheckHr(
             "ID3D11VideoContext::VideoProcessorBlt",
@@ -2402,6 +2415,8 @@ private:
     ComPtr<ID3D11VideoContext> _videoContext;
     ComPtr<ID3D11VideoProcessorEnumerator> _videoEnumerator;
     ComPtr<ID3D11VideoProcessor> _videoProcessor;
+    ComPtr<ID3D11Texture2D> _videoInputTexture;
+    ComPtr<ID3D11VideoProcessorInputView> _videoInputView;
     ComPtr<ID3D11Texture2D> _nv12Texture;
     ComPtr<ID3D11VideoProcessorOutputView> _outputView;
     std::unique_ptr<IVideoEncoder> _encoder;

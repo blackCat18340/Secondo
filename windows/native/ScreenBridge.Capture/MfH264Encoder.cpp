@@ -227,12 +227,14 @@ public:
         ID3D11Device* device,
         ID3D11Texture2D* inputTexture,
         const LUID& adapterLuid,
+        bool preferLowPowerEncoder,
         uint32_t width,
         uint32_t height,
         uint32_t fps,
         uint32_t bitrateMbps)
         : _device(device),
           _inputTexture(inputTexture),
+          _preferLowPowerEncoder(preferLowPowerEncoder),
           _width(width),
           _height(height),
           _fps(fps),
@@ -536,8 +538,30 @@ private:
     {
         SetCodecBoolean(
             _codecApi.Get(),
+            CODECAPI_AVEncCommonRealTime,
+            true);
+        SetCodecBoolean(
+            _codecApi.Get(),
+            CODECAPI_AVEncCommonLowLatency,
+            true);
+        SetCodecBoolean(
+            _codecApi.Get(),
             CODECAPI_AVLowLatencyMode,
             true);
+        SetCodecUInt32(
+            _codecApi.Get(),
+            CODECAPI_AVScenarioInfo,
+            eAVScenarioInfo_DisplayRemoting);
+        if (_preferLowPowerEncoder)
+        {
+            // Intel Quick Sync exposes its fixed-function, low-latency path
+            // through this static property. It must be selected before the
+            // media types are committed.
+            SetCodecUInt32(
+                _codecApi.Get(),
+                CODECAPI_AVEncLowPowerEncoder,
+                1);
+        }
         SetCodecUInt32(
             _codecApi.Get(),
             CODECAPI_AVEncCommonRateControlMode,
@@ -950,6 +974,7 @@ private:
     MfRuntime _runtime;
     ComPtr<ID3D11Device> _device;
     ComPtr<ID3D11Texture2D> _inputTexture;
+    const bool _preferLowPowerEncoder;
     const uint32_t _width;
     const uint32_t _height;
     const uint32_t _fps;
@@ -976,6 +1001,7 @@ std::unique_ptr<IVideoEncoder> CreateMfH264Encoder(
     ID3D11Device* device,
     ID3D11Texture2D* inputTexture,
     const LUID& adapterLuid,
+    bool preferLowPowerEncoder,
     uint32_t width,
     uint32_t height,
     uint32_t fps,
@@ -985,6 +1011,7 @@ std::unique_ptr<IVideoEncoder> CreateMfH264Encoder(
         device,
         inputTexture,
         adapterLuid,
+        preferLowPowerEncoder,
         width,
         height,
         fps,
