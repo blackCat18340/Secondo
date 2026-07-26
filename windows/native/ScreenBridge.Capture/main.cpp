@@ -982,8 +982,15 @@ public:
         IDXGIOutputDuplication* duplication,
         const DXGI_OUTDUPL_FRAME_INFO& frameInfo,
         IDXGIResource* resource,
-        ComPtr<ID3D11Texture2D>& output)
+        ID3D11Texture2D* outputTexture,
+        ID3D11RenderTargetView* outputView)
     {
+        if (outputTexture == nullptr || outputView == nullptr)
+        {
+            throw std::invalid_argument(
+                "DDA cursor compositor requires a pooled output texture.");
+        }
+
         const bool cursorUpdated =
             frameInfo.LastMouseUpdateTime.QuadPart != 0
             || frameInfo.PointerShapeBufferSize != 0;
@@ -1030,15 +1037,16 @@ public:
             return false;
         }
 
+        // Each captured image owns a texture from the bounded pool. Keep the
+        // clean desktop separate so the capture thread can prepare the next
+        // image while the encoder still consumes the previous one.
+        _context->CopyResource(
+            outputTexture,
+            _desktopTexture.Get());
         if (_cursorVisible
             && (_cursorAlphaView || _cursorXorView))
         {
-            CompositeCursor();
-            output = _compositedTexture;
-        }
-        else
-        {
-            output = _desktopTexture;
+            CompositeCursor(outputView);
         }
         return true;
     }
@@ -1102,9 +1110,7 @@ float4 main(float4 position : SV_Position, float2 texCoord : TEXCOORD0)
         description.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
         description.SampleDesc.Count = 1;
         description.Usage = D3D11_USAGE_DEFAULT;
-        description.BindFlags =
-            D3D11_BIND_RENDER_TARGET
-            | D3D11_BIND_SHADER_RESOURCE;
+        description.BindFlags = 0;
 
         CheckHr(
             "ID3D11Device::CreateTexture2D(DDA desktop)",
@@ -1112,18 +1118,6 @@ float4 main(float4 position : SV_Position, float2 texCoord : TEXCOORD0)
                 &description,
                 nullptr,
                 &_desktopTexture));
-        CheckHr(
-            "ID3D11Device::CreateTexture2D(DDA cursor output)",
-            _device->CreateTexture2D(
-                &description,
-                nullptr,
-                &_compositedTexture));
-        CheckHr(
-            "ID3D11Device::CreateRenderTargetView(DDA cursor output)",
-            _device->CreateRenderTargetView(
-                _compositedTexture.Get(),
-                nullptr,
-                &_compositedView));
     }
 
     void CreatePipeline()
@@ -1578,19 +1572,14 @@ float4 main(float4 position : SV_Position, float2 texCoord : TEXCOORD0)
                 &view));
     }
 
-    void CompositeCursor()
+    void CompositeCursor(ID3D11RenderTargetView* outputView)
     {
-        _context->CopyResource(
-            _compositedTexture.Get(),
-            _desktopTexture.Get());
-
         if (!SetCursorViewport())
         {
             return;
         }
 
-        ID3D11RenderTargetView* target =
-            _compositedView.Get();
+        ID3D11RenderTargetView* target = outputView;
         _context->OMSetRenderTargets(1, &target, nullptr);
         _context->IASetInputLayout(nullptr);
         _context->IASetPrimitiveTopology(
@@ -1757,8 +1746,6 @@ float4 main(float4 position : SV_Position, float2 texCoord : TEXCOORD0)
     DXGI_MODE_ROTATION _rotation;
 
     ComPtr<ID3D11Texture2D> _desktopTexture;
-    ComPtr<ID3D11Texture2D> _compositedTexture;
-    ComPtr<ID3D11RenderTargetView> _compositedView;
     ComPtr<ID3D11VertexShader> _vertexShader;
     ComPtr<ID3D11PixelShader> _pixelShader;
     ComPtr<ID3D11Buffer> _transformBuffer;
@@ -1793,11 +1780,18 @@ public:
 
     ~CapturePipeline()
     {
+        StopCaptureWorker();
         ReleaseDesktopDuplicationFrame();
     }
 
     int Run()
     {
+        // Match Sunshine's split pipeline: capture runs independently at a
+        // higher priority while this thread converts and encodes.
+        SetThreadPriority(
+            GetCurrentThread(),
+            THREAD_PRIORITY_ABOVE_NORMAL);
+
         auto nextEncodeTime = std::chrono::steady_clock::now();
         const auto frameInterval = std::chrono::nanoseconds(
             1'000'000'000ULL / _options.Fps);
@@ -1805,66 +1799,367 @@ public:
         bool pacingStarted = false;
         uint64_t totalFrames = 0;
         OutputWriter outputWriter;
+        StartCaptureWorker();
 
-        for (;;)
+        try
         {
-            if (pacingStarted)
+            for (;;)
             {
-                frameTimer.SleepUntil(nextEncodeTime);
-            }
+                if (RecoverCaptureWorkerIfNeeded(
+                        pacingStarted,
+                        nextEncodeTime))
+                {
+                    continue;
+                }
 
-            ComPtr<ID3D11Texture2D> texture;
-            bool sourceFrameAvailable =
-                TryAcquireDesktopDuplicationFrame(
-                    pacingStarted && _haveConvertedFrame
-                        ? 0U
-                        : 200U,
-                    texture);
-            if (!sourceFrameAvailable && !pacingStarted)
-            {
-                continue;
-            }
+                std::optional<size_t> surfaceIndex;
+                if (!pacingStarted)
+                {
+                    surfaceIndex = WaitForLatestCaptureSurface(
+                        std::chrono::milliseconds(250));
+                    if (!surfaceIndex)
+                    {
+                        continue;
+                    }
+                    nextEncodeTime =
+                        std::chrono::steady_clock::now();
+                    pacingStarted = true;
+                }
+                else
+                {
+                    frameTimer.SleepUntil(nextEncodeTime);
+                    if (RecoverCaptureWorkerIfNeeded(
+                            pacingStarted,
+                            nextEncodeTime))
+                    {
+                        continue;
+                    }
+                    surfaceIndex = TakeLatestCaptureSurface();
+                }
 
-            if (!pacingStarted)
-            {
-                nextEncodeTime = std::chrono::steady_clock::now();
-                pacingStarted = true;
-            }
+                if (surfaceIndex)
+                {
+                    try
+                    {
+                        Convert(_captureSurfaces[*surfaceIndex]);
+                    }
+                    catch (...)
+                    {
+                        ReleaseCaptureSurface(*surfaceIndex);
+                        throw;
+                    }
+                    ReleaseCaptureSurface(*surfaceIndex);
+                    _haveConvertedFrame = true;
+                }
+                if (!_haveConvertedFrame)
+                {
+                    continue;
+                }
 
-            if (sourceFrameAvailable)
-            {
-                Convert(texture.Get());
-                _haveConvertedFrame = true;
-            }
-            if (!_haveConvertedFrame)
-            {
-                continue;
-            }
+                EncodedPacket packet = _encoder->Encode(
+                    totalFrames,
+                    _encoderNeedsKeyFrame
+                        || totalFrames == 0
+                        || totalFrames % (_options.Fps * 2ULL) == 0);
+                _encoderNeedsKeyFrame = false;
+                outputWriter.Submit(std::move(packet));
 
-            EncodedPacket packet = _encoder->Encode(
-                totalFrames,
-                _encoderNeedsKeyFrame
-                    || totalFrames == 0
-                    || totalFrames % (_options.Fps * 2ULL) == 0);
-            _encoderNeedsKeyFrame = false;
-            outputWriter.Submit(std::move(packet));
+                ++totalFrames;
 
-            ++totalFrames;
-
-            auto now = std::chrono::steady_clock::now();
-            nextEncodeTime += frameInterval;
-            if (nextEncodeTime <= now)
-            {
-                // The encoder missed the requested cadence. Resume
-                // immediately instead of sleeping until the next cadence
-                // grid point; the old catch-up loop could turn a small miss
-                // at 120 Hz into a hard drop to 60 Hz.
-                nextEncodeTime = now;
+                auto now = std::chrono::steady_clock::now();
+                nextEncodeTime += frameInterval;
+                if (nextEncodeTime <= now)
+                {
+                    // Resume immediately after an overrun. Never accumulate
+                    // stale work in an attempt to catch up.
+                    nextEncodeTime = now;
+                }
             }
+        }
+        catch (...)
+        {
+            StopCaptureWorker();
+            throw;
         }
     }
 
 private:
+    static constexpr size_t CaptureSurfaceCount = 3;
+
+    struct CaptureSurface
+    {
+        ComPtr<ID3D11Texture2D> Texture;
+        ComPtr<ID3D11RenderTargetView> RenderTargetView;
+        ComPtr<ID3D11VideoProcessorInputView> VideoInputView;
+    };
+
+    enum class CaptureAcquireResult
+    {
+        NoFrame,
+        Frame,
+        Reinitialize,
+    };
+
+    void StartCaptureWorker()
+    {
+        if (_captureThread.joinable())
+        {
+            throw std::logic_error(
+                "The capture worker is already running.");
+        }
+        {
+            std::lock_guard lock(_captureQueueMutex);
+            _captureStop = false;
+            _captureReinitialize = false;
+            _captureFailure = nullptr;
+        }
+        _captureThread = std::thread([this]
+        {
+            CaptureWorker();
+        });
+    }
+
+    void StopCaptureWorker() noexcept
+    {
+        {
+            std::lock_guard lock(_captureQueueMutex);
+            _captureStop = true;
+        }
+        _captureQueueCondition.notify_all();
+        if (_captureThread.joinable())
+        {
+            _captureThread.join();
+        }
+    }
+
+    bool CaptureStopRequested()
+    {
+        std::lock_guard lock(_captureQueueMutex);
+        return _captureStop;
+    }
+
+    std::optional<size_t> AcquireFreeCaptureSurface()
+    {
+        std::unique_lock lock(_captureQueueMutex);
+        _captureQueueCondition.wait(
+            lock,
+            [&]
+            {
+                return _captureStop
+                    || !_freeCaptureSurfaces.empty();
+            });
+        if (_captureStop)
+        {
+            return std::nullopt;
+        }
+        size_t index = _freeCaptureSurfaces.back();
+        _freeCaptureSurfaces.pop_back();
+        return index;
+    }
+
+    void ReleaseCaptureSurface(size_t index) noexcept
+    {
+        {
+            std::lock_guard lock(_captureQueueMutex);
+            _freeCaptureSurfaces.push_back(index);
+        }
+        _captureQueueCondition.notify_all();
+    }
+
+    void PublishCaptureSurface(size_t index) noexcept
+    {
+        {
+            std::lock_guard lock(_captureQueueMutex);
+            if (_captureStop)
+            {
+                _freeCaptureSurfaces.push_back(index);
+            }
+            else
+            {
+                // A captured BGRA image has no prediction dependency. Drop a
+                // stale image before encoding so the queue stays at one frame
+                // and latency cannot grow under load.
+                if (_latestCaptureSurface)
+                {
+                    _freeCaptureSurfaces.push_back(
+                        *_latestCaptureSurface);
+                }
+                _latestCaptureSurface = index;
+            }
+        }
+        _captureQueueCondition.notify_all();
+    }
+
+    std::optional<size_t> TakeLatestCaptureSurface()
+    {
+        std::lock_guard lock(_captureQueueMutex);
+        std::optional<size_t> result = _latestCaptureSurface;
+        _latestCaptureSurface.reset();
+        return result;
+    }
+
+    std::optional<size_t> WaitForLatestCaptureSurface(
+        std::chrono::milliseconds timeout)
+    {
+        std::unique_lock lock(_captureQueueMutex);
+        _captureQueueCondition.wait_for(
+            lock,
+            timeout,
+            [&]
+            {
+                return _latestCaptureSurface.has_value()
+                    || _captureReinitialize
+                    || _captureFailure
+                    || _captureStop;
+            });
+        // Recovery and failures take precedence over a queued image so
+        // startup does not encode one stale surface before rebuilding the
+        // duplication resources.
+        if (_captureReinitialize
+            || _captureFailure
+            || _captureStop)
+        {
+            return std::nullopt;
+        }
+        if (!_latestCaptureSurface)
+        {
+            return std::nullopt;
+        }
+        std::optional<size_t> result = _latestCaptureSurface;
+        _latestCaptureSurface.reset();
+        return result;
+    }
+
+    void SignalCaptureReinitialize() noexcept
+    {
+        {
+            std::lock_guard lock(_captureQueueMutex);
+            _captureReinitialize = true;
+        }
+        _captureQueueCondition.notify_all();
+    }
+
+    void SignalCaptureFailure(std::exception_ptr failure) noexcept
+    {
+        {
+            std::lock_guard lock(_captureQueueMutex);
+            _captureFailure = failure;
+        }
+        _captureQueueCondition.notify_all();
+    }
+
+    void CaptureWorker() noexcept
+    {
+        // THREAD_PRIORITY_TIME_CRITICAL can starve the desktop when several
+        // displays stream at once. HIGHEST keeps Sunshine's capture-first
+        // scheduling without turning this process into a real-time task.
+        SetThreadPriority(
+            GetCurrentThread(),
+            THREAD_PRIORITY_HIGHEST);
+
+        try
+        {
+            HighPrecisionTimer frameTimer;
+            const auto frameInterval = std::chrono::nanoseconds(
+                1'000'000'000ULL / _options.Fps);
+            auto nextCaptureTime =
+                std::chrono::steady_clock::now();
+            bool pacingStarted = false;
+
+            for (;;)
+            {
+                if (CaptureStopRequested())
+                {
+                    return;
+                }
+                if (pacingStarted)
+                {
+                    frameTimer.SleepUntil(nextCaptureTime);
+                    if (CaptureStopRequested())
+                    {
+                        return;
+                    }
+                }
+
+                std::optional<size_t> surfaceIndex =
+                    AcquireFreeCaptureSurface();
+                if (!surfaceIndex)
+                {
+                    return;
+                }
+
+                CaptureAcquireResult result =
+                    TryAcquireDesktopDuplicationFrame(
+                        pacingStarted ? 0U : 200U,
+                        _captureSurfaces[*surfaceIndex]);
+                if (result == CaptureAcquireResult::Reinitialize)
+                {
+                    ReleaseCaptureSurface(*surfaceIndex);
+                    SignalCaptureReinitialize();
+                    return;
+                }
+                if (result == CaptureAcquireResult::Frame)
+                {
+                    PublishCaptureSurface(*surfaceIndex);
+                    if (!pacingStarted)
+                    {
+                        nextCaptureTime =
+                            std::chrono::steady_clock::now();
+                        pacingStarted = true;
+                    }
+                }
+                else
+                {
+                    ReleaseCaptureSurface(*surfaceIndex);
+                }
+
+                if (pacingStarted)
+                {
+                    auto now = std::chrono::steady_clock::now();
+                    nextCaptureTime += frameInterval;
+                    if (nextCaptureTime <= now)
+                    {
+                        nextCaptureTime = now;
+                    }
+                }
+            }
+        }
+        catch (...)
+        {
+            ReleaseDesktopDuplicationFrame();
+            SignalCaptureFailure(std::current_exception());
+        }
+    }
+
+    bool RecoverCaptureWorkerIfNeeded(
+        bool& pacingStarted,
+        std::chrono::steady_clock::time_point& nextEncodeTime)
+    {
+        bool reinitialize = false;
+        std::exception_ptr failure;
+        {
+            std::lock_guard lock(_captureQueueMutex);
+            reinitialize = _captureReinitialize;
+            failure = _captureFailure;
+        }
+        if (!reinitialize && !failure)
+        {
+            return false;
+        }
+
+        StopCaptureWorker();
+        if (failure)
+        {
+            std::rethrow_exception(failure);
+        }
+
+        RecreateCaptureAfterDuplicationFailure();
+        StartCaptureWorker();
+        pacingStarted = false;
+        nextEncodeTime = std::chrono::steady_clock::now();
+        return true;
+    }
+
     void CreateEncoder()
     {
         if (_captureAdapterVendorId == 0x10de)
@@ -2123,6 +2418,7 @@ private:
 
     void ResetCapturePath() noexcept
     {
+        StopCaptureWorker();
         if (_desktopDuplicationFrameHeld && _duplication)
         {
             _duplication->ReleaseFrame();
@@ -2133,10 +2429,14 @@ private:
         _encoder.reset();
         _outputView.Reset();
         _nv12Texture.Reset();
+        {
+            std::lock_guard lock(_captureQueueMutex);
+            _latestCaptureSurface.reset();
+            _freeCaptureSurfaces.clear();
+            _captureSurfaces.clear();
+        }
         _videoProcessor.Reset();
         _videoEnumerator.Reset();
-        _videoInputView.Reset();
-        _videoInputTexture.Reset();
         _videoContext.Reset();
         _videoDevice.Reset();
         _output.Reset();
@@ -2187,9 +2487,9 @@ private:
             "GPU.");
     }
 
-    bool TryAcquireDesktopDuplicationFrame(
+    CaptureAcquireResult TryAcquireDesktopDuplicationFrame(
         UINT timeoutMilliseconds,
-        ComPtr<ID3D11Texture2D>& texture)
+        const CaptureSurface& surface)
     {
         ReleaseDesktopDuplicationFrame();
 
@@ -2201,13 +2501,12 @@ private:
             &resource);
         if (result == DXGI_ERROR_WAIT_TIMEOUT)
         {
-            return false;
+            return CaptureAcquireResult::NoFrame;
         }
         if (result == DXGI_ERROR_ACCESS_LOST
             || result == DXGI_ERROR_INVALID_CALL)
         {
-            RecreateCaptureAfterDuplicationFailure();
-            return false;
+            return CaptureAcquireResult::Reinitialize;
         }
         CheckHr(
             "IDXGIOutputDuplication::AcquireNextFrame",
@@ -2227,7 +2526,8 @@ private:
                 _duplication.Get(),
                 frameInfo,
                 resource.Get(),
-                texture);
+                surface.Texture.Get(),
+                surface.RenderTargetView.Get());
             // The compositor has copied the DDA surface into an owned GPU
             // texture. Release the duplication frame before conversion and
             // encoding so the desktop compositor is never held behind them.
@@ -2239,7 +2539,9 @@ private:
             throw;
         }
 
-        return frameAvailable;
+        return frameAvailable
+            ? CaptureAcquireResult::Frame
+            : CaptureAcquireResult::NoFrame;
     }
 
     void ReleaseDesktopDuplicationFrame() noexcept
@@ -2348,18 +2650,23 @@ private:
             _videoProcessor.Get(),
             TRUE,
             &rectangle);
+
+        CreateCaptureSurfacePool();
     }
 
-    void Convert(ID3D11Texture2D* source)
+    void CreateCaptureSurfacePool()
     {
-        D3D11_TEXTURE2D_DESC sourceDescription{};
-        source->GetDesc(&sourceDescription);
-        if (sourceDescription.Width != _options.Width
-            || sourceDescription.Height != _options.Height)
-        {
-            throw std::runtime_error(
-                "Desktop Duplication returned an unexpected frame size.");
-        }
+        D3D11_TEXTURE2D_DESC texture{};
+        texture.Width = _options.Width;
+        texture.Height = _options.Height;
+        texture.MipLevels = 1;
+        texture.ArraySize = 1;
+        texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        texture.SampleDesc.Count = 1;
+        texture.Usage = D3D11_USAGE_DEFAULT;
+        texture.BindFlags =
+            D3D11_BIND_RENDER_TARGET
+            | D3D11_BIND_SHADER_RESOURCE;
 
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC input{};
         input.FourCC = 0;
@@ -2368,18 +2675,55 @@ private:
         input.Texture2D.MipSlice = 0;
         input.Texture2D.ArraySlice = 0;
 
-        if (_videoInputTexture.Get() != source || !_videoInputView)
+        std::vector<CaptureSurface> surfaces;
+        surfaces.reserve(CaptureSurfaceCount);
+        for (size_t index = 0;
+             index < CaptureSurfaceCount;
+             ++index)
         {
-            ComPtr<ID3D11VideoProcessorInputView> inputView;
+            CaptureSurface surface;
             CheckHr(
-                "ID3D11VideoDevice::CreateVideoProcessorInputView",
+                "ID3D11Device::CreateTexture2D(capture pool)",
+                _captureDevice->CreateTexture2D(
+                    &texture,
+                    nullptr,
+                    &surface.Texture));
+            CheckHr(
+                "ID3D11Device::CreateRenderTargetView(capture pool)",
+                _captureDevice->CreateRenderTargetView(
+                    surface.Texture.Get(),
+                    nullptr,
+                    &surface.RenderTargetView));
+            CheckHr(
+                "ID3D11VideoDevice::CreateVideoProcessorInputView"
+                "(capture pool)",
                 _videoDevice->CreateVideoProcessorInputView(
-                    source,
+                    surface.Texture.Get(),
                     _videoEnumerator.Get(),
                     &input,
-                    &inputView));
-            _videoInputTexture = source;
-            _videoInputView = std::move(inputView);
+                    &surface.VideoInputView));
+            surfaces.push_back(std::move(surface));
+        }
+
+        std::lock_guard lock(_captureQueueMutex);
+        _captureSurfaces = std::move(surfaces);
+        _freeCaptureSurfaces.clear();
+        _freeCaptureSurfaces.reserve(CaptureSurfaceCount);
+        for (size_t index = 0;
+             index < CaptureSurfaceCount;
+             ++index)
+        {
+            _freeCaptureSurfaces.push_back(index);
+        }
+        _latestCaptureSurface.reset();
+    }
+
+    void Convert(const CaptureSurface& surface)
+    {
+        if (!surface.Texture || !surface.VideoInputView)
+        {
+            throw std::runtime_error(
+                "The capture surface pool is not initialized.");
         }
 
         D3D11_VIDEO_PROCESSOR_STREAM stream{};
@@ -2388,7 +2732,7 @@ private:
         stream.InputFrameOrField = 0;
         stream.PastFrames = 0;
         stream.FutureFrames = 0;
-        stream.pInputSurface = _videoInputView.Get();
+        stream.pInputSurface = surface.VideoInputView.Get();
 
         CheckHr(
             "ID3D11VideoContext::VideoProcessorBlt",
@@ -2415,13 +2759,21 @@ private:
     ComPtr<ID3D11VideoContext> _videoContext;
     ComPtr<ID3D11VideoProcessorEnumerator> _videoEnumerator;
     ComPtr<ID3D11VideoProcessor> _videoProcessor;
-    ComPtr<ID3D11Texture2D> _videoInputTexture;
-    ComPtr<ID3D11VideoProcessorInputView> _videoInputView;
     ComPtr<ID3D11Texture2D> _nv12Texture;
     ComPtr<ID3D11VideoProcessorOutputView> _outputView;
     std::unique_ptr<IVideoEncoder> _encoder;
     bool _haveConvertedFrame = false;
     bool _encoderNeedsKeyFrame = true;
+
+    std::vector<CaptureSurface> _captureSurfaces;
+    std::vector<size_t> _freeCaptureSurfaces;
+    std::optional<size_t> _latestCaptureSurface;
+    std::mutex _captureQueueMutex;
+    std::condition_variable _captureQueueCondition;
+    std::exception_ptr _captureFailure;
+    bool _captureStop = true;
+    bool _captureReinitialize = false;
+    std::thread _captureThread;
 };
 }
 
