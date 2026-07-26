@@ -92,7 +92,7 @@ internal static class ScreenBridgeSession
                 cancellationToken)
             .ConfigureAwait(false);
 
-        await using var source = new NativeDdaNvencSource(options);
+        await using var source = new NativeCaptureSource(options);
         await SendVideoAsync(
                 writer,
                 source.ReadAllAsync(cancellationToken),

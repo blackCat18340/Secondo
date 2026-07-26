@@ -4,14 +4,14 @@ using ScreenBridge.Windows.Display;
 
 namespace ScreenBridge.Host.Video;
 
-internal sealed class NativeDdaNvencSource : IAsyncDisposable
+internal sealed class NativeCaptureSource : IAsyncDisposable
 {
     private readonly Process _process;
     private readonly NamedPipeServerStream _pipe;
     private readonly object _errorGate = new();
     private readonly Queue<string> _errorTail = new();
 
-    internal NativeDdaNvencSource(HostOptions options)
+    internal NativeCaptureSource(HostOptions options)
     {
         var layout = new DisplayLayoutService();
         DisplayInfo? display =

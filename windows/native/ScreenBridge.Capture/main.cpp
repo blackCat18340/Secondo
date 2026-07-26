@@ -1,5 +1,8 @@
 #include <windows.h>
 
+#include "MfH264Encoder.h"
+#include "VideoEncoder.h"
+
 #include <d3d10_1.h>
 #include <d3d11_4.h>
 #include <d3dcompiler.h>
@@ -401,12 +404,6 @@ void WriteAllToHost(const void* data, uint32_t size)
     }
 }
 
-struct EncodedPacket
-{
-    std::vector<uint8_t> Data;
-    bool KeyFrame = false;
-};
-
 void WritePacketToPipe(const EncodedPacket& packet)
 {
     struct Header
@@ -524,14 +521,16 @@ private:
     std::thread _thread;
 };
 
-class NvEncoder
+class NvEncoder final : public IVideoEncoder
 {
 public:
     NvEncoder(
         ID3D11Device* device,
         ID3D11Texture2D* inputTexture,
         const Options& options)
-        : _inputTexture(inputTexture)
+        : _inputTexture(inputTexture),
+          _frameWidth(options.Width),
+          _frameHeight(options.Height)
     {
         _library = LoadLibraryExW(
             L"nvEncodeAPI64.dll",
@@ -742,7 +741,7 @@ public:
     NvEncoder(const NvEncoder&) = delete;
     NvEncoder& operator=(const NvEncoder&) = delete;
 
-    ~NvEncoder()
+    ~NvEncoder() override
     {
         if (_encoder != nullptr && _registered != nullptr)
         {
@@ -783,7 +782,30 @@ public:
         NV_ENC_LOCK_BITSTREAM Lock{};
     };
 
-    Result Encode(uint64_t frameIndex, bool forceIdr)
+    EncodedPacket Encode(
+        uint64_t frameIndex,
+        bool forceIdr) override
+    {
+        Result result = EncodeLocked(frameIndex, forceIdr);
+        EncodedPacket packet;
+        try
+        {
+            packet.Data.assign(
+                result.Data,
+                result.Data + result.Size);
+            packet.KeyFrame = result.KeyFrame;
+        }
+        catch (...)
+        {
+            Unlock(result);
+            throw;
+        }
+        Unlock(result);
+        return packet;
+    }
+
+private:
+    Result EncodeLocked(uint64_t frameIndex, bool forceIdr)
     {
         NV_ENC_MAP_INPUT_RESOURCE mapped{};
         mapped.version = NvencStructVersion(
@@ -874,13 +896,6 @@ public:
                 result.Lock.outputBitstream));
     }
 
-    void SetDimensions(uint32_t width, uint32_t height)
-    {
-        _frameWidth = width;
-        _frameHeight = height;
-    }
-
-private:
     uint32_t _width() const noexcept
     {
         return _frameWidth;
@@ -1773,14 +1788,8 @@ public:
     {
         CreateCaptureDevice();
         CreateDesktopDuplication();
-        CreateEncodeDevice();
-        CreateFrameTransfer();
         CreateVideoProcessor();
-        _encoder = std::make_unique<NvEncoder>(
-            _encodeDevice.Get(),
-            _nv12Texture.Get(),
-            options);
-        _encoder->SetDimensions(options.Width, options.Height);
+        CreateEncoder();
     }
 
     ~CapturePipeline()
@@ -1808,7 +1817,9 @@ public:
             ComPtr<ID3D11Texture2D> texture;
             bool sourceFrameAvailable =
                 TryAcquireDesktopDuplicationFrame(
-                    pacingStarted ? 0U : 200U,
+                    pacingStarted && _haveConvertedFrame
+                        ? 0U
+                        : 200U,
                     texture);
             if (!sourceFrameAvailable && !pacingStarted)
             {
@@ -1824,19 +1835,19 @@ public:
             if (sourceFrameAvailable)
             {
                 Convert(texture.Get());
+                _haveConvertedFrame = true;
+            }
+            if (!_haveConvertedFrame)
+            {
+                continue;
             }
 
-            NvEncoder::Result encoded = _encoder->Encode(
+            EncodedPacket packet = _encoder->Encode(
                 totalFrames,
-                totalFrames == 0
+                _encoderNeedsKeyFrame
+                    || totalFrames == 0
                     || totalFrames % (_options.Fps * 2ULL) == 0);
-
-            EncodedPacket packet;
-            packet.Data.assign(
-                encoded.Data,
-                encoded.Data + encoded.Size);
-            packet.KeyFrame = encoded.KeyFrame;
-            _encoder->Unlock(encoded);
+            _encoderNeedsKeyFrame = false;
             outputWriter.Submit(std::move(packet));
 
             ++totalFrames;
@@ -1851,6 +1862,29 @@ public:
     }
 
 private:
+    void CreateEncoder()
+    {
+        if (_captureAdapterVendorId == 0x10de)
+        {
+            _encoder = std::make_unique<NvEncoder>(
+                _captureDevice.Get(),
+                _nv12Texture.Get(),
+                _options);
+        }
+        else
+        {
+            _encoder = CreateMfH264Encoder(
+                _captureDevice.Get(),
+                _nv12Texture.Get(),
+                _captureAdapterLuid,
+                _options.Width,
+                _options.Height,
+                _options.Fps,
+                _options.BitrateMbps);
+        }
+        _encoderNeedsKeyFrame = true;
+    }
+
     static HRESULT CreateD3D11Device(
         IDXGIAdapter1* adapter,
         ComPtr<ID3D11Device>& device,
@@ -2008,6 +2042,8 @@ private:
                 _output = output;
                 _captureAdapterVendorId =
                     adapterDescription.VendorId;
+                _captureAdapterLuid =
+                    adapterDescription.AdapterLuid;
                 return;
             }
         }
@@ -2018,70 +2054,6 @@ private:
             sizeof(message),
             "No capture-capable D3D11 adapter exposes the requested "
             "display (last HRESULT 0x%08lx).",
-            static_cast<unsigned long>(lastResult));
-        throw std::runtime_error(message);
-    }
-
-    void CreateEncodeDevice()
-    {
-        if (_captureAdapterVendorId == 0x10de)
-        {
-            _encodeDevice = _captureDevice;
-            _encodeContext = _captureContext;
-            return;
-        }
-
-        ComPtr<IDXGIFactory1> factory;
-        CheckHr(
-            "CreateDXGIFactory1",
-            CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
-        HRESULT lastResult = DXGI_ERROR_NOT_FOUND;
-        for (UINT adapterIndex = 0; ; ++adapterIndex)
-        {
-            ComPtr<IDXGIAdapter1> adapter;
-            HRESULT adapterResult =
-                factory->EnumAdapters1(adapterIndex, &adapter);
-            if (adapterResult == DXGI_ERROR_NOT_FOUND)
-            {
-                break;
-            }
-            CheckHr("IDXGIFactory1::EnumAdapters1", adapterResult);
-
-            DXGI_ADAPTER_DESC1 description{};
-            CheckHr(
-                "IDXGIAdapter1::GetDesc1",
-                adapter->GetDesc1(&description));
-            if (description.VendorId != 0x10de
-                || (description.Flags
-                    & DXGI_ADAPTER_FLAG_SOFTWARE) != 0)
-            {
-                continue;
-            }
-
-            ComPtr<ID3D11Device> candidateDevice;
-            ComPtr<ID3D11DeviceContext> candidateContext;
-            HRESULT deviceResult = CreateD3D11Device(
-                adapter.Get(),
-                candidateDevice,
-                candidateContext);
-            if (FAILED(deviceResult))
-            {
-                lastResult = deviceResult;
-                continue;
-            }
-
-            ConfigureD3D11Device(candidateDevice.Get());
-            _encodeDevice = std::move(candidateDevice);
-            _encodeContext = std::move(candidateContext);
-            return;
-        }
-
-        char message[192]{};
-        std::snprintf(
-            message,
-            sizeof(message),
-            "No usable NVIDIA D3D11 adapter is available for NVENC "
-            "(last HRESULT 0x%08lx).",
             static_cast<unsigned long>(lastResult));
         throw std::runtime_error(message);
     }
@@ -2117,101 +2089,6 @@ private:
                 description.Rotation);
     }
 
-    static void AcquireSharedFrame(
-        const char* operation,
-        IDXGIKeyedMutex* mutex,
-        UINT64 key)
-    {
-        HRESULT result = mutex->AcquireSync(key, 1'000);
-        if (result == WAIT_TIMEOUT)
-        {
-            throw std::runtime_error(
-                std::string(operation) + " timed out.");
-        }
-        if (result == WAIT_ABANDONED)
-        {
-            throw std::runtime_error(
-                std::string(operation) + " was abandoned.");
-        }
-        CheckHr(operation, result);
-    }
-
-    void CreateFrameTransfer()
-    {
-        _captureSharedMutex.Reset();
-        _encodeSharedMutex.Reset();
-        _captureSharedTexture.Reset();
-        _encodeSharedTexture.Reset();
-
-        if (_captureDevice.Get() == _encodeDevice.Get())
-        {
-            return;
-        }
-
-        // Desktop Duplication must run on the GPU that owns the display.
-        // On a muxless laptop this is normally the integrated GPU, while
-        // NVENC lives on the discrete NVIDIA GPU. Use an NT-handle shared
-        // texture and a keyed mutex so both GPUs keep their native paths.
-        D3D11_TEXTURE2D_DESC texture{};
-        texture.Width = _options.Width;
-        texture.Height = _options.Height;
-        texture.MipLevels = 1;
-        texture.ArraySize = 1;
-        texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        texture.SampleDesc.Count = 1;
-        texture.Usage = D3D11_USAGE_DEFAULT;
-        texture.BindFlags =
-            D3D11_BIND_RENDER_TARGET
-            | D3D11_BIND_SHADER_RESOURCE;
-        texture.MiscFlags =
-            D3D11_RESOURCE_MISC_SHARED_NTHANDLE
-            | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
-        CheckHr(
-            "ID3D11Device::CreateTexture2D(cross-adapter)",
-            _encodeDevice->CreateTexture2D(
-                &texture,
-                nullptr,
-                &_encodeSharedTexture));
-
-        ComPtr<IDXGIResource1> sharedResource;
-        CheckHr(
-            "ID3D11Texture2D::QueryInterface(IDXGIResource1)",
-            _encodeSharedTexture.As(&sharedResource));
-        HANDLE sharedHandle = nullptr;
-        CheckHr(
-            "IDXGIResource1::CreateSharedHandle",
-            sharedResource->CreateSharedHandle(
-                nullptr,
-                DXGI_SHARED_RESOURCE_READ
-                    | DXGI_SHARED_RESOURCE_WRITE,
-                nullptr,
-                &sharedHandle));
-
-        ComPtr<ID3D11Device1> captureDevice;
-        HRESULT queryResult = _captureDevice.As(&captureDevice);
-        if (FAILED(queryResult))
-        {
-            CloseHandle(sharedHandle);
-            CheckHr(
-                "ID3D11Device::QueryInterface(ID3D11Device1)",
-                queryResult);
-        }
-        HRESULT openResult = captureDevice->OpenSharedResource1(
-            sharedHandle,
-            IID_PPV_ARGS(&_captureSharedTexture));
-        CloseHandle(sharedHandle);
-        CheckHr(
-            "ID3D11Device1::OpenSharedResource1",
-            openResult);
-
-        CheckHr(
-            "ID3D11Texture2D::QueryInterface(capture keyed mutex)",
-            _captureSharedTexture.As(&_captureSharedMutex));
-        CheckHr(
-            "ID3D11Texture2D::QueryInterface(encode keyed mutex)",
-            _encodeSharedTexture.As(&_encodeSharedMutex));
-    }
-
     void ResetCapturePath() noexcept
     {
         if (_desktopDuplicationFrameHeld && _duplication)
@@ -2221,13 +2098,20 @@ private:
         _desktopDuplicationFrameHeld = false;
         _duplication.Reset();
         _ddaCursorCompositor.reset();
-        _captureSharedMutex.Reset();
-        _encodeSharedMutex.Reset();
-        _captureSharedTexture.Reset();
-        _encodeSharedTexture.Reset();
+        _encoder.reset();
+        _outputView.Reset();
+        _nv12Texture.Reset();
+        _videoProcessor.Reset();
+        _videoEnumerator.Reset();
+        _videoContext.Reset();
+        _videoDevice.Reset();
         _output.Reset();
         _captureContext.Reset();
         _captureDevice.Reset();
+        _captureAdapterVendorId = 0;
+        _captureAdapterLuid = {};
+        _haveConvertedFrame = false;
+        _encoderNeedsKeyFrame = true;
     }
 
     void RecreateCaptureAfterDuplicationFailure()
@@ -2246,7 +2130,8 @@ private:
                     _options.MonitorDevicePath);
                 CreateCaptureDevice();
                 CreateDesktopDuplication();
-                CreateFrameTransfer();
+                CreateVideoProcessor();
+                CreateEncoder();
                 return;
             }
             catch (...)
@@ -2347,10 +2232,10 @@ private:
     {
         CheckHr(
             "ID3D11Device::QueryInterface(ID3D11VideoDevice)",
-            _encodeDevice.As(&_videoDevice));
+            _captureDevice.As(&_videoDevice));
         CheckHr(
             "ID3D11DeviceContext::QueryInterface(ID3D11VideoContext)",
-            _encodeContext.As(&_videoContext));
+            _captureContext.As(&_videoContext));
 
         D3D11_VIDEO_PROCESSOR_CONTENT_DESC content{};
         content.InputFrameFormat =
@@ -2393,7 +2278,7 @@ private:
             | D3D11_BIND_SHADER_RESOURCE;
         CheckHr(
             "ID3D11Device::CreateTexture2D(NV12)",
-            _encodeDevice->CreateTexture2D(
+            _captureDevice->CreateTexture2D(
                 &texture,
                 nullptr,
                 &_nv12Texture));
@@ -2442,29 +2327,6 @@ private:
                 "Desktop Duplication returned an unexpected frame size.");
         }
 
-        ID3D11Texture2D* encodeSource = source;
-        bool encodeMutexHeld = false;
-        if (_captureSharedTexture)
-        {
-            AcquireSharedFrame(
-                "IDXGIKeyedMutex::AcquireSync(capture)",
-                _captureSharedMutex.Get(),
-                0);
-            _captureContext->CopyResource(
-                _captureSharedTexture.Get(),
-                source);
-            CheckHr(
-                "IDXGIKeyedMutex::ReleaseSync(capture)",
-                _captureSharedMutex->ReleaseSync(1));
-
-            AcquireSharedFrame(
-                "IDXGIKeyedMutex::AcquireSync(encode)",
-                _encodeSharedMutex.Get(),
-                1);
-            encodeMutexHeld = true;
-            encodeSource = _encodeSharedTexture.Get();
-        }
-
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC input{};
         input.FourCC = 0;
         input.ViewDimension =
@@ -2476,7 +2338,7 @@ private:
         CheckHr(
             "ID3D11VideoDevice::CreateVideoProcessorInputView",
             _videoDevice->CreateVideoProcessorInputView(
-                encodeSource,
+                source,
                 _videoEnumerator.Get(),
                 &input,
                 &inputView));
@@ -2489,24 +2351,14 @@ private:
         stream.FutureFrames = 0;
         stream.pInputSurface = inputView.Get();
 
-        HRESULT conversionResult =
+        CheckHr(
+            "ID3D11VideoContext::VideoProcessorBlt",
             _videoContext->VideoProcessorBlt(
                 _videoProcessor.Get(),
                 _outputView.Get(),
                 0,
                 1,
-                &stream);
-        HRESULT releaseResult = S_OK;
-        if (encodeMutexHeld)
-        {
-            releaseResult = _encodeSharedMutex->ReleaseSync(0);
-        }
-        CheckHr(
-            "ID3D11VideoContext::VideoProcessorBlt",
-            conversionResult);
-        CheckHr(
-            "IDXGIKeyedMutex::ReleaseSync(encode)",
-            releaseResult);
+                &stream));
     }
 
     Options _options;
@@ -2519,19 +2371,16 @@ private:
     ComPtr<ID3D11Device> _captureDevice;
     ComPtr<ID3D11DeviceContext> _captureContext;
     UINT _captureAdapterVendorId = 0;
-    ComPtr<ID3D11Device> _encodeDevice;
-    ComPtr<ID3D11DeviceContext> _encodeContext;
-    ComPtr<ID3D11Texture2D> _captureSharedTexture;
-    ComPtr<ID3D11Texture2D> _encodeSharedTexture;
-    ComPtr<IDXGIKeyedMutex> _captureSharedMutex;
-    ComPtr<IDXGIKeyedMutex> _encodeSharedMutex;
+    LUID _captureAdapterLuid{};
     ComPtr<ID3D11VideoDevice> _videoDevice;
     ComPtr<ID3D11VideoContext> _videoContext;
     ComPtr<ID3D11VideoProcessorEnumerator> _videoEnumerator;
     ComPtr<ID3D11VideoProcessor> _videoProcessor;
     ComPtr<ID3D11Texture2D> _nv12Texture;
     ComPtr<ID3D11VideoProcessorOutputView> _outputView;
-    std::unique_ptr<NvEncoder> _encoder;
+    std::unique_ptr<IVideoEncoder> _encoder;
+    bool _haveConvertedFrame = false;
+    bool _encoderNeedsKeyFrame = true;
 };
 }
 
