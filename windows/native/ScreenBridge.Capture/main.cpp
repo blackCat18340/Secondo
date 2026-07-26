@@ -36,6 +36,44 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 
 namespace
 {
+constexpr uint32_t MakeNvencApiVersion(
+    uint32_t major,
+    uint32_t minor)
+{
+    return major | (minor << 24);
+}
+
+constexpr uint32_t MakeNvencDriverVersion(
+    uint32_t major,
+    uint32_t minor)
+{
+    return (major << 4) | minor;
+}
+
+constexpr uint32_t NvencStructVersion(
+    uint32_t currentVersion,
+    uint32_t structureRevision)
+{
+    constexpr uint32_t apiVersionMask = 0x0F0000FFU;
+    constexpr uint32_t structureRevisionMask = 0x00FF0000U;
+    constexpr uint32_t compatibilityApiVersion =
+        MakeNvencApiVersion(11U, 0U);
+    return (currentVersion
+            & ~(apiVersionMask | structureRevisionMask))
+        | compatibilityApiVersion
+        | (structureRevision << 16);
+}
+
+constexpr uint32_t NvencCompatibilityApiVersion =
+    MakeNvencApiVersion(11U, 0U);
+constexpr uint32_t NvencMinimumDriverApiVersion =
+    MakeNvencDriverVersion(11U, 0U);
+
+static_assert(
+    NVENCAPI_MAJOR_VERSION == 13
+        && NVENCAPI_MINOR_VERSION == 0,
+    "Review NVENC structure compatibility before updating headers.");
+
 struct Options
 {
     std::wstring MonitorDevicePath;
@@ -167,6 +205,12 @@ std::string NvStatusName(NVENCSTATUS status)
             return "NV_ENC_ERR_UNSUPPORTED_PARAM";
         case NV_ENC_ERR_LOCK_BUSY:
             return "NV_ENC_ERR_LOCK_BUSY";
+        case NV_ENC_ERR_NOT_ENOUGH_BUFFER:
+            return "NV_ENC_ERR_NOT_ENOUGH_BUFFER";
+        case NV_ENC_ERR_INVALID_VERSION:
+            return "NV_ENC_ERR_INVALID_VERSION";
+        case NV_ENC_ERR_MAP_FAILED:
+            return "NV_ENC_ERR_MAP_FAILED";
         case NV_ENC_ERR_NEED_MORE_INPUT:
             return "NV_ENC_ERR_NEED_MORE_INPUT";
         case NV_ENC_ERR_GENERIC:
@@ -515,14 +559,50 @@ public:
                 "NvEncodeAPICreateInstance was not exported by the NVIDIA driver.");
         }
 
-        _api.version = NV_ENCODE_API_FUNCTION_LIST_VER;
+        auto getMaxSupportedVersion =
+            reinterpret_cast<
+                decltype(&NvEncodeAPIGetMaxSupportedVersion)>(
+                GetProcAddress(
+                    _library,
+                    "NvEncodeAPIGetMaxSupportedVersion"));
+        if (getMaxSupportedVersion == nullptr)
+        {
+            throw std::runtime_error(
+                "The NVIDIA driver does not expose NVENC version "
+                "negotiation. Update the NVIDIA graphics driver.");
+        }
+        uint32_t maximumDriverVersion = 0;
+        CheckNv(
+            "NvEncodeAPIGetMaxSupportedVersion",
+            getMaxSupportedVersion(&maximumDriverVersion));
+        if (maximumDriverVersion < NvencMinimumDriverApiVersion)
+        {
+            uint32_t major = maximumDriverVersion >> 4;
+            uint32_t minor = maximumDriverVersion & 0xFU;
+            throw std::runtime_error(
+                "The NVIDIA driver supports NVENC API "
+                + std::to_string(major)
+                + "."
+                + std::to_string(minor)
+                + "; ScreenBridge requires 11.0 or newer.");
+        }
+
+        // H.264 needs only NVENC API 11.0. Requesting the newest header
+        // version needlessly rejects otherwise compatible NVIDIA drivers.
+        // Structure revisions must be lowered with the API version; changing
+        // only session.apiVersion still returns NV_ENC_ERR_INVALID_VERSION.
+        _api.version = NvencStructVersion(
+            NV_ENCODE_API_FUNCTION_LIST_VER,
+            2U);
         CheckNv("NvEncodeAPICreateInstance", createInstance(&_api));
 
         NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS session{};
-        session.version = NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER;
+        session.version = NvencStructVersion(
+            NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS_VER,
+            1U);
         session.device = device;
         session.deviceType = NV_ENC_DEVICE_TYPE_DIRECTX;
-        session.apiVersion = NVENCAPI_VERSION;
+        session.apiVersion = NvencCompatibilityApiVersion;
         CheckNv(
             "nvEncOpenEncodeSessionEx",
             _api.nvEncOpenEncodeSessionEx(&session, &_encoder));
@@ -535,7 +615,9 @@ public:
         if (_asyncEvent != nullptr)
         {
             NV_ENC_CAPS_PARAM capability{};
-            capability.version = NV_ENC_CAPS_PARAM_VER;
+            capability.version = NvencStructVersion(
+                NV_ENC_CAPS_PARAM_VER,
+                1U);
             capability.capsToQuery =
                 NV_ENC_CAPS_ASYNC_ENCODE_SUPPORT;
             int supported = 0;
@@ -556,8 +638,12 @@ public:
         }
 
         NV_ENC_PRESET_CONFIG preset{};
-        preset.version = NV_ENC_PRESET_CONFIG_VER;
-        preset.presetCfg.version = NV_ENC_CONFIG_VER;
+        preset.version = NvencStructVersion(
+            NV_ENC_PRESET_CONFIG_VER,
+            4U);
+        preset.presetCfg.version = NvencStructVersion(
+            NV_ENC_CONFIG_VER,
+            7U);
         CheckNv(
             "nvEncGetEncodePresetConfigEx",
             _api.nvEncGetEncodePresetConfigEx(
@@ -603,7 +689,9 @@ public:
         h264.h264VUIParameters.bitstreamRestrictionFlag = 1;
 
         NV_ENC_INITIALIZE_PARAMS initialize{};
-        initialize.version = NV_ENC_INITIALIZE_PARAMS_VER;
+        initialize.version = NvencStructVersion(
+            NV_ENC_INITIALIZE_PARAMS_VER,
+            5U);
         initialize.encodeGUID = NV_ENC_CODEC_H264_GUID;
         initialize.presetGUID = NV_ENC_PRESET_P1_GUID;
         initialize.tuningInfo = NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY;
@@ -623,7 +711,9 @@ public:
         if (_asyncEnabled)
         {
             NV_ENC_EVENT_PARAMS event{};
-            event.version = NV_ENC_EVENT_PARAMS_VER;
+            event.version = NvencStructVersion(
+                NV_ENC_EVENT_PARAMS_VER,
+                1U);
             event.completionEvent = _asyncEvent;
             CheckNv(
                 "nvEncRegisterAsyncEvent",
@@ -631,14 +721,18 @@ public:
         }
 
         NV_ENC_CREATE_BITSTREAM_BUFFER output{};
-        output.version = NV_ENC_CREATE_BITSTREAM_BUFFER_VER;
+        output.version = NvencStructVersion(
+            NV_ENC_CREATE_BITSTREAM_BUFFER_VER,
+            1U);
         CheckNv(
             "nvEncCreateBitstreamBuffer",
             _api.nvEncCreateBitstreamBuffer(_encoder, &output));
         _bitstream = output.bitstreamBuffer;
 
         NV_ENC_REGISTER_RESOURCE registration{};
-        registration.version = NV_ENC_REGISTER_RESOURCE_VER;
+        registration.version = NvencStructVersion(
+            NV_ENC_REGISTER_RESOURCE_VER,
+            3U);
         registration.resourceType = NV_ENC_INPUT_RESOURCE_TYPE_DIRECTX;
         registration.width = options.Width;
         registration.height = options.Height;
@@ -667,7 +761,9 @@ public:
         if (_encoder != nullptr && _asyncEnabled)
         {
             NV_ENC_EVENT_PARAMS event{};
-            event.version = NV_ENC_EVENT_PARAMS_VER;
+            event.version = NvencStructVersion(
+                NV_ENC_EVENT_PARAMS_VER,
+                1U);
             event.completionEvent = _asyncEvent;
             _api.nvEncUnregisterAsyncEvent(_encoder, &event);
         }
@@ -696,13 +792,17 @@ public:
     Result Encode(uint64_t frameIndex, bool forceIdr)
     {
         NV_ENC_MAP_INPUT_RESOURCE mapped{};
-        mapped.version = NV_ENC_MAP_INPUT_RESOURCE_VER;
+        mapped.version = NvencStructVersion(
+            NV_ENC_MAP_INPUT_RESOURCE_VER,
+            4U);
         mapped.registeredResource = _registered;
         CheckNv(
             "nvEncMapInputResource",
             _api.nvEncMapInputResource(_encoder, &mapped));
         NV_ENC_PIC_PARAMS picture{};
-        picture.version = NV_ENC_PIC_PARAMS_VER;
+        picture.version = NvencStructVersion(
+            NV_ENC_PIC_PARAMS_VER,
+            4U);
         picture.inputWidth = _width();
         picture.inputHeight = _height();
         picture.inputPitch = 0;
@@ -752,7 +852,9 @@ public:
         }
 
         NV_ENC_LOCK_BITSTREAM lock{};
-        lock.version = NV_ENC_LOCK_BITSTREAM_VER;
+        lock.version = NvencStructVersion(
+            NV_ENC_LOCK_BITSTREAM_VER,
+            1U);
         lock.outputBitstream = _bitstream;
         lock.doNotWait = _asyncEnabled ? 1 : 0;
         NVENCSTATUS lockStatus =
