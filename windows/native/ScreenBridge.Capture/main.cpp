@@ -28,12 +28,6 @@
 
 using Microsoft::WRL::ComPtr;
 
-extern "C"
-{
-__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
-__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
-}
-
 namespace
 {
 constexpr uint32_t MakeNvencApiVersion(
@@ -1777,11 +1771,13 @@ public:
         : _options(options),
           _monitor(FindMonitor(options.MonitorDevicePath))
     {
-        CreateDevice();
+        CreateCaptureDevice();
         CreateDesktopDuplication();
+        CreateEncodeDevice();
+        CreateFrameTransfer();
         CreateVideoProcessor();
         _encoder = std::make_unique<NvEncoder>(
-            _device.Get(),
+            _encodeDevice.Get(),
             _nv12Texture.Get(),
             options);
         _encoder->SetDimensions(options.Width, options.Height);
@@ -1855,15 +1851,99 @@ public:
     }
 
 private:
-    void CreateDevice()
+    static HRESULT CreateD3D11Device(
+        IDXGIAdapter1* adapter,
+        ComPtr<ID3D11Device>& device,
+        ComPtr<ID3D11DeviceContext>& context)
     {
+        UINT flags =
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT
+            | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+        D3D_FEATURE_LEVEL featureLevel{};
+        return D3D11CreateDevice(
+            adapter,
+            D3D_DRIVER_TYPE_UNKNOWN,
+            nullptr,
+            flags,
+            nullptr,
+            0,
+            D3D11_SDK_VERSION,
+            device.ReleaseAndGetAddressOf(),
+            &featureLevel,
+            context.ReleaseAndGetAddressOf());
+    }
+
+    static void ConfigureD3D11Device(
+        ID3D11Device* device)
+    {
+        ComPtr<ID3D10Multithread> multithread;
+        if (SUCCEEDED(device->QueryInterface(
+                IID_PPV_ARGS(&multithread))))
+        {
+            multithread->SetMultithreadProtected(TRUE);
+        }
+
+        ComPtr<IDXGIDevice1> dxgiDevice;
+        if (SUCCEEDED(device->QueryInterface(
+                IID_PPV_ARGS(&dxgiDevice))))
+        {
+            // Keep the D3D queue shallow so capture and encoding do not
+            // build a latency-inducing backlog.
+            dxgiDevice->SetMaximumFrameLatency(1);
+        }
+    }
+
+    static HRESULT ProbeDesktopDuplication(
+        IDXGIOutput* output,
+        ID3D11Device* device)
+    {
+        ComPtr<IDXGIOutput1> output1;
+        HRESULT result = output->QueryInterface(
+            IID_PPV_ARGS(&output1));
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        ComPtr<IDXGIOutputDuplication> duplication;
+        result = output1->DuplicateOutput(
+            device,
+            &duplication);
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        DXGI_OUTDUPL_FRAME_INFO frameInfo{};
+        ComPtr<IDXGIResource> resource;
+        result = duplication->AcquireNextFrame(
+            0,
+            &frameInfo,
+            &resource);
+        if (result == S_OK)
+        {
+            HRESULT releaseResult = duplication->ReleaseFrame();
+            return FAILED(releaseResult)
+                ? releaseResult
+                : S_OK;
+        }
+        return result == DXGI_ERROR_WAIT_TIMEOUT
+            ? S_OK
+            : result;
+    }
+
+    void CreateCaptureDevice()
+    {
+        _output.Reset();
+        _captureContext.Reset();
+        _captureDevice.Reset();
+
         ComPtr<IDXGIFactory1> factory;
         CheckHr(
             "CreateDXGIFactory1",
             CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
 
-        ComPtr<IDXGIAdapter1> fallbackAdapter;
-        ComPtr<IDXGIOutput> fallbackOutput;
+        HRESULT lastResult = DXGI_ERROR_NOT_FOUND;
         for (UINT adapterIndex = 0; ; ++adapterIndex)
         {
             ComPtr<IDXGIAdapter1> adapter;
@@ -1894,70 +1974,116 @@ private:
                 CheckHr(
                     "IDXGIOutput::GetDesc",
                     output->GetDesc(&description));
-                if (description.Monitor != _monitor)
+                if (description.Monitor != _monitor
+                    || !description.AttachedToDesktop)
                 {
                     continue;
                 }
 
-                if (adapterDescription.VendorId == 0x10de)
+                ComPtr<ID3D11Device> candidateDevice;
+                ComPtr<ID3D11DeviceContext> candidateContext;
+                HRESULT deviceResult = CreateD3D11Device(
+                    adapter.Get(),
+                    candidateDevice,
+                    candidateContext);
+                if (FAILED(deviceResult))
                 {
-                    BindCaptureDevice(adapter.Get(), output.Get());
-                    return;
+                    lastResult = deviceResult;
+                    continue;
                 }
-                if (fallbackAdapter == nullptr)
+
+                HRESULT duplicationResult =
+                    ProbeDesktopDuplication(
+                        output.Get(),
+                        candidateDevice.Get());
+                if (FAILED(duplicationResult))
                 {
-                    fallbackAdapter = adapter;
-                    fallbackOutput = output;
+                    lastResult = duplicationResult;
+                    continue;
                 }
+
+                ConfigureD3D11Device(candidateDevice.Get());
+                _captureDevice = std::move(candidateDevice);
+                _captureContext = std::move(candidateContext);
+                _output = output;
+                _captureAdapterVendorId =
+                    adapterDescription.VendorId;
+                return;
             }
         }
-        if (fallbackAdapter != nullptr)
-        {
-            BindCaptureDevice(
-                fallbackAdapter.Get(),
-                fallbackOutput.Get());
-            return;
-        }
-        throw std::runtime_error(
-            "No D3D11 adapter exposes the requested display.");
+
+        char message[192]{};
+        std::snprintf(
+            message,
+            sizeof(message),
+            "No capture-capable D3D11 adapter exposes the requested "
+            "display (last HRESULT 0x%08lx).",
+            static_cast<unsigned long>(lastResult));
+        throw std::runtime_error(message);
     }
 
-    void BindCaptureDevice(
-        IDXGIAdapter1* adapter,
-        IDXGIOutput* output)
+    void CreateEncodeDevice()
     {
-        UINT flags =
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT
-            | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
-        D3D_FEATURE_LEVEL featureLevel{};
+        if (_captureAdapterVendorId == 0x10de)
+        {
+            _encodeDevice = _captureDevice;
+            _encodeContext = _captureContext;
+            return;
+        }
+
+        ComPtr<IDXGIFactory1> factory;
         CheckHr(
-            "D3D11CreateDevice",
-            D3D11CreateDevice(
-                adapter,
-                D3D_DRIVER_TYPE_UNKNOWN,
-                nullptr,
-                flags,
-                nullptr,
-                0,
-                D3D11_SDK_VERSION,
-                &_device,
-                &featureLevel,
-                &_context));
-        _output = output;
-
-        ComPtr<ID3D10Multithread> multithread;
-        if (SUCCEEDED(_device.As(&multithread)))
+            "CreateDXGIFactory1",
+            CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+        HRESULT lastResult = DXGI_ERROR_NOT_FOUND;
+        for (UINT adapterIndex = 0; ; ++adapterIndex)
         {
-            multithread->SetMultithreadProtected(TRUE);
+            ComPtr<IDXGIAdapter1> adapter;
+            HRESULT adapterResult =
+                factory->EnumAdapters1(adapterIndex, &adapter);
+            if (adapterResult == DXGI_ERROR_NOT_FOUND)
+            {
+                break;
+            }
+            CheckHr("IDXGIFactory1::EnumAdapters1", adapterResult);
+
+            DXGI_ADAPTER_DESC1 description{};
+            CheckHr(
+                "IDXGIAdapter1::GetDesc1",
+                adapter->GetDesc1(&description));
+            if (description.VendorId != 0x10de
+                || (description.Flags
+                    & DXGI_ADAPTER_FLAG_SOFTWARE) != 0)
+            {
+                continue;
+            }
+
+            ComPtr<ID3D11Device> candidateDevice;
+            ComPtr<ID3D11DeviceContext> candidateContext;
+            HRESULT deviceResult = CreateD3D11Device(
+                adapter.Get(),
+                candidateDevice,
+                candidateContext);
+            if (FAILED(deviceResult))
+            {
+                lastResult = deviceResult;
+                continue;
+            }
+
+            ConfigureD3D11Device(candidateDevice.Get());
+            _encodeDevice = std::move(candidateDevice);
+            _encodeContext = std::move(candidateContext);
+            return;
         }
 
-        ComPtr<IDXGIDevice1> dxgiDevice;
-        if (SUCCEEDED(_device.As(&dxgiDevice)))
-        {
-            // Keep the D3D queue shallow so capture never builds a backlog
-            // that makes the desktop feel several frames behind.
-            dxgiDevice->SetMaximumFrameLatency(1);
-        }
+        char message[192]{};
+        std::snprintf(
+            message,
+            sizeof(message),
+            "No usable NVIDIA D3D11 adapter is available for NVENC "
+            "(last HRESULT 0x%08lx).",
+            static_cast<unsigned long>(lastResult));
+        throw std::runtime_error(message);
     }
 
     void CreateDesktopDuplication()
@@ -1970,7 +2096,7 @@ private:
         CheckHr(
             "IDXGIOutput1::DuplicateOutput",
             output->DuplicateOutput(
-                _device.Get(),
+                _captureDevice.Get(),
                 &_duplication));
 
         DXGI_OUTDUPL_DESC description{};
@@ -1984,91 +2110,129 @@ private:
         }
         _ddaCursorCompositor =
             std::make_unique<DdaCursorCompositor>(
-                _device.Get(),
-                _context.Get(),
+                _captureDevice.Get(),
+                _captureContext.Get(),
                 _options.Width,
                 _options.Height,
                 description.Rotation);
     }
 
-    void RebindOutput()
+    static void AcquireSharedFrame(
+        const char* operation,
+        IDXGIKeyedMutex* mutex,
+        UINT64 key)
     {
-        _monitor = FindMonitor(_options.MonitorDevicePath);
-
-        ComPtr<IDXGIDevice> device;
-        CheckHr(
-            "ID3D11Device::QueryInterface(IDXGIDevice)",
-            _device.As(&device));
-        ComPtr<IDXGIAdapter> deviceAdapter;
-        CheckHr(
-            "IDXGIDevice::GetAdapter",
-            device->GetAdapter(&deviceAdapter));
-        DXGI_ADAPTER_DESC deviceDescription{};
-        CheckHr(
-            "IDXGIAdapter::GetDesc",
-            deviceAdapter->GetDesc(&deviceDescription));
-
-        ComPtr<IDXGIFactory1> factory;
-        CheckHr(
-            "CreateDXGIFactory1",
-            CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
-        for (UINT adapterIndex = 0; ; ++adapterIndex)
+        HRESULT result = mutex->AcquireSync(key, 1'000);
+        if (result == WAIT_TIMEOUT)
         {
-            ComPtr<IDXGIAdapter1> adapter;
-            HRESULT adapterResult =
-                factory->EnumAdapters1(adapterIndex, &adapter);
-            if (adapterResult == DXGI_ERROR_NOT_FOUND)
-            {
-                break;
-            }
-            CheckHr("IDXGIFactory1::EnumAdapters1", adapterResult);
-
-            DXGI_ADAPTER_DESC1 adapterDescription{};
-            CheckHr(
-                "IDXGIAdapter1::GetDesc1",
-                adapter->GetDesc1(&adapterDescription));
-            if (adapterDescription.AdapterLuid.HighPart
-                    != deviceDescription.AdapterLuid.HighPart
-                || adapterDescription.AdapterLuid.LowPart
-                    != deviceDescription.AdapterLuid.LowPart)
-            {
-                continue;
-            }
-
-            for (UINT outputIndex = 0; ; ++outputIndex)
-            {
-                ComPtr<IDXGIOutput> output;
-                HRESULT outputResult =
-                    adapter->EnumOutputs(outputIndex, &output);
-                if (outputResult == DXGI_ERROR_NOT_FOUND)
-                {
-                    break;
-                }
-                CheckHr(
-                    "IDXGIAdapter1::EnumOutputs",
-                    outputResult);
-
-                DXGI_OUTPUT_DESC outputDescription{};
-                CheckHr(
-                    "IDXGIOutput::GetDesc",
-                    output->GetDesc(&outputDescription));
-                if (outputDescription.Monitor == _monitor)
-                {
-                    _output = output;
-                    return;
-                }
-            }
+            throw std::runtime_error(
+                std::string(operation) + " timed out.");
         }
-        throw std::runtime_error(
-            "The refreshed D3D11 adapter no longer exposes "
-            "the requested display.");
+        if (result == WAIT_ABANDONED)
+        {
+            throw std::runtime_error(
+                std::string(operation) + " was abandoned.");
+        }
+        CheckHr(operation, result);
     }
 
-    void RecreateDesktopDuplicationAfterAccessLost()
+    void CreateFrameTransfer()
     {
+        _captureSharedMutex.Reset();
+        _encodeSharedMutex.Reset();
+        _captureSharedTexture.Reset();
+        _encodeSharedTexture.Reset();
+
+        if (_captureDevice.Get() == _encodeDevice.Get())
+        {
+            return;
+        }
+
+        // Desktop Duplication must run on the GPU that owns the display.
+        // On a muxless laptop this is normally the integrated GPU, while
+        // NVENC lives on the discrete NVIDIA GPU. Use an NT-handle shared
+        // texture and a keyed mutex so both GPUs keep their native paths.
+        D3D11_TEXTURE2D_DESC texture{};
+        texture.Width = _options.Width;
+        texture.Height = _options.Height;
+        texture.MipLevels = 1;
+        texture.ArraySize = 1;
+        texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+        texture.SampleDesc.Count = 1;
+        texture.Usage = D3D11_USAGE_DEFAULT;
+        texture.BindFlags =
+            D3D11_BIND_RENDER_TARGET
+            | D3D11_BIND_SHADER_RESOURCE;
+        texture.MiscFlags =
+            D3D11_RESOURCE_MISC_SHARED_NTHANDLE
+            | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+        CheckHr(
+            "ID3D11Device::CreateTexture2D(cross-adapter)",
+            _encodeDevice->CreateTexture2D(
+                &texture,
+                nullptr,
+                &_encodeSharedTexture));
+
+        ComPtr<IDXGIResource1> sharedResource;
+        CheckHr(
+            "ID3D11Texture2D::QueryInterface(IDXGIResource1)",
+            _encodeSharedTexture.As(&sharedResource));
+        HANDLE sharedHandle = nullptr;
+        CheckHr(
+            "IDXGIResource1::CreateSharedHandle",
+            sharedResource->CreateSharedHandle(
+                nullptr,
+                DXGI_SHARED_RESOURCE_READ
+                    | DXGI_SHARED_RESOURCE_WRITE,
+                nullptr,
+                &sharedHandle));
+
+        ComPtr<ID3D11Device1> captureDevice;
+        HRESULT queryResult = _captureDevice.As(&captureDevice);
+        if (FAILED(queryResult))
+        {
+            CloseHandle(sharedHandle);
+            CheckHr(
+                "ID3D11Device::QueryInterface(ID3D11Device1)",
+                queryResult);
+        }
+        HRESULT openResult = captureDevice->OpenSharedResource1(
+            sharedHandle,
+            IID_PPV_ARGS(&_captureSharedTexture));
+        CloseHandle(sharedHandle);
+        CheckHr(
+            "ID3D11Device1::OpenSharedResource1",
+            openResult);
+
+        CheckHr(
+            "ID3D11Texture2D::QueryInterface(capture keyed mutex)",
+            _captureSharedTexture.As(&_captureSharedMutex));
+        CheckHr(
+            "ID3D11Texture2D::QueryInterface(encode keyed mutex)",
+            _encodeSharedTexture.As(&_encodeSharedMutex));
+    }
+
+    void ResetCapturePath() noexcept
+    {
+        if (_desktopDuplicationFrameHeld && _duplication)
+        {
+            _duplication->ReleaseFrame();
+        }
         _desktopDuplicationFrameHeld = false;
         _duplication.Reset();
         _ddaCursorCompositor.reset();
+        _captureSharedMutex.Reset();
+        _encodeSharedMutex.Reset();
+        _captureSharedTexture.Reset();
+        _encodeSharedTexture.Reset();
+        _output.Reset();
+        _captureContext.Reset();
+        _captureDevice.Reset();
+    }
+
+    void RecreateCaptureAfterDuplicationFailure()
+    {
+        ResetCapturePath();
 
         std::exception_ptr lastError;
         const auto deadline =
@@ -2078,15 +2242,17 @@ private:
         {
             try
             {
-                RebindOutput();
+                _monitor = FindMonitor(
+                    _options.MonitorDevicePath);
+                CreateCaptureDevice();
                 CreateDesktopDuplication();
+                CreateFrameTransfer();
                 return;
             }
             catch (...)
             {
                 lastError = std::current_exception();
-                _duplication.Reset();
-                _ddaCursorCompositor.reset();
+                ResetCapturePath();
             }
             std::this_thread::sleep_for(
                 std::chrono::milliseconds(100));
@@ -2098,8 +2264,8 @@ private:
             std::rethrow_exception(lastError);
         }
         throw std::runtime_error(
-            "Desktop Duplication could not recover after "
-            "the display topology changed.");
+            "Desktop Duplication could not recover on the display-owning "
+            "GPU.");
     }
 
     bool TryAcquireDesktopDuplicationFrame(
@@ -2118,9 +2284,10 @@ private:
         {
             return false;
         }
-        if (result == DXGI_ERROR_ACCESS_LOST)
+        if (result == DXGI_ERROR_ACCESS_LOST
+            || result == DXGI_ERROR_INVALID_CALL)
         {
-            RecreateDesktopDuplicationAfterAccessLost();
+            RecreateCaptureAfterDuplicationFailure();
             return false;
         }
         CheckHr(
@@ -2180,10 +2347,10 @@ private:
     {
         CheckHr(
             "ID3D11Device::QueryInterface(ID3D11VideoDevice)",
-            _device.As(&_videoDevice));
+            _encodeDevice.As(&_videoDevice));
         CheckHr(
             "ID3D11DeviceContext::QueryInterface(ID3D11VideoContext)",
-            _context.As(&_videoContext));
+            _encodeContext.As(&_videoContext));
 
         D3D11_VIDEO_PROCESSOR_CONTENT_DESC content{};
         content.InputFrameFormat =
@@ -2226,7 +2393,7 @@ private:
             | D3D11_BIND_SHADER_RESOURCE;
         CheckHr(
             "ID3D11Device::CreateTexture2D(NV12)",
-            _device->CreateTexture2D(
+            _encodeDevice->CreateTexture2D(
                 &texture,
                 nullptr,
                 &_nv12Texture));
@@ -2275,6 +2442,29 @@ private:
                 "Desktop Duplication returned an unexpected frame size.");
         }
 
+        ID3D11Texture2D* encodeSource = source;
+        bool encodeMutexHeld = false;
+        if (_captureSharedTexture)
+        {
+            AcquireSharedFrame(
+                "IDXGIKeyedMutex::AcquireSync(capture)",
+                _captureSharedMutex.Get(),
+                0);
+            _captureContext->CopyResource(
+                _captureSharedTexture.Get(),
+                source);
+            CheckHr(
+                "IDXGIKeyedMutex::ReleaseSync(capture)",
+                _captureSharedMutex->ReleaseSync(1));
+
+            AcquireSharedFrame(
+                "IDXGIKeyedMutex::AcquireSync(encode)",
+                _encodeSharedMutex.Get(),
+                1);
+            encodeMutexHeld = true;
+            encodeSource = _encodeSharedTexture.Get();
+        }
+
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC input{};
         input.FourCC = 0;
         input.ViewDimension =
@@ -2286,7 +2476,7 @@ private:
         CheckHr(
             "ID3D11VideoDevice::CreateVideoProcessorInputView",
             _videoDevice->CreateVideoProcessorInputView(
-                source,
+                encodeSource,
                 _videoEnumerator.Get(),
                 &input,
                 &inputView));
@@ -2299,14 +2489,24 @@ private:
         stream.FutureFrames = 0;
         stream.pInputSurface = inputView.Get();
 
-        CheckHr(
-            "ID3D11VideoContext::VideoProcessorBlt",
+        HRESULT conversionResult =
             _videoContext->VideoProcessorBlt(
                 _videoProcessor.Get(),
                 _outputView.Get(),
                 0,
                 1,
-                &stream));
+                &stream);
+        HRESULT releaseResult = S_OK;
+        if (encodeMutexHeld)
+        {
+            releaseResult = _encodeSharedMutex->ReleaseSync(0);
+        }
+        CheckHr(
+            "ID3D11VideoContext::VideoProcessorBlt",
+            conversionResult);
+        CheckHr(
+            "IDXGIKeyedMutex::ReleaseSync(encode)",
+            releaseResult);
     }
 
     Options _options;
@@ -2316,8 +2516,15 @@ private:
     bool _desktopDuplicationFrameHeld = false;
     std::unique_ptr<DdaCursorCompositor>
         _ddaCursorCompositor;
-    ComPtr<ID3D11Device> _device;
-    ComPtr<ID3D11DeviceContext> _context;
+    ComPtr<ID3D11Device> _captureDevice;
+    ComPtr<ID3D11DeviceContext> _captureContext;
+    UINT _captureAdapterVendorId = 0;
+    ComPtr<ID3D11Device> _encodeDevice;
+    ComPtr<ID3D11DeviceContext> _encodeContext;
+    ComPtr<ID3D11Texture2D> _captureSharedTexture;
+    ComPtr<ID3D11Texture2D> _encodeSharedTexture;
+    ComPtr<IDXGIKeyedMutex> _captureSharedMutex;
+    ComPtr<IDXGIKeyedMutex> _encodeSharedMutex;
     ComPtr<ID3D11VideoDevice> _videoDevice;
     ComPtr<ID3D11VideoContext> _videoContext;
     ComPtr<ID3D11VideoProcessorEnumerator> _videoEnumerator;
