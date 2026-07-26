@@ -70,7 +70,7 @@ not runtime dependencies.
 Create the single-file Windows installer:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.1.3
+.\scripts\build-installer.ps1 -Version 0.1.4
 ```
 
 The installer is written to `artifacts/installer`. The managed applications
