@@ -19,6 +19,15 @@ Source: <https://github.com/microsoft/Windows-driver-samples>
 contains NVIDIA's NVENC API declarations. Its copyright and permissive license
 notice are retained at the top of that file.
 
+## Intel oneVPL
+
+The Intel Quick Sync encoding path includes Intel's oneVPL API headers and
+Windows dispatcher, distributed under the MIT License. Its license and
+third-party notices are included under `licenses/onevpl` in application
+packages.
+
+Source: <https://github.com/intel/libvpl>
+
 ## Android Debug Bridge
 
 The packaged ADB runtime comes from Android SDK Platform-Tools. Its accompanying

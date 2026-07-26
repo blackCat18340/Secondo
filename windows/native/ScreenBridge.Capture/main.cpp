@@ -2,6 +2,7 @@
 
 #include "MfH264Encoder.h"
 #include "VideoEncoder.h"
+#include "VplH264Encoder.h"
 
 #include <d3d10_1.h>
 #include <d3d11_4.h>
@@ -1862,7 +1863,10 @@ public:
                         || totalFrames == 0
                         || totalFrames % (_options.Fps * 2ULL) == 0);
                 _encoderNeedsKeyFrame = false;
-                outputWriter.Submit(std::move(packet));
+                if (!packet.Data.empty())
+                {
+                    outputWriter.Submit(std::move(packet));
+                }
 
                 ++totalFrames;
 
@@ -2197,13 +2201,51 @@ private:
                 }
             }
         }
+        else if (_captureAdapterVendorId == 0x8086)
+        {
+            try
+            {
+                _encoder = CreateVplH264Encoder(
+                    _captureDevice.Get(),
+                    _nv12Texture.Get(),
+                    _options.Width,
+                    _options.Height,
+                    _options.Fps,
+                    _options.BitrateMbps);
+            }
+            catch (const std::exception& quickSyncError)
+            {
+                try
+                {
+                    _encoder = CreateMfH264Encoder(
+                        _captureDevice.Get(),
+                        _nv12Texture.Get(),
+                        _captureAdapterLuid,
+                        true,
+                        _options.Width,
+                        _options.Height,
+                        _options.Fps,
+                        _options.BitrateMbps);
+                }
+                catch (const std::exception& mediaFoundationError)
+                {
+                    throw std::runtime_error(
+                        std::string(
+                            "No compatible Intel H.264 encoder is "
+                            "available. Quick Sync: ")
+                        + quickSyncError.what()
+                        + " Media Foundation: "
+                        + mediaFoundationError.what());
+                }
+            }
+        }
         else
         {
             _encoder = CreateMfH264Encoder(
                 _captureDevice.Get(),
                 _nv12Texture.Get(),
                 _captureAdapterLuid,
-                _captureAdapterVendorId == 0x8086,
+                false,
                 _options.Width,
                 _options.Height,
                 _options.Fps,

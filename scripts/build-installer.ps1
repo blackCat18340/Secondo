@@ -168,6 +168,7 @@ try {
         'app\ScreenBridge.Host.exe',
         'app\ScreenBridge.DisplayAgent.exe',
         'app\ScreenBridge.Capture.exe',
+        'app\libvpl.dll',
         'app\ScreenBridge.Native.dll',
         'app\coreclr.dll',
         'app\hostfxr.dll',
@@ -179,6 +180,8 @@ try {
         'driver\LICENSE-MS-PL.txt',
         'licenses\dotnet\LICENSE.txt',
         'licenses\dotnet\ThirdPartyNotices.txt',
+        'licenses\onevpl\LICENSE.txt',
+        'licenses\onevpl\THIRD-PARTY-PROGRAMS.txt',
         'scripts\install-driver.ps1',
         'scripts\uninstall-driver.ps1',
         'THIRD_PARTY_NOTICES.md'

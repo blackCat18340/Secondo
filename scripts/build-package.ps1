@@ -124,6 +124,27 @@ Copy-Item -LiteralPath (
         "windows\native\ScreenBridge.Capture\x64\$Configuration\ScreenBridge.Capture.exe") `
     -Destination $applicationOutput `
     -Force
+Copy-Item -LiteralPath (
+    Join-Path $projectRoot `
+        "windows\native\ScreenBridge.Capture\x64\$Configuration\libvpl.dll") `
+    -Destination $applicationOutput `
+    -Force
+
+$oneVplLicenseSource = Join-Path $projectRoot `
+    "windows\native\ScreenBridge.Capture\third_party\onevpl"
+$oneVplLicenseDestination = Join-Path $outputPath `
+    "licenses\onevpl"
+New-Item -ItemType Directory `
+    -Path $oneVplLicenseDestination `
+    -Force | Out-Null
+Copy-Item -LiteralPath (
+    Join-Path $oneVplLicenseSource "LICENSE.txt") `
+    -Destination $oneVplLicenseDestination `
+    -Force
+Copy-Item -LiteralPath (
+    Join-Path $oneVplLicenseSource "THIRD-PARTY-PROGRAMS.txt") `
+    -Destination $oneVplLicenseDestination `
+    -Force
 
 $adbSource = Join-Path $projectRoot ".tools\android-sdk\platform-tools"
 $adbDestination = Join-Path $applicationOutput "tools\adb"
