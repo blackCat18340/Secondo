@@ -36,7 +36,8 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern
-CloseApplications=yes
+SetupMutex=ScreenBridge.Setup.23860C53-12BE-417A-988D-A2C2FD9D7C35
+CloseApplications=force
 RestartApplications=no
 SetupLogging=yes
 InfoBeforeFile={#ProjectRoot}\installer\ALPHA-NOTICE.txt
@@ -84,22 +85,26 @@ procedure StopScreenBridgeProcess(const ImageName: String);
 var
   ResultCode: Integer;
 begin
-  if (not Exec(
+  { First request a normal close so the application can save display state
+    and stop its child streams. A GUI process may accept that request while
+    remaining alive in the notification area, so always follow it with a
+    forced termination before Setup starts replacing self-contained .NET
+    runtime files. }
+  Exec(
     ExpandConstant('{sys}\taskkill.exe'),
     '/T /IM "' + ImageName + '"',
     '',
     SW_HIDE,
     ewWaitUntilTerminated,
-    ResultCode)) or (ResultCode <> 0) then
-  begin
-    Exec(
-      ExpandConstant('{sys}\taskkill.exe'),
-      '/F /T /IM "' + ImageName + '"',
-      '',
-      SW_HIDE,
-      ewWaitUntilTerminated,
-      ResultCode);
-  end;
+    ResultCode);
+  Sleep(500);
+  Exec(
+    ExpandConstant('{sys}\taskkill.exe'),
+    '/F /T /IM "' + ImageName + '"',
+    '',
+    SW_HIDE,
+    ewWaitUntilTerminated,
+    ResultCode);
   Sleep(250);
 end;
 
