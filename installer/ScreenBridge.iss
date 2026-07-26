@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.9"
+  #define MyAppVersion "0.1.10"
 #endif
 
 #ifndef PayloadDir
@@ -84,13 +84,23 @@ procedure StopScreenBridgeProcess(const ImageName: String);
 var
   ResultCode: Integer;
 begin
-  Exec(
+  if (not Exec(
     ExpandConstant('{sys}\taskkill.exe'),
-    '/F /T /IM "' + ImageName + '"',
+    '/T /IM "' + ImageName + '"',
     '',
     SW_HIDE,
     ewWaitUntilTerminated,
-    ResultCode);
+    ResultCode)) or (ResultCode <> 0) then
+  begin
+    Exec(
+      ExpandConstant('{sys}\taskkill.exe'),
+      '/F /T /IM "' + ImageName + '"',
+      '',
+      SW_HIDE,
+      ewWaitUntilTerminated,
+      ResultCode);
+  end;
+  Sleep(250);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
@@ -98,11 +108,10 @@ var
   AdbPath: String;
   ResultCode: Integer;
 begin
-  { Graphics overlay DLLs can crash while a WPF process handles Restart
-    Manager shutdown and leave runtime files mapped by Windows Error
-    Reporting. Terminate only ScreenBridge-owned processes before Setup
-    scans files. The driver adapter remains installed and is never rebound
-    during a routine application upgrade. }
+  { Let the app close its display-control handle and monitor objects before
+    replacing files. Force termination is only the fallback for a process
+    that cannot close normally. The driver adapter remains installed and is
+    never rebound during a routine application upgrade. }
   StopScreenBridgeProcess('ScreenBridge.App.exe');
   StopScreenBridgeProcess('ScreenBridge.Host.exe');
   StopScreenBridgeProcess('ScreenBridge.Capture.exe');

@@ -128,7 +128,6 @@ static void SetEdidPhysicalSize(
 }
 
 static std::array<BYTE, 128> CreateScreenBridgeEdid(
-    ULONG monitorIndex,
     DWORD nativeWidth,
     DWORD nativeHeight,
     DWORD physicalWidthMm,
@@ -140,11 +139,16 @@ static std::array<BYTE, 128> CreateScreenBridgeEdid(
     // Encoded EISA manufacturer ID "SBR".
     edid[8] = 0x4C;
     edid[9] = 0x52;
-    const USHORT productCode =
-        static_cast<USHORT>(0x1001 + monitorIndex);
+    // Keep the monitor model identity fixed for every connector. Windows
+    // already exposes each IddCx monitor through a distinct connector UID and
+    // MonitorContainerId. Giving every connector a different EDID product or
+    // serial makes third-party display managers treat each newly plugged
+    // connector as a completely unrelated monitor model instead of another
+    // output on the same adapter.
+    constexpr USHORT productCode = 0x1001;
     edid[10] = static_cast<BYTE>(productCode & 0xFF);
     edid[11] = static_cast<BYTE>(productCode >> 8);
-    const ULONG serialNumber = 0x53420001 + monitorIndex;
+    constexpr ULONG serialNumber = 0x53420001;
     edid[12] = static_cast<BYTE>(serialNumber & 0xFF);
     edid[13] = static_cast<BYTE>(
         serialNumber >> 8 & 0xFF);
@@ -159,14 +163,13 @@ static std::array<BYTE, 128> CreateScreenBridgeEdid(
         '0', '0', '0', '0', '0',
         '\n'
     };
-    serialText[11] =
-        static_cast<BYTE>('1' + monitorIndex);
+    serialText[11] = static_cast<BYTE>('1');
     SetEdidTextDescriptor(edid, 72, 0xFF, serialText);
 
     std::array<BYTE, 13> monitorName{
         'S', 'c', 'r', 'e', 'e', 'n',
         'B', 'r', 'i', 'd', 'g', 'e',
-        static_cast<BYTE>('1' + monitorIndex)
+        '\n'
     };
     SetEdidTextDescriptor(edid, 90, 0xFC, monitorName);
 
@@ -212,7 +215,6 @@ static void InitializeMonitorIdentity(
     ScreenBridgeMonitorIdentity& identity =
         g_MonitorIdentities[monitorIndex];
     identity.Edid = CreateScreenBridgeEdid(
-        monitorIndex,
         nativeWidth,
         nativeHeight,
         physicalWidthMm,
@@ -1113,9 +1115,15 @@ NTSTATUS IndirectDeviceContext::ReplaceMonitor(
 void IndirectDeviceContext::CleanupMonitorOwner(
     WDFFILEOBJECT MonitorOwner)
 {
-    for (ULONG index = 0; index < SCREENBRIDGE_MAX_MONITORS; ++index)
+    // Unplug from the highest connector down. Removing lower-numbered
+    // connectors first makes Windows rebuild Connectivity entries for the
+    // surviving subset and can change how display managers bind wallpapers
+    // and saved layouts.
+    for (ULONG remaining = SCREENBRIDGE_MAX_MONITORS;
+         remaining > 0;
+         --remaining)
     {
-        (void)RemoveMonitor(MonitorOwner, index);
+        (void)RemoveMonitor(MonitorOwner, remaining - 1);
     }
 }
 

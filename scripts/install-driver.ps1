@@ -17,7 +17,7 @@ function Write-InstallerStatus {
         [System.IO.File]::WriteAllText(
             $StatusPath,
             $Message,
-            [System.Text.Encoding]::Unicode)
+            [System.Text.Encoding]::Default)
     }
     catch {
     }
@@ -80,6 +80,11 @@ function Invoke-ExternalProcess {
 }
 
 function Invoke-DisplayAgent {
+    param(
+        [ValidateSet('--probe-adapter', '--ensure-adapter')]
+        [string]$Mode
+    )
+
     $agentStatusPath = Join-Path `
         ([System.IO.Path]::GetTempPath()) `
         ("ScreenBridge-display-agent-{0}.txt" -f (
@@ -88,7 +93,7 @@ function Invoke-DisplayAgent {
         $exitCode = Invoke-ExternalProcess `
             -FilePath $displayAgent `
             -ArgumentList @(
-                '--ensure-adapter',
+                $Mode,
                 '--status-file',
                 "`"$agentStatusPath`"") `
             -TimeoutSeconds 90
@@ -126,6 +131,83 @@ function Invoke-DisplayAgent {
     }
 }
 
+function Get-DriverVersionFromInf {
+    [string]$contents = Get-Content `
+        -LiteralPath $driverInf `
+        -Raw
+    [System.Text.RegularExpressions.Match]$match =
+        [System.Text.RegularExpressions.Regex]::Match(
+            $contents,
+            '(?im)^\s*DriverVer\s*=\s*[^,]+,\s*([0-9.]+)\s*$')
+    if (-not $match.Success) {
+        throw "Unable to read DriverVer from $driverInf"
+    }
+    return [System.Version]$match.Groups[1].Value
+}
+
+function Get-InstalledDriverVersion {
+    try {
+        $property = Get-PnpDeviceProperty `
+            -InstanceId $deviceInstanceId `
+            -KeyName 'DEVPKEY_Device_DriverVersion' `
+            -ErrorAction Stop
+        if ($null -eq $property.Data -or
+            [string]::IsNullOrWhiteSpace(
+                [string]$property.Data)) {
+            return $null
+        }
+        return [System.Version]([string]$property.Data)
+    }
+    catch {
+        return $null
+    }
+}
+
+function Restart-ExistingDisplayAdapter {
+    $restartExitCode = Invoke-ExternalProcess `
+        -FilePath 'pnputil.exe' `
+        -ArgumentList @(
+            '/restart-device',
+            "`"$deviceInstanceId`"") `
+        -TimeoutSeconds 60
+    if ($restartExitCode -eq 0) {
+        return $restartExitCode
+    }
+
+    try {
+        Disable-PnpDevice `
+            -InstanceId $deviceInstanceId `
+            -Confirm:$false `
+            -ErrorAction Stop
+        Start-Sleep -Milliseconds 750
+        Enable-PnpDevice `
+            -InstanceId $deviceInstanceId `
+            -Confirm:$false `
+            -ErrorAction Stop
+        return 0
+    }
+    catch {
+        throw "Unable to restart the existing ScreenBridge display " +
+            "adapter without replacing its PnP identity. " +
+            "pnputil exited with code $restartExitCode. " +
+            $_.Exception.Message
+    }
+}
+
+$packagedDriverVersion = Get-DriverVersionFromInf
+$installedDriverVersion = Get-InstalledDriverVersion
+$adapterAlreadyExists = $null -ne $installedDriverVersion
+$existingProbe = Invoke-DisplayAgent -Mode '--probe-adapter'
+if ($existingProbe.ExitCode -eq 0 -and
+    $adapterAlreadyExists -and
+    $installedDriverVersion -ge $packagedDriverVersion) {
+    Write-InstallerStatus -Message 'OK'
+    Write-Host (
+        "ScreenBridge display driver $installedDriverVersion is active. " +
+        'Its PnP identity was preserved.')
+    return
+}
+
 if ((Invoke-ExternalProcess `
         -FilePath 'certutil.exe' `
         -ArgumentList @(
@@ -158,45 +240,31 @@ if ($driverInstallExitCode -notin 0, 259, 1641, 3010) {
         "pnputil exited with code $driverInstallExitCode."
 }
 
-$initialProbe = Invoke-DisplayAgent
-if ($initialProbe.ExitCode -ne 0) {
-    $restartExitCode = Invoke-ExternalProcess `
-        -FilePath 'pnputil.exe' `
-        -ArgumentList @(
-            '/restart-device',
-            "`"$deviceInstanceId`"") `
-        -TimeoutSeconds 60
+if ($adapterAlreadyExists) {
+    $restartExitCode = Restart-ExistingDisplayAdapter
     Start-Sleep -Milliseconds 1500
-    $restartProbe = Invoke-DisplayAgent
+    $initialProbe = Invoke-DisplayAgent -Mode '--probe-adapter'
 }
 else {
     $restartExitCode = 0
-    $restartProbe = $initialProbe
+    $initialProbe = Invoke-DisplayAgent -Mode '--ensure-adapter'
 }
 
-if ($restartProbe.ExitCode -ne 0) {
-    $removeExitCode = Invoke-ExternalProcess `
-        -FilePath 'pnputil.exe' `
-        -ArgumentList @(
-            '/remove-device',
-            "`"$deviceInstanceId`"") `
-        -TimeoutSeconds 60
+if ($initialProbe.ExitCode -ne 0 -and $adapterAlreadyExists) {
+    $restartExitCode = Restart-ExistingDisplayAdapter
     Start-Sleep -Milliseconds 1500
-    $recreateProbe = Invoke-DisplayAgent
+    $finalProbe = Invoke-DisplayAgent -Mode '--probe-adapter'
 }
 else {
-    $removeExitCode = 0
-    $recreateProbe = $restartProbe
+    $finalProbe = $initialProbe
 }
 
-if ($recreateProbe.ExitCode -ne 0) {
+if ($finalProbe.ExitCode -ne 0) {
     throw "The ScreenBridge driver package was staged, but the display " +
         "adapter could not be started. " +
         "Initial probe: $($initialProbe.Detail) " +
         "Restart command: $restartExitCode. " +
-        "Restart probe: $($restartProbe.Detail) " +
-        "Remove command: $removeExitCode. " +
-        "Recreate probe: $($recreateProbe.Detail)"
+        "Final probe: $($finalProbe.Detail)"
 }
 
 Write-InstallerStatus -Message 'OK'

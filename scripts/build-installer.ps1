@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.1.9',
+    [string]$Version = '0.1.10',
     [switch]$SkipBuild,
     [switch]$KeepPayload
 )
@@ -105,31 +105,56 @@ try {
         (Join-Path $projectRoot `
             'windows\src\ScreenBridge.App\ScreenBridge.App.csproj')
     )
-    $publishDirectory =
-        $applicationOutput +
-        [System.IO.Path]::DirectorySeparatorChar
+    $selfContainedPublishRoot =
+        Join-Path $payloadPath '.self-contained-publish'
+    New-Item -ItemType Directory `
+        -Path $selfContainedPublishRoot `
+        -Force | Out-Null
     foreach ($project in $projects) {
-        & dotnet msbuild $project `
-            -restore `
-            -t:Publish `
-            -p:Configuration=Release `
+        $programName =
+            [System.IO.Path]::GetFileNameWithoutExtension($project)
+        $programPublishPath =
+            Join-Path $selfContainedPublishRoot $programName
+        & dotnet publish $project `
+            -c Release `
+            -r win-x64 `
+            --self-contained true `
+            -o $programPublishPath `
             "-p:Version=$Version" `
-            -p:RuntimeIdentifier=win-x64 `
-            -p:SelfContained=true `
-            "-p:PublishDir=$publishDirectory" `
             -p:PublishSingleFile=false `
             -p:PublishReadyToRun=false `
             -p:SatelliteResourceLanguages=zh-Hant `
             -p:DebugSymbols=false `
             -p:DebugType=None `
-            -p:BuildProjectReferences=false `
-            -p:BuildInParallel=false `
-            -m:1 `
-            -nr:false
+            -p:BuildInParallel=false
         if ($LASTEXITCODE -ne 0) {
             throw "Self-contained publish failed: $project"
         }
+        $runtimeConfigPath = Join-Path $programPublishPath (
+            "$programName.runtimeconfig.json")
+        $runtimeConfig = Get-Content `
+            -LiteralPath $runtimeConfigPath `
+            -Raw |
+            ConvertFrom-Json
+        $includedFrameworksProperty =
+            $runtimeConfig.runtimeOptions.PSObject.Properties[
+                'includedFrameworks']
+        if (($null -eq $includedFrameworksProperty) -or
+            (@($includedFrameworksProperty.Value).Count -eq 0)) {
+            throw (
+                "$programName was not published as self-contained. " +
+                'The installer must never require a system .NET runtime.')
+        }
+        Copy-Item `
+            -Path (Join-Path $programPublishPath '*') `
+            -Destination $applicationOutput `
+            -Recurse `
+            -Force
     }
+    Remove-Item `
+        -LiteralPath $selfContainedPublishRoot `
+        -Recurse `
+        -Force
 
     Get-ChildItem `
         -LiteralPath $payloadPath `

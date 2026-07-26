@@ -123,8 +123,8 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <Inf>
-      <DateStamp>07/25/2026</DateStamp>
-      <TimeStamp>100.0.0.0</TimeStamp>
+      <DateStamp>07/26/2026</DateStamp>
+      <TimeStamp>102.0.0.0</TimeStamp>
     </Inf>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">

@@ -11,7 +11,8 @@ namespace ScreenBridge.Windows.Display;
 public sealed class VirtualDisplayController : IDisposable
 {
     public const int MaximumMonitors = 4;
-    public const int RequiredDriverMajorVersion = 11;
+    public const int MinimumSupportedDriverMajorVersion = 10;
+    public const int DynamicNativeModeDriverMajorVersion = 11;
     private const int ErrorFileNotFoundHResult =
         unchecked((int)0x80070002);
     private const int ErrorNotReadyHResult = unchecked((int)0x80070015);
@@ -292,7 +293,12 @@ public sealed class VirtualDisplayController : IDisposable
         {
             return;
         }
-        foreach (int monitorIndex in _monitorIndices.ToArray())
+        // Windows persists multi-monitor Connectivity state as each output is
+        // unplugged. Remove the newest/highest connector first so the
+        // surviving connector identities are not remapped during shutdown.
+        foreach (int monitorIndex in _monitorIndices
+                     .OrderByDescending(index => index)
+                     .ToArray())
         {
             _ = ScreenBridgeRemoveMonitor(
                 _handle,

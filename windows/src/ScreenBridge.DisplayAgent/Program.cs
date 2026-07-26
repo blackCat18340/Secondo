@@ -12,10 +12,9 @@ internal static class Program
     [STAThread]
     private static async Task<int> Main(string[] args)
     {
+        string mode = args.Length > 0 ? args[0] : string.Empty;
         if (args.Length is not (1 or 3)
-            || !args[0].Equals(
-                "--ensure-adapter",
-                StringComparison.Ordinal)
+            || mode is not ("--probe-adapter" or "--ensure-adapter")
             || args.Length == 3
                 && !args[1].Equals(
                     "--status-file",
@@ -37,8 +36,9 @@ internal static class Program
                 version = controller.DriverVersion;
             }
             catch (COMException error)
-                when (VirtualDisplayController.IsInterfaceUnavailable(
-                    error.HResult))
+                when (mode == "--ensure-adapter"
+                    && VirtualDisplayController.IsInterfaceUnavailable(
+                        error.HResult))
             {
                 using PersistentDisplayAdapter adapter =
                     await PersistentDisplayAdapter
@@ -52,12 +52,12 @@ internal static class Program
             }
 
             if (version.Major
-                < VirtualDisplayController.RequiredDriverMajorVersion)
+                < VirtualDisplayController.MinimumSupportedDriverMajorVersion)
             {
                 WriteStatus(
                     statusPath,
                     $"ScreenBridge driver {version} is active, but "
-                        + $"{VirtualDisplayController.RequiredDriverMajorVersion}.0 "
+                        + $"{VirtualDisplayController.MinimumSupportedDriverMajorVersion}.0 "
                         + "or later is required.");
                 return DriverTooOldExitCode;
             }

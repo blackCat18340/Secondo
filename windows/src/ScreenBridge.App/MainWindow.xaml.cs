@@ -1894,6 +1894,18 @@ public partial class MainWindow : Window
         _displayController ??= await OpenDisplayControllerAsync(
             displayAgent,
             CancellationToken.None);
+        if (_displayController.DriverVersion.Major
+            < VirtualDisplayController.DynamicNativeModeDriverMajorVersion)
+        {
+            profile = EnsureLegacyDriverNativeMode(
+                profile,
+                requested.Width,
+                requested.Height);
+            rollbackProfile = EnsureLegacyDriverNativeMode(
+                rollbackProfile,
+                previousDisplay.Width,
+                previousDisplay.Height);
+        }
 
         string[] otherOwnedMonitorDevicePaths =
             _ownedMonitorDevicePaths
@@ -1958,6 +1970,7 @@ public partial class MainWindow : Window
             _preferences[activeDeviceName] = requested;
             return activeDeviceName;
         }
+
         catch (Exception replacementError) when (replacementStarted)
         {
             try
@@ -1986,6 +1999,23 @@ public partial class MainWindow : Window
             }
             throw;
         }
+    }
+
+    private static MonitorReplacementProfile
+        EnsureLegacyDriverNativeMode(
+            MonitorReplacementProfile profile,
+            int fallbackWidth,
+            int fallbackHeight)
+    {
+        if (profile.NativeWidth > 0 && profile.NativeHeight > 0)
+        {
+            return profile;
+        }
+        return profile with
+        {
+            NativeWidth = fallbackWidth,
+            NativeHeight = fallbackHeight,
+        };
     }
 
     private bool TryReleaseFailedMonitorSlot(int monitorIndex)
@@ -4099,14 +4129,14 @@ public partial class MainWindow : Window
                 cancellationToken);
         }
         if (controller.DriverVersion.Major
-            < VirtualDisplayController.RequiredDriverMajorVersion)
+            < VirtualDisplayController.MinimumSupportedDriverMajorVersion)
         {
             Version version = controller.DriverVersion;
             controller.Dispose();
             throw new InvalidOperationException(
                 $"目前安裝的 ScreenBridge 驅動為 {version}，"
                 + $"需要 "
-                + $"{VirtualDisplayController.RequiredDriverMajorVersion}.0 "
+                + $"{VirtualDisplayController.MinimumSupportedDriverMajorVersion}.0 "
                 + "以上、支援安全裝置切換還原的驅動。"
                 + "請重新執行 scripts\\install-driver.ps1。");
         }
