@@ -128,6 +128,7 @@ static void SetEdidPhysicalSize(
 }
 
 static std::array<BYTE, 128> CreateScreenBridgeEdid(
+    ULONG monitorIndex,
     DWORD nativeWidth,
     DWORD nativeHeight,
     DWORD physicalWidthMm,
@@ -156,6 +157,12 @@ static std::array<BYTE, 128> CreateScreenBridgeEdid(
         serialNumber >> 16 & 0xFF);
     edid[15] = static_cast<BYTE>(
         serialNumber >> 24 & 0xFF);
+
+    // The public monitor identity remains the same SBR1001 model on every
+    // connector. Keep the private connector index in the EDID manufacture-week
+    // byte so ParseMonitorDescription can select this connector's dynamic
+    // native mode without changing the PnP monitor model or serial number.
+    edid[16] = static_cast<BYTE>(monitorIndex + 1);
 
     std::array<BYTE, 13> serialText{
         'S', 'B',
@@ -215,6 +222,7 @@ static void InitializeMonitorIdentity(
     ScreenBridgeMonitorIdentity& identity =
         g_MonitorIdentities[monitorIndex];
     identity.Edid = CreateScreenBridgeEdid(
+        monitorIndex,
         nativeWidth,
         nativeHeight,
         physicalWidthMm,
@@ -263,14 +271,15 @@ static bool GetMonitorIndexFromEdid(
         || edid[1] != 0xFF
         || edid[8] != 0x4C
         || edid[9] != 0x52
+        || edid[10] != 0x01
         || edid[11] != 0x10
-        || edid[10] < 0x01
-        || edid[10] >
+        || edid[16] < 0x01
+        || edid[16] >
             static_cast<BYTE>(SCREENBRIDGE_MAX_MONITORS))
     {
         return false;
     }
-    monitorIndex = static_cast<ULONG>(edid[10] - 1);
+    monitorIndex = static_cast<ULONG>(edid[16] - 1);
     return true;
 }
 
