@@ -31,7 +31,8 @@ internal static class Program
         }
         catch (Exception error)
         {
-            Console.Error.WriteLine(error);
+            Console.Error.WriteLine(
+                $"ScreenBridge Host: {DescribeError(error)}");
             return 1;
         }
     }
@@ -50,7 +51,7 @@ Options:
   --height N             default: 1600
   --fps N                default: 120
   --bitrate N            Mbps, range: 1-150, default: 120
-  --output N             DXGI output index
+  --monitor-path PATH    stable Windows monitor interface path
   --capture PATH         native ScreenBridge capture executable
   --adb PATH             adb executable
   --adb-serial SERIAL    required Android device serial
@@ -58,6 +59,31 @@ Options:
   --host-id ID           paired Windows identity
   --pairing-token TOKEN  token issued by the Android pairing flow
 
-Press Ctrl+C to stop.");
+  Press Ctrl+C to stop.");
+    }
+
+    private static string DescribeError(Exception error)
+    {
+        var messages = new List<string>();
+        for (Exception? current = error;
+             current != null;
+             current = current.InnerException)
+        {
+            string message = string.Join(
+                " ",
+                current.Message.Split(
+                    (char[]?)null,
+                    StringSplitOptions.RemoveEmptyEntries));
+            if (message.Length > 0
+                && !messages.Contains(
+                    message,
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                messages.Add(message);
+            }
+        }
+        return messages.Count == 0
+            ? error.GetType().Name
+            : string.Join(" → ", messages);
     }
 }

@@ -14,15 +14,13 @@ internal sealed class NativeDdaNvencSource : IAsyncDisposable
     internal NativeDdaNvencSource(HostOptions options)
     {
         var layout = new DisplayLayoutService();
-        DisplayInfo? display = layout
-            .GetActiveDisplays()
-            .FirstOrDefault(candidate =>
-                candidate.OutputIndex == options.OutputIndex);
+        DisplayInfo? display =
+            layout.FindDisplayByMonitorDevicePath(
+                options.MonitorDevicePath);
         if (display == null || !display.IsScreenBridge)
         {
             throw new InvalidOperationException(
-                $"DXGI output {options.OutputIndex} is not an active "
-                + "ScreenBridge display.");
+                "The selected ScreenBridge monitor is not active.");
         }
 
         var startInfo = new ProcessStartInfo
@@ -45,8 +43,8 @@ internal sealed class NativeDdaNvencSource : IAsyncDisposable
             0);
         Add(
             startInfo,
-            "--device",
-            display.DeviceName,
+            "--monitor-path",
+            display.MonitorDevicePath,
             "--width",
             options.Width.ToString(),
             "--height",

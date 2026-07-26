@@ -1,9 +1,6 @@
 #include <windows.h>
 #include <swdevice.h>
 #include <setupapi.h>
-#include <d3d11.h>
-#include <dxgi1_2.h>
-#include <wrl/client.h>
 #include <vector>
 
 #include "../../shared/ScreenBridgeDisplayControl.h"
@@ -395,75 +392,4 @@ void WINAPI ScreenBridgeCloseDisplayControl(HANDLE controlHandle)
     {
         CloseHandle(controlHandle);
     }
-}
-
-extern "C" __declspec(dllexport)
-HRESULT WINAPI ScreenBridgeFindDxgiOutputIndex(
-    PCWSTR displayDeviceName,
-    UINT* outputIndex)
-{
-    if (displayDeviceName == nullptr || outputIndex == nullptr)
-    {
-        return E_POINTER;
-    }
-    *outputIndex = 0;
-
-    Microsoft::WRL::ComPtr<ID3D11Device> d3dDevice;
-    HRESULT result = D3D11CreateDevice(
-        nullptr,
-        D3D_DRIVER_TYPE_HARDWARE,
-        nullptr,
-        D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-        nullptr,
-        0,
-        D3D11_SDK_VERSION,
-        &d3dDevice,
-        nullptr,
-        nullptr);
-    if (FAILED(result))
-    {
-        return result;
-    }
-
-    Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice;
-    result = d3dDevice.As(&dxgiDevice);
-    if (FAILED(result))
-    {
-        return result;
-    }
-
-    Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
-    result = dxgiDevice->GetParent(IID_PPV_ARGS(&adapter));
-    if (FAILED(result))
-    {
-        return result;
-    }
-
-    for (UINT index = 0; ; ++index)
-    {
-        Microsoft::WRL::ComPtr<IDXGIOutput> output;
-        result = adapter->EnumOutputs(index, &output);
-        if (result == DXGI_ERROR_NOT_FOUND)
-        {
-            break;
-        }
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        DXGI_OUTPUT_DESC description{};
-        result = output->GetDesc(&description);
-        if (FAILED(result))
-        {
-            return result;
-        }
-        if (_wcsicmp(description.DeviceName, displayDeviceName) == 0)
-        {
-            *outputIndex = index;
-            return S_OK;
-        }
-    }
-
-    return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
 }

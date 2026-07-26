@@ -28,11 +28,17 @@
 
 using Microsoft::WRL::ComPtr;
 
+extern "C"
+{
+__declspec(dllexport) DWORD NvOptimusEnablement = 0x00000001;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+}
+
 namespace
 {
 struct Options
 {
-    std::wstring DeviceName = L"\\\\.\\DISPLAY25";
+    std::wstring MonitorDevicePath;
     uint32_t Width = 2560;
     uint32_t Height = 1600;
     uint32_t Fps = 120;
@@ -207,9 +213,9 @@ Options ParseOptions(int argc, wchar_t** argv)
             return argv[index];
         };
 
-        if (option == L"--device")
+        if (option == L"--monitor-path")
         {
-            options.DeviceName = next();
+            options.MonitorDevicePath = next();
         }
         else if (option == L"--width")
         {
@@ -236,6 +242,10 @@ Options ParseOptions(int argc, wchar_t** argv)
             throw std::invalid_argument("Unknown command-line option.");
         }
     }
+    if (options.MonitorDevicePath.empty())
+    {
+        throw std::invalid_argument("--monitor-path is required.");
+    }
     if (options.PipePath.empty())
     {
         throw std::invalid_argument("--pipe is required.");
@@ -243,8 +253,58 @@ Options ParseOptions(int argc, wchar_t** argv)
     return options;
 }
 
-HMONITOR FindMonitor(const std::wstring& deviceName)
+std::wstring ResolveDisplayDeviceName(
+    const std::wstring& monitorDevicePath)
 {
+    for (DWORD adapterIndex = 0; ; ++adapterIndex)
+    {
+        DISPLAY_DEVICEW adapter{};
+        adapter.cb = sizeof(adapter);
+        if (!EnumDisplayDevicesW(
+                nullptr,
+                adapterIndex,
+                &adapter,
+                0))
+        {
+            break;
+        }
+
+        for (DWORD monitorIndex = 0; ; ++monitorIndex)
+        {
+            DISPLAY_DEVICEW monitor{};
+            monitor.cb = sizeof(monitor);
+            if (!EnumDisplayDevicesW(
+                    adapter.DeviceName,
+                    monitorIndex,
+                    &monitor,
+                    EDD_GET_DEVICE_INTERFACE_NAME))
+            {
+                break;
+            }
+            if ((monitor.StateFlags
+                    & (DISPLAY_DEVICE_ACTIVE
+                       | DISPLAY_DEVICE_ATTACHED))
+                    == 0)
+            {
+                continue;
+            }
+            if (_wcsicmp(
+                    monitor.DeviceID,
+                    monitorDevicePath.c_str())
+                == 0)
+            {
+                return adapter.DeviceName;
+            }
+        }
+    }
+    throw std::runtime_error(
+        "The selected monitor interface is not active.");
+}
+
+HMONITOR FindMonitor(const std::wstring& monitorDevicePath)
+{
+    std::wstring deviceName =
+        ResolveDisplayDeviceName(monitorDevicePath);
     struct Search
     {
         const std::wstring* DeviceName;
@@ -1613,7 +1673,7 @@ class CapturePipeline
 public:
     explicit CapturePipeline(const Options& options)
         : _options(options),
-          _monitor(FindMonitor(options.DeviceName))
+          _monitor(FindMonitor(options.MonitorDevicePath))
     {
         CreateDevice();
         CreateDesktopDuplication();
@@ -1700,6 +1760,8 @@ private:
             "CreateDXGIFactory1",
             CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
 
+        ComPtr<IDXGIAdapter1> fallbackAdapter;
+        ComPtr<IDXGIOutput> fallbackOutput;
         for (UINT adapterIndex = 0; ; ++adapterIndex)
         {
             ComPtr<IDXGIAdapter1> adapter;
@@ -1710,6 +1772,10 @@ private:
                 break;
             }
             CheckHr("IDXGIFactory1::EnumAdapters1", adapterResult);
+            DXGI_ADAPTER_DESC1 adapterDescription{};
+            CheckHr(
+                "IDXGIAdapter1::GetDesc1",
+                adapter->GetDesc1(&adapterDescription));
 
             for (UINT outputIndex = 0; ; ++outputIndex)
             {
@@ -1731,44 +1797,65 @@ private:
                     continue;
                 }
 
-                UINT flags =
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT
-                    | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
-                D3D_FEATURE_LEVEL featureLevel{};
-                CheckHr(
-                    "D3D11CreateDevice",
-                    D3D11CreateDevice(
-                        adapter.Get(),
-                        D3D_DRIVER_TYPE_UNKNOWN,
-                        nullptr,
-                        flags,
-                        nullptr,
-                        0,
-                        D3D11_SDK_VERSION,
-                        &_device,
-                        &featureLevel,
-                        &_context));
-                _output = output;
-
-                ComPtr<ID3D10Multithread> multithread;
-                if (SUCCEEDED(_device.As(&multithread)))
+                if (adapterDescription.VendorId == 0x10de)
                 {
-                    multithread->SetMultithreadProtected(TRUE);
+                    BindCaptureDevice(adapter.Get(), output.Get());
+                    return;
                 }
-
-                ComPtr<IDXGIDevice1> dxgiDevice;
-                if (SUCCEEDED(_device.As(&dxgiDevice)))
+                if (fallbackAdapter == nullptr)
                 {
-                    // Keep the D3D queue shallow so capture never builds a
-                    // backlog that makes the desktop feel several frames
-                    // behind.
-                    dxgiDevice->SetMaximumFrameLatency(1);
+                    fallbackAdapter = adapter;
+                    fallbackOutput = output;
                 }
-                return;
             }
+        }
+        if (fallbackAdapter != nullptr)
+        {
+            BindCaptureDevice(
+                fallbackAdapter.Get(),
+                fallbackOutput.Get());
+            return;
         }
         throw std::runtime_error(
             "No D3D11 adapter exposes the requested display.");
+    }
+
+    void BindCaptureDevice(
+        IDXGIAdapter1* adapter,
+        IDXGIOutput* output)
+    {
+        UINT flags =
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT
+            | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+        D3D_FEATURE_LEVEL featureLevel{};
+        CheckHr(
+            "D3D11CreateDevice",
+            D3D11CreateDevice(
+                adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                nullptr,
+                flags,
+                nullptr,
+                0,
+                D3D11_SDK_VERSION,
+                &_device,
+                &featureLevel,
+                &_context));
+        _output = output;
+
+        ComPtr<ID3D10Multithread> multithread;
+        if (SUCCEEDED(_device.As(&multithread)))
+        {
+            multithread->SetMultithreadProtected(TRUE);
+        }
+
+        ComPtr<IDXGIDevice1> dxgiDevice;
+        if (SUCCEEDED(_device.As(&dxgiDevice)))
+        {
+            // Keep the D3D queue shallow so capture never builds a backlog
+            // that makes the desktop feel several frames behind.
+            dxgiDevice->SetMaximumFrameLatency(1);
+        }
     }
 
     void CreateDesktopDuplication()
@@ -1804,7 +1891,7 @@ private:
 
     void RebindOutput()
     {
-        _monitor = FindMonitor(_options.DeviceName);
+        _monitor = FindMonitor(_options.MonitorDevicePath);
 
         ComPtr<IDXGIDevice> device;
         CheckHr(

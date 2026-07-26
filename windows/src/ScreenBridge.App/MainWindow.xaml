@@ -190,22 +190,31 @@
                         ClipToBounds="True"
                         SizeChanged="DisplayCanvas_SizeChanged"/>
 
-                <Button x:Name="AddDisplayButton"
-                        Width="52"
-                        Height="52"
-                        Margin="0,0,20,20"
-                        Padding="0"
-                        HorizontalAlignment="Right"
-                        VerticalAlignment="Bottom"
-                        Panel.ZIndex="50"
-                        ToolTip="新增顯示器"
-                        Style="{StaticResource RoundedButton}"
-                        Click="AddDisplayButton_Click">
-                    <TextBlock Margin="0,-3,0,0"
-                               FontSize="28"
-                               FontWeight="Light"
-                               Text="+"/>
-                </Button>
+                <StackPanel Margin="0,0,20,16"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Bottom"
+                            Panel.ZIndex="50">
+                    <Button x:Name="AddDisplayButton"
+                            Width="52"
+                            Height="52"
+                            Padding="0"
+                            HorizontalAlignment="Center"
+                            ToolTip="新增顯示器"
+                            Style="{StaticResource RoundedButton}"
+                            Click="AddDisplayButton_Click">
+                        <TextBlock Margin="0,-3,0,0"
+                                   FontSize="28"
+                                   FontWeight="Light"
+                                   Text="+"/>
+                    </Button>
+                    <TextBlock x:Name="AppVersionText"
+                               Margin="0,5,0,0"
+                               HorizontalAlignment="Center"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               FontSize="11"
+                               IsHitTestVisible="False"
+                               Text="v0.0.0"/>
+                </StackPanel>
             </Grid>
 
             <Border x:Name="SettingsPanel"

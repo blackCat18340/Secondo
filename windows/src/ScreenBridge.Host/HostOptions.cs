@@ -12,7 +12,7 @@ internal sealed record HostOptions(
     int Height,
     int Fps,
     int BitrateMbps,
-    int OutputIndex,
+    string MonitorDevicePath,
     string CapturePath,
     string AdbPath,
     string AdbSerial,
@@ -53,9 +53,9 @@ internal sealed record HostOptions(
                 {
                     BitrateMbps = ReadInt(args, ref index, option),
                 },
-                "--output" => options with
+                "--monitor-path" => options with
                 {
-                    OutputIndex = ReadInt(args, ref index, option),
+                    MonitorDevicePath = Read(args, ref index),
                 },
                 "--capture" => options with
                 {
@@ -93,9 +93,10 @@ internal sealed record HostOptions(
         {
             throw new ArgumentException("--bitrate must be between 1 and 150 Mbps.");
         }
-        if (options.OutputIndex < 0)
+        if (string.IsNullOrWhiteSpace(options.MonitorDevicePath))
         {
-            throw new ArgumentException("--output must identify an active DXGI output.");
+            throw new ArgumentException(
+                "--monitor-path must identify an active display.");
         }
         if (string.IsNullOrWhiteSpace(options.AdbSerial))
         {
@@ -119,7 +120,7 @@ internal sealed record HostOptions(
             1600,
             120,
             120,
-            1,
+            string.Empty,
             "ScreenBridge.Capture.exe",
             "adb.exe",
             string.Empty,

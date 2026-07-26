@@ -13,6 +13,7 @@ public enum DisplayPlacement
 
 public sealed record DisplayInfo(
     string DeviceName,
+    string MonitorDevicePath,
     string FriendlyName,
     int X,
     int Y,
@@ -22,8 +23,7 @@ public sealed record DisplayInfo(
     int Orientation,
     int FixedOutput,
     bool IsPrimary,
-    bool IsScreenBridge,
-    int OutputIndex);
+    bool IsScreenBridge);
 
 public sealed record DisplayModeInfo(
     int Width,
@@ -45,7 +45,7 @@ public sealed class DisplayLayoutService
     private const int DmDisplayFixedOutput = 0x20000000;
     private const uint CdsUpdateRegistry = 0x00000001;
     private const uint CdsTest = 0x00000002;
-    private string? _knownScreenBridgeDeviceName;
+    private string? _knownScreenBridgeMonitorDevicePath;
 
     public IReadOnlyList<DisplayInfo> GetActiveDisplays()
     {
@@ -75,12 +75,12 @@ public sealed class DisplayLayoutService
                 string monitorName,
                 bool monitorLooksScreenBridge,
                 bool _,
-                string _) =
+                string monitorDevicePath) =
                 ReadMonitorIdentity(device.DeviceName);
             bool isScreenBridge =
                 string.Equals(
-                    device.DeviceName,
-                    _knownScreenBridgeDeviceName,
+                    monitorDevicePath,
+                    _knownScreenBridgeMonitorDevicePath,
                     StringComparison.OrdinalIgnoreCase)
                 || ContainsScreenBridge(device.DeviceString)
                 || ContainsScreenBridge(device.DeviceId)
@@ -89,6 +89,7 @@ public sealed class DisplayLayoutService
             displays.Add(
                 new DisplayInfo(
                     device.DeviceName,
+                    monitorDevicePath,
                     !string.IsNullOrWhiteSpace(monitorName)
                         ? monitorName
                         : string.IsNullOrWhiteSpace(device.DeviceString)
@@ -102,10 +103,7 @@ public sealed class DisplayLayoutService
                     mode.DisplayOrientation,
                     mode.DisplayFixedOutput,
                     (device.StateFlags & DisplayDevicePrimary) != 0,
-                    isScreenBridge,
-                    isScreenBridge
-                        ? ResolveDxgiOutputIndex(device.DeviceName)
-                        : -1));
+                    isScreenBridge));
         }
         return displays;
     }
@@ -120,6 +118,19 @@ public sealed class DisplayLayoutService
         return GetActiveDisplays().FirstOrDefault(
             display => display.DeviceName.Equals(
                 deviceName,
+                StringComparison.OrdinalIgnoreCase));
+    }
+
+    public DisplayInfo? FindDisplayByMonitorDevicePath(
+        string monitorDevicePath)
+    {
+        if (string.IsNullOrWhiteSpace(monitorDevicePath))
+        {
+            return null;
+        }
+        return GetActiveDisplays().FirstOrDefault(
+            display => display.MonitorDevicePath.Equals(
+                monitorDevicePath,
                 StringComparison.OrdinalIgnoreCase));
     }
 
@@ -153,7 +164,7 @@ public sealed class DisplayLayoutService
 
     public async Task<DisplayInfo> WaitForScreenBridgeDisplayAsync(
         CancellationToken cancellationToken,
-        IReadOnlyCollection<string>? deviceNamesBeforeCreate = null,
+        IReadOnlyCollection<string>? monitorDevicePathsBeforeCreate = null,
         TimeSpan? timeout = null)
     {
         TimeSpan effectiveTimeout =
@@ -174,10 +185,9 @@ public sealed class DisplayLayoutService
                 display = displays.FirstOrDefault(
                     candidate =>
                         candidate.IsScreenBridge
-                        && ReadMonitorIdentity(candidate.DeviceName)
-                            .MonitorDevicePath.Equals(
-                                pendingMonitorDevicePath,
-                                StringComparison.OrdinalIgnoreCase));
+                        && candidate.MonitorDevicePath.Equals(
+                            pendingMonitorDevicePath,
+                            StringComparison.OrdinalIgnoreCase));
             }
             else if (!string.IsNullOrWhiteSpace(pendingDeviceName))
             {
@@ -188,23 +198,29 @@ public sealed class DisplayLayoutService
                             pendingDeviceName,
                             StringComparison.OrdinalIgnoreCase));
             }
-            else if (deviceNamesBeforeCreate != null)
+            else if (monitorDevicePathsBeforeCreate != null)
             {
                 display = displays.FirstOrDefault(
                     candidate =>
                         candidate.IsScreenBridge
-                        && !deviceNamesBeforeCreate.Contains(
-                            candidate.DeviceName,
+                        && !string.IsNullOrWhiteSpace(
+                            candidate.MonitorDevicePath)
+                        && !monitorDevicePathsBeforeCreate.Contains(
+                            candidate.MonitorDevicePath,
                             StringComparer.OrdinalIgnoreCase));
             }
             else
             {
                 display = displays.FirstOrDefault(
-                    candidate => candidate.IsScreenBridge);
+                    candidate =>
+                        candidate.IsScreenBridge
+                        && !string.IsNullOrWhiteSpace(
+                            candidate.MonitorDevicePath));
             }
             if (display != null)
             {
-                _knownScreenBridgeDeviceName = display.DeviceName;
+                _knownScreenBridgeMonitorDevicePath =
+                    display.MonitorDevicePath;
                 return display;
             }
 
@@ -218,7 +234,7 @@ public sealed class DisplayLayoutService
             {
                 DisplayConfigActivationResult? activationResult =
                     TryActivatePendingScreenBridgeDisplay(
-                        deviceNamesBeforeCreate);
+                        monitorDevicePathsBeforeCreate);
                 if (activationResult.HasValue)
                 {
                     lastActivationResult = activationResult;
@@ -250,7 +266,7 @@ public sealed class DisplayLayoutService
 
     public async Task<DisplayInfo> WaitForScreenBridgeReplacementAsync(
         CancellationToken cancellationToken,
-        IReadOnlyCollection<string> otherOwnedDeviceNames,
+        IReadOnlyCollection<string> otherOwnedMonitorDevicePaths,
         int expectedNativeWidth,
         int expectedNativeHeight,
         int expectedRefreshRate,
@@ -258,7 +274,7 @@ public sealed class DisplayLayoutService
     {
         DateTime deadline = DateTime.UtcNow.Add(
             timeout ?? TimeSpan.FromSeconds(12));
-        string? stableDeviceName = null;
+        string? stableMonitorDevicePath = null;
         int stableObservationCount = 0;
 
         // IddCx arrival is synchronous at the driver boundary, while the
@@ -271,8 +287,10 @@ public sealed class DisplayLayoutService
             foreach (DisplayInfo candidate in GetActiveDisplays())
             {
                 if (!candidate.IsScreenBridge
-                    || otherOwnedDeviceNames.Contains(
-                        candidate.DeviceName,
+                    || string.IsNullOrWhiteSpace(
+                        candidate.MonitorDevicePath)
+                    || otherOwnedMonitorDevicePaths.Contains(
+                        candidate.MonitorDevicePath,
                         StringComparer.OrdinalIgnoreCase))
                 {
                     continue;
@@ -293,27 +311,28 @@ public sealed class DisplayLayoutService
 
             if (replacement != null)
             {
-                if (replacement.DeviceName.Equals(
-                        stableDeviceName,
+                if (replacement.MonitorDevicePath.Equals(
+                        stableMonitorDevicePath,
                         StringComparison.OrdinalIgnoreCase))
                 {
                     stableObservationCount++;
                 }
                 else
                 {
-                    stableDeviceName = replacement.DeviceName;
+                    stableMonitorDevicePath =
+                        replacement.MonitorDevicePath;
                     stableObservationCount = 1;
                 }
                 if (stableObservationCount >= 2)
                 {
-                    _knownScreenBridgeDeviceName =
-                        replacement.DeviceName;
+                    _knownScreenBridgeMonitorDevicePath =
+                        replacement.MonitorDevicePath;
                     return replacement;
                 }
             }
             else
             {
-                stableDeviceName = null;
+                stableMonitorDevicePath = null;
                 stableObservationCount = 0;
             }
 
@@ -331,11 +350,12 @@ public sealed class DisplayLayoutService
         int refreshRate,
         DisplayPlacement placement,
         CancellationToken cancellationToken,
-        IReadOnlyCollection<string>? deviceNamesBeforeCreate = null)
+        IReadOnlyCollection<string>?
+            monitorDevicePathsBeforeCreate = null)
     {
         DisplayInfo display = await WaitForScreenBridgeDisplayAsync(
             cancellationToken,
-            deviceNamesBeforeCreate).ConfigureAwait(false);
+            monitorDevicePathsBeforeCreate).ConfigureAwait(false);
         EnsureModeSupported(display.DeviceName, width, height, refreshRate);
         ApplyModeAndPlacement(
             display.DeviceName,
@@ -344,7 +364,7 @@ public sealed class DisplayLayoutService
             refreshRate,
             placement);
         await Task.Delay(350, cancellationToken).ConfigureAwait(false);
-        return FindDisplay(display.DeviceName)
+        return FindDisplayByMonitorDevicePath(display.MonitorDevicePath)
             ?? throw new InvalidOperationException(
                 "套用顯示模式後找不到 ScreenBridge 螢幕。");
     }
@@ -359,7 +379,7 @@ public sealed class DisplayLayoutService
             target.Height,
             target.RefreshRate,
             placement);
-        return FindScreenBridgeDisplay()
+        return FindDisplayByMonitorDevicePath(target.MonitorDevicePath)
             ?? throw new InvalidOperationException("變更位置後找不到 ScreenBridge 螢幕。");
     }
 
@@ -379,7 +399,7 @@ public sealed class DisplayLayoutService
             x,
             y,
             positionOnly: true);
-        return FindDisplay(deviceName)
+        return FindDisplayByMonitorDevicePath(target.MonitorDevicePath)
             ?? throw new InvalidOperationException(
                 "變更位置後 Windows 暫時找不到該顯示器。");
     }
@@ -404,7 +424,7 @@ public sealed class DisplayLayoutService
             centeredX,
             centeredY,
             positionOnly: false);
-        return FindDisplay(deviceName)
+        return FindDisplayByMonitorDevicePath(target.MonitorDevicePath)
             ?? throw new InvalidOperationException(
                 "變更顯示模式後 Windows 暫時找不到該顯示器。");
     }
@@ -419,7 +439,7 @@ public sealed class DisplayLayoutService
         int orientation,
         int fixedOutput)
     {
-        _ = FindDisplay(deviceName)
+        DisplayInfo target = FindDisplay(deviceName)
             ?? throw new InvalidOperationException(
                 $"Display {deviceName} is no longer available.");
         EnsureModeSupported(deviceName, width, height, refreshRate);
@@ -433,7 +453,7 @@ public sealed class DisplayLayoutService
             positionOnly: false,
             orientation,
             fixedOutput);
-        return FindDisplay(deviceName)
+        return FindDisplayByMonitorDevicePath(target.MonitorDevicePath)
             ?? throw new InvalidOperationException(
                 "Windows did not keep the restored display active.");
     }
@@ -596,7 +616,7 @@ public sealed class DisplayLayoutService
 
     private DisplayConfigActivationResult?
         TryActivatePendingScreenBridgeDisplay(
-        IReadOnlyCollection<string>? deviceNamesBeforeCreate)
+        IReadOnlyCollection<string>? monitorDevicePathsBeforeCreate)
     {
         for (uint index = 0; ; index++)
         {
@@ -605,10 +625,7 @@ public sealed class DisplayLayoutService
             {
                 return null;
             }
-            if ((device.StateFlags & DisplayDeviceActive) != 0
-                || deviceNamesBeforeCreate?.Contains(
-                    device.DeviceName,
-                    StringComparer.OrdinalIgnoreCase) == true)
+            if ((device.StateFlags & DisplayDeviceActive) != 0)
             {
                 continue;
             }
@@ -624,7 +641,11 @@ public sealed class DisplayLayoutService
                 || ContainsScreenBridge(device.DeviceId)
                 || ContainsScreenBridge(device.DeviceKey)
                 || monitorLooksScreenBridge;
-            if (!isScreenBridge || !monitorConnected)
+            if (!isScreenBridge
+                || !monitorConnected
+                || monitorDevicePathsBeforeCreate?.Contains(
+                    monitorDevicePath,
+                    StringComparer.OrdinalIgnoreCase) == true)
             {
                 continue;
             }
@@ -685,16 +706,6 @@ public sealed class DisplayLayoutService
             isScreenBridge,
             isConnected,
             monitorDevicePath);
-    }
-
-    private static int ResolveDxgiOutputIndex(string deviceName)
-    {
-        int result = ScreenBridgeFindDxgiOutputIndex(
-            deviceName,
-            out uint outputIndex);
-        return result >= 0 && outputIndex <= int.MaxValue
-            ? checked((int)outputIndex)
-            : -1;
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -813,14 +824,4 @@ public sealed class DisplayLayoutService
         uint flags,
         IntPtr parameters);
 
-    [DllImport(
-        "ScreenBridge.Native.dll",
-        ExactSpelling = true,
-        CharSet = CharSet.Unicode)]
-    [DefaultDllImportSearchPaths(
-        DllImportSearchPath.AssemblyDirectory
-        | DllImportSearchPath.System32)]
-    private static extern int ScreenBridgeFindDxgiOutputIndex(
-        string displayDeviceName,
-        out uint outputIndex);
 }
