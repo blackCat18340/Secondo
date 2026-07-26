@@ -67,7 +67,6 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             {
                 return;
             }
-            Console.Error.WriteLine($"capture: {eventArgs.Data}");
             lock (_errorGate)
             {
                 _errorTail.Enqueue(eventArgs.Data);

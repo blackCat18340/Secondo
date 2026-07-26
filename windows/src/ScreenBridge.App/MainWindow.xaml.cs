@@ -1894,18 +1894,6 @@ public partial class MainWindow : Window
         _displayController ??= await OpenDisplayControllerAsync(
             displayAgent,
             CancellationToken.None);
-        if (_displayController.DriverVersion.Major
-            < VirtualDisplayController.DynamicNativeModeDriverMajorVersion)
-        {
-            profile = EnsureLegacyDriverNativeMode(
-                profile,
-                requested.Width,
-                requested.Height);
-            rollbackProfile = EnsureLegacyDriverNativeMode(
-                rollbackProfile,
-                previousDisplay.Width,
-                previousDisplay.Height);
-        }
 
         string[] otherOwnedMonitorDevicePaths =
             _ownedMonitorDevicePaths
@@ -1999,23 +1987,6 @@ public partial class MainWindow : Window
             }
             throw;
         }
-    }
-
-    private static MonitorReplacementProfile
-        EnsureLegacyDriverNativeMode(
-            MonitorReplacementProfile profile,
-            int fallbackWidth,
-            int fallbackHeight)
-    {
-        if (profile.NativeWidth > 0 && profile.NativeHeight > 0)
-        {
-            return profile;
-        }
-        return profile with
-        {
-            NativeWidth = fallbackWidth,
-            NativeHeight = fallbackHeight,
-        };
     }
 
     private bool TryReleaseFailedMonitorSlot(int monitorIndex)
@@ -4138,7 +4109,7 @@ public partial class MainWindow : Window
                 + $"需要 "
                 + $"{VirtualDisplayController.MinimumSupportedDriverMajorVersion}.0 "
                 + "以上、支援安全裝置切換還原的驅動。"
-                + "請重新執行 scripts\\install-driver.ps1。");
+                + "請重新執行最新版 ScreenBridge 安裝程式。");
         }
         return controller;
     }

@@ -2168,76 +2168,20 @@ private:
     {
         if (_captureAdapterVendorId == 0x10de)
         {
-            try
-            {
-                _encoder = std::make_unique<NvEncoder>(
-                    _captureDevice.Get(),
-                    _nv12Texture.Get(),
-                    _options);
-            }
-            catch (const std::exception& nvencError)
-            {
-                try
-                {
-                    _encoder = CreateMfH264Encoder(
-                        _captureDevice.Get(),
-                        _nv12Texture.Get(),
-                        _captureAdapterLuid,
-                        false,
-                        _options.Width,
-                        _options.Height,
-                        _options.Fps,
-                        _options.BitrateMbps);
-                }
-                catch (const std::exception& mediaFoundationError)
-                {
-                    throw std::runtime_error(
-                        std::string(
-                            "No compatible H.264 encoder is available. "
-                            "NVENC: ")
-                        + nvencError.what()
-                        + " Media Foundation: "
-                        + mediaFoundationError.what());
-                }
-            }
+            _encoder = std::make_unique<NvEncoder>(
+                _captureDevice.Get(),
+                _nv12Texture.Get(),
+                _options);
         }
         else if (_captureAdapterVendorId == 0x8086)
         {
-            try
-            {
-                _encoder = CreateVplH264Encoder(
-                    _captureDevice.Get(),
-                    _nv12Texture.Get(),
-                    _options.Width,
-                    _options.Height,
-                    _options.Fps,
-                    _options.BitrateMbps);
-            }
-            catch (const std::exception& quickSyncError)
-            {
-                try
-                {
-                    _encoder = CreateMfH264Encoder(
-                        _captureDevice.Get(),
-                        _nv12Texture.Get(),
-                        _captureAdapterLuid,
-                        true,
-                        _options.Width,
-                        _options.Height,
-                        _options.Fps,
-                        _options.BitrateMbps);
-                }
-                catch (const std::exception& mediaFoundationError)
-                {
-                    throw std::runtime_error(
-                        std::string(
-                            "No compatible Intel H.264 encoder is "
-                            "available. Quick Sync: ")
-                        + quickSyncError.what()
-                        + " Media Foundation: "
-                        + mediaFoundationError.what());
-                }
-            }
+            _encoder = CreateVplH264Encoder(
+                _captureDevice.Get(),
+                _nv12Texture.Get(),
+                _options.Width,
+                _options.Height,
+                _options.Fps,
+                _options.BitrateMbps);
         }
         else
         {
@@ -2245,7 +2189,6 @@ private:
                 _captureDevice.Get(),
                 _nv12Texture.Get(),
                 _captureAdapterLuid,
-                false,
                 _options.Width,
                 _options.Height,
                 _options.Fps,
@@ -2592,18 +2535,8 @@ private:
         {
             return;
         }
-        HRESULT result = _duplication->ReleaseFrame();
+        _duplication->ReleaseFrame();
         _desktopDuplicationFrameHeld = false;
-        if (FAILED(result)
-            && result != DXGI_ERROR_INVALID_CALL
-            && result != DXGI_ERROR_ACCESS_LOST)
-        {
-            std::fprintf(
-                stderr,
-                "IDXGIOutputDuplication::ReleaseFrame failed "
-                "(HRESULT 0x%08lx)\n",
-                static_cast<unsigned long>(result));
-        }
     }
 
     void CreateVideoProcessor()

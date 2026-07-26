@@ -126,6 +126,7 @@ try {
             -p:SatelliteResourceLanguages=zh-Hant `
             -p:DebugSymbols=false `
             -p:DebugType=None `
+            -p:NuGetAudit=false `
             -p:BuildInParallel=false
         if ($LASTEXITCODE -ne 0) {
             throw "Self-contained publish failed: $project"

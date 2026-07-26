@@ -39,7 +39,6 @@ WizardStyle=modern
 SetupMutex=ScreenBridge.Setup.23860C53-12BE-417A-988D-A2C2FD9D7C35
 CloseApplications=force
 RestartApplications=no
-SetupLogging=yes
 InfoBeforeFile={#ProjectRoot}\installer\ALPHA-NOTICE.txt
 VersionInfoVersion={#MyAppVersion}
 VersionInfoDescription=ScreenBridge Setup

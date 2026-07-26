@@ -24,10 +24,11 @@ need Visual Studio, the .NET SDK, Android SDK, or Inno Setup. A Start menu
 shortcut is always created, and the desktop-shortcut option is selected by
 default.
 
-The current 0.x package is an alpha build for Windows 11 x64 and NVIDIA NVENC.
-It requests administrator access because it installs the virtual display
-driver. The driver is currently test-signed and the installer is not yet
-Authenticode-signed, so this package is not a production-trusted release.
+The current 0.x package is an alpha build for Windows 11 x64 with a supported
+hardware H.264 encoder. It requests administrator access because it installs
+the virtual display driver. The driver is currently test-signed and the
+installer is not yet Authenticode-signed, so this package is not a
+production-trusted release.
 
 Android USB debugging must be enabled. If the receiver is missing, the Windows
 application asks the user before installing the bundled APK over the selected
@@ -51,7 +52,7 @@ The production path is intentionally single-purpose:
 ScreenBridge IddCx display
   -> DXGI Desktop Duplication with cursor metadata
   -> D3D11 color conversion
-  -> NVIDIA NVENC H.264
+  -> vendor-native hardware H.264 encoding
   -> ADB forwarding over the connected USB device
   -> Android MediaCodec
   -> fullscreen SurfaceView
@@ -60,7 +61,8 @@ ScreenBridge IddCx display
 Default mode:
 
 - 2560 × 1600 at 120 Hz
-- H.264 NVENC, P1 ultra-low-latency preset
+- H.264 hardware encoding through NVENC, Intel oneVPL Quick Sync, or a
+  hardware Media Foundation encoder selected for the display GPU
 - Android hardware low-latency decoder
 - Four compact landscape presets from Full HD through 2560 × 1600, matching
   portrait variants, and 50/60/90/120/144/165 Hz choices
@@ -82,7 +84,7 @@ Repository layout:
 
 - `android/` — fullscreen Android receiver and MediaCodec decoder
 - `windows/driver/` — ScreenBridge IddCx virtual display driver
-- `windows/native/` — native display controller and DDA/NVENC capture
+- `windows/native/` — native display controller, DDA capture, and GPU encoders
 - `windows/src/` — Windows UI, display agent, host, and packet protocol
 - `scripts/` — installation, build, and packaging scripts
 - `docs/` — architecture and build instructions

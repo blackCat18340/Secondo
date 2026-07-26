@@ -13,7 +13,7 @@ DXGI Desktop Duplication (desktop and cursor metadata)
 D3D11 VideoProcessor: BGRA -> NV12
     |
     v
-NVIDIA NVENC H.264
+Display-GPU hardware H.264 encoder
     |
     v
 Named pipe -> ScreenBridge Host packet framing
@@ -33,8 +33,10 @@ Fullscreen SurfaceView
 - DDA desktop and cursor updates are composed on the GPU.
 - The newest desktop texture is reused when DDA has no update so the stream
   keeps the configured frame rate without repeating capture or conversion work.
-- NVENC uses P1 ultra-low-latency tuning, no B frames, no look-ahead, one
-  reference frame, and a one-frame VBV.
+- The encoder is selected once from the display GPU: NVIDIA uses NVENC, Intel
+  uses oneVPL Quick Sync, and other supported adapters use their hardware
+  Media Foundation encoder. Each path uses low-latency settings without
+  software-encoding fallback.
 - Android decodes every H.264 reference frame, drains completed outputs, and
   presents the newest decoded output immediately.
 

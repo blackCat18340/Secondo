@@ -8,8 +8,10 @@ import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.net.LocalSocket;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,11 +22,13 @@ import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
 import android.view.View;
+import android.view.ViewOutlineProvider;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
@@ -41,7 +45,9 @@ public final class MainActivity extends Activity
     private static final int UID_PER_ANDROID_USER = 100_000;
 
     private SurfaceView surfaceView;
-    private TextView statusView;
+    private LinearLayout statusContainer;
+    private TextView statusPrimary;
+    private TextView statusSecondary;
     private FrameLayout rootView;
     private JSONObject capabilities;
     private PairingManager pairingManager;
@@ -79,19 +85,80 @@ public final class MainActivity extends Activity
         surfaceView.getHolder().addCallback(this);
         surfaceView.setVisibility(View.INVISIBLE);
 
-        statusView = new TextView(this);
-        statusView.setText(
-            "ScreenBridge\n\n請在 Windows 選擇這台裝置以開始配對"
+        float density = getResources().getDisplayMetrics().density;
+        ImageView statusIcon = new ImageView(this);
+        statusIcon.setImageResource(R.mipmap.ic_launcher);
+        statusIcon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        statusIcon.setOutlineProvider(new ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, Outline outline) {
+                outline.setRoundRect(
+                    0,
+                    0,
+                    view.getWidth(),
+                    view.getHeight(),
+                    view.getHeight() * 0.25f
+                );
+            }
+        });
+        statusIcon.setClipToOutline(true);
+        LinearLayout.LayoutParams iconParams =
+            new LinearLayout.LayoutParams(
+                Math.round(72f * density),
+                Math.round(72f * density)
+            );
+        iconParams.gravity = Gravity.CENTER_HORIZONTAL;
+        iconParams.bottomMargin = Math.round(24f * density);
+
+        statusPrimary = new TextView(this);
+        statusPrimary.setTextColor(Color.WHITE);
+        statusPrimary.setTextSize(22f);
+        statusPrimary.setTypeface(
+            Typeface.create("sans-serif-medium", Typeface.NORMAL)
         );
-        statusView.setTextColor(Color.WHITE);
-        statusView.setTextSize(24f);
-        statusView.setGravity(Gravity.CENTER);
-        statusView.setBackgroundColor(Color.rgb(8, 14, 26));
+        statusPrimary.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams primaryParams =
+            new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+        primaryParams.gravity = Gravity.CENTER_HORIZONTAL;
+
+        statusSecondary = new TextView(this);
+        statusSecondary.setTextColor(0xFF8A8A93);
+        statusSecondary.setTextSize(14f);
+        statusSecondary.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams secondaryParams =
+            new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            );
+        secondaryParams.gravity = Gravity.CENTER_HORIZONTAL;
+        secondaryParams.topMargin = Math.round(8f * density);
+
+        statusContainer = new LinearLayout(this);
+        statusContainer.setOrientation(LinearLayout.VERTICAL);
+        statusContainer.setGravity(Gravity.CENTER);
+        statusContainer.setBackgroundColor(0xFF121212);
+        int statusPadding = Math.round(32f * density);
+        statusContainer.setPadding(
+            statusPadding,
+            statusPadding,
+            statusPadding,
+            statusPadding
+        );
+        statusContainer.addView(statusIcon, iconParams);
+        statusContainer.addView(statusPrimary, primaryParams);
+        statusContainer.addView(statusSecondary, secondaryParams);
+        showStatus(
+            "ScreenBridge",
+            "Select this device in Windows to start pairing"
+        );
 
         rootView = new FrameLayout(this);
         rootView.setBackgroundColor(Color.BLACK);
         rootView.addView(
-            statusView,
+            statusContainer,
             new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -297,8 +364,9 @@ public final class MainActivity extends Activity
         if (!destroyed) {
             runOnUiThread(() -> {
                 if (!destroyed) {
-                    statusView.setText(
-                        "無法啟動 ScreenBridge USB 接收器"
+                    showStatus(
+                        "USB receiver unavailable",
+                        "Restart the app to try again"
                     );
                 }
             });
@@ -352,7 +420,10 @@ public final class MainActivity extends Activity
                 socket.close();
             } catch (IOException closeError) {
             }
-            statusView.setText("無法開啟 ScreenBridge USB 連線");
+            showStatus(
+                "Connection failed",
+                "Unable to open the ScreenBridge USB connection"
+            );
         }
     }
 
@@ -378,8 +449,8 @@ public final class MainActivity extends Activity
     @Override
     public void onStreamAuthorized(String hostName) {
         runOnUiThread(() -> {
-            statusView.setText("已配對 " + hostName + "，等待影像…");
-            statusView.setVisibility(View.VISIBLE);
+            showStatus("Paired with " + hostName, "Waiting for video…");
+            statusContainer.setVisibility(View.VISIBLE);
             surfaceView.setVisibility(View.INVISIBLE);
         });
     }
@@ -399,16 +470,11 @@ public final class MainActivity extends Activity
             selectDisplayMode(preferredStreamFps);
             Surface surface = surfaceView.getHolder().getSurface();
             applySurfaceFrameRate(surface);
-            statusView.setVisibility(View.INVISIBLE);
+            statusContainer.setVisibility(View.INVISIBLE);
             surfaceView.setVisibility(View.VISIBLE);
-            statusView.setText(
-                "正在接收 "
-                    + width
-                    + " × "
-                    + height
-                    + " @ "
-                    + fps
-                    + " FPS…"
+            showStatus(
+                "Receiving",
+                width + " × " + height + " @ " + fps + " FPS"
             );
         });
     }
@@ -440,9 +506,10 @@ public final class MainActivity extends Activity
     public void onSessionClosed() {
         runOnUiThread(() -> {
             surfaceView.setVisibility(View.INVISIBLE);
-            statusView.setVisibility(View.VISIBLE);
-            statusView.setText(
-                "ScreenBridge\n\n請在 Windows 選擇這台裝置以開始連線"
+            statusContainer.setVisibility(View.VISIBLE);
+            showStatus(
+                "ScreenBridge",
+                "Select this device in Windows to connect"
             );
         });
     }
@@ -457,8 +524,11 @@ public final class MainActivity extends Activity
         }
         visiblePairingRequest = request;
         surfaceView.setVisibility(View.INVISIBLE);
-        statusView.setVisibility(View.VISIBLE);
-        statusView.setText("收到 " + request.hostName + " 的配對要求");
+        statusContainer.setVisibility(View.VISIBLE);
+        showStatus(
+            "Pairing request",
+            request.hostName + " wants to connect"
+        );
 
         float density = getResources().getDisplayMetrics().density;
         int horizontalPadding = Math.round(28f * density);
@@ -475,10 +545,11 @@ public final class MainActivity extends Activity
         TextView description = new TextView(this);
         description.setText(
             request.hostName
-                + " 想要連線到這台裝置。\n"
-                + "請確認 Windows 顯示相同的配對碼："
+                + " wants to connect to this device.\n"
+                + "Make sure Windows shows the same pairing code:"
         );
-        description.setTextSize(17f);
+        description.setTextSize(15f);
+        description.setTextColor(0xFFC9C9CE);
         content.addView(description);
 
         TextView code = new TextView(this);
@@ -487,24 +558,26 @@ public final class MainActivity extends Activity
         code.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
         code.setLetterSpacing(0.16f);
         code.setGravity(Gravity.CENTER);
+        code.setTextColor(Color.WHITE);
         code.setPadding(0, Math.round(18f * density), 0, Math.round(12f * density));
         content.addView(code);
 
         CheckBox remember = new CheckBox(this);
-        remember.setText("在這台 Android 裝置上記住此電腦");
-        remember.setTextSize(16f);
+        remember.setText("Remember this computer on this device");
+        remember.setTextSize(14f);
+        remember.setTextColor(0xFF8A8A93);
         remember.setChecked(true);
         content.addView(remember);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-            .setTitle("配對 ScreenBridge")
+            .setTitle("Pair ScreenBridge")
             .setView(content)
             .setPositiveButton(
-                "允許配對",
+                "Allow",
                 (ignored, which) -> request.approve(remember.isChecked())
             )
             .setNegativeButton(
-                "拒絕",
+                "Decline",
                 (ignored, which) -> request.reject()
             )
             .setOnCancelListener(ignored -> request.reject())
@@ -516,6 +589,21 @@ public final class MainActivity extends Activity
         });
         pairingDialog = dialog;
         dialog.show();
+        if (dialog.getWindow() != null) {
+            GradientDrawable dialogBackground = new GradientDrawable();
+            dialogBackground.setColor(0xFF17171A);
+            dialogBackground.setCornerRadius(16f * density);
+            dialog.getWindow().setBackgroundDrawable(dialogBackground);
+        }
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+            .setTextColor(0xFF9C82FF);
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            .setTextColor(0xFF8A8A93);
+    }
+
+    private void showStatus(String primary, String secondary) {
+        statusPrimary.setText(primary);
+        statusSecondary.setText(secondary);
     }
 
     @Override

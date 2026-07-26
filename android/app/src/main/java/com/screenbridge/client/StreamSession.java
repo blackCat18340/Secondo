@@ -159,14 +159,14 @@ public final class StreamSession implements AutoCloseable {
         helloReceived = true;
 
         String hostId = hello.optString("hostId", "").trim();
-        hostName = hello.optString("host", "Windows 電腦").trim();
+        hostName = hello.optString("host", "Windows PC").trim();
         purpose = hello.optString("purpose", "stream").trim();
         String pairingToken = hello.optString("pairingToken", "");
         if (hostId.isEmpty() || hostId.length() > 128) {
             throw new IOException("The host did not provide a valid pairing identity");
         }
         if (hostName.isEmpty()) {
-            hostName = "Windows 電腦";
+            hostName = "Windows PC";
         } else if (hostName.length() > 80) {
             hostName = hostName.substring(0, 80);
         }
@@ -223,7 +223,7 @@ public final class StreamSession implements AutoCloseable {
                 "",
                 false,
                 windowsRememberDevice,
-                "配對碼不正確。"
+                "The pairing code is incorrect."
             );
             return;
         }
@@ -242,7 +242,7 @@ public final class StreamSession implements AutoCloseable {
                 "",
                 false,
                 windowsRememberDevice,
-                "Android 裝置端配對確認已逾時。"
+                "Pairing confirmation on the Android device timed out."
             );
             return;
         }
@@ -255,7 +255,7 @@ public final class StreamSession implements AutoCloseable {
                 "",
                 false,
                 windowsRememberDevice,
-                "Android 裝置端拒絕了配對要求。"
+                "The Android device declined the pairing request."
             );
             return;
         }

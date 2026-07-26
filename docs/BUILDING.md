@@ -10,8 +10,8 @@
 - Android SDK platform and build-tools 35
 - Inno Setup 6 or 7 when producing the single-file installer
 
-The NVENC API header required by the native capture project is vendored under
-`windows/native/ScreenBridge.Capture/third_party`.
+The NVENC and oneVPL API files required by the native capture project are
+vendored under `windows/native/ScreenBridge.Capture/third_party`.
 
 ## Android
 
@@ -42,7 +42,7 @@ future Android update. Keystores and signing properties are ignored by Git.
 
 ## Windows
 
-Build the native DDA/NVENC capture:
+Build the native DDA and hardware-encoder capture:
 
 ```powershell
 msbuild .\windows\native\ScreenBridge.Capture\ScreenBridge.Capture.vcxproj `
