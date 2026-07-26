@@ -10,7 +10,7 @@ Class = Display
 ClassVer = 2.0
 Provider=%ManufacturerName%
 CatalogFile=ScreenBridgeIdd.cat
-DriverVer=07/25/2026,100.0.0.0
+DriverVer=07/26/2026,101.0.0.0
 
 [Manufacturer]
 %ManufacturerName%=Standard,NT$ARCH$.10.0...22000

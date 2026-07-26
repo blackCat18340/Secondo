@@ -130,6 +130,9 @@ var
   ResultCode: Integer;
   PowerShellPath: String;
   ScriptPath: String;
+  StatusPath: String;
+  DriverStatusRaw: AnsiString;
+  DriverStatus: String;
   Parameters: String;
 begin
   WizardForm.StatusLabel.Caption :=
@@ -138,9 +141,12 @@ begin
     ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
   ScriptPath :=
     ExpandConstant('{app}\scripts\install-driver.ps1');
+  StatusPath :=
+    ExpandConstant('{tmp}\ScreenBridge-driver-install-status.txt');
+  DeleteFile(StatusPath);
   Parameters :=
     '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
-    ScriptPath + '"';
+    ScriptPath + '" -StatusPath "' + StatusPath + '"';
 
   if (not Exec(
       PowerShellPath,
@@ -150,8 +156,20 @@ begin
       ewWaitUntilTerminated,
       ResultCode)) or (ResultCode <> 0) then
   begin
-    RaiseException(CustomMessage('DriverInstallFailed'));
+    if LoadStringFromFile(StatusPath, DriverStatusRaw) then
+      DriverStatus := Trim(String(DriverStatusRaw))
+    else
+      DriverStatus := '';
+    if DriverStatus <> '' then
+      RaiseException(
+        CustomMessage('DriverInstallFailed') + #13#10#13#10 +
+        DriverStatus)
+    else
+      RaiseException(
+        CustomMessage('DriverInstallFailed') + #13#10#13#10 +
+        'PowerShell exit code: ' + IntToStr(ResultCode));
   end;
+  DeleteFile(StatusPath);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

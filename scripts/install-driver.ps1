@@ -1,16 +1,39 @@
 #Requires -RunAsAdministrator
 
 [CmdletBinding()]
-param()
+param(
+    [string]$StatusPath = ''
+)
 
 $ErrorActionPreference = 'Stop'
+
+function Write-InstallerStatus {
+    param([string]$Message)
+
+    if ([string]::IsNullOrWhiteSpace($StatusPath)) {
+        return
+    }
+    try {
+        [System.IO.File]::WriteAllText(
+            $StatusPath,
+            $Message,
+            [System.Text.Encoding]::Unicode)
+    }
+    catch {
+    }
+}
+
+trap {
+    Write-InstallerStatus -Message (
+        'ERROR: ' + $_.Exception.Message)
+    exit 1
+}
 
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $driverRoot = Join-Path $projectRoot 'driver'
 $certificate = Join-Path $driverRoot 'ScreenBridgeIdd.cer'
 $driverInf = Join-Path $driverRoot 'ScreenBridgeIdd.inf'
-$driverStoreRoot = Join-Path $env:SystemRoot `
-    'System32\DriverStore\FileRepository'
+$deviceInstanceId = 'SWD\ScreenBridgeIdd\ScreenBridgeIdd'
 $displayAgent = @(
     (Join-Path $projectRoot 'app\ScreenBridge.DisplayAgent.exe'),
     (Join-Path $projectRoot 'ScreenBridge.DisplayAgent.exe')
@@ -56,29 +79,51 @@ function Invoke-ExternalProcess {
     }
 }
 
-# The Driver Store is the stable source of truth for whether pnputil needs to
-# run. Routine upgrades must not reinstall an existing package because doing
-# so recreates monitor PnP identities. The bounded display-agent check below
-# only opens an existing adapter, or creates the persistent adapter when the
-# package was staged by an earlier interrupted installation.
-$installedDriverPackage = Get-ChildItem `
-    -LiteralPath $driverStoreRoot `
-    -Directory `
-    -Filter 'screenbridgeidd.inf_*' `
-    -ErrorAction SilentlyContinue |
-    Where-Object {
-        Test-Path -LiteralPath (
-            Join-Path $_.FullName 'ScreenBridgeIdd.inf')
-    } |
-    Select-Object -First 1
-if ($null -ne $installedDriverPackage) {
-    if ((Invoke-ExternalProcess `
+function Invoke-DisplayAgent {
+    $agentStatusPath = Join-Path `
+        ([System.IO.Path]::GetTempPath()) `
+        ("ScreenBridge-display-agent-{0}.txt" -f (
+            [System.Guid]::NewGuid().ToString('N')))
+    try {
+        $exitCode = Invoke-ExternalProcess `
             -FilePath $displayAgent `
-            -ArgumentList '--ensure-adapter') -ne 0) {
-        throw "The installed ScreenBridge display driver could not be started."
+            -ArgumentList @(
+                '--ensure-adapter',
+                '--status-file',
+                "`"$agentStatusPath`"") `
+            -TimeoutSeconds 90
+        $detail = if (Test-Path -LiteralPath $agentStatusPath) {
+            [string]$agentStatus = Get-Content `
+                -LiteralPath $agentStatusPath `
+                -Raw `
+                -ErrorAction SilentlyContinue
+            if ([string]::IsNullOrWhiteSpace($agentStatus)) {
+                'The display agent returned an empty diagnostic status.'
+            }
+            else {
+                $agentStatus.Trim()
+            }
+        }
+        else {
+            'The display agent did not return diagnostic details.'
+        }
+        return [pscustomobject]@{
+            ExitCode = $exitCode
+            Detail = $detail
+        }
     }
-    Write-Host 'The existing ScreenBridge display driver is active.'
-    return
+    catch {
+        return [pscustomobject]@{
+            ExitCode = -1
+            Detail = $_.Exception.Message
+        }
+    }
+    finally {
+        Remove-Item `
+            -LiteralPath $agentStatusPath `
+            -Force `
+            -ErrorAction SilentlyContinue
+    }
 }
 
 if ((Invoke-ExternalProcess `
@@ -108,14 +153,51 @@ $driverInstallExitCode = Invoke-ExternalProcess `
         "`"$driverInf`"",
         '/install') `
     -TimeoutSeconds 120
-if ($driverInstallExitCode -notin 0, 259) {
-    throw "Unable to install the ScreenBridge display driver."
+if ($driverInstallExitCode -notin 0, 259, 1641, 3010) {
+    throw "Unable to install the ScreenBridge display driver. " +
+        "pnputil exited with code $driverInstallExitCode."
 }
 
-if ((Invoke-ExternalProcess `
-        -FilePath $displayAgent `
-        -ArgumentList '--ensure-adapter') -ne 0) {
-    throw "Unable to create the persistent ScreenBridge display adapter."
+$initialProbe = Invoke-DisplayAgent
+if ($initialProbe.ExitCode -ne 0) {
+    $restartExitCode = Invoke-ExternalProcess `
+        -FilePath 'pnputil.exe' `
+        -ArgumentList @(
+            '/restart-device',
+            "`"$deviceInstanceId`"") `
+        -TimeoutSeconds 60
+    Start-Sleep -Milliseconds 1500
+    $restartProbe = Invoke-DisplayAgent
+}
+else {
+    $restartExitCode = 0
+    $restartProbe = $initialProbe
 }
 
+if ($restartProbe.ExitCode -ne 0) {
+    $removeExitCode = Invoke-ExternalProcess `
+        -FilePath 'pnputil.exe' `
+        -ArgumentList @(
+            '/remove-device',
+            "`"$deviceInstanceId`"") `
+        -TimeoutSeconds 60
+    Start-Sleep -Milliseconds 1500
+    $recreateProbe = Invoke-DisplayAgent
+}
+else {
+    $removeExitCode = 0
+    $recreateProbe = $restartProbe
+}
+
+if ($recreateProbe.ExitCode -ne 0) {
+    throw "The ScreenBridge driver package was staged, but the display " +
+        "adapter could not be started. " +
+        "Initial probe: $($initialProbe.Detail) " +
+        "Restart command: $restartExitCode. " +
+        "Restart probe: $($restartProbe.Detail) " +
+        "Remove command: $removeExitCode. " +
+        "Recreate probe: $($recreateProbe.Detail)"
+}
+
+Write-InstallerStatus -Message 'OK'
 Write-Host 'ScreenBridge display driver installed successfully.'

@@ -5,45 +5,94 @@ namespace ScreenBridge.DisplayAgent;
 
 internal static class Program
 {
+    private const int FailureExitCode = 1;
+    private const int UsageExitCode = 2;
+    private const int DriverTooOldExitCode = 3;
+
     [STAThread]
     private static async Task<int> Main(string[] args)
     {
-        if (args.Length != 1)
-        {
-            return 2;
-        }
-        if (!args[0].Equals(
+        if (args.Length is not (1 or 3)
+            || !args[0].Equals(
                 "--ensure-adapter",
-                StringComparison.Ordinal))
+                StringComparison.Ordinal)
+            || args.Length == 3
+                && !args[1].Equals(
+                    "--status-file",
+                    StringComparison.Ordinal))
         {
-            return 2;
+            return UsageExitCode;
         }
+        string? statusPath = args.Length == 3 ? args[2] : null;
 
         try
         {
+            Version version;
             try
             {
                 using VirtualDisplayController controller =
                     await VirtualDisplayController.OpenAsync(
                         TimeSpan.FromMilliseconds(500),
                         CancellationToken.None).ConfigureAwait(false);
-                return controller.DriverVersion.Major >= 10 ? 0 : 1;
+                version = controller.DriverVersion;
             }
             catch (COMException error)
                 when (VirtualDisplayController.IsInterfaceUnavailable(
                     error.HResult))
             {
+                using PersistentDisplayAdapter adapter =
+                    await PersistentDisplayAdapter
+                        .CreateAsync()
+                        .ConfigureAwait(false);
+                using VirtualDisplayController controller =
+                    await VirtualDisplayController.OpenAsync(
+                        TimeSpan.FromSeconds(30),
+                        CancellationToken.None).ConfigureAwait(false);
+                version = controller.DriverVersion;
             }
 
-            using PersistentDisplayAdapter adapter =
-                await PersistentDisplayAdapter
-                    .CreateAsync()
-                    .ConfigureAwait(false);
+            if (version.Major
+                < VirtualDisplayController.RequiredDriverMajorVersion)
+            {
+                WriteStatus(
+                    statusPath,
+                    $"ScreenBridge driver {version} is active, but "
+                        + $"{VirtualDisplayController.RequiredDriverMajorVersion}.0 "
+                        + "or later is required.");
+                return DriverTooOldExitCode;
+            }
+            WriteStatus(
+                statusPath,
+                $"ScreenBridge driver {version} is active.");
             return 0;
         }
-        catch
+        catch (Exception error)
         {
-            return 1;
+            WriteStatus(
+                statusPath,
+                $"{error.GetType().Name}: {error.Message} "
+                    + $"(HRESULT 0x{error.HResult:X8})");
+            return FailureExitCode;
+        }
+    }
+
+    private static void WriteStatus(
+        string? statusPath,
+        string message)
+    {
+        if (string.IsNullOrWhiteSpace(statusPath))
+        {
+            return;
+        }
+        try
+        {
+            File.WriteAllText(statusPath, message);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
         }
     }
 }

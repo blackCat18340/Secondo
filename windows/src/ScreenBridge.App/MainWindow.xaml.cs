@@ -4098,13 +4098,16 @@ public partial class MainWindow : Window
                 TimeSpan.FromSeconds(15),
                 cancellationToken);
         }
-        if (controller.DriverVersion.Major < 11)
+        if (controller.DriverVersion.Major
+            < VirtualDisplayController.RequiredDriverMajorVersion)
         {
             Version version = controller.DriverVersion;
             controller.Dispose();
             throw new InvalidOperationException(
                 $"目前安裝的 ScreenBridge 驅動為 {version}，"
-                + "需要 11.0 以上、支援安全裝置切換還原的驅動。"
+                + $"需要 "
+                + $"{VirtualDisplayController.RequiredDriverMajorVersion}.0 "
+                + "以上、支援安全裝置切換還原的驅動。"
                 + "請重新執行 scripts\\install-driver.ps1。");
         }
         return controller;

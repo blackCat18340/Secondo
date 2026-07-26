@@ -38,7 +38,7 @@ internal static class DisplayAdapterBootstrap
             CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken))
         {
-            timeout.CancelAfter(TimeSpan.FromSeconds(30));
+            timeout.CancelAfter(TimeSpan.FromSeconds(90));
             try
             {
                 await process

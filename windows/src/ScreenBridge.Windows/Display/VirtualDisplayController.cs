@@ -11,6 +11,7 @@ namespace ScreenBridge.Windows.Display;
 public sealed class VirtualDisplayController : IDisposable
 {
     public const int MaximumMonitors = 4;
+    public const int RequiredDriverMajorVersion = 11;
     private const int ErrorFileNotFoundHResult =
         unchecked((int)0x80070002);
     private const int ErrorNotReadyHResult = unchecked((int)0x80070015);
