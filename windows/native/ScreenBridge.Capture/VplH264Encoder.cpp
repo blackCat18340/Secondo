@@ -30,6 +30,9 @@ constexpr mfxU32 RequiredApiVersion =
 constexpr mfxU32 SyncWaitMilliseconds = 100;
 constexpr size_t MaximumSyncWaitCount = 20;
 constexpr size_t MaximumDeviceBusyRetries = 2'000;
+constexpr size_t MaximumBitstreamGrowthAttempts = 8;
+constexpr uint64_t MinimumBitstreamBytes =
+    4ULL * 1024ULL * 1024ULL;
 
 [[noreturn]] void ThrowVpl(
     const char* operation,
@@ -306,32 +309,45 @@ public:
                 | MFX_FRAMETYPE_REF;
         }
 
-        _bitstream.DataOffset = 0;
-        _bitstream.DataLength = 0;
-
         mfxSyncPoint syncPoint = nullptr;
         mfxStatus encodeStatus = MFX_ERR_NONE;
-        for (size_t attempt = 0;
-             attempt < MaximumDeviceBusyRetries;
-             ++attempt)
+        for (size_t bufferAttempt = 0;
+             bufferAttempt < MaximumBitstreamGrowthAttempts;
+             ++bufferAttempt)
         {
-            encodeStatus = MFXVideoENCODE_EncodeFrameAsync(
-                _session,
-                forceKeyFrame ? &control : nullptr,
-                surface,
-                &_bitstream,
-                &syncPoint);
-            if (encodeStatus != MFX_WRN_DEVICE_BUSY)
+            _bitstream.DataOffset = 0;
+            _bitstream.DataLength = 0;
+            syncPoint = nullptr;
+
+            for (size_t busyAttempt = 0;
+                 busyAttempt < MaximumDeviceBusyRetries;
+                 ++busyAttempt)
+            {
+                encodeStatus = MFXVideoENCODE_EncodeFrameAsync(
+                    _session,
+                    forceKeyFrame ? &control : nullptr,
+                    surface,
+                    &_bitstream,
+                    &syncPoint);
+                if (encodeStatus != MFX_WRN_DEVICE_BUSY)
+                {
+                    break;
+                }
+                std::this_thread::sleep_for(
+                    std::chrono::milliseconds(1));
+            }
+
+            if (encodeStatus == MFX_WRN_DEVICE_BUSY)
+            {
+                throw std::runtime_error(
+                    "Intel Quick Sync remained busy for two seconds.");
+            }
+            if (encodeStatus != MFX_ERR_NOT_ENOUGH_BUFFER)
             {
                 break;
             }
-            std::this_thread::sleep_for(
-                std::chrono::milliseconds(1));
-        }
-        if (encodeStatus == MFX_WRN_DEVICE_BUSY)
-        {
-            throw std::runtime_error(
-                "Intel Quick Sync remained busy for two seconds.");
+
+            GrowBitstream();
         }
 
         if (encodeStatus == MFX_ERR_MORE_DATA)
@@ -341,7 +357,8 @@ public:
         if (encodeStatus == MFX_ERR_NOT_ENOUGH_BUFFER)
         {
             throw std::runtime_error(
-                "Intel Quick Sync exceeded the H.264 output buffer.");
+                "Intel Quick Sync could not allocate a sufficient H.264 "
+                "output buffer.");
         }
         CheckVpl(
             "MFXVideoENCODE_EncodeFrameAsync",
@@ -657,20 +674,80 @@ private:
 
     void AllocateBitstream()
     {
+        _bitstream = {};
+        ResizeBitstream(QueryRequiredBitstreamSize());
+    }
+
+    uint64_t QueryRequiredBitstreamSize()
+    {
+        mfxVideoParam actualParameters{};
+        CheckVpl(
+            "MFXVideoENCODE_GetVideoParam",
+            MFXVideoENCODE_GetVideoParam(
+                _session,
+                &actualParameters));
+
+        const uint64_t multiplier =
+            actualParameters.mfx.BRCParamMultiplier == 0
+                ? 1ULL
+                : actualParameters.mfx.BRCParamMultiplier;
+        const uint64_t reportedSize =
+            static_cast<uint64_t>(
+                actualParameters.mfx.BufferSizeInKB)
+            * multiplier
+            * 1'000ULL;
         const uint64_t oneSecondBytes =
             static_cast<uint64_t>(_bitrateMbps)
             * 1'000'000ULL / 8ULL;
-        const uint64_t requestedSize =
-            std::clamp<uint64_t>(
-                oneSecondBytes,
-                4ULL * 1024ULL * 1024ULL,
-                32ULL * 1024ULL * 1024ULL);
+        return std::max(
+            {reportedSize,
+             oneSecondBytes,
+             MinimumBitstreamBytes});
+    }
+
+    void ResizeBitstream(uint64_t requestedSize)
+    {
+        if (requestedSize <= _bitstreamStorage.size())
+        {
+            return;
+        }
+        if (requestedSize
+            > std::numeric_limits<mfxU32>::max())
+        {
+            throw std::runtime_error(
+                "Intel Quick Sync requested an unsupported H.264 "
+                "output buffer size.");
+        }
+
         _bitstreamStorage.resize(
             static_cast<size_t>(requestedSize));
-        _bitstream = {};
         _bitstream.Data = _bitstreamStorage.data();
         _bitstream.MaxLength =
             static_cast<mfxU32>(_bitstreamStorage.size());
+        _bitstream.DataOffset = 0;
+        _bitstream.DataLength = 0;
+    }
+
+    void GrowBitstream()
+    {
+        const uint64_t currentSize =
+            static_cast<uint64_t>(_bitstreamStorage.size());
+        const uint64_t doubledSize =
+            currentSize
+                    > std::numeric_limits<mfxU32>::max() / 2ULL
+                ? std::numeric_limits<mfxU32>::max()
+                : currentSize * 2ULL;
+        const uint64_t requestedSize =
+            std::max(
+                QueryRequiredBitstreamSize(),
+                doubledSize);
+        if (requestedSize <= currentSize)
+        {
+            throw std::runtime_error(
+                "Intel Quick Sync cannot grow the H.264 output "
+                "buffer any further.");
+        }
+        ResizeBitstream(requestedSize);
     }
 
     void CopyInputTexture(mfxFrameSurface1* surface)
