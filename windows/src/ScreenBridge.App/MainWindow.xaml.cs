@@ -1815,21 +1815,43 @@ public partial class MainWindow : Window
     private void PopulateDeviceChoices(string preferredSerial)
     {
         AdbDeviceInfo[] availableDevices = _adbDevices
-            .Where(device =>
-                !_streamProcesses.Values.Any(state =>
-                    state.IsRunning
-                    && !state.DisplayDeviceName.Equals(
+            .Select(device =>
+            {
+                string assignmentKey = GetDeviceAssignmentKey(device);
+                StreamProcessState[] localAssignments = _streamProcesses
+                    .Values
+                    .Where(state =>
+                        state.IsRunning
+                        && state.DeviceAssignmentKey.Equals(
+                            assignmentKey,
+                            StringComparison.OrdinalIgnoreCase))
+                    .ToArray();
+                bool assignedToCurrentDisplay = localAssignments.Any(state =>
+                    state.DisplayDeviceName.Equals(
                         _settingsDisplayDeviceName,
-                        StringComparison.OrdinalIgnoreCase)
-                    && state.DeviceAssignmentKey.Equals(
-                        GetDeviceAssignmentKey(device),
-                        StringComparison.OrdinalIgnoreCase)))
+                        StringComparison.OrdinalIgnoreCase));
+                bool assignedToAnotherDisplay = localAssignments.Any(state =>
+                    !state.DisplayDeviceName.Equals(
+                        _settingsDisplayDeviceName,
+                        StringComparison.OrdinalIgnoreCase));
+                bool streamingOnAnotherHost =
+                    device.IsStreaming && localAssignments.Length == 0;
+                return device with
+                {
+                    IsStreaming =
+                        device.IsStreaming || localAssignments.Length > 0,
+                    IsSelectable = assignedToCurrentDisplay
+                        || (!assignedToAnotherDisplay
+                            && !streamingOnAnotherHost),
+                };
+            })
             .ToArray();
 
         AdbDeviceInfo? assigned = availableDevices.FirstOrDefault(
-            device => device.Serial.Equals(
-                preferredSerial,
-                StringComparison.OrdinalIgnoreCase));
+            device => device.IsSelectable
+                && device.Serial.Equals(
+                    preferredSerial,
+                    StringComparison.OrdinalIgnoreCase));
         if (assigned != null)
         {
             _deviceTransport = assigned.Transport;
@@ -1848,10 +1870,11 @@ public partial class MainWindow : Window
             .ToArray();
         DeviceComboBox.ItemsSource = listedDevices;
         DeviceComboBox.SelectedItem = listedDevices.FirstOrDefault(
-            device => device.Serial.Equals(
-                preferredSerial,
-                StringComparison.OrdinalIgnoreCase))
-            ?? listedDevices.FirstOrDefault();
+            device => device.IsSelectable
+                && device.Serial.Equals(
+                    preferredSerial,
+                    StringComparison.OrdinalIgnoreCase))
+            ?? listedDevices.FirstOrDefault(device => device.IsSelectable);
     }
 
     private void UpdateTransportButtons(
@@ -3819,7 +3842,8 @@ public partial class MainWindow : Window
                         DeviceTransport.Network,
                         device.Address,
                         device.ControlPort,
-                        device.DeviceId)))
+                        device.DeviceId,
+                        device.IsStreaming)))
                 .ToArray();
             devices = NormalizePhysicalDeviceNames(devices);
             bool changed = !_adbDevices.SequenceEqual(devices);
@@ -4071,6 +4095,12 @@ public partial class MainWindow : Window
             .Select(device => device with
             {
                 Model = names[GetDeviceAssignmentKey(device)],
+                IsStreaming = devices
+                    .Where(candidate =>
+                        GetDeviceAssignmentKey(candidate).Equals(
+                            GetDeviceAssignmentKey(device),
+                            StringComparison.OrdinalIgnoreCase))
+                    .Any(candidate => candidate.IsStreaming),
             })
             .ToArray();
     }
@@ -4875,6 +4905,25 @@ public partial class MainWindow : Window
         string displayDeviceName,
         string deviceKey)
     {
+        bool assignedLocally = _streamProcesses.Values.Any(state =>
+            state.IsRunning
+            && state.DeviceAssignmentKey.Equals(
+                deviceKey,
+                StringComparison.OrdinalIgnoreCase));
+        bool reportedStreaming = _adbDevices.Any(device =>
+            device.IsStreaming
+            && GetDeviceAssignmentKey(device).Equals(
+                deviceKey,
+                StringComparison.OrdinalIgnoreCase));
+        if (reportedStreaming && !assignedLocally)
+        {
+            throw new InvalidOperationException(
+                LocalizationManager.Text(
+                    "這個 Android 裝置目前正在其他電腦上串流。",
+                    "This Android device is currently streaming "
+                        + "to another computer."));
+        }
+
         string? assignedDisplay =
             FindOtherDisplayAssignedToDeviceKey(
                 displayDeviceName,
@@ -5294,7 +5343,9 @@ public partial class MainWindow : Window
         DeviceTransport Transport = DeviceTransport.Usb,
         string NetworkAddress = "",
         int NetworkPort = 0,
-        string PhysicalDeviceId = "")
+        string PhysicalDeviceId = "",
+        bool IsStreaming = false,
+        bool IsSelectable = true)
     {
         internal string DisplayName => Transport == DeviceTransport.Usb
             ? $"{Model} · USB"

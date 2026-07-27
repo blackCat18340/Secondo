@@ -230,6 +230,12 @@ identity with the corresponding USB entry when both transports are available.
 Selection and ownership are keyed by the physical device identity, not by its
 transport label.
 
+An active receiver continues answering discovery requests with a streaming
+flag. Windows keeps the device in every selector, marks it as busy, and only
+allows the display that already owns the local session to select it. The
+Android receiver rejects additional USB or network sessions while one session
+is active, so another host cannot replace the current stream.
+
 The network data plane separates latency-sensitive traffic:
 
 | Channel | Contents | Reliability policy |

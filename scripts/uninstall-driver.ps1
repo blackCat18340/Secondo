@@ -9,6 +9,9 @@ $projectRoot = Split-Path $PSScriptRoot -Parent
 $driverRoot = Join-Path $projectRoot 'driver'
 $certificate = Join-Path $driverRoot 'ScreenBridgeIdd.cer'
 $deviceInstanceId = 'SWD\ScreenBridgeIdd\ScreenBridgeIdd'
+$displayAgent = Join-Path `
+    $projectRoot `
+    'app\display-agent\ScreenBridge.DisplayAgent.exe'
 
 Get-Process `
     -Name 'ScreenBridge.App', `
@@ -18,15 +21,34 @@ Get-Process `
     -ErrorAction SilentlyContinue |
     Stop-Process -Force -ErrorAction SilentlyContinue
 
+if (Test-Path -LiteralPath $displayAgent) {
+    try {
+        $adapterRemoval = Start-Process `
+            -FilePath $displayAgent `
+            -ArgumentList @('--remove-adapter') `
+            -WindowStyle Hidden `
+            -Wait `
+            -PassThru
+    }
+    catch {
+        $adapterRemoval = $null
+    }
+    if ($null -ne $adapterRemoval) {
+        $adapterRemoval.Dispose()
+    }
+    Start-Sleep -Milliseconds 750
+}
+
 & pnputil.exe /remove-device $deviceInstanceId
-if ($LASTEXITCODE -notin 0, 259) {
+if ($LASTEXITCODE -notin 0, 259, 1167) {
     throw "Unable to remove the ScreenBridge display adapter."
 }
 
 $screenBridgeDrivers = Get-WindowsDriver -Online |
     Where-Object {
         $_.ProviderName -eq 'ScreenBridge' -and
-        $_.OriginalFileName -like '*\ScreenBridgeIdd.inf'
+        $_.OriginalFileName -match
+            '\\(ScreenBridgeIdd|IddSampleDriver)\.inf$'
     }
 foreach ($driver in $screenBridgeDrivers) {
     & pnputil.exe /delete-driver $driver.Driver /uninstall /force

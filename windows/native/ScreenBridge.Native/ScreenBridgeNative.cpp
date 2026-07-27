@@ -326,6 +326,19 @@ void WINAPI ScreenBridgeCloseAdapter(HSWDEVICE displayHandle)
 }
 
 extern "C" __declspec(dllexport)
+HRESULT WINAPI ScreenBridgePrepareAdapterRemoval(
+    HSWDEVICE displayHandle)
+{
+    if (displayHandle == nullptr)
+    {
+        return E_HANDLE;
+    }
+    return SwDeviceSetLifetime(
+        displayHandle,
+        SWDeviceLifetimeHandle);
+}
+
+extern "C" __declspec(dllexport)
 HRESULT WINAPI ScreenBridgeOpenDisplayControl(HANDLE* controlHandle)
 {
     if (controlHandle == nullptr)

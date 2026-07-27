@@ -54,7 +54,7 @@ public final class MainActivity extends Activity
     private FrameLayout rootView;
     private JSONObject capabilities;
     private PairingManager pairingManager;
-    private StreamSession session;
+    private volatile StreamSession session;
     private AdbBridgeServer adbBridgeServer;
     private NetworkBridgeServer networkBridgeServer;
     private final Object adbBridgeGate = new Object();
@@ -403,6 +403,7 @@ public final class MainActivity extends Activity
         try {
             networkBridgeServer = new NetworkBridgeServer(
                 createNetworkDiscoveryInfo(),
+                this::hasActiveStream,
                 this::dispatchNetworkSocket
             );
         } catch (IOException ignored) {
@@ -415,7 +416,6 @@ public final class MainActivity extends Activity
             info.put("deviceId", pairingManager.getDeviceId());
             info.put("deviceName", pairingManager.getDeviceName());
             info.put("model", Build.MODEL);
-
             Display display = getDisplay();
             if (display != null) {
                 Display.Mode mode = display.getMode();
@@ -461,6 +461,11 @@ public final class MainActivity extends Activity
         return info;
     }
 
+    private boolean hasActiveStream() {
+        StreamSession activeSession = session;
+        return activeSession != null && activeSession.isStreaming();
+    }
+
     private void dispatchNetworkSocket(Socket socket) {
         if (destroyed) {
             closeSocket(socket);
@@ -483,6 +488,11 @@ public final class MainActivity extends Activity
     }
 
     private void openNetworkSocket(Socket socket) {
+        StreamSession activeSession = session;
+        if (activeSession != null && !activeSession.isClosed()) {
+            closeSocket(socket);
+            return;
+        }
         closeSession();
         try {
             session = new StreamSession(
@@ -531,6 +541,11 @@ public final class MainActivity extends Activity
     }
 
     private void openAdbSocket(LocalSocket socket) {
+        StreamSession activeSession = session;
+        if (activeSession != null && !activeSession.isClosed()) {
+            closeSocket(socket);
+            return;
+        }
         closeSession();
         try {
             session = new StreamSession(
@@ -634,8 +649,12 @@ public final class MainActivity extends Activity
     }
 
     @Override
-    public void onSessionClosed() {
+    public void onSessionClosed(StreamSession closedSession) {
         runOnUiThread(() -> {
+            if (session != closedSession) {
+                return;
+            }
+            session = null;
             surfaceView.setVisibility(View.INVISIBLE);
             statusContainer.setVisibility(View.VISIBLE);
             showStatus(

@@ -28,7 +28,7 @@ public final class StreamSession implements AutoCloseable {
         void onPairingFinished(PairingManager.PairingRequest request);
         void onStreamAuthorized(String hostName);
         void onVideoConfigured(int width, int height, int fps);
-        void onSessionClosed();
+        void onSessionClosed(StreamSession closedSession);
     }
 
     private final JSONObject capabilities;
@@ -46,8 +46,8 @@ public final class StreamSession implements AutoCloseable {
     private final long appVsyncOffsetNanos;
 
     private volatile boolean closed;
+    private volatile boolean streamAuthorized;
     private boolean helloReceived;
-    private boolean streamAuthorized;
     private boolean touchEnabled;
     private boolean windowsRememberDevice;
     private String purpose = "";
@@ -290,6 +290,16 @@ public final class StreamSession implements AutoCloseable {
             .put("deviceName", pairingManager.getDeviceName())
             .put("expiresInSeconds", pairingRequest.expiresInSeconds);
         writeJson(Protocol.PAIRING_REQUIRED, required);
+    }
+
+    public boolean isClosed() {
+        return closed;
+    }
+
+    public boolean isStreaming() {
+        return !closed
+            && streamAuthorized
+            && purpose.equals("stream");
     }
 
     private void handleNetworkHello(
@@ -851,7 +861,7 @@ public final class StreamSession implements AutoCloseable {
         } catch (IOException ignored) {
         }
         clearNetworkKeys();
-        listener.onSessionClosed();
+        listener.onSessionClosed(this);
     }
 
     private void clearNetworkKeys() {

@@ -141,7 +141,8 @@ internal static class NetworkDeviceDiscovery
                 PositiveInt(root, "nativeHeight"),
                 PositiveInt(root, "physicalWidthMm"),
                 PositiveInt(root, "physicalHeightMm"),
-                PositiveInt(root, "maximumRefreshRate"));
+                PositiveInt(root, "maximumRefreshRate"),
+                OptionalBoolean(root, "streaming"));
         }
         catch (JsonException)
         {
@@ -210,6 +211,12 @@ internal static class NetworkDeviceDiscovery
     {
         return Math.Max(0, OptionalInt(root, name));
     }
+
+    private static bool OptionalBoolean(JsonElement root, string name)
+    {
+        return root.TryGetProperty(name, out JsonElement value)
+            && value.ValueKind is JsonValueKind.True;
+    }
 }
 
 internal sealed record NetworkDeviceInfo(
@@ -221,4 +228,5 @@ internal sealed record NetworkDeviceInfo(
     int NativeHeight,
     int PhysicalWidthMm,
     int PhysicalHeightMm,
-    int MaximumRefreshRate);
+    int MaximumRefreshRate,
+    bool IsStreaming);

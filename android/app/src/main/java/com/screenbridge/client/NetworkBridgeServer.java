@@ -11,6 +11,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.util.function.BooleanSupplier;
 
 final class NetworkBridgeServer implements AutoCloseable {
     interface Listener {
@@ -25,6 +26,7 @@ final class NetworkBridgeServer implements AutoCloseable {
     private final ServerSocket controlServer;
     private final DatagramSocket discoverySocket;
     private final JSONObject discoveryInfo;
+    private final BooleanSupplier streamingSupplier;
     private final Listener listener;
     private final Thread controlThread;
     private final Thread discoveryThread;
@@ -32,9 +34,11 @@ final class NetworkBridgeServer implements AutoCloseable {
 
     NetworkBridgeServer(
         JSONObject discoveryInfo,
+        BooleanSupplier streamingSupplier,
         Listener listener
     ) throws IOException {
         this.discoveryInfo = discoveryInfo;
+        this.streamingSupplier = streamingSupplier;
         this.listener = listener;
 
         controlServer = new ServerSocket();
@@ -105,12 +109,11 @@ final class NetworkBridgeServer implements AutoCloseable {
                 if (nonce.length() < 8 || nonce.length() > 80) {
                     continue;
                 }
-                JSONObject response = new JSONObject(
-                    discoveryInfo.toString()
-                );
+                JSONObject response = new JSONObject(discoveryInfo.toString());
                 response.put("protocol", 2);
                 response.put("nonce", nonce);
                 response.put("controlPort", CONTROL_PORT);
+                response.put("streaming", streamingSupplier.getAsBoolean());
                 byte[] payload = response
                     .toString()
                     .getBytes(StandardCharsets.UTF_8);

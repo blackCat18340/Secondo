@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "0.5.0"
+  #define MyAppVersion "0.5.1"
 #endif
 
 #ifndef PayloadDir
@@ -176,7 +176,7 @@ begin
       ResultCode)) or (ResultCode <> 0) then
   begin
     if LoadStringFromFile(StatusPath, DriverStatusRaw) then
-      DriverStatus := Trim(String(DriverStatusRaw))
+      DriverStatus := Trim(UTF8Decode(DriverStatusRaw))
     else
       DriverStatus := '';
     if DriverStatus <> '' then

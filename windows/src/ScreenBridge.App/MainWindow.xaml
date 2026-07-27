@@ -435,16 +435,47 @@
                                     <ComboBox x:Name="DeviceComboBox"
                                               Margin="0,7,0,0"
                                               SelectionChanged="DeviceComboBox_SelectionChanged">
+                                        <ComboBox.ItemContainerStyle>
+                                            <Style TargetType="ComboBoxItem"
+                                                   BasedOn="{StaticResource DarkComboBoxItem}">
+                                                <Setter Property="IsEnabled"
+                                                        Value="{Binding IsSelectable}"/>
+                                            </Style>
+                                        </ComboBox.ItemContainerStyle>
                                         <ComboBox.ItemTemplate>
                                             <DataTemplate>
                                                 <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Text="{Binding Model}"/>
-                                                    <TextBlock Margin="8,0,0,0"
+                                                    <TextBlock x:Name="DeviceName"
+                                                               Text="{Binding Model}"/>
+                                                    <TextBlock x:Name="TransportDetail"
+                                                               Margin="8,0,0,0"
                                                                VerticalAlignment="Center"
                                                                Foreground="{StaticResource MutedTextBrush}"
                                                                FontSize="11"
                                                                Text="{Binding TransportDetail}"/>
+                                                    <TextBlock x:Name="StreamingStatus"
+                                                               Margin="8,0,0,0"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="#FFFF5A67"
+                                                               FontSize="11"
+                                                               FontWeight="SemiBold"
+                                                               Text="{DynamicResource Main.DeviceStreaming}"
+                                                               Visibility="Collapsed"/>
                                                 </StackPanel>
+                                                <DataTemplate.Triggers>
+                                                    <DataTrigger Binding="{Binding IsStreaming}"
+                                                                 Value="True">
+                                                        <Setter TargetName="DeviceName"
+                                                                Property="Foreground"
+                                                                Value="#FFFF5A67"/>
+                                                        <Setter TargetName="TransportDetail"
+                                                                Property="Foreground"
+                                                                Value="#FFFF5A67"/>
+                                                        <Setter TargetName="StreamingStatus"
+                                                                Property="Visibility"
+                                                                Value="Visible"/>
+                                                    </DataTrigger>
+                                                </DataTemplate.Triggers>
                                             </DataTemplate>
                                         </ComboBox.ItemTemplate>
                                     </ComboBox>

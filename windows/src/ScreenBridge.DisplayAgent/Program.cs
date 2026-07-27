@@ -14,7 +14,10 @@ internal static class Program
     {
         string mode = args.Length > 0 ? args[0] : string.Empty;
         if (args.Length is not (1 or 3)
-            || mode is not ("--probe-adapter" or "--ensure-adapter")
+            || mode is not (
+                "--probe-adapter"
+                or "--ensure-adapter"
+                or "--remove-adapter")
             || args.Length == 3
                 && !args[1].Equals(
                     "--status-file",
@@ -26,6 +29,19 @@ internal static class Program
 
         try
         {
+            if (mode == "--remove-adapter")
+            {
+                using PersistentDisplayAdapter adapter =
+                    await PersistentDisplayAdapter
+                        .CreateAsync()
+                        .ConfigureAwait(false);
+                adapter.RemoveOnClose();
+                WriteStatus(
+                    statusPath,
+                    "ScreenBridge display adapter removed.");
+                return 0;
+            }
+
             Version version;
             try
             {
