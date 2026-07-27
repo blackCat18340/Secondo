@@ -75,7 +75,7 @@ public partial class MainWindow : Window
             new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer _deviceRefreshTimer = new()
     {
-        Interval = TimeSpan.FromSeconds(4),
+        Interval = TimeSpan.FromSeconds(2),
     };
 
     private FormsNotifyIcon? _trayIcon;
@@ -2816,6 +2816,7 @@ public partial class MainWindow : Window
         }
 
         _streamProcesses[display.DeviceName] = state;
+        SetDeviceStreamingState(selectedDeviceKey, true);
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
         StreamButton.Content = LocalizationManager.Text(
@@ -3113,6 +3114,7 @@ public partial class MainWindow : Window
                 state.DeviceSerial,
                 state.AdbPort);
         }
+        SetDeviceStreamingState(state.DeviceAssignmentKey, false);
 
         if (string.Equals(
                 _settingsDisplayDeviceName,
@@ -3308,6 +3310,9 @@ public partial class MainWindow : Window
                     return;
                 }
                 _streamProcesses.Remove(state.DisplayDeviceName);
+                SetDeviceStreamingState(
+                    state.DeviceAssignmentKey,
+                    false);
                 if (string.Equals(
                         _settingsDisplayDeviceName,
                         state.DisplayDeviceName,
@@ -3823,7 +3828,15 @@ public partial class MainWindow : Window
                 _networkDeviceCache.Remove(deviceId);
             }
             networkDevices = _networkDeviceCache.Values
-                .Select(snapshot => snapshot.Device)
+                .Select(snapshot =>
+                    snapshot.Device.IsStreaming
+                    && networkNow - snapshot.LastSeen
+                        > TimeSpan.FromSeconds(3)
+                        ? snapshot.Device with
+                        {
+                            IsStreaming = false,
+                        }
+                        : snapshot.Device)
                 .ToArray();
             devices = await PopulatePhysicalDeviceIdsAsync(
                 adb,
@@ -4103,6 +4116,71 @@ public partial class MainWindow : Window
                     .Any(candidate => candidate.IsStreaming),
             })
             .ToArray();
+    }
+
+    private void SetDeviceStreamingState(
+        string deviceKey,
+        bool isStreaming)
+    {
+        if (string.IsNullOrWhiteSpace(deviceKey))
+        {
+            return;
+        }
+
+        _adbDevices = _adbDevices
+            .Select(device =>
+                GetDeviceAssignmentKey(device).Equals(
+                    deviceKey,
+                    StringComparison.OrdinalIgnoreCase)
+                    ? device with
+                    {
+                        IsStreaming = isStreaming,
+                    }
+                    : device)
+            .ToArray();
+
+        foreach (string deviceId in _networkDeviceCache.Keys.ToArray())
+        {
+            NetworkDeviceSnapshot snapshot =
+                _networkDeviceCache[deviceId];
+            if (!CreatePhysicalDeviceKey(deviceId).Equals(
+                    deviceKey,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            _networkDeviceCache[deviceId] = snapshot with
+            {
+                Device = snapshot.Device with
+                {
+                    IsStreaming = isStreaming,
+                },
+            };
+        }
+
+        RefreshOpenDeviceChoices();
+    }
+
+    private void RefreshOpenDeviceChoices()
+    {
+        if (_settingsDisplayDeviceName == null)
+        {
+            return;
+        }
+        string preferredSerial =
+            (DeviceComboBox.SelectedItem as AdbDeviceInfo)?.Serial
+            ?? _preferences.GetValueOrDefault(
+                _settingsDisplayDeviceName)?.DeviceSerial
+            ?? string.Empty;
+        _updatingSettings = true;
+        try
+        {
+            PopulateDeviceChoices(preferredSerial);
+        }
+        finally
+        {
+            _updatingSettings = false;
+        }
     }
 
     private static async Task<IReadOnlySet<string>>

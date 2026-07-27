@@ -63,6 +63,24 @@ internal static class NetworkDeviceDiscovery
             {
             }
         }
+        await Task.Delay(
+                TimeSpan.FromMilliseconds(150),
+                cancellationToken)
+            .ConfigureAwait(false);
+        foreach (IPEndPoint destination in destinations)
+        {
+            try
+            {
+                _ = await client.SendAsync(
+                        request,
+                        destination,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
+            catch (SocketException)
+            {
+            }
+        }
 
         using var timeoutSource =
             CancellationTokenSource.CreateLinkedTokenSource(

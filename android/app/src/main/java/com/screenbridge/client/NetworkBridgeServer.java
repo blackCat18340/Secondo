@@ -124,6 +124,7 @@ final class NetworkBridgeServer implements AutoCloseable {
                     request.getPort()
                 );
                 discoverySocket.send(reply);
+                discoverySocket.send(reply);
             } catch (SocketException error) {
                 if (!closed) {
                     continue;

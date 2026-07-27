@@ -38,6 +38,7 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.net.Socket;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity
     implements SurfaceHolder.Callback, StreamSession.Listener {
@@ -55,6 +56,7 @@ public final class MainActivity extends Activity
     private JSONObject capabilities;
     private PairingManager pairingManager;
     private volatile StreamSession session;
+    private final AtomicBoolean streamActive = new AtomicBoolean();
     private AdbBridgeServer adbBridgeServer;
     private NetworkBridgeServer networkBridgeServer;
     private final Object adbBridgeGate = new Object();
@@ -462,8 +464,7 @@ public final class MainActivity extends Activity
     }
 
     private boolean hasActiveStream() {
-        StreamSession activeSession = session;
-        return activeSession != null && activeSession.isStreaming();
+        return streamActive.get();
     }
 
     private void dispatchNetworkSocket(Socket socket) {
@@ -594,6 +595,7 @@ public final class MainActivity extends Activity
 
     @Override
     public void onStreamAuthorized(String hostName) {
+        streamActive.set(true);
         runOnUiThread(() -> {
             showStatus("Paired with " + hostName, "Waiting for video…");
             statusContainer.setVisibility(View.VISIBLE);
@@ -650,6 +652,9 @@ public final class MainActivity extends Activity
 
     @Override
     public void onSessionClosed(StreamSession closedSession) {
+        if (session == closedSession) {
+            streamActive.set(false);
+        }
         runOnUiThread(() -> {
             if (session != closedSession) {
                 return;
@@ -850,8 +855,10 @@ public final class MainActivity extends Activity
     }
 
     private void closeSession() {
-        if (session != null) {
-            session.close();
+        StreamSession activeSession = session;
+        if (activeSession != null) {
+            streamActive.set(false);
+            activeSession.close();
             session = null;
         }
     }

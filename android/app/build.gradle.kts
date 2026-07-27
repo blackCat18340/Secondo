@@ -14,7 +14,7 @@ android {
         applicationId = "com.screenbridge.client"
         minSdk = 30
         targetSdk = 35
-        versionCode = 12
+        versionCode = 13
         versionName = "0.5.0"
     }
 
