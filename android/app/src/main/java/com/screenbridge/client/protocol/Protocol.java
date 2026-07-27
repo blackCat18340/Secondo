@@ -15,6 +15,7 @@ public final class Protocol {
     public static final short PAIRING_REQUIRED = 5;
     public static final short PAIRING_CONFIRM = 6;
     public static final short PAIRING_RESULT = 7;
+    public static final short TOUCH_FRAME = 8;
 
     public static final int FLAG_KEY_FRAME = 1;
 }

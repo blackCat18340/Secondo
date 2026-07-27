@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.2.0',
+    [string]$Version = '0.3.6',
     [switch]$SkipBuild,
     [switch]$KeepPayload
 )
@@ -97,20 +97,30 @@ try {
     }
 
     $applicationOutput = Join-Path $payloadPath 'app'
-    $projects = @(
-        (Join-Path $projectRoot `
-            'windows\src\ScreenBridge.DisplayAgent\ScreenBridge.DisplayAgent.csproj'),
-        (Join-Path $projectRoot `
-            'windows\src\ScreenBridge.Host\ScreenBridge.Host.csproj'),
-        (Join-Path $projectRoot `
-            'windows\src\ScreenBridge.App\ScreenBridge.App.csproj')
+    $programs = @(
+        @{
+            Project = Join-Path $projectRoot `
+                'windows\src\ScreenBridge.DisplayAgent\ScreenBridge.DisplayAgent.csproj'
+            Destination = Join-Path $applicationOutput 'display-agent'
+        },
+        @{
+            Project = Join-Path $projectRoot `
+                'windows\src\ScreenBridge.Host\ScreenBridge.Host.csproj'
+            Destination = Join-Path $applicationOutput 'host'
+        },
+        @{
+            Project = Join-Path $projectRoot `
+                'windows\src\ScreenBridge.App\ScreenBridge.App.csproj'
+            Destination = $applicationOutput
+        }
     )
     $selfContainedPublishRoot =
         Join-Path $payloadPath '.self-contained-publish'
     New-Item -ItemType Directory `
         -Path $selfContainedPublishRoot `
         -Force | Out-Null
-    foreach ($project in $projects) {
+    foreach ($program in $programs) {
+        $project = $program.Project
         $programName =
             [System.IO.Path]::GetFileNameWithoutExtension($project)
         $programPublishPath =
@@ -127,6 +137,8 @@ try {
             -p:DebugSymbols=false `
             -p:DebugType=None `
             -p:NuGetAudit=false `
+            -m:1 `
+            -nr:false `
             -p:BuildInParallel=false
         if ($LASTEXITCODE -ne 0) {
             throw "Self-contained publish failed: $project"
@@ -146,9 +158,12 @@ try {
                 "$programName was not published as self-contained. " +
                 'The installer must never require a system .NET runtime.')
         }
+        New-Item -ItemType Directory `
+            -Path $program.Destination `
+            -Force | Out-Null
         Copy-Item `
             -Path (Join-Path $programPublishPath '*') `
-            -Destination $applicationOutput `
+            -Destination $program.Destination `
             -Recurse `
             -Force
     }
@@ -166,10 +181,10 @@ try {
 
     $requiredPayloadFiles = @(
         'app\ScreenBridge.App.exe',
-        'app\ScreenBridge.Host.exe',
-        'app\ScreenBridge.DisplayAgent.exe',
-        'app\ScreenBridge.Capture.exe',
-        'app\libvpl.dll',
+        'app\host\ScreenBridge.Host.exe',
+        'app\display-agent\ScreenBridge.DisplayAgent.exe',
+        'app\host\ScreenBridge.Capture.exe',
+        'app\host\libvpl.dll',
         'app\ScreenBridge.Native.dll',
         'app\coreclr.dll',
         'app\hostfxr.dll',

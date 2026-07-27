@@ -18,6 +18,7 @@ import android.os.Bundle;
 import android.os.Process;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
@@ -83,6 +84,19 @@ public final class MainActivity extends Activity
         surfaceView.setZOrderOnTop(true);
         surfaceView.getHolder().setFormat(PixelFormat.OPAQUE);
         surfaceView.getHolder().addCallback(this);
+        surfaceView.setOnTouchListener((view, event) -> {
+            StreamSession activeSession = session;
+            boolean handled = activeSession != null
+                && activeSession.sendTouchEvent(
+                    event,
+                    view.getWidth(),
+                    view.getHeight()
+                );
+            if (handled && event.getActionMasked() == MotionEvent.ACTION_UP) {
+                view.performClick();
+            }
+            return handled;
+        });
         surfaceView.setVisibility(View.INVISIBLE);
 
         float density = getResources().getDisplayMetrics().density;
@@ -231,6 +245,9 @@ public final class MainActivity extends Activity
 
     @Override
     protected void onPause() {
+        if (session != null) {
+            session.cancelTouch();
+        }
         setGameState(false);
         super.onPause();
     }

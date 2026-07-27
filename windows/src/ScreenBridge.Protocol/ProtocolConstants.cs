@@ -17,6 +17,7 @@ public enum PacketType : ushort
     PairingRequired = 5,
     PairingConfirm = 6,
     PairingResult = 7,
+    TouchFrame = 8,
 }
 
 [Flags]

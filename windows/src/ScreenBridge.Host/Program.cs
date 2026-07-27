@@ -56,6 +56,7 @@ Options:
   --adb PATH             adb executable
   --adb-serial SERIAL    required Android device serial
   --adb-port N           default: 27183
+  --touch                enable Android-to-Windows touch input
   --host-id ID           paired Windows identity
   --pairing-token TOKEN  token issued by the Android pairing flow
 

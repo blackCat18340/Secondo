@@ -30,17 +30,17 @@ public partial class MainWindow : Window
     private static readonly SolidColorBrush WaitingBrush =
         new(Color.FromRgb(255, 184, 107));
     private static readonly SolidColorBrush PhysicalDisplayBrush =
-        new(Color.FromRgb(0x1C, 0x1C, 0x20));
+        new(Color.FromRgb(0x1A, 0x1E, 0x21));
     private static readonly SolidColorBrush ScreenBridgeDisplayBrush =
-        new(Color.FromRgb(0x24, 0x23, 0x2E));
+        new(Color.FromRgb(0x18, 0x2A, 0x2F));
     private static readonly SolidColorBrush SelectedDisplayBrush =
-        new(Color.FromRgb(0x2A, 0x28, 0x38));
+        new(Color.FromRgb(0x20, 0x35, 0x3B));
     private static readonly SolidColorBrush PhysicalBorderBrush =
-        new(Color.FromRgb(0x38, 0x38, 0x40));
+        new(Color.FromRgb(0x34, 0x3B, 0x40));
     private static readonly SolidColorBrush ScreenBridgeBorderBrush =
-        new(Color.FromRgb(0x4E, 0x4A, 0x62));
+        new(Color.FromRgb(0x35, 0x5A, 0x62));
     private static readonly SolidColorBrush AccentBorderBrush =
-        new(Color.FromRgb(0x7C, 0x5C, 0xFC));
+        new(Color.FromRgb(0x23, 0xA0, 0xB5));
     private static readonly int[] SupportedRefreshRates =
     {
         50,
@@ -55,6 +55,9 @@ public partial class MainWindow : Window
     private readonly DisplayLayoutService _layout = new();
     private readonly PairingStore _pairingStore = new();
     private readonly DisplaySettingsStore _displaySettingsStore = new();
+    private readonly ApplicationSettingsStore _applicationSettingsStore =
+        new();
+    private ApplicationPreferences _applicationPreferences;
     private readonly Dictionary<string, DisplayPreference> _preferences =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _ownedMonitorIndices =
@@ -95,6 +98,7 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        _applicationPreferences = _applicationSettingsStore.Load();
         InitializeComponent();
         AppVersionText.Text = GetApplicationVersionLabel();
         InitializeTrayIcon();
@@ -155,6 +159,38 @@ public partial class MainWindow : Window
             Dispatcher.BeginInvoke(new Action(RestoreFromTray));
     }
 
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(
+        IntPtr hwnd,
+        int attribute,
+        ref int value,
+        int size);
+
+    protected override void OnSourceInitialized(EventArgs eventArgs)
+    {
+        base.OnSourceInitialized(eventArgs);
+        IntPtr handle =
+            new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        const int useImmersiveDarkMode = 20;
+        const int systemBackdropType = 38;
+        const int acrylicBackdrop = 3;
+        int darkMode = 1;
+        _ = DwmSetWindowAttribute(
+            handle,
+            useImmersiveDarkMode,
+            ref darkMode,
+            sizeof(int));
+        int backdrop = acrylicBackdrop;
+        if (DwmSetWindowAttribute(
+                handle,
+                systemBackdropType,
+                ref backdrop,
+                sizeof(int)) == 0)
+        {
+            Background = Brushes.Transparent;
+        }
+    }
+
     private void Window_StateChanged(
         object? sender,
         EventArgs eventArgs)
@@ -200,7 +236,14 @@ public partial class MainWindow : Window
     {
         _ = sender;
         _ = eventArgs;
-        HideToTray();
+        if (_applicationPreferences.RunInBackground)
+        {
+            HideToTray();
+        }
+        else
+        {
+            Close();
+        }
     }
 
     private void HideToTray()
@@ -221,14 +264,34 @@ public partial class MainWindow : Window
 
     private void RestoreFromTray()
     {
+        ActivateFromExternalLaunch();
+    }
+
+    internal void ActivateFromExternalLaunch()
+    {
         if (_closing)
         {
             return;
         }
+
         ShowInTaskbar = true;
-        Show();
-        WindowState = WindowState.Normal;
-        Activate();
+        if (!IsVisible)
+        {
+            Show();
+        }
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Window target = OwnedWindows
+            .Cast<Window>()
+            .FirstOrDefault(window => window.IsVisible)
+            ?? this;
+        _ = target.Activate();
+        target.Topmost = true;
+        target.Topmost = false;
+        _ = target.Focus();
     }
 
     private void ExitFromTray()
@@ -260,7 +323,10 @@ public partial class MainWindow : Window
         {
             RefreshDisplayTopology();
             await RefreshConnectedDevicesAsync();
-            _deviceRefreshTimer.Start();
+            if (_applicationPreferences.AutoDetectDevices)
+            {
+                _deviceRefreshTimer.Start();
+            }
         }
         catch (Exception)
         {
@@ -294,6 +360,35 @@ public partial class MainWindow : Window
         }
         RefreshDisplayTopology();
         await RefreshConnectedDevicesAsync();
+    }
+
+    private void SettingsButton_Click(
+        object sender,
+        RoutedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        var dialog = new SettingsDialog(
+            _applicationPreferences,
+            GetApplicationVersionLabel())
+        {
+            Owner = this,
+        };
+        if (dialog.ShowDialog() != true)
+        {
+            return;
+        }
+
+        _applicationPreferences = dialog.Preferences;
+        _applicationSettingsStore.Save(_applicationPreferences);
+        if (_applicationPreferences.AutoDetectDevices)
+        {
+            _deviceRefreshTimer.Start();
+        }
+        else
+        {
+            _deviceRefreshTimer.Stop();
+        }
     }
 
     private async void RefreshDevicesButton_Click(
@@ -1229,6 +1324,8 @@ public partial class MainWindow : Window
                 bitrates.Contains(preference.BitrateMbps)
                     ? preference.BitrateMbps
                     : 120;
+            TouchEnabledCheckBox.IsChecked =
+                preference.TouchEnabled;
             GpuNameText.Text =
                 VirtualDisplayController.GetDisplayGpuName(
                     display.MonitorDevicePath)
@@ -1471,8 +1568,7 @@ public partial class MainWindow : Window
 
     private void UpdateOrientationButtons()
     {
-        Brush active = new SolidColorBrush(
-            Color.FromRgb(0x2E, 0x2E, 0x36));
+        Brush active = (Brush)FindResource("SegmentSelectedBrush");
         Brush inactive = Brushes.Transparent;
         Brush activeText = (Brush)FindResource("TextBrush");
         Brush inactiveText = (Brush)FindResource("MutedTextBrush");
@@ -2304,7 +2400,8 @@ public partial class MainWindow : Window
             fps,
             bitrate,
             serial,
-            resolution.IsNative);
+            resolution.IsNative,
+            TouchEnabledCheckBox.IsChecked == true);
     }
 
     private async void StreamButton_Click(
@@ -2429,7 +2526,7 @@ public partial class MainWindow : Window
         var startInfo = new ProcessStartInfo
         {
             FileName = host,
-            WorkingDirectory = ToolLocator.ApplicationRoot,
+            WorkingDirectory = Path.GetDirectoryName(host)!,
             UseShellExecute = false,
             CreateNoWindow = true,
             RedirectStandardOutput = true,
@@ -2460,6 +2557,10 @@ public partial class MainWindow : Window
             pairing.PairingToken,
             "--capture",
             capture);
+        if (preference.TouchEnabled)
+        {
+            startInfo.ArgumentList.Add("--touch");
+        }
 
         var process = new Process
         {
@@ -2491,6 +2592,7 @@ public partial class MainWindow : Window
         StreamStateText.Text = "正在連線 Android 裝置…";
         process.EnableRaisingEvents = true;
         RenderDisplayTopology();
+        UpdateActionStates();
     }
 
     private async Task<PairingCredential> EnsureAndroidReadyAsync(
@@ -3523,6 +3625,7 @@ public partial class MainWindow : Window
                     Fps = saved.RefreshRate,
                     BitrateMbps = saved.BitrateMbps,
                     IsNative = saved.IsNative,
+                    TouchEnabled = saved.TouchEnabled,
                 }
                 : CreatePreference(saved, null);
         preference = RestoreDeviceRefreshRate(preference);
@@ -3582,7 +3685,8 @@ public partial class MainWindow : Window
             saved.RefreshRate,
             saved.BitrateMbps,
             assignedSerial ?? saved.DeviceSerial,
-            saved.IsNative);
+            saved.IsNative,
+            saved.TouchEnabled);
     }
 
     private SavedDisplaySettings AdaptSavedSettingsToDevice(
@@ -3772,6 +3876,7 @@ public partial class MainWindow : Window
                     preference.BitrateMbps,
                     preference.DeviceSerial,
                     preference.IsNative,
+                    preference.TouchEnabled,
                     nativeWidth,
                     nativeHeight,
                     physicalWidthMm,
@@ -3956,6 +4061,10 @@ public partial class MainWindow : Window
             selectedStreamActive
                 ? "停止串流"
                 : "開始串流";
+        StreamButton.Style = (Style)FindResource(
+            selectedStreamActive
+                ? "StreamingButton"
+                : "AccentButton");
     }
 
     private static bool IsInsideButton(DependencyObject? source)
@@ -4120,7 +4229,8 @@ public partial class MainWindow : Window
         int Fps,
         int BitrateMbps,
         string DeviceSerial,
-        bool IsNative = false);
+        bool IsNative = false,
+        bool TouchEnabled = true);
 
     private sealed record OwnedDisplaySnapshot(
         int MonitorIndex,
@@ -4218,17 +4328,22 @@ internal static class ToolLocator
 
     internal static string FindHost()
     {
-        return RequiredFile("ScreenBridge.Host.exe");
+        return RequiredFile(
+            Path.Combine("host", "ScreenBridge.Host.exe"));
     }
 
     internal static string FindCapture()
     {
-        return RequiredFile("ScreenBridge.Capture.exe");
+        return RequiredFile(
+            Path.Combine("host", "ScreenBridge.Capture.exe"));
     }
 
     internal static string FindDisplayAgent()
     {
-        return RequiredFile("ScreenBridge.DisplayAgent.exe");
+        return RequiredFile(
+            Path.Combine(
+                "display-agent",
+                "ScreenBridge.DisplayAgent.exe"));
     }
 
     internal static string FindAdb()

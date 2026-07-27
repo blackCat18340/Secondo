@@ -102,6 +102,59 @@ void CheckHr(const char* operation, HRESULT result)
     }
 }
 
+LONG NormalizeAbsolutePointerCoordinate(
+    LONG coordinate,
+    LONG origin,
+    int span)
+{
+    if (span <= 1)
+    {
+        return 0;
+    }
+    const int64_t relative = std::clamp<int64_t>(
+        static_cast<int64_t>(coordinate) - origin,
+        0,
+        static_cast<int64_t>(span) - 1);
+    return static_cast<LONG>(
+        (relative * 65535 + (span - 1) / 2)
+        / (span - 1));
+}
+
+void PublishCurrentCursor()
+{
+    CURSORINFO cursor{};
+    cursor.cbSize = sizeof(cursor);
+    if (!GetCursorInfo(&cursor))
+    {
+        return;
+    }
+
+    const LONG virtualLeft = GetSystemMetrics(SM_XVIRTUALSCREEN);
+    const LONG virtualTop = GetSystemMetrics(SM_YVIRTUALSCREEN);
+    const int virtualWidth = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+    const int virtualHeight = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+    if (virtualWidth <= 0 || virtualHeight <= 0)
+    {
+        return;
+    }
+
+    INPUT input{};
+    input.type = INPUT_MOUSE;
+    input.mi.dx = NormalizeAbsolutePointerCoordinate(
+        cursor.ptScreenPos.x,
+        virtualLeft,
+        virtualWidth);
+    input.mi.dy = NormalizeAbsolutePointerCoordinate(
+        cursor.ptScreenPos.y,
+        virtualTop,
+        virtualHeight);
+    input.mi.dwFlags =
+        MOUSEEVENTF_MOVE
+        | MOUSEEVENTF_ABSOLUTE
+        | MOUSEEVENTF_VIRTUALDESK;
+    SendInput(1, &input, sizeof(input));
+}
+
 class HighPrecisionTimer
 {
 public:
@@ -965,12 +1018,14 @@ public:
         ID3D11DeviceContext* context,
         uint32_t width,
         uint32_t height,
-        DXGI_MODE_ROTATION rotation)
+        DXGI_MODE_ROTATION rotation,
+        const RECT& desktopCoordinates)
         : _device(device),
           _context(context),
           _width(width),
           _height(height),
-          _rotation(rotation)
+          _rotation(rotation),
+          _desktopCoordinates(desktopCoordinates)
     {
         CreateFrameTextures();
         CreatePipeline();
@@ -1008,10 +1063,37 @@ public:
         }
         if (frameInfo.LastMouseUpdateTime.QuadPart != 0)
         {
-            _cursorLeft = frameInfo.PointerPosition.Position.x;
-            _cursorTop = frameInfo.PointerPosition.Position.y;
-            _cursorVisible =
-                frameInfo.PointerPosition.Visible != FALSE;
+            if (frameInfo.PointerPosition.Visible != FALSE)
+            {
+                _cursorLeft =
+                    frameInfo.PointerPosition.Position.x;
+                _cursorTop =
+                    frameInfo.PointerPosition.Position.y;
+                _cursorVisible = true;
+            }
+            else
+            {
+                POINT cursorPosition{};
+                _cursorVisible =
+                    GetCursorPos(&cursorPosition)
+                    && cursorPosition.x
+                        >= _desktopCoordinates.left
+                    && cursorPosition.x
+                        < _desktopCoordinates.right
+                    && cursorPosition.y
+                        >= _desktopCoordinates.top
+                    && cursorPosition.y
+                        < _desktopCoordinates.bottom;
+                if (_cursorVisible)
+                {
+                    _cursorLeft =
+                        cursorPosition.x
+                        - _desktopCoordinates.left;
+                    _cursorTop =
+                        cursorPosition.y
+                        - _desktopCoordinates.top;
+                }
+            }
         }
 
         if (desktopUpdated || !_haveDesktop)
@@ -1745,6 +1827,7 @@ float4 main(float4 position : SV_Position, float2 texCoord : TEXCOORD0)
     uint32_t _width;
     uint32_t _height;
     DXGI_MODE_ROTATION _rotation;
+    RECT _desktopCoordinates;
 
     ComPtr<ID3D11Texture2D> _desktopTexture;
     ComPtr<ID3D11VertexShader> _vertexShader;
@@ -2392,13 +2475,19 @@ private:
             throw std::runtime_error(
                 "Desktop Duplication returned an unexpected frame size.");
         }
+        DXGI_OUTPUT_DESC outputDescription{};
+        CheckHr(
+            "IDXGIOutput::GetDesc(DDA cursor)",
+            _output->GetDesc(&outputDescription));
         _ddaCursorCompositor =
             std::make_unique<DdaCursorCompositor>(
                 _captureDevice.Get(),
                 _captureContext.Get(),
                 _options.Width,
                 _options.Height,
-                description.Rotation);
+                description.Rotation,
+                outputDescription.DesktopCoordinates);
+        PublishCurrentCursor();
     }
 
     void ResetCapturePath() noexcept

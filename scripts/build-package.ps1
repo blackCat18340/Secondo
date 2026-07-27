@@ -88,46 +88,76 @@ if (-not $SkipBuild) {
 
 $applicationOutput = Join-Path $outputPath "app"
 New-Item -ItemType Directory -Path $applicationOutput | Out-Null
+$displayAgentOutput = Join-Path $applicationOutput "display-agent"
+$hostApplicationOutput = Join-Path $applicationOutput "host"
+New-Item -ItemType Directory `
+    -Path $displayAgentOutput, $hostApplicationOutput `
+    -Force | Out-Null
 $appOutput = Join-Path $projectRoot `
     "windows\src\ScreenBridge.App\bin\$Configuration\net10.0-windows"
 $agentOutput = Join-Path $projectRoot `
     "windows\src\ScreenBridge.DisplayAgent\bin\$Configuration\net10.0-windows"
 $hostOutput = Join-Path $projectRoot `
     "windows\src\ScreenBridge.Host\bin\$Configuration\net10.0"
-$runtimeFiles = @(
-    (Join-Path $appOutput "ScreenBridge.App.exe"),
-    (Join-Path $appOutput "ScreenBridge.App.dll"),
-    (Join-Path $appOutput "ScreenBridge.App.deps.json"),
-    (Join-Path $appOutput "ScreenBridge.App.runtimeconfig.json"),
-    (Join-Path $agentOutput "ScreenBridge.DisplayAgent.exe"),
-    (Join-Path $agentOutput "ScreenBridge.DisplayAgent.dll"),
-    (Join-Path $agentOutput "ScreenBridge.DisplayAgent.deps.json"),
-    (Join-Path $agentOutput "ScreenBridge.DisplayAgent.runtimeconfig.json"),
-    (Join-Path $agentOutput "ScreenBridge.Native.dll"),
-    (Join-Path $agentOutput "ScreenBridge.Windows.dll"),
-    (Join-Path $hostOutput "ScreenBridge.Host.exe"),
-    (Join-Path $hostOutput "ScreenBridge.Host.dll"),
-    (Join-Path $hostOutput "ScreenBridge.Host.deps.json"),
-    (Join-Path $hostOutput "ScreenBridge.Host.runtimeconfig.json"),
-    (Join-Path $hostOutput "ScreenBridge.Protocol.dll")
-)
-foreach ($runtimeFile in $runtimeFiles) {
-    if (-not (Test-Path -LiteralPath $runtimeFile)) {
-        throw "Missing runtime file: $runtimeFile"
+$runtimeGroups = @(
+    @{
+        Source = $appOutput
+        Destination = $applicationOutput
+        Files = @(
+            "ScreenBridge.App.exe",
+            "ScreenBridge.App.dll",
+            "ScreenBridge.App.deps.json",
+            "ScreenBridge.App.runtimeconfig.json",
+            "ScreenBridge.Native.dll",
+            "ScreenBridge.Protocol.dll",
+            "ScreenBridge.Windows.dll"
+        )
+    },
+    @{
+        Source = $agentOutput
+        Destination = $displayAgentOutput
+        Files = @(
+            "ScreenBridge.DisplayAgent.exe",
+            "ScreenBridge.DisplayAgent.dll",
+            "ScreenBridge.DisplayAgent.deps.json",
+            "ScreenBridge.DisplayAgent.runtimeconfig.json",
+            "ScreenBridge.Native.dll",
+            "ScreenBridge.Windows.dll"
+        )
+    },
+    @{
+        Source = $hostOutput
+        Destination = $hostApplicationOutput
+        Files = @(
+            "ScreenBridge.Host.exe",
+            "ScreenBridge.Host.dll",
+            "ScreenBridge.Host.deps.json",
+            "ScreenBridge.Host.runtimeconfig.json",
+            "ScreenBridge.Protocol.dll",
+            "ScreenBridge.Windows.dll"
+        )
     }
-    Copy-Item -LiteralPath $runtimeFile `
-        -Destination $applicationOutput `
-        -Force
+)
+foreach ($runtimeGroup in $runtimeGroups) {
+    foreach ($runtimeFileName in $runtimeGroup.Files) {
+        $runtimeFile = Join-Path $runtimeGroup.Source $runtimeFileName
+        if (-not (Test-Path -LiteralPath $runtimeFile)) {
+            throw "Missing runtime file: $runtimeFile"
+        }
+        Copy-Item -LiteralPath $runtimeFile `
+            -Destination $runtimeGroup.Destination `
+            -Force
+    }
 }
 Copy-Item -LiteralPath (
     Join-Path $projectRoot `
         "windows\native\ScreenBridge.Capture\x64\$Configuration\ScreenBridge.Capture.exe") `
-    -Destination $applicationOutput `
+    -Destination $hostApplicationOutput `
     -Force
 Copy-Item -LiteralPath (
     Join-Path $projectRoot `
         "windows\native\ScreenBridge.Capture\x64\$Configuration\libvpl.dll") `
-    -Destination $applicationOutput `
+    -Destination $hostApplicationOutput `
     -Force
 
 $oneVplLicenseSource = Join-Path $projectRoot `

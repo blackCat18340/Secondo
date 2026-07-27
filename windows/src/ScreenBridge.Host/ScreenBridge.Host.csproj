@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <PlatformTarget>x64</PlatformTarget>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,5 +16,9 @@
           Link="ScreenBridge.Capture.exe"
           CopyToOutputDirectory="PreserveNewest"
           Condition="Exists('..\..\native\ScreenBridge.Capture\x64\$(Configuration)\ScreenBridge.Capture.exe')" />
+    <None Include="..\..\native\ScreenBridge.Capture\x64\$(Configuration)\libvpl.dll"
+          Link="libvpl.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\..\native\ScreenBridge.Capture\x64\$(Configuration)\libvpl.dll')" />
   </ItemGroup>
 </Project>

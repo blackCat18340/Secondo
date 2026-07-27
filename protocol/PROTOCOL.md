@@ -25,6 +25,7 @@ The maximum payload is 16 MiB.
 | 5 | PairingRequired | Android to Windows | UTF-8 JSON |
 | 6 | PairingConfirm | Windows to Android | UTF-8 JSON |
 | 7 | PairingResult | Android to Windows | UTF-8 JSON |
+| 8 | TouchFrame | Android to Windows | compact touch-contact frame |
 
 ## Pairing
 
@@ -50,6 +51,12 @@ The only video flag is bit 0 (`1`), which marks an IDR/key frame.
 
 `VideoConfig` contains `mime`, `width`, `height`, `fps`, `bitrate`, and
 `annexB`. SPS/PPS are repeated in-band before each IDR.
+
+`TouchFrame` starts with an action byte (`0` down, `1` move, `2` up,
+`3` cancel), the changed contact ID (`255` for move or cancel), and a
+little-endian 16-bit contact count. Each contact is eight bytes: ID, reserved,
+normalized X, normalized Y, and pressure. Coordinates use the full unsigned
+16-bit range and pressure uses `0..1024`. At most ten contacts are sent.
 
 Sequence numbers restart at zero for every connection. The first encoded frame
 of each connection is an IDR.

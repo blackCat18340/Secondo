@@ -255,6 +255,7 @@ internal sealed class SavedDisplaySettings
         int bitrateMbps,
         string deviceSerial,
         bool isNative,
+        bool touchEnabled,
         int nativeWidth,
         int nativeHeight,
         int physicalWidthMm,
@@ -272,6 +273,7 @@ internal sealed class SavedDisplaySettings
         BitrateMbps = bitrateMbps;
         DeviceSerial = deviceSerial;
         IsNative = isNative;
+        TouchEnabled = touchEnabled;
         NativeWidth = nativeWidth;
         NativeHeight = nativeHeight;
         PhysicalWidthMm = physicalWidthMm;
@@ -301,6 +303,8 @@ internal sealed class SavedDisplaySettings
     public string DeviceSerial { get; set; } = string.Empty;
 
     public bool IsNative { get; set; }
+
+    public bool TouchEnabled { get; set; } = true;
 
     public int NativeWidth { get; set; }
 
@@ -374,6 +378,7 @@ internal sealed class SavedDisplaySettings
             BitrateMbps,
             DeviceSerial,
             IsNative,
+            TouchEnabled,
             NativeWidth,
             NativeHeight,
             PhysicalWidthMm,
@@ -396,6 +401,7 @@ internal sealed class SavedDisplaySettings
                 other.DeviceSerial,
                 StringComparison.OrdinalIgnoreCase)
             && IsNative == other.IsNative
+            && TouchEnabled == other.TouchEnabled
             && NativeWidth == other.NativeWidth
             && NativeHeight == other.NativeHeight
             && PhysicalWidthMm == other.PhysicalWidthMm

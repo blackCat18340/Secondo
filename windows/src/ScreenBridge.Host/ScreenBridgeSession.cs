@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Text.Json;
+using ScreenBridge.Host.Input;
 using ScreenBridge.Host.Usb;
 using ScreenBridge.Host.Video;
 using ScreenBridge.Protocol;
+using ScreenBridge.Windows.Display;
 
 namespace ScreenBridge.Host;
 
@@ -29,12 +31,13 @@ internal static class ScreenBridgeSession
             hostId = options.HostId,
             pairingToken = options.PairingToken,
             purpose = "stream",
-            version = "0.2.0",
+            version = "0.3.6",
             requestedWidth = options.Width,
             requestedHeight = options.Height,
             requestedFps = options.Fps,
             codec = "h264",
             usbSpeed = connection.UsbSpeed,
+            touchEnabled = options.TouchEnabled,
         });
         await writer
             .WriteAsync(
@@ -92,12 +95,82 @@ internal static class ScreenBridgeSession
                 cancellationToken)
             .ConfigureAwait(false);
 
-        await using var source = new NativeCaptureSource(options);
-        await SendVideoAsync(
+        using var sessionCancellation =
+            CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken);
+        TouchInjector? touchInjector = options.TouchEnabled
+            ? CreateTouchInjector(options.MonitorDevicePath)
+            : null;
+        using (touchInjector)
+        {
+            await using var source = new NativeCaptureSource(options);
+            Task videoTask = SendVideoAsync(
                 writer,
-                source.ReadAllAsync(cancellationToken),
-                cancellationToken)
-            .ConfigureAwait(false);
+                source.ReadAllAsync(sessionCancellation.Token),
+                sessionCancellation.Token);
+            Task inputTask = ReceiveInputAsync(
+                reader,
+                touchInjector,
+                sessionCancellation.Token);
+            Task completed = await Task.WhenAny(videoTask, inputTask)
+                .ConfigureAwait(false);
+            sessionCancellation.Cancel();
+            try
+            {
+                await completed.ConfigureAwait(false);
+            }
+            finally
+            {
+                await IgnoreSessionShutdownAsync(
+                        videoTask == completed ? inputTask : videoTask)
+                    .ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static TouchInjector CreateTouchInjector(
+        string monitorDevicePath)
+    {
+        var layout = new DisplayLayoutService();
+        DisplayInfo display =
+            layout.FindDisplayByMonitorDevicePath(monitorDevicePath)
+            ?? throw new InvalidOperationException(
+                "The ScreenBridge touch target is no longer active.");
+        return new TouchInjector(display);
+    }
+
+    private static async Task ReceiveInputAsync(
+        PacketReader reader,
+        TouchInjector? touchInjector,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Packet packet = await reader
+                .ReadAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (packet.Type != PacketType.TouchFrame)
+            {
+                throw new InvalidDataException(
+                    $"Unexpected Android packet: {packet.Type}.");
+            }
+            if (touchInjector != null)
+            {
+                touchInjector.Inject(
+                    TouchFrame.Parse(packet.Payload));
+            }
+        }
+    }
+
+    private static async Task IgnoreSessionShutdownAsync(Task task)
+    {
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+        }
     }
 
     private static async Task SendVideoAsync(

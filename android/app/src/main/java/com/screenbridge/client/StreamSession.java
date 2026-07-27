@@ -1,5 +1,6 @@
 package com.screenbridge.client;
 
+import android.view.MotionEvent;
 import android.view.Surface;
 
 import com.screenbridge.client.protocol.Packet;
@@ -31,6 +32,7 @@ public final class StreamSession implements AutoCloseable {
     private final PairingManager pairingManager;
     private final Listener listener;
     private final PacketWriter writer;
+    private final TouchSender touchSender;
     private final Thread readerThread;
     private final Object decoderGate = new Object();
     private final long appVsyncOffsetNanos;
@@ -38,6 +40,7 @@ public final class StreamSession implements AutoCloseable {
     private volatile boolean closed;
     private boolean helloReceived;
     private boolean streamAuthorized;
+    private boolean touchEnabled;
     private boolean windowsRememberDevice;
     private String purpose = "";
     private String hostName = "";
@@ -63,6 +66,7 @@ public final class StreamSession implements AutoCloseable {
         this.listener = listener;
         this.appVsyncOffsetNanos = appVsyncOffsetNanos;
         writer = new PacketWriter(output);
+        touchSender = new TouchSender(writer, this::close);
         readerThread = new Thread(this::readLoop, "ScreenBridge-Transport");
         readerThread.setPriority(Thread.MAX_PRIORITY);
         readerThread.start();
@@ -81,6 +85,21 @@ public final class StreamSession implements AutoCloseable {
                     decoder.configure(pendingVideoConfig);
                 }
             }
+        }
+    }
+
+    public boolean sendTouchEvent(
+        MotionEvent event,
+        int viewWidth,
+        int viewHeight
+    ) {
+        return streamAuthorized
+            && touchSender.send(event, viewWidth, viewHeight);
+    }
+
+    public void cancelTouch() {
+        if (streamAuthorized) {
+            touchSender.cancel();
         }
     }
 
@@ -162,6 +181,7 @@ public final class StreamSession implements AutoCloseable {
         hostName = hello.optString("host", "Windows PC").trim();
         purpose = hello.optString("purpose", "stream").trim();
         String pairingToken = hello.optString("pairingToken", "");
+        touchEnabled = hello.optBoolean("touchEnabled", false);
         if (hostId.isEmpty() || hostId.length() > 128) {
             throw new IOException("The host did not provide a valid pairing identity");
         }
@@ -282,6 +302,7 @@ public final class StreamSession implements AutoCloseable {
             0,
             capabilities.toString().getBytes(StandardCharsets.UTF_8)
         );
+        touchSender.setEnabled(touchEnabled);
     }
 
     private void writePairingResult(
@@ -330,11 +351,12 @@ public final class StreamSession implements AutoCloseable {
     }
 
     @Override
-    public void close() {
+    public synchronized void close() {
         if (closed) {
             return;
         }
         closed = true;
+        touchSender.close();
 
         PairingManager.PairingRequest request = pairingRequest;
         pairingRequest = null;

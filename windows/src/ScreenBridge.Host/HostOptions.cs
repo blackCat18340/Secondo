@@ -17,6 +17,7 @@ internal sealed record HostOptions(
     string AdbPath,
     string AdbSerial,
     int AdbPort,
+    bool TouchEnabled,
     string HostId,
     string PairingToken)
 {
@@ -73,6 +74,10 @@ internal sealed record HostOptions(
                 {
                     AdbPort = ReadInt(args, ref index, option),
                 },
+                "--touch" => options with
+                {
+                    TouchEnabled = true,
+                },
                 "--host-id" => options with
                 {
                     HostId = Read(args, ref index),
@@ -125,6 +130,7 @@ internal sealed record HostOptions(
             "adb.exe",
             string.Empty,
             27183,
+            false,
             string.Empty,
             string.Empty);
     }

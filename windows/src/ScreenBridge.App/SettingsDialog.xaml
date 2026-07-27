@@ -1,0 +1,218 @@
+<Window x:Class="ScreenBridge.App.SettingsDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="設定"
+        Width="560"
+        Height="650"
+        Icon="Assets/ScreenBridge-Windows.ico"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="52"
+                            ResizeBorderThickness="0"
+                            GlassFrameThickness="-1"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Border Background="{StaticResource PanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="12">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="52"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Border BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,0,1">
+                <Grid Margin="20,0,10,0">
+                    <StackPanel VerticalAlignment="Center"
+                                Orientation="Horizontal">
+                        <TextBlock FontFamily="Segoe Fluent Icons"
+                                   FontSize="16"
+                                   Foreground="{StaticResource MutedTextBrush}"
+                                   Text="&#xE713;"/>
+                        <TextBlock Margin="10,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="16"
+                                   FontWeight="SemiBold"
+                                   Text="設定"/>
+                    </StackPanel>
+
+                    <Button Width="34"
+                            Height="34"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            ToolTip="關閉"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            Style="{StaticResource IconButton}"
+                            Click="CancelButton_Click">
+                        <TextBlock FontFamily="Segoe Fluent Icons"
+                                   FontSize="11"
+                                   Text="&#xE711;"/>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Row="1"
+                          Padding="24,20,24,20"
+                          VerticalScrollBarVisibility="Auto">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SettingsGroupTitle}"
+                               Margin="0,0,0,4"
+                               Text="一般"/>
+
+                    <Border Style="{StaticResource SettingsRow}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,24,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingsRowTitle}"
+                                       Text="在背景執行"/>
+                            <TextBlock Style="{StaticResource SettingsRowHint}"
+                                       Text="關閉主視窗後留在系統匣"/>
+                        </StackPanel>
+                        <CheckBox x:Name="RunInBackgroundCheckBox"
+                                  Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  Style="{StaticResource ToggleSwitch}"/>
+                    </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource SettingsRowLast}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,24,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingsRowTitle}"
+                                       Text="自動偵測 USB 裝置"/>
+                            <TextBlock Style="{StaticResource SettingsRowHint}"
+                                       Text="裝置接上或更換時自動更新清單"/>
+                        </StackPanel>
+                        <CheckBox x:Name="AutoDetectDevicesCheckBox"
+                                  Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  Style="{StaticResource ToggleSwitch}"/>
+                    </Grid>
+                    </Border>
+
+                    <TextBlock Style="{StaticResource SettingsGroupTitle}"
+                               Text="應用程式"/>
+
+                    <Border Style="{StaticResource SettingsRow}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,24,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingsRowTitle}"
+                                       Text="更新"/>
+                            <TextBlock x:Name="UpdateStatusText"
+                                       Style="{StaticResource SettingsRowHint}"/>
+                        </StackPanel>
+                        <Button x:Name="CheckUpdateButton"
+                                Grid.Column="1"
+                                MinWidth="96"
+                                Padding="14,8"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Style="{StaticResource RoundedButton}"
+                                Click="CheckUpdateButton_Click"
+                                Content="檢查更新"/>
+                    </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource SettingsRowLast}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,24,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingsRowTitle}"
+                                       Text="解除安裝"/>
+                            <TextBlock x:Name="UninstallStatusText"
+                                       Style="{StaticResource SettingsRowHint}"
+                                       Text="移除應用程式與顯示驅動程式"/>
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                VerticalAlignment="Center"
+                                Style="{StaticResource DangerTextButton}"
+                                Click="UninstallButton_Click"
+                                Content="解除安裝"/>
+                    </Grid>
+                    </Border>
+
+                    <TextBlock Style="{StaticResource SettingsGroupTitle}"
+                               Text="關於"/>
+
+                    <Grid Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <Image Width="40"
+                               Height="40"
+                               VerticalAlignment="Top"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="Assets/ScreenBridge-Windows.png"/>
+                        <StackPanel Grid.Column="1"
+                                    Margin="14,0,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock FontSize="14"
+                                           FontWeight="SemiBold"
+                                           Text="ScreenBridge"/>
+                                <TextBlock x:Name="VersionText"
+                                           Margin="8,0,0,0"
+                                           VerticalAlignment="Center"
+                                           Foreground="{StaticResource MutedTextBrush}"
+                                           FontSize="12"/>
+                            </StackPanel>
+                            <TextBlock Margin="0,5,0,0"
+                                       Foreground="{StaticResource MutedTextBrush}"
+                                       FontSize="12"
+                                       TextWrapping="Wrap"
+                                       Text="把 Android 裝置變成 Windows 的有線 USB 外接螢幕。"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
+            </ScrollViewer>
+
+            <Border Grid.Row="2"
+                    Padding="24,14"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,1,0,0">
+                <StackPanel HorizontalAlignment="Right"
+                            Orientation="Horizontal">
+                    <Button MinWidth="94"
+                            Padding="16,10"
+                            IsCancel="True"
+                            Style="{StaticResource RoundedButton}"
+                            Click="CancelButton_Click"
+                            Content="取消"/>
+                    <Button MinWidth="94"
+                            Margin="10,0,0,0"
+                            Padding="16,10"
+                            IsDefault="True"
+                            Style="{StaticResource AccentButton}"
+                            Click="SaveButton_Click"
+                            Content="儲存"/>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

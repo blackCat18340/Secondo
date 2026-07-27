@@ -7,6 +7,14 @@ namespace ScreenBridge.App;
 
 public partial class App : System.Windows.Application
 {
+    private const string SingleInstanceName =
+        @"Local\ScreenBridge.App.SingleInstance";
+    private const string ActivationEventName =
+        @"Local\ScreenBridge.App.Activate";
+    private Mutex? _singleInstanceMutex;
+    private EventWaitHandle? _activationEvent;
+    private RegisteredWaitHandle? _activationRegistration;
+
     protected override void OnStartup(StartupEventArgs eventArgs)
     {
         // WPF's D3D9 composition thread can crash while tearing down a
@@ -16,6 +24,22 @@ public partial class App : System.Windows.Application
         // separate ScreenBridge.Host process and remain GPU accelerated.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
         base.OnStartup(eventArgs);
+
+        _singleInstanceMutex = new Mutex(
+            initiallyOwned: false,
+            SingleInstanceName,
+            out bool isPrimaryInstance);
+        if (!isPrimaryInstance)
+        {
+            SignalPrimaryInstance();
+            Shutdown();
+            return;
+        }
+
+        _activationEvent = new EventWaitHandle(
+            initialState: false,
+            EventResetMode.AutoReset,
+            ActivationEventName);
         DispatcherUnhandledException += App_DispatcherUnhandledException;
 
         try
@@ -23,6 +47,13 @@ public partial class App : System.Windows.Application
             var window = new MainWindow();
             MainWindow = window;
             window.Show();
+            _activationRegistration =
+                ThreadPool.RegisterWaitForSingleObject(
+                    _activationEvent,
+                    ActivationEventSignaled,
+                    null,
+                    Timeout.Infinite,
+                    executeOnlyOnce: false);
         }
         catch (Exception error)
         {
@@ -33,6 +64,59 @@ public partial class App : System.Windows.Application
                 MessageBoxImage.Error);
             Shutdown(-1);
         }
+    }
+
+    protected override void OnExit(ExitEventArgs eventArgs)
+    {
+        _activationRegistration?.Unregister(null);
+        _activationRegistration = null;
+        _activationEvent?.Dispose();
+        _activationEvent = null;
+        _singleInstanceMutex?.Dispose();
+        _singleInstanceMutex = null;
+        base.OnExit(eventArgs);
+    }
+
+    private static void SignalPrimaryInstance()
+    {
+        for (int attempt = 0; attempt < 20; attempt++)
+        {
+            try
+            {
+                using EventWaitHandle activationEvent =
+                    EventWaitHandle.OpenExisting(ActivationEventName);
+                activationEvent.Set();
+                return;
+            }
+            catch (WaitHandleCannotBeOpenedException)
+            {
+                Thread.Sleep(50);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return;
+            }
+        }
+    }
+
+    private void ActivationEventSignaled(
+        object? state,
+        bool timedOut)
+    {
+        _ = state;
+        if (timedOut || Dispatcher.HasShutdownStarted)
+        {
+            return;
+        }
+
+        _ = Dispatcher.BeginInvoke(
+            new Action(() =>
+            {
+                if (MainWindow is ScreenBridge.App.MainWindow window)
+                {
+                    window.ActivateFromExternalLaunch();
+                }
+            }));
     }
 
     private static void App_DispatcherUnhandledException(
