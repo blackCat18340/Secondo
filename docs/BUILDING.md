@@ -140,7 +140,7 @@ can copy `ScreenBridge.Native.dll` into its output.
 Create the application package and installer:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.5.1
+.\scripts\build-installer.ps1 -Version 0.5.0
 ```
 
 The installer build:
@@ -155,7 +155,7 @@ The installer build:
 The output is:
 
 ```text
-artifacts\installer\ScreenBridge-0.5.1-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.5.0-win-x64-setup.exe
 ```
 
 The installer version argument controls the setup filename and managed
@@ -200,7 +200,7 @@ Update every product version before producing a release:
 Then build the installer with the same version:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.5.1
+.\scripts\build-installer.ps1 -Version 0.5.0
 ```
 
 ## Release Signing

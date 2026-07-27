@@ -96,7 +96,7 @@ internal static class ScreenBridgeSession
                     ? options.PairingToken
                     : string.Empty,
                 purpose = "stream",
-                version = "0.5.1",
+                version = "0.5.0",
                 requestedWidth = options.Width,
                 requestedHeight = options.Height,
                 requestedFps = options.Fps,
