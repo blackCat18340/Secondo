@@ -230,6 +230,13 @@ identity with the corresponding USB entry when both transports are available.
 Selection and ownership are keyed by the physical device identity, not by its
 transport label.
 
+Android runs the UDP discovery socket and TCP control listener in a
+`connectedDevice` foreground service. The service survives receiver Activity
+closure, retains a pending connection request while the UI returns, and
+restarts after boot or package replacement. The Activity owns presentation,
+pairing prompts, decoding surfaces, and touch input rather than the discovery
+socket lifecycle.
+
 An active receiver continues answering discovery requests with a streaming
 flag. Windows keeps the device in every selector, marks it as busy, and only
 allows the display that already owns the local session to select it. The

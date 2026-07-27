@@ -16,7 +16,6 @@ import android.net.LocalSocket;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
-import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -38,7 +37,6 @@ import org.json.JSONObject;
 
 import java.io.IOException;
 import java.net.Socket;
-import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity
     implements SurfaceHolder.Callback, StreamSession.Listener {
@@ -56,9 +54,7 @@ public final class MainActivity extends Activity
     private JSONObject capabilities;
     private PairingManager pairingManager;
     private volatile StreamSession session;
-    private final AtomicBoolean streamActive = new AtomicBoolean();
     private AdbBridgeServer adbBridgeServer;
-    private NetworkBridgeServer networkBridgeServer;
     private final Object adbBridgeGate = new Object();
     private Thread adbBridgeStartThread;
     private volatile boolean destroyed;
@@ -206,7 +202,11 @@ public final class MainActivity extends Activity
         selectDisplayMode(preferredStreamFps);
         hideSystemUi();
         startAdbBridge();
-        startNetworkBridge();
+        NetworkReceiverService.attach(
+            this,
+            this::dispatchNetworkSocket
+        );
+        NetworkReceiverService.start(this);
     }
 
     @Override
@@ -235,6 +235,7 @@ public final class MainActivity extends Activity
     @Override
     protected void onResume() {
         super.onResume();
+        NetworkReceiverService.setActivityVisible(this, true);
         setGameState(true);
         hideSystemUi();
         surfaceView.postDelayed(this::hideSystemUi, 300);
@@ -251,6 +252,7 @@ public final class MainActivity extends Activity
 
     @Override
     protected void onPause() {
+        NetworkReceiverService.setActivityVisible(this, false);
         if (session != null) {
             session.cancelTouch();
         }
@@ -401,80 +403,16 @@ public final class MainActivity extends Activity
         return "screenbridge_" + userId;
     }
 
-    private void startNetworkBridge() {
-        try {
-            networkBridgeServer = new NetworkBridgeServer(
-                createNetworkDiscoveryInfo(),
-                this::hasActiveStream,
-                this::dispatchNetworkSocket
-            );
-        } catch (IOException ignored) {
-        }
-    }
-
-    private JSONObject createNetworkDiscoveryInfo() {
-        JSONObject info = new JSONObject();
-        try {
-            info.put("deviceId", pairingManager.getDeviceId());
-            info.put("deviceName", pairingManager.getDeviceName());
-            info.put("model", Build.MODEL);
-            Display display = getDisplay();
-            if (display != null) {
-                Display.Mode mode = display.getMode();
-                info.put("nativeWidth", mode.getPhysicalWidth());
-                info.put("nativeHeight", mode.getPhysicalHeight());
-
-                float maximumRefreshRate = mode.getRefreshRate();
-                for (Display.Mode supported : display.getSupportedModes()) {
-                    maximumRefreshRate = Math.max(
-                        maximumRefreshRate,
-                        supported.getRefreshRate()
-                    );
-                }
-                info.put(
-                    "maximumRefreshRate",
-                    Math.round(maximumRefreshRate)
-                );
-
-                DisplayMetrics metrics = new DisplayMetrics();
-                display.getRealMetrics(metrics);
-                if (metrics.xdpi > 0f && metrics.ydpi > 0f) {
-                    info.put(
-                        "physicalWidthMm",
-                        Math.round(
-                            mode.getPhysicalWidth()
-                                * 25.4f
-                                / metrics.xdpi
-                        )
-                    );
-                    info.put(
-                        "physicalHeightMm",
-                        Math.round(
-                            mode.getPhysicalHeight()
-                                * 25.4f
-                                / metrics.ydpi
-                        )
-                    );
-                }
-            }
-        } catch (Exception error) {
-            throw new IllegalStateException(error);
-        }
-        return info;
-    }
-
-    private boolean hasActiveStream() {
-        return streamActive.get();
-    }
-
     private void dispatchNetworkSocket(Socket socket) {
         if (destroyed) {
             closeSocket(socket);
+            NetworkReceiverService.releaseSession();
             return;
         }
         runOnUiThread(() -> {
             if (destroyed) {
                 closeSocket(socket);
+                NetworkReceiverService.releaseSession();
             } else {
                 openNetworkSocket(socket);
             }
@@ -492,9 +430,11 @@ public final class MainActivity extends Activity
         StreamSession activeSession = session;
         if (activeSession != null && !activeSession.isClosed()) {
             closeSocket(socket);
+            NetworkReceiverService.markSessionActive();
             return;
         }
         closeSession();
+        NetworkReceiverService.markSessionActive();
         try {
             session = new StreamSession(
                 socket.getInputStream(),
@@ -513,6 +453,7 @@ public final class MainActivity extends Activity
             }
         } catch (IOException ignored) {
             closeSocket(socket);
+            NetworkReceiverService.releaseSession();
             showStatus(
                 "Connection failed",
                 "Unable to open the ScreenBridge network connection"
@@ -525,9 +466,14 @@ public final class MainActivity extends Activity
             closeSocket(socket);
             return;
         }
+        if (!NetworkReceiverService.tryClaimSession()) {
+            closeSocket(socket);
+            return;
+        }
         runOnUiThread(() -> {
             if (destroyed) {
                 closeSocket(socket);
+                NetworkReceiverService.releaseSession();
             } else {
                 openAdbSocket(socket);
             }
@@ -545,9 +491,11 @@ public final class MainActivity extends Activity
         StreamSession activeSession = session;
         if (activeSession != null && !activeSession.isClosed()) {
             closeSocket(socket);
+            NetworkReceiverService.markSessionActive();
             return;
         }
         closeSession();
+        NetworkReceiverService.markSessionActive();
         try {
             session = new StreamSession(
                 socket.getInputStream(),
@@ -567,6 +515,7 @@ public final class MainActivity extends Activity
                 socket.close();
             } catch (IOException closeError) {
             }
+            NetworkReceiverService.releaseSession();
             showStatus(
                 "Connection failed",
                 "Unable to open the ScreenBridge USB connection"
@@ -595,7 +544,7 @@ public final class MainActivity extends Activity
 
     @Override
     public void onStreamAuthorized(String hostName) {
-        streamActive.set(true);
+        NetworkReceiverService.markSessionActive();
         runOnUiThread(() -> {
             showStatus("Paired with " + hostName, "Waiting for video…");
             statusContainer.setVisibility(View.VISIBLE);
@@ -653,7 +602,7 @@ public final class MainActivity extends Activity
     @Override
     public void onSessionClosed(StreamSession closedSession) {
         if (session == closedSession) {
-            streamActive.set(false);
+            NetworkReceiverService.releaseSession();
         }
         runOnUiThread(() -> {
             if (session != closedSession) {
@@ -840,7 +789,7 @@ public final class MainActivity extends Activity
     }
 
     private void setGameState(boolean playing) {
-        if (Build.VERSION.SDK_INT < 31) {
+        if (Build.VERSION.SDK_INT < 33) {
             return;
         }
         GameManager manager = getSystemService(GameManager.class);
@@ -857,7 +806,7 @@ public final class MainActivity extends Activity
     private void closeSession() {
         StreamSession activeSession = session;
         if (activeSession != null) {
-            streamActive.set(false);
+            NetworkReceiverService.releaseSession();
             activeSession.close();
             session = null;
         }
@@ -866,6 +815,8 @@ public final class MainActivity extends Activity
     @Override
     protected void onDestroy() {
         destroyed = true;
+        NetworkReceiverService.setActivityVisible(this, false);
+        NetworkReceiverService.detach(this);
         if (pairingDialog != null) {
             pairingDialog.dismiss();
             pairingDialog = null;
@@ -881,10 +832,6 @@ public final class MainActivity extends Activity
         }
         if (bridge != null) {
             bridge.close();
-        }
-        if (networkBridgeServer != null) {
-            networkBridgeServer.close();
-            networkBridgeServer = null;
         }
         if (bridgeStartThread != null) {
             bridgeStartThread.interrupt();

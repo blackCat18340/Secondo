@@ -41,14 +41,30 @@ final class NetworkBridgeServer implements AutoCloseable {
         this.streamingSupplier = streamingSupplier;
         this.listener = listener;
 
-        controlServer = new ServerSocket();
-        controlServer.setReuseAddress(true);
-        controlServer.bind(new InetSocketAddress(CONTROL_PORT));
+        ServerSocket newControlServer = new ServerSocket();
+        DatagramSocket newDiscoverySocket = null;
+        try {
+            newControlServer.setReuseAddress(true);
+            newControlServer.bind(new InetSocketAddress(CONTROL_PORT));
 
-        discoverySocket = new DatagramSocket(null);
-        discoverySocket.setReuseAddress(true);
-        discoverySocket.setBroadcast(true);
-        discoverySocket.bind(new InetSocketAddress(DISCOVERY_PORT));
+            newDiscoverySocket = new DatagramSocket(null);
+            newDiscoverySocket.setReuseAddress(true);
+            newDiscoverySocket.setBroadcast(true);
+            newDiscoverySocket.bind(
+                new InetSocketAddress(DISCOVERY_PORT)
+            );
+        } catch (IOException | RuntimeException error) {
+            try {
+                newControlServer.close();
+            } catch (IOException ignored) {
+            }
+            if (newDiscoverySocket != null) {
+                newDiscoverySocket.close();
+            }
+            throw error;
+        }
+        controlServer = newControlServer;
+        discoverySocket = newDiscoverySocket;
 
         controlThread = new Thread(
             this::controlLoop,
