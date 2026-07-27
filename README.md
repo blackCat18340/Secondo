@@ -8,123 +8,145 @@
 <h1 align="center">ScreenBridge</h1>
 
 <p align="center">
-  <strong>把 Android 裝置變成 Windows 的有線 USB 外接螢幕。</strong>
+  <strong>Turn an Android device into a wired USB external display for Windows.</strong>
 </p>
 
 <p align="center">
-  <a href="https://github.com/danielChinPai/ScreenBridge-Releases/releases/latest">下載最新版本</a>
-  ·
-  <a href="docs/BUILDING.md">建置指南</a>
-  ·
-  <a href="docs/ARCHITECTURE.md">系統架構</a>
+  <a href="https://github.com/danielChinPai/ScreenBridge-Releases/releases/latest">Download</a>
+  |
+  <a href="docs/BUILDING.md">Build Guide</a>
+  |
+  <a href="docs/ARCHITECTURE.md">Architecture</a>
 </p>
 
-ScreenBridge 會在 Windows 建立獨立的虛擬顯示器，將延伸桌面經由 USB
-傳送至 Android 裝置，並把裝置端的觸控輸入回傳給 Windows。每個虛擬
-螢幕都有獨立的顯示設定、裝置配對與串流工作階段。
+ScreenBridge creates independent virtual displays in Windows, sends the
+extended desktop to Android over USB, and returns touch input to Windows. Each
+virtual display has its own display configuration, device assignment, pairing
+state, and streaming session.
 
-## 主要功能
+## Features
 
-- 最多同時建立 4 個獨立虛擬螢幕，分別串流至不同的 Android 裝置
-- 提供原生解析度，以及 `2560 × 1600`、`2560 × 1440`、
-  `1920 × 1200`、`1920 × 1080` 的橫向與直向模式
-- 提供 `50`、`60`、`90`、`120`、`144`、`165 FPS`，並依裝置原生
-  更新率限制可選上限
-- 以 DXGI Desktop Duplication、D3D11 與 GPU H.264 硬體編碼建立
-  低延遲串流
-- 透過 Android MediaCodec 解碼，畫面維持原始比例並自動配合裝置方向
-- 支援裝置端觸控操作與 Windows 游標回饋
-- 首次連線使用六位數配對碼，Windows 與 Android 可分別記住配對
-- 自動偵測接收端 App，經使用者確認後透過 USB 完成安裝
-- 記住每個螢幕的位置、解析度、更新率、方向、位元率、觸控設定與
-  指派裝置
-- 支援系統匣背景執行、單一執行個體、檢查更新與解除安裝
+- Up to four independent virtual displays streaming to four Android devices
+- Native device resolution plus landscape and portrait variants of
+  `2560 x 1600`, `2560 x 1440`, `1920 x 1200`, and `1920 x 1080`
+- `50`, `60`, `90`, `120`, `144`, and `165 FPS` options capped by the
+  selected device's native refresh rate
+- Low-latency DXGI Desktop Duplication, D3D11 processing, and GPU H.264
+  hardware encoding
+- Event-driven capture and a bounded shared GPU texture pool that avoid
+  encoding duplicate idle frames or building a stale-frame backlog
+- Android MediaCodec hardware decoding with automatic orientation and
+  aspect-preserving presentation
+- Android touch input with Windows cursor feedback
+- Six-digit first-connection pairing with independent remember choices on
+  Windows and Android
+- Receiver discovery and user-confirmed installation over USB
+- Persistent position, resolution, refresh rate, orientation, bitrate, touch,
+  and device settings for every display slot
 
-## 系統需求
-
-### 使用 ScreenBridge
+## Requirements
 
 - Windows 11 x64
-- Android 11 或更新版本
-- 支援 H.264 硬體編碼的 GPU
-- 可傳輸資料的 USB 連線
-- Android USB 偵錯
-- 安裝顯示驅動程式所需的系統管理員權限
+- Android 11 or later
+- A GPU with hardware H.264 encoding support
+- A data-capable USB connection
+- Android USB debugging
+- Administrator access for display driver installation
 
-高解析度與高更新率模式建議使用 USB 3.x 連接埠及線材。筆記型電腦的
-電源模式與 GPU 驅動設定會直接影響可達到的 FPS。
+USB 3.x ports and cables are recommended for high-resolution,
+high-refresh-rate modes. Laptop power mode and GPU driver settings directly
+affect the available frame rate.
 
-## 安裝與開始使用
+## Install and Start
 
-1. 從 [ScreenBridge Releases](https://github.com/danielChinPai/ScreenBridge-Releases/releases/latest)
-   下載最新的 `ScreenBridge-<版本>-win-x64-setup.exe`。
-2. 執行安裝程式。安裝過程會加入 ScreenBridge 顯示驅動程式，並可建立
-   桌面與開始功能表捷徑。
-3. 在 Android 裝置開啟「開發人員選項」與「USB 偵錯」，再以 USB
-   連接 Windows。
-4. 開啟 ScreenBridge，按下「＋」新增螢幕。
-5. 在螢幕設定中選擇 Android 裝置、解析度、FPS、位元率與觸控功能，
-   接著套用設定。
-6. 按下「開始串流」。接收端 App 尚未安裝時，ScreenBridge 會先詢問
-   是否安裝；首次連線時，請在 Windows 與 Android 核對配對碼。
+1. Download the latest `ScreenBridge-<version>-win-x64-setup.exe` from
+   [ScreenBridge Releases](https://github.com/danielChinPai/ScreenBridge-Releases/releases/latest).
+2. Run the installer. Setup installs the ScreenBridge display driver and
+   offers desktop and Start menu shortcuts.
+3. Enable Developer options and USB debugging on the Android device, then
+   connect it to Windows over USB.
+4. Open ScreenBridge and select `+` to add a display.
+5. Choose the Android device, resolution, frame rate, bitrate, and touch
+   setting, then apply the configuration.
+6. Select **Start streaming**. ScreenBridge prompts to install the receiver
+   when required. On the first connection, confirm the same pairing code on
+   Windows and Android.
 
-關閉主視窗後，ScreenBridge 會留在 Windows 系統匣並維持目前的串流。
-從系統匣選單可重新開啟視窗或完整結束程式。
+Closing the main window keeps ScreenBridge and active streams in the Windows
+notification area. Use the notification-area menu to reopen the window or
+exit the application.
 
 > [!NOTE]
-> 目前的 `0.x` 版本屬於 Alpha 階段，安裝程式會安裝測試簽章的
-> ScreenBridge IddCx 顯示驅動程式。
+> The current `0.x` line is an alpha release and installs a test-signed
+> ScreenBridge IddCx display driver.
 
-## 串流架構
+## Performance and Input Behavior
+
+The configured FPS is a maximum update rate. ScreenBridge submits a frame only
+when DXGI reports new desktop or cursor content, so a static desktop can report
+less than the selected FPS without reducing motion smoothness.
+
+Capture and encoding run on independent D3D11 devices and worker threads
+connected by a bounded shared-texture pool. The encoder always consumes the
+newest completed surface, stale surfaces are recycled, and ScreenBridge does
+not request real-time GPU scheduling. This keeps latency bounded while leaving
+foreground GPU time available to games and other applications.
+
+Physical keyboards and mice continue through the normal Windows input stack;
+ScreenBridge does not hook or forward them. Android touch packets travel back
+through an independent asynchronous USB reader and are mapped to Windows
+synthetic touch input. Single-contact interaction also updates the Windows
+cursor on the selected virtual display.
+
+## Streaming Pipeline
 
 ```mermaid
 flowchart LR
-    Desktop["Windows 桌面"] --> Display["ScreenBridge IddCx<br>虛擬顯示器"]
+    Desktop["Windows desktop"] --> Display["ScreenBridge IddCx<br>virtual display"]
     Display --> Capture["DXGI Desktop Duplication"]
-    Capture --> Convert["D3D11 BGRA → NV12"]
-    Convert --> Encode["GPU H.264 硬體編碼"]
+    Capture --> Convert["D3D11 BGRA to NV12"]
+    Convert --> Encode["GPU H.264 encoder"]
     Encode --> Host["ScreenBridge Host"]
-    Host --> USB["ADB USB 通道"]
+    Host --> USB["ADB USB tunnel"]
     USB --> Decode["Android MediaCodec"]
-    Decode --> Surface["全螢幕 SurfaceView"]
-    Surface --> Touch["Windows Touch Injection"]
+    Decode --> Surface["Fullscreen SurfaceView"]
+    Surface --> Touch["Windows touch injection"]
     Touch --> Desktop
 ```
 
-Windows 端會依顯示器所屬 GPU 選擇編碼路徑：
+The Windows capture process selects an encoder for the GPU that owns the
+virtual display:
 
-- NVIDIA：NVENC
-- Intel：oneVPL Quick Sync
-- 其他支援的顯示卡：Media Foundation 硬體 H.264 編碼器
+- NVIDIA: NVENC
+- Intel: oneVPL Quick Sync
+- Other supported GPUs: a Media Foundation hardware H.264 encoder
 
-每個串流工作階段綁定一個虛擬顯示器與一個 Android USB 裝置，並使用
-獨立的擷取、編碼、傳輸與解碼流程。
+Every stream binds one virtual display to one Android USB device and owns an
+independent capture, encode, transport, and decode session.
 
-## 專案結構
+## Repository Layout
 
-| 路徑 | 內容 |
+| Path | Purpose |
 | --- | --- |
-| `android/` | Android 接收端、MediaCodec 解碼與觸控回傳 |
-| `windows/driver/` | IddCx 虛擬顯示驅動程式 |
-| `windows/native/` | 顯示控制、D3D11 擷取與硬體 H.264 編碼 |
-| `windows/src/` | Windows UI、Display Agent、Host 與共用程式庫 |
-| `protocol/` | ScreenBridge 封包協定 |
-| `installer/` | Windows 安裝程式設定 |
-| `scripts/` | 開發環境、建置、封裝與驅動管理腳本 |
-| `docs/` | 建置及架構文件 |
+| `android/` | Android receiver, MediaCodec decoder, and touch sender |
+| `windows/driver/` | IddCx virtual display driver |
+| `windows/native/` | Display control, D3D11 capture, and hardware encoding |
+| `windows/src/` | Windows UI, Display Agent, Host, protocol, and shared code |
+| `protocol/` | ScreenBridge wire protocol |
+| `installer/` | Windows installer definition |
+| `scripts/` | Environment setup, build, packaging, and driver scripts |
+| `docs/` | Build and architecture documentation |
 
-## 從原始碼建置
+## Build from Source
 
-### 開發環境
+The build requires:
 
 - Windows 11 x64
 - .NET 10 SDK
 - Visual Studio 2022 C++ Build Tools
-- Windows 11 SDK 與 Windows Driver Kit
+- Windows 11 SDK and Windows Driver Kit
 - JDK 17
-- Inno Setup 6 或 7
-
-### 建置步驟
+- Inno Setup 6 or 7 for the Windows installer
 
 ```powershell
 git clone https://github.com/danielChinPai/ScreenBridge.git
@@ -135,21 +157,22 @@ cd ScreenBridge
 .\scripts\build-installer.ps1
 ```
 
-建置結果：
+Build outputs:
 
-- 應用程式封裝：`artifacts/ScreenBridge`
-- Windows 安裝程式：`artifacts/installer`
+- Application package: `artifacts/ScreenBridge`
+- Windows installer: `artifacts/installer`
 
-`setup-android.ps1` 會在專案的 `.tools` 目錄準備 Android SDK 35 與
-Gradle。`build-package.ps1` 會建置 Windows 應用程式、原生擷取程式、
-IddCx 顯示驅動與 Android App；`build-installer.ps1` 會產生單一
-Windows x64 安裝檔。
+`setup-android.ps1` prepares Android SDK 35 and Gradle under `.tools`.
+`build-package.ps1` builds the Windows applications, native capture process,
+IddCx driver, and Android receiver. `build-installer.ps1` produces the Windows
+x64 setup executable.
 
-更完整的建置與簽章流程請參閱
-[docs/BUILDING.md](docs/BUILDING.md)，元件之間的責任與資料流請參閱
-[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+See [docs/BUILDING.md](docs/BUILDING.md) for the complete build and signing
+workflow and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for component
+ownership and data flow.
 
-## 授權
+## License
 
-ScreenBridge 專案程式碼目前保留所有權利。第三方元件及其授權資訊列於
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+All rights to the original ScreenBridge source code are reserved. Third-party
+components and their license terms are listed in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

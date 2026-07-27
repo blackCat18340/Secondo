@@ -1,5 +1,7 @@
 #include "VplH264Encoder.h"
 
+#define ONEVPL_EXPERIMENTAL
+
 #pragma warning(push)
 #pragma warning(disable : 4201)
 #include <vpl/mfxdispatcher.h>
@@ -280,10 +282,13 @@ public:
         uint64_t frameIndex,
         bool forceKeyFrame) override
     {
-        mfxFrameSurface1* surface = nullptr;
-        CheckVpl(
-            "MFXMemory_GetSurfaceForEncode",
-            MFXMemory_GetSurfaceForEncode(_session, &surface));
+        mfxFrameSurface1* surface = ImportInputTexture();
+        if (surface == nullptr)
+        {
+            CheckVpl(
+                "MFXMemory_GetSurfaceForEncode",
+                MFXMemory_GetSurfaceForEncode(_session, &surface));
+        }
         if (surface == nullptr || surface->FrameInterface == nullptr)
         {
             throw std::runtime_error(
@@ -291,7 +296,10 @@ public:
         }
         SurfaceRelease surfaceRelease(surface);
 
-        CopyInputTexture(surface);
+        if (!_usingImportedSurface)
+        {
+            CopyInputTexture(surface);
+        }
         surface->Data.FrameOrder =
             static_cast<mfxU32>(frameIndex);
         surface->Data.TimeStamp =
@@ -414,6 +422,48 @@ public:
     }
 
 private:
+    mfxFrameSurface1* ImportInputTexture()
+    {
+        _usingImportedSurface = false;
+        if (_memoryInterface == nullptr)
+        {
+            return nullptr;
+        }
+
+        mfxSurfaceD3D11Tex2D externalSurface{};
+        externalSurface.SurfaceInterface.Header.SurfaceType =
+            MFX_SURFACE_TYPE_D3D11_TEX2D;
+        externalSurface.SurfaceInterface.Header.SurfaceFlags =
+            MFX_SURFACE_FLAG_IMPORT_SHARED;
+        externalSurface.SurfaceInterface.Header.StructSize =
+            sizeof(externalSurface);
+        externalSurface.texture2D = _inputTexture.Get();
+
+        mfxFrameSurface1* importedSurface = nullptr;
+        mfxStatus status =
+            _memoryInterface->ImportFrameSurface(
+                _memoryInterface,
+                MFX_SURFACE_COMPONENT_ENCODE,
+                &externalSurface.SurfaceInterface.Header,
+                &importedSurface);
+        if (status < MFX_ERR_NONE
+            || importedSurface == nullptr
+            || (externalSurface.SurfaceInterface.Header.SurfaceFlags
+                & MFX_SURFACE_FLAG_IMPORT_SHARED) == 0)
+        {
+            if (importedSurface != nullptr
+                && importedSurface->FrameInterface != nullptr)
+            {
+                importedSurface->FrameInterface->Release(
+                    importedSurface);
+            }
+            _memoryInterface = nullptr;
+            return nullptr;
+        }
+        _usingImportedSurface = true;
+        return importedSurface;
+    }
+
     void SetU32Property(
         const char* name,
         mfxU32 value)
@@ -599,6 +649,7 @@ private:
         {
             MFXClose(_session);
             _session = nullptr;
+            _memoryInterface = nullptr;
         }
 
         mfxStatus status =
@@ -639,6 +690,15 @@ private:
         {
             MFXClose(_session);
             _session = nullptr;
+            _memoryInterface = nullptr;
+            return status;
+        }
+        mfxMemoryInterface* memoryInterface = nullptr;
+        if (MFXGetMemoryInterface(
+                _session,
+                &memoryInterface) >= MFX_ERR_NONE)
+        {
+            _memoryInterface = memoryInterface;
         }
         return status;
     }
@@ -832,6 +892,7 @@ private:
             MFXVideoENCODE_Close(_session);
             MFXClose(_session);
             _session = nullptr;
+            _memoryInterface = nullptr;
         }
         if (_loader != nullptr)
         {
@@ -850,6 +911,8 @@ private:
 
     mfxLoader _loader = nullptr;
     mfxSession _session = nullptr;
+    mfxMemoryInterface* _memoryInterface = nullptr;
+    bool _usingImportedSurface = false;
     mfxVideoParam _parameters{};
     mfxExtCodingOption _codingOption{};
     mfxExtCodingOption2 _codingOption2{};

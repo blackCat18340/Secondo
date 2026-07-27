@@ -20,7 +20,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 public final class VideoDecoder implements AutoCloseable {
     private static final int MAX_QUEUED_FRAMES = 1;
     private static final int MAX_INPUT_SIZE = 4 * 1024 * 1024;
-    private static final long OUTPUT_DEQUEUE_TIMEOUT_US = 50_000L;
+    private static final long OUTPUT_DEQUEUE_TIMEOUT_US = 250_000L;
 
     private final Surface surface;
     private final long appVsyncOffsetNanos;
@@ -321,6 +321,7 @@ public final class VideoDecoder implements AutoCloseable {
         private HandlerThread choreographerThread;
         private Handler choreographerHandler;
         private volatile boolean stopping;
+        private boolean frameCallbackPosted;
         private long lastRenderedFrameTimeNanos;
 
         OutputRenderer(MediaCodec codec, int fps) {
@@ -338,10 +339,6 @@ public final class VideoDecoder implements AutoCloseable {
             choreographerThread.start();
             choreographerHandler =
                 new Handler(choreographerThread.getLooper());
-            choreographerHandler.post(
-                () -> Choreographer.getInstance()
-                    .postFrameCallback(frameCallback)
-            );
             thread.start();
         }
 
@@ -360,6 +357,7 @@ public final class VideoDecoder implements AutoCloseable {
                 handler.post(() -> {
                     Choreographer.getInstance()
                         .removeFrameCallback(frameCallback);
+                    frameCallbackPosted = false;
                     handlerThread.quitSafely();
                 });
                 try {
@@ -382,6 +380,7 @@ public final class VideoDecoder implements AutoCloseable {
         }
 
         private void doFrame(long frameTimeNanos) {
+            frameCallbackPosted = false;
             if (stopping || closed) {
                 return;
             }
@@ -409,10 +408,25 @@ public final class VideoDecoder implements AutoCloseable {
                 }
             }
 
-            if (!stopping && !closed) {
-                Choreographer.getInstance()
-                    .postFrameCallback(frameCallback);
+            if (!outputBuffers.isEmpty()) {
+                postFrameCallback();
             }
+        }
+
+        private void scheduleFrameCallback() {
+            Handler handler = choreographerHandler;
+            if (handler == null || stopping || closed) {
+                return;
+            }
+            handler.post(this::postFrameCallback);
+        }
+
+        private void postFrameCallback() {
+            if (stopping || closed || frameCallbackPosted) {
+                return;
+            }
+            frameCallbackPosted = true;
+            Choreographer.getInstance().postFrameCallback(frameCallback);
         }
 
         private void run() {
@@ -436,6 +450,8 @@ public final class VideoDecoder implements AutoCloseable {
                         }
                         if (!outputBuffers.offer(outputIndex)) {
                             codec.releaseOutputBuffer(outputIndex, false);
+                        } else {
+                            scheduleFrameCallback();
                         }
                     }
                 } catch (MediaCodec.CodecException ignored) {

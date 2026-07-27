@@ -1,111 +1,234 @@
 # Building ScreenBridge
 
-## Requirements
+This guide covers the Windows x64 application package, Android receiver,
+IddCx display driver, and single-file Windows installer.
 
-- Windows 11
-- .NET 10 SDK (the version selected by `global.json`)
-- Visual Studio 2022 C++ build tools
-- Windows 11 SDK/WDK
+## Build Environment
+
+Use a Windows 11 x64 development machine with:
+
+- .NET SDK `10.0.302` or a compatible SDK selected by `global.json`
+- Visual Studio 2022 with the MSVC v143 x64 C++ toolset
+- MSVC Spectre-mitigated libraries
+- Windows 11 SDK `10.0.26100`
+- Windows Driver Kit for the Windows 11 SDK
 - JDK 17
-- Android SDK platform and build-tools 35
-- Inno Setup 6 or 7 when producing the single-file installer
+- Inno Setup 6 or 7 for installer generation
 
-The NVENC and oneVPL API files required by the native capture project are
-vendored under `windows/native/ScreenBridge.Capture/third_party`.
+The native capture project uses C++20. The Android project targets API 35 and
+requires Java 17.
 
-## Android
+## Prepare the Android Toolchain
+
+From the repository root:
 
 ```powershell
 .\scripts\setup-android.ps1
+```
+
+The script prepares these tools under `.tools`:
+
+- Android command-line tools
+- Android SDK Platform 35
+- Android Build Tools 35.0.0
+- Android Platform-Tools
+- Gradle 8.9
+
+It also writes `android/local.properties` with the repository-local SDK path.
+
+## Build the Complete Application Package
+
+The standard Release build is:
+
+```powershell
+.\scripts\build-package.ps1 -Configuration Release
+```
+
+The script builds:
+
+1. `ScreenBridge.Native`
+2. `ScreenBridge.Capture`
+3. `ScreenBridgeIdd`
+4. The managed Windows solution
+5. The Android receiver
+6. The distributable application layout
+
+The output is written to:
+
+```text
+artifacts\ScreenBridge
+```
+
+Package layout:
+
+| Path | Contents |
+| --- | --- |
+| `app\` | Windows UI and native display-control bridge |
+| `app\display-agent\` | Elevated display adapter agent |
+| `app\host\` | Host, native capture process, and oneVPL dispatcher |
+| `app\tools\adb\` | Packaged Android Platform-Tools runtime |
+| `android\` | ScreenBridge Android APK |
+| `driver\` | IddCx driver package and test certificate |
+| `scripts\` | Driver installation and removal scripts |
+| `licenses\` | Packaged third-party license files |
+
+The current alpha package uses
+`android\app\build\outputs\apk\debug\app-debug.apk` as
+`android\ScreenBridge-Android.apk`.
+
+## Build Individual Components
+
+### Android Receiver
+
+Build the debug APK:
+
+```powershell
 .\scripts\build-android.ps1
 ```
 
-The APK is written to:
+Build the release APK:
+
+```powershell
+.\scripts\build-android.ps1 -Release
+```
+
+Outputs:
 
 ```text
-android/app/build/outputs/apk/debug/app-debug.apk
+android\app\build\outputs\apk\debug\app-debug.apk
+android\app\build\outputs\apk\release\app-release.apk
 ```
 
-Install it with:
+### Native Windows Components
+
+Run these commands from a Visual Studio Developer PowerShell:
 
 ```powershell
-.\scripts\install-android.ps1
-```
+msbuild .\windows\native\ScreenBridge.Native\ScreenBridge.Native.vcxproj `
+  /p:Configuration=Release `
+  /p:Platform=x64 `
+  /m:1
 
-USB debugging must be enabled because the production transport uses ADB
-forwarding over the connected USB device.
-
-The default package currently uses the debug-signed APK for alpha testing. Do
-not use that APK for a production release. Configure a stable release keystore
-outside this repository, back it up securely, and use the same key for every
-future Android update. Keystores and signing properties are ignored by Git.
-
-## Windows
-
-Build the native DDA and hardware-encoder capture:
-
-```powershell
 msbuild .\windows\native\ScreenBridge.Capture\ScreenBridge.Capture.vcxproj `
-  /p:Configuration=Release /p:Platform=x64
+  /p:Configuration=Release `
+  /p:Platform=x64 `
+  /m:1
+
+msbuild .\windows\driver\ScreenBridgeIdd.sln `
+  /p:Configuration=Release `
+  /p:Platform=x64 `
+  /p:Inf2CatUseLocalTime=true `
+  /m:1
 ```
 
-Build the managed solution:
+### Managed Windows Components
 
 ```powershell
-dotnet msbuild .\windows\ScreenBridge.sln -restore `
-  -p:Configuration=Release -m:1 -p:BuildInParallel=false
+dotnet msbuild .\windows\ScreenBridge.sln `
+  -restore `
+  -p:Configuration=Release `
+  -m:1 `
+  -nr:false `
+  -p:BuildInParallel=false
 ```
 
-Create the complete application package:
+Build the native projects before the managed solution so the WPF application
+can copy `ScreenBridge.Native.dll` into its output.
+
+## Build the Windows Installer
+
+Create the application package and installer:
 
 ```powershell
-.\scripts\build-package.ps1
+.\scripts\build-installer.ps1 -Version 0.4.0
 ```
 
-The package is written to `artifacts/ScreenBridge`. It contains the Windows
-application, Host, DisplayAgent, native capture, ADB runtime, driver package,
-Android APK, and quick-start guide. FFmpeg, libusb, UsbDk, and test sources are
-not runtime dependencies.
+The installer build:
 
-Create the single-file Windows installer:
+1. Creates the Release application package.
+2. Publishes the managed applications as self-contained `win-x64` files.
+3. Adds the packaged runtime and third-party licenses.
+4. Verifies the required payload.
+5. Runs the Display Agent package smoke test.
+6. Compiles the Inno Setup definition.
+
+The output is:
+
+```text
+artifacts\installer\ScreenBridge-0.4.0-win-x64-setup.exe
+```
+
+The installer version argument controls the setup filename and managed
+assembly version. Keep it synchronized with the source version fields listed
+below.
+
+## Install the Packaged Driver
+
+The installer performs driver installation automatically. For a locally built
+application package, open an elevated PowerShell and run:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.2.0
+powershell -ExecutionPolicy Bypass `
+  -File .\artifacts\ScreenBridge\scripts\install-driver.ps1
 ```
 
-The installer is written to `artifacts/installer`. The managed applications
-are published self-contained for `win-x64`, so end users do not need to install
-.NET separately. Build output and installer payloads remain ignored by Git;
-attach the final `.exe` file to a GitHub Release instead of committing it to
-the repository.
-
-## Driver
-
-Build `windows/driver/ScreenBridgeIdd.sln` for x64 Release with the WDK. Install
-the resulting package from an elevated PowerShell window:
+Remove the locally packaged driver with:
 
 ```powershell
-.\scripts\install-driver.ps1
+powershell -ExecutionPolicy Bypass `
+  -File .\artifacts\ScreenBridge\scripts\uninstall-driver.ps1
 ```
 
-The managed DisplayAgent performs the one-time elevated creation of the
-software display adapter when needed. The Windows UI owns the adapter's monitor
-connectors and creates or removes them during the application session. A retail
-release still requires Microsoft driver signing. The current alpha installer
-trusts and installs the local WDK test certificate; never commit or distribute
-the corresponding private key.
+The installation script stages the driver package, trusts the current test
+certificate, preserves an existing ScreenBridge software-device identity
+during upgrades, and verifies that the display control interface is active.
 
-## Production signing
+## Version Update Checklist
 
-Before presenting a release as production-ready:
+Update every product version before producing a release:
 
-1. Sign the driver package through the Microsoft Hardware Developer Program.
-2. Authenticode-sign the setup executable with a trusted code-signing
-   certificate.
-3. Replace the debug Android APK with a release APK signed by the project's
-   stable Android key.
-4. Verify the installer on a clean Windows 11 x64 machine.
+| File | Field |
+| --- | --- |
+| `windows/Directory.Build.props` | Managed application version |
+| `android/app/build.gradle.kts` | `versionName` and incremented `versionCode` |
+| `scripts/build-installer.ps1` | Default installer version |
+| `installer/ScreenBridge.iss` | Default `MyAppVersion` |
+| `windows/src/ScreenBridge.App/AndroidPairingService.cs` | Packaged receiver and pairing protocol version |
+| `windows/src/ScreenBridge.App/UpdateService.cs` | Update client product version |
+| `windows/src/ScreenBridge.Host/ScreenBridgeSession.cs` | Stream handshake version |
 
-All private keys, passwords, certificate files, and signing-property files must
-stay outside the repository. Store CI values only in protected repository
-secrets.
+Then build the installer with the same version:
+
+```powershell
+.\scripts\build-installer.ps1 -Version 0.4.0
+```
+
+## Release Signing
+
+A signed public release requires:
+
+1. A stable Android release keystore for the release APK
+2. Microsoft signing for the IddCx driver package
+3. Authenticode signing for the Windows setup executable
+4. Installation and upgrade verification on a clean Windows 11 x64 machine
+
+Store private keys, certificate passwords, and signing properties outside the
+repository and provide them to automated builds through protected secrets.
+
+## Release Verification
+
+Before publishing an installer:
+
+1. Install it on a clean Windows 11 x64 system.
+2. Confirm that the ScreenBridge display adapter starts successfully.
+3. Connect and pair an Android device through the packaged receiver flow.
+4. Test one preset mode and the device's native landscape and portrait modes.
+5. Verify the selected FPS, touch input, cursor visibility, and USB reconnect.
+6. Test multiple independent ScreenBridge displays.
+7. Confirm that an unchanged desktop does not continuously encode duplicate
+   frames.
+8. Run a high-refresh-rate stream beside a GPU-intensive application and
+   verify foreground frame rate plus physical keyboard and mouse input.
+9. Install the new version over the previous release.
+10. Run the uninstaller and confirm that the application and driver are
+   removed.

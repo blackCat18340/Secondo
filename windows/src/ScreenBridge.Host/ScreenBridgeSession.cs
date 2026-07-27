@@ -31,7 +31,7 @@ internal static class ScreenBridgeSession
             hostId = options.HostId,
             pairingToken = options.PairingToken,
             purpose = "stream",
-            version = "0.3.6",
+            version = "0.4.0",
             requestedWidth = options.Width,
             requestedHeight = options.Height,
             requestedFps = options.Fps,
@@ -107,6 +107,7 @@ internal static class ScreenBridgeSession
             Task videoTask = SendVideoAsync(
                 writer,
                 source.ReadAllAsync(sessionCancellation.Token),
+                options.Fps,
                 sessionCancellation.Token);
             Task inputTask = ReceiveInputAsync(
                 reader,
@@ -176,15 +177,29 @@ internal static class ScreenBridgeSession
     private static async Task SendVideoAsync(
         PacketWriter writer,
         IAsyncEnumerable<EncodedAccessUnit> accessUnits,
+        int targetFps,
         CancellationToken cancellationToken)
     {
         long frames = 0;
         long bytes = 0;
+        long lastFrameTimestamp = 0;
         var interval = Stopwatch.StartNew();
         await foreach (EncodedAccessUnit accessUnit in accessUnits
             .WithCancellation(cancellationToken)
             .ConfigureAwait(false))
         {
+            long frameTimestamp = Stopwatch.GetTimestamp();
+            if (lastFrameTimestamp != 0
+                && Stopwatch.GetElapsedTime(
+                    lastFrameTimestamp,
+                    frameTimestamp) > TimeSpan.FromMilliseconds(250))
+            {
+                frames = 0;
+                bytes = 0;
+                interval.Restart();
+            }
+            lastFrameTimestamp = frameTimestamp;
+
             PacketFlags flags = accessUnit.IsKeyFrame
                 ? PacketFlags.KeyFrame
                 : PacketFlags.None;
@@ -205,7 +220,7 @@ internal static class ScreenBridgeSession
 
             double seconds = interval.Elapsed.TotalSeconds;
             Console.WriteLine(
-                $"{frames / seconds:F1} fps, "
+                $"{frames / seconds:F1}/{targetFps} fps, "
                 + $"{bytes * 8 / seconds / 1_000_000:F1} Mbps");
             frames = 0;
             bytes = 0;
