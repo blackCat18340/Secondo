@@ -18,6 +18,8 @@ public enum PacketType : ushort
     PairingConfirm = 6,
     PairingResult = 7,
     TouchFrame = 8,
+    StreamFeedback = 9,
+    TimeSync = 10,
 }
 
 [Flags]

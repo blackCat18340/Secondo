@@ -46,6 +46,17 @@ internal sealed class PairingStore
         }
     }
 
+    internal TrustedAndroidDevice? FindByDeviceId(string deviceId)
+    {
+        lock (_gate)
+        {
+            return _data.Devices.Values.FirstOrDefault(device =>
+                device.DeviceId.Equals(
+                    deviceId,
+                    StringComparison.OrdinalIgnoreCase));
+        }
+    }
+
     internal void Remember(
         string serial,
         string deviceId,

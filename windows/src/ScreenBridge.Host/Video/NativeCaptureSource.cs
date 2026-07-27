@@ -8,6 +8,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
 {
     private readonly Process _process;
     private readonly NamedPipeServerStream _pipe;
+    private readonly EventWaitHandle _keyFrameEvent;
     private readonly object _errorGate = new();
     private readonly Queue<string> _errorTail = new();
 
@@ -33,6 +34,8 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
         };
         string pipeName =
             $"ScreenBridge.Capture.{Environment.ProcessId}.{Guid.NewGuid():N}";
+        string keyFrameEventName =
+            $@"Local\ScreenBridge.KeyFrame.{Environment.ProcessId}.{Guid.NewGuid():N}";
         _pipe = new NamedPipeServerStream(
             pipeName,
             PipeDirection.In,
@@ -41,6 +44,10 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             PipeOptions.Asynchronous,
             1024 * 1024,
             0);
+        _keyFrameEvent = new EventWaitHandle(
+            false,
+            EventResetMode.AutoReset,
+            keyFrameEventName);
         Add(
             startInfo,
             "--monitor-path",
@@ -54,7 +61,9 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             "--bitrate",
             options.BitrateMbps.ToString(),
             "--pipe",
-            $@"\\.\pipe\{pipeName}");
+            $@"\\.\pipe\{pipeName}",
+            "--keyframe-event",
+            keyFrameEventName);
 
         _process = new Process
         {
@@ -88,12 +97,18 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
         }
         catch (Exception error)
         {
+            _keyFrameEvent.Dispose();
             _pipe.Dispose();
             _process.Dispose();
             throw new InvalidOperationException(
                 $"Unable to start native capture at '{options.CapturePath}'.",
                 error);
         }
+    }
+
+    internal void RequestKeyFrame()
+    {
+        _keyFrameEvent.Set();
     }
 
     internal async IAsyncEnumerable<EncodedAccessUnit> ReadAllAsync(
@@ -165,6 +180,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             await _process.WaitForExitAsync().ConfigureAwait(false);
         }
         await _pipe.DisposeAsync().ConfigureAwait(false);
+        _keyFrameEvent.Dispose();
         _process.Dispose();
     }
 }

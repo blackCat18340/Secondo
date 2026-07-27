@@ -44,7 +44,7 @@ internal static class Program
 
   stream [options]
       Capture a ScreenBridge display with DDA/NVENC and send it to Android
-      through the ADB USB transport.
+      through USB or the native low-latency network transport.
 
 Options:
   --width N              default: 2560
@@ -56,6 +56,10 @@ Options:
   --adb PATH             adb executable
   --adb-serial SERIAL    required Android device serial
   --adb-port N           default: 27183
+  --transport MODE       usb or network, default: usb
+  --network-address IP   Android IPv4 address for network mode
+  --network-port N       control port, default: 28183
+  --no-network-fec       disable adaptive Reed-Solomon UDP recovery
   --touch                enable Android-to-Windows touch input
   --host-id ID           paired Windows identity
   --pairing-token TOKEN  token issued by the Android pairing flow

@@ -17,6 +17,9 @@ public partial class App : System.Windows.Application
 
     protected override void OnStartup(StartupEventArgs eventArgs)
     {
+        ApplicationPreferences preferences =
+            new ApplicationSettingsStore().Load();
+        LocalizationManager.Apply(preferences.Language);
         // WPF's D3D9 composition thread can crash while tearing down a
         // hardware render target immediately after Windows changes the
         // monitor topology.  Keep only this lightweight controller window
@@ -59,7 +62,9 @@ public partial class App : System.Windows.Application
         {
             MessageBox.Show(
                 error.ToString(),
-                "ScreenBridge 啟動失敗",
+                LocalizationManager.Text(
+                    "ScreenBridge 啟動失敗",
+                    "ScreenBridge failed to start"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
             Shutdown(-1);
@@ -126,7 +131,9 @@ public partial class App : System.Windows.Application
         _ = sender;
         MessageBox.Show(
             eventArgs.Exception.ToString(),
-            "ScreenBridge 發生錯誤",
+            LocalizationManager.Text(
+                "ScreenBridge 發生錯誤",
+                "ScreenBridge error"),
             MessageBoxButton.OK,
             MessageBoxImage.Error);
         eventArgs.Handled = true;

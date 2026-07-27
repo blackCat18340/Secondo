@@ -1,5 +1,6 @@
 package com.screenbridge.client;
 
+import android.content.Context;
 import android.view.MotionEvent;
 import android.view.Surface;
 
@@ -14,7 +15,12 @@ import java.io.Closeable;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.InetAddress;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
+import java.security.KeyPair;
+import java.util.Arrays;
 
 public final class StreamSession implements AutoCloseable {
     public interface Listener {
@@ -32,7 +38,9 @@ public final class StreamSession implements AutoCloseable {
     private final PairingManager pairingManager;
     private final Listener listener;
     private final PacketWriter writer;
+    private final PacketReader reader;
     private final TouchSender touchSender;
+    private final NetworkVideoReceiver networkVideoReceiver;
     private final Thread readerThread;
     private final Object decoderGate = new Object();
     private final long appVsyncOffsetNanos;
@@ -45,6 +53,11 @@ public final class StreamSession implements AutoCloseable {
     private String purpose = "";
     private String hostName = "";
     private PairingManager.PairingRequest pairingRequest;
+    private byte[] pairingTranscript;
+    private NetworkSecurity.PairingKeys networkPairingKeys;
+    private NetworkSecurity.SessionKeys networkSessionKeys;
+    private byte[] networkDeviceNonce;
+    private byte[] networkDeviceProof;
     private Surface surface;
     private JSONObject pendingVideoConfig;
     private VideoDecoder decoder;
@@ -57,7 +70,31 @@ public final class StreamSession implements AutoCloseable {
         PairingManager pairingManager,
         Listener listener,
         long appVsyncOffsetNanos
-    ) {
+    ) throws IOException {
+        this(
+            input,
+            output,
+            transport,
+            capabilities,
+            pairingManager,
+            listener,
+            appVsyncOffsetNanos,
+            null,
+            null
+        );
+    }
+
+    public StreamSession(
+        InputStream input,
+        OutputStream output,
+        Closeable transport,
+        JSONObject capabilities,
+        PairingManager pairingManager,
+        Listener listener,
+        long appVsyncOffsetNanos,
+        Context context,
+        InetAddress networkPeer
+    ) throws IOException {
         this.capabilities = capabilities;
         this.input = input;
         this.output = output;
@@ -66,7 +103,17 @@ public final class StreamSession implements AutoCloseable {
         this.listener = listener;
         this.appVsyncOffsetNanos = appVsyncOffsetNanos;
         writer = new PacketWriter(output);
+        reader = new PacketReader(input);
         touchSender = new TouchSender(writer, this::close);
+        networkVideoReceiver = networkPeer == null
+            ? null
+            : new NetworkVideoReceiver(
+                context,
+                networkPeer,
+                this::offerNetworkFrame,
+                this::writeNetworkFeedback,
+                this::close
+            );
         readerThread = new Thread(this::readLoop, "ScreenBridge-Transport");
         readerThread.setPriority(Thread.MAX_PRIORITY);
         readerThread.start();
@@ -104,7 +151,6 @@ public final class StreamSession implements AutoCloseable {
     }
 
     private void readLoop() {
-        PacketReader reader = new PacketReader(input);
         try {
             while (!closed) {
                 Packet packet = reader.read();
@@ -141,6 +187,11 @@ public final class StreamSession implements AutoCloseable {
                     config.optInt("height", 0),
                     config.optInt("fps", 60)
                 );
+                if (networkVideoReceiver != null) {
+                    networkVideoReceiver.setTargetFps(
+                        config.optInt("fps", 60)
+                    );
+                }
                 synchronized (decoderGate) {
                     pendingVideoConfig = config;
                     if (decoder != null) {
@@ -151,6 +202,11 @@ public final class StreamSession implements AutoCloseable {
 
             case Protocol.VIDEO_FRAME:
                 requireStreamAuthorization();
+                if (networkVideoReceiver != null) {
+                    throw new IOException(
+                        "Network video must use the UDP data channel"
+                    );
+                }
                 synchronized (decoderGate) {
                     if (decoder != null) {
                         return decoder.offerFrame(
@@ -162,6 +218,11 @@ public final class StreamSession implements AutoCloseable {
                         );
                     }
                 }
+                return false;
+
+            case Protocol.TIME_SYNC:
+                requireStreamAuthorization();
+                handleTimeSync(packet);
                 return false;
 
             default:
@@ -192,6 +253,11 @@ public final class StreamSession implements AutoCloseable {
         }
         if (!purpose.equals("pair") && !purpose.equals("stream")) {
             throw new IOException("Unsupported connection purpose: " + purpose);
+        }
+
+        if (networkVideoReceiver != null) {
+            handleNetworkHello(hello, hostId);
+            return;
         }
 
         PairingManager.Authentication authentication =
@@ -226,6 +292,138 @@ public final class StreamSession implements AutoCloseable {
         writeJson(Protocol.PAIRING_REQUIRED, required);
     }
 
+    private void handleNetworkHello(
+        JSONObject hello,
+        String hostId
+    ) throws Exception {
+        String security = hello.optString("security", "");
+        String expectedSecurity = purpose.equals("pair")
+            ? NetworkSecurity.PAIRING_SCHEME
+            : NetworkSecurity.SESSION_SCHEME;
+        if (!expectedSecurity.equals(security)) {
+            throw new IOException(
+                "The Windows host does not support secure network transport"
+            );
+        }
+
+        byte[] hostNonce = requiredBase64(
+            hello,
+            "hostNonce",
+            NetworkSecurity.NONCE_SIZE
+        );
+        byte[] authProof = optionalBase64(hello, "authProof");
+        PairingManager.Authentication authentication =
+            pairingManager.authenticateNetwork(
+                hostId,
+                hostNonce,
+                authProof,
+                purpose.equals("stream")
+            );
+        if (authentication.authorized) {
+            byte[] token = NetworkSecurity.decodePairingToken(
+                authentication.token
+            );
+            byte[] deviceNonce = NetworkSecurity.createNonce();
+            byte[] deviceProof = NetworkSecurity.computeDeviceProof(
+                token,
+                hostId,
+                pairingManager.getDeviceId(),
+                hostNonce,
+                deviceNonce
+            );
+            if (purpose.equals("pair")) {
+                writeAuthenticatedPairingResult(
+                    authentication.rememberedHost,
+                    deviceNonce,
+                    deviceProof
+                );
+            } else {
+                networkDeviceNonce = deviceNonce;
+                networkDeviceProof = deviceProof;
+                networkSessionKeys =
+                    NetworkSecurity.deriveSessionKeys(
+                        token,
+                        hostId,
+                        pairingManager.getDeviceId(),
+                        hostNonce,
+                        deviceNonce
+                    );
+                authorizeStream();
+            }
+            Arrays.fill(token, (byte) 0);
+            return;
+        }
+
+        if (purpose.equals("stream")) {
+            JSONObject required = new JSONObject()
+                .put("deviceId", pairingManager.getDeviceId())
+                .put("deviceName", pairingManager.getDeviceName())
+                .put(
+                    "reason",
+                    "Secure ScreenBridge pairing is required."
+                );
+            writeJson(Protocol.PAIRING_REQUIRED, required);
+            return;
+        }
+
+        byte[] hostPublicKey = requiredBase64(
+            hello,
+            "hostPublicKey",
+            0
+        );
+        KeyPair deviceKey = NetworkSecurity.createEphemeralKeyPair();
+        byte[] devicePublicKey =
+            deviceKey.getPublic().getEncoded();
+        byte[] deviceNonce = NetworkSecurity.createNonce();
+        byte[] sharedSecret = NetworkSecurity.deriveSharedSecret(
+            deviceKey.getPrivate(),
+            hostPublicKey
+        );
+        pairingTranscript = NetworkSecurity.buildPairingTranscript(
+            hostId,
+            pairingManager.getDeviceId(),
+            hostNonce,
+            hostPublicKey,
+            deviceNonce,
+            devicePublicKey
+        );
+        networkPairingKeys =
+            NetworkSecurity.derivePairingKeys(
+                sharedSecret,
+                pairingTranscript
+            );
+        Arrays.fill(sharedSecret, (byte) 0);
+        String code = NetworkSecurity.computePairingCode(
+            networkPairingKeys.codeKey,
+            pairingTranscript
+        );
+        pairingRequest = pairingManager.createSecureRequest(
+            hostId,
+            hostName,
+            code
+        );
+        listener.onPairingRequested(pairingRequest);
+        JSONObject required = new JSONObject()
+            .put("requestId", pairingRequest.requestId)
+            .put("code", code)
+            .put("deviceId", pairingManager.getDeviceId())
+            .put("deviceName", pairingManager.getDeviceName())
+            .put(
+                "expiresInSeconds",
+                pairingRequest.expiresInSeconds
+            )
+            .put("security", NetworkSecurity.PAIRING_SCHEME)
+            .put(
+                "deviceNonce",
+                NetworkSecurity.base64(deviceNonce)
+            )
+            .put(
+                "devicePublicKey",
+                NetworkSecurity.base64(devicePublicKey)
+            );
+        writeJson(Protocol.PAIRING_REQUIRED, required);
+    }
+
     private void handlePairingConfirm(JSONObject confirm) throws Exception {
         PairingManager.PairingRequest request = pairingRequest;
         if (request == null) {
@@ -234,7 +432,23 @@ public final class StreamSession implements AutoCloseable {
         String requestId = confirm.optString("requestId", "");
         String code = confirm.optString("code", "");
         windowsRememberDevice = confirm.optBoolean("rememberDevice", false);
-        if (!request.requestId.equals(requestId) || !request.code.equals(code)) {
+        boolean validConfirmation =
+            request.requestId.equals(requestId)
+                && request.code.equals(code);
+        if (validConfirmation && networkPairingKeys != null) {
+            byte[] proof = optionalBase64(
+                confirm,
+                "confirmationProof"
+            );
+            byte[] expected =
+                NetworkSecurity.computePairingConfirmation(
+                    networkPairingKeys.confirmationKey,
+                    pairingTranscript
+                );
+            validConfirmation =
+                NetworkSecurity.fixedTimeEquals(expected, proof);
+        }
+        if (!validConfirmation) {
             request.cancel();
             listener.onPairingFinished(request);
             pairingRequest = null;
@@ -282,13 +496,17 @@ public final class StreamSession implements AutoCloseable {
 
         PairingManager.PairingGrant grant =
             pairingManager.authorize(request, approval.rememberHost);
-        writePairingResult(
-            true,
-            grant.token,
-            grant.rememberedHost,
-            windowsRememberDevice,
-            ""
-        );
+        if (networkPairingKeys != null) {
+            writeSecurePairingGrant(grant);
+        } else {
+            writePairingResult(
+                true,
+                grant.token,
+                grant.rememberedHost,
+                windowsRememberDevice,
+                ""
+            );
+        }
         if (purpose.equals("stream")) {
             authorizeStream();
         }
@@ -297,12 +515,231 @@ public final class StreamSession implements AutoCloseable {
     private void authorizeStream() throws IOException {
         streamAuthorized = true;
         listener.onStreamAuthorized(hostName);
+        JSONObject sessionCapabilities;
+        try {
+            sessionCapabilities = new JSONObject(capabilities.toString());
+            if (networkVideoReceiver != null) {
+                if (networkSessionKeys == null
+                    || networkDeviceNonce == null
+                    || networkDeviceProof == null) {
+                    throw new IOException(
+                        "Secure network authorization is incomplete"
+                    );
+                }
+                sessionCapabilities.put("videoTransport", "udp");
+                sessionCapabilities.put(
+                    "videoPort",
+                    networkVideoReceiver.getPort()
+                );
+                sessionCapabilities.put(
+                    "videoSession",
+                    networkVideoReceiver.getSessionId()
+                );
+                sessionCapabilities.put(
+                    "videoDatagramSize",
+                    Protocol.NETWORK_VIDEO_DATAGRAM_SIZE
+                );
+                sessionCapabilities.put(
+                    "networkVideoVersion",
+                    Protocol.NETWORK_VIDEO_VERSION
+                );
+                sessionCapabilities.put(
+                    "networkFec",
+                    "reed-solomon"
+                );
+                sessionCapabilities.put(
+                    "security",
+                    NetworkSecurity.SESSION_SCHEME
+                );
+                sessionCapabilities.put(
+                    "deviceId",
+                    pairingManager.getDeviceId()
+                );
+                sessionCapabilities.put(
+                    "deviceName",
+                    pairingManager.getDeviceName()
+                );
+                sessionCapabilities.put(
+                    "deviceNonce",
+                    NetworkSecurity.base64(networkDeviceNonce)
+                );
+                sessionCapabilities.put(
+                    "deviceProof",
+                    NetworkSecurity.base64(networkDeviceProof)
+                );
+            }
+        } catch (Exception error) {
+            throw new IOException(
+                "Unable to prepare receiver capabilities",
+                error
+            );
+        }
         writer.write(
             Protocol.CAPABILITIES,
             0,
-            capabilities.toString().getBytes(StandardCharsets.UTF_8)
+            sessionCapabilities
+                .toString()
+                .getBytes(StandardCharsets.UTF_8)
         );
+        if (networkVideoReceiver != null) {
+            networkVideoReceiver.configureSecurity(
+                networkSessionKeys.videoKey
+            );
+            writer.enableEncryption(
+                networkSessionKeys.deviceToHostControlKey
+            );
+            reader.enableEncryption(
+                networkSessionKeys.hostToDeviceControlKey
+            );
+        }
         touchSender.setEnabled(touchEnabled);
+    }
+
+    private boolean offerNetworkFrame(
+        byte[] data,
+        int length,
+        long timestampUs,
+        int flags,
+        Runnable releaseBuffer
+    ) {
+        synchronized (decoderGate) {
+            if (decoder == null) {
+                return false;
+            }
+            return decoder.offerFrame(
+                data,
+                length,
+                timestampUs,
+                flags,
+                releaseBuffer
+            );
+        }
+    }
+
+    private void writeNetworkFeedback(
+        NetworkVideoReceiver.Feedback feedback
+    ) {
+        try {
+            JSONObject value = new JSONObject()
+                .put("completedFrames", feedback.completedFrames)
+                .put("droppedFrames", feedback.droppedFrames)
+                .put("queueDrops", feedback.queueDrops)
+                .put(
+                    "receivedFragments",
+                    feedback.receivedFragments
+                )
+                .put("lostFragments", feedback.lostFragments)
+                .put(
+                    "recoveredFragments",
+                    feedback.recoveredFragments
+                )
+                .put("invalidPackets", feedback.invalidPackets)
+                .put("assemblyP95Us", feedback.assemblyP95Us)
+                .put("jitterP95Us", feedback.jitterP95Us)
+                .put(
+                    "senderTimestampUs",
+                    feedback.senderTimestampUs
+                )
+                .put(
+                    "readyTimestampUs",
+                    feedback.readyTimestampUs
+                )
+                .put("requestKeyFrame", feedback.requestKeyFrame);
+            writeJson(Protocol.STREAM_FEEDBACK, value);
+        } catch (Exception error) {
+            close();
+        }
+    }
+
+    private void handleTimeSync(Packet packet) throws IOException {
+        if (networkVideoReceiver == null || packet.payloadLength != 24) {
+            throw new IOException("Invalid network time-sync request");
+        }
+        ByteBuffer request = ByteBuffer
+            .wrap(packet.payload, 0, packet.payloadLength)
+            .order(ByteOrder.LITTLE_ENDIAN);
+        long hostSendTimestampUs = request.getLong();
+        long receiverArrivalTimestampUs =
+            System.nanoTime() / 1_000L;
+        ByteBuffer response = ByteBuffer
+            .allocate(24)
+            .order(ByteOrder.LITTLE_ENDIAN);
+        response.putLong(hostSendTimestampUs);
+        response.putLong(receiverArrivalTimestampUs);
+        response.putLong(System.nanoTime() / 1_000L);
+        writer.write(Protocol.TIME_SYNC, 0, response.array());
+    }
+
+    private void writeAuthenticatedPairingResult(
+        boolean rememberedHost,
+        byte[] deviceNonce,
+        byte[] deviceProof
+    ) throws Exception {
+        JSONObject result = new JSONObject()
+            .put("approved", true)
+            .put("pairingToken", "")
+            .put("deviceId", pairingManager.getDeviceId())
+            .put("deviceName", pairingManager.getDeviceName())
+            .put("rememberedHost", rememberedHost)
+            .put("rememberDevice", true)
+            .put("reason", "")
+            .put("security", NetworkSecurity.PAIRING_SCHEME)
+            .put(
+                "deviceNonce",
+                NetworkSecurity.base64(deviceNonce)
+            )
+            .put(
+                "deviceProof",
+                NetworkSecurity.base64(deviceProof)
+            );
+        writeJson(Protocol.PAIRING_RESULT, result);
+    }
+
+    private void writeSecurePairingGrant(
+        PairingManager.PairingGrant grant
+    ) throws Exception {
+        byte[] token = NetworkSecurity.decodePairingToken(grant.token);
+        byte[] nonce = NetworkSecurity.createGcmNonce();
+        try {
+            byte[] encryptedToken =
+                NetworkSecurity.encryptPairingToken(
+                    networkPairingKeys.tokenKey,
+                    nonce,
+                    pairingTranscript,
+                    token
+                );
+            byte[] resultProof =
+                NetworkSecurity.computePairingResultProof(
+                    networkPairingKeys.resultKey,
+                    pairingTranscript,
+                    nonce,
+                    encryptedToken
+                );
+            JSONObject result = new JSONObject()
+                .put("approved", true)
+                .put("pairingToken", "")
+                .put("deviceId", pairingManager.getDeviceId())
+                .put("deviceName", pairingManager.getDeviceName())
+                .put("rememberedHost", grant.rememberedHost)
+                .put("rememberDevice", windowsRememberDevice)
+                .put("reason", "")
+                .put("security", NetworkSecurity.PAIRING_SCHEME)
+                .put(
+                    "tokenNonce",
+                    NetworkSecurity.base64(nonce)
+                )
+                .put(
+                    "encryptedPairingToken",
+                    NetworkSecurity.base64(encryptedToken)
+                )
+                .put(
+                    "resultProof",
+                    NetworkSecurity.base64(resultProof)
+                );
+            writeJson(Protocol.PAIRING_RESULT, result);
+        } finally {
+            Arrays.fill(token, (byte) 0);
+        }
     }
 
     private void writePairingResult(
@@ -342,6 +779,33 @@ public final class StreamSession implements AutoCloseable {
         );
     }
 
+    private static byte[] requiredBase64(
+        JSONObject value,
+        String name,
+        int expectedLength
+    ) throws Exception {
+        byte[] decoded = optionalBase64(value, name);
+        if ((expectedLength > 0 && decoded.length != expectedLength)
+            || (expectedLength == 0
+                && (decoded.length < 32 || decoded.length > 512))) {
+            throw new IOException(
+                "Invalid secure network field: " + name
+            );
+        }
+        return decoded;
+    }
+
+    private static byte[] optionalBase64(
+        JSONObject value,
+        String name
+    ) throws Exception {
+        String encoded = value.optString(name, "");
+        if (encoded.isEmpty()) {
+            return new byte[0];
+        }
+        return NetworkSecurity.fromBase64(encoded);
+    }
+
     private void requireStreamAuthorization() throws IOException {
         if (!streamAuthorized) {
             throw new IOException(
@@ -357,6 +821,9 @@ public final class StreamSession implements AutoCloseable {
         }
         closed = true;
         touchSender.close();
+        if (networkVideoReceiver != null) {
+            networkVideoReceiver.close();
+        }
 
         PairingManager.PairingRequest request = pairingRequest;
         pairingRequest = null;
@@ -383,6 +850,30 @@ public final class StreamSession implements AutoCloseable {
             transport.close();
         } catch (IOException ignored) {
         }
+        clearNetworkKeys();
         listener.onSessionClosed();
+    }
+
+    private void clearNetworkKeys() {
+        if (pairingTranscript != null) {
+            Arrays.fill(pairingTranscript, (byte) 0);
+        }
+        if (networkPairingKeys != null) {
+            Arrays.fill(networkPairingKeys.codeKey, (byte) 0);
+            Arrays.fill(networkPairingKeys.confirmationKey, (byte) 0);
+            Arrays.fill(networkPairingKeys.tokenKey, (byte) 0);
+            Arrays.fill(networkPairingKeys.resultKey, (byte) 0);
+        }
+        if (networkSessionKeys != null) {
+            Arrays.fill(
+                networkSessionKeys.hostToDeviceControlKey,
+                (byte) 0
+            );
+            Arrays.fill(
+                networkSessionKeys.deviceToHostControlKey,
+                (byte) 0
+            );
+            Arrays.fill(networkSessionKeys.videoKey, (byte) 0);
+        }
     }
 }

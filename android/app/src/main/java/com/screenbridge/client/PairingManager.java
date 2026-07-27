@@ -6,6 +6,7 @@ import android.os.Build;
 import android.util.Base64;
 
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.Locale;
@@ -62,7 +63,7 @@ public final class PairingManager {
         String persistentToken = preferences.getString(tokenKey(hostId), "");
         if (tokensEqual(token, persistentToken)) {
             sessionTokens.put(hostId, token);
-            return new Authentication(true, true);
+            return new Authentication(true, true, token);
         }
 
         String sessionToken = sessionTokens.get(hostId);
@@ -70,7 +71,48 @@ public final class PairingManager {
             if (consumeSessionToken) {
                 sessionTokens.remove(hostId, sessionToken);
             }
-            return new Authentication(true, false);
+            return new Authentication(true, false, token);
+        }
+        return Authentication.denied();
+    }
+
+    public Authentication authenticateNetwork(
+        String hostId,
+        byte[] hostNonce,
+        byte[] proof,
+        boolean consumeSessionToken
+    ) throws GeneralSecurityException {
+        String persistentToken = preferences.getString(
+            tokenKey(hostId),
+            ""
+        );
+        if (verifyNetworkProof(
+                persistentToken,
+                hostId,
+                hostNonce,
+                proof)) {
+            sessionTokens.put(hostId, persistentToken);
+            return new Authentication(
+                true,
+                true,
+                persistentToken
+            );
+        }
+
+        String sessionToken = sessionTokens.get(hostId);
+        if (verifyNetworkProof(
+                sessionToken,
+                hostId,
+                hostNonce,
+                proof)) {
+            if (consumeSessionToken) {
+                sessionTokens.remove(hostId, sessionToken);
+            }
+            return new Authentication(
+                true,
+                false,
+                sessionToken
+            );
         }
         return Authentication.denied();
     }
@@ -84,6 +126,20 @@ public final class PairingManager {
         );
         return new PairingRequest(
             requestId,
+            code,
+            hostId,
+            hostName,
+            PAIRING_TIMEOUT_SECONDS
+        );
+    }
+
+    public PairingRequest createSecureRequest(
+        String hostId,
+        String hostName,
+        String code
+    ) {
+        return new PairingRequest(
+            UUID.randomUUID().toString(),
             code,
             hostId,
             hostName,
@@ -130,6 +186,33 @@ public final class PairingManager {
             left.getBytes(StandardCharsets.UTF_8),
             right.getBytes(StandardCharsets.UTF_8)
         );
+    }
+
+    private static boolean verifyNetworkProof(
+        String token,
+        String hostId,
+        byte[] hostNonce,
+        byte[] proof
+    ) throws GeneralSecurityException {
+        if (token == null
+            || token.isEmpty()
+            || hostNonce == null
+            || hostNonce.length != NetworkSecurity.NONCE_SIZE
+            || proof == null) {
+            return false;
+        }
+        try {
+            byte[] tokenBytes =
+                NetworkSecurity.decodePairingToken(token);
+            byte[] expected = NetworkSecurity.computeHostProof(
+                tokenBytes,
+                hostId,
+                hostNonce
+            );
+            return NetworkSecurity.fixedTimeEquals(expected, proof);
+        } catch (GeneralSecurityException error) {
+            return false;
+        }
     }
 
     public static final class PairingRequest {
@@ -180,14 +263,20 @@ public final class PairingManager {
     public static final class Authentication {
         public final boolean authorized;
         public final boolean rememberedHost;
+        public final String token;
 
-        private Authentication(boolean authorized, boolean rememberedHost) {
+        private Authentication(
+            boolean authorized,
+            boolean rememberedHost,
+            String token
+        ) {
             this.authorized = authorized;
             this.rememberedHost = rememberedHost;
+            this.token = token;
         }
 
         private static Authentication denied() {
-            return new Authentication(false, false);
+            return new Authentication(false, false, "");
         }
     }
 

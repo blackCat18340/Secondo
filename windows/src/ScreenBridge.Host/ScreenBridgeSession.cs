@@ -1,6 +1,10 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Security.Cryptography;
 using System.Text.Json;
 using ScreenBridge.Host.Input;
+using ScreenBridge.Host.Network;
 using ScreenBridge.Host.Usb;
 using ScreenBridge.Host.Video;
 using ScreenBridge.Protocol;
@@ -14,6 +18,13 @@ internal static class ScreenBridgeSession
         HostOptions options,
         CancellationToken cancellationToken)
     {
+        if (options.Transport == HostTransport.Network)
+        {
+            await RunNetworkAsync(options, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
         await using var transport = new AdbUsbTunnel(
             options.AdbPath,
             options.AdbPort,
@@ -22,111 +33,400 @@ internal static class ScreenBridgeSession
             .ConnectAsync(cancellationToken)
             .ConfigureAwait(false);
         await using Stream stream = connection.Stream;
-        var writer = new PacketWriter(stream);
-        var reader = new PacketReader(stream);
-
-        byte[] hello = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            host = Environment.MachineName,
-            hostId = options.HostId,
-            pairingToken = options.PairingToken,
-            purpose = "stream",
-            version = "0.4.0",
-            requestedWidth = options.Width,
-            requestedHeight = options.Height,
-            requestedFps = options.Fps,
-            codec = "h264",
-            usbSpeed = connection.UsbSpeed,
-            touchEnabled = options.TouchEnabled,
-        });
-        await writer
-            .WriteAsync(
-                PacketType.Hello,
-                hello,
-                PacketFlags.None,
+        await RunConnectedAsync(
+                options,
+                stream,
+                connection.UsbSpeed,
+                null,
                 cancellationToken)
             .ConfigureAwait(false);
+    }
 
-        using var handshakeTimeout =
-            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        handshakeTimeout.CancelAfter(TimeSpan.FromSeconds(12));
-        Packet capabilitiesPacket;
+    private static async Task RunNetworkAsync(
+        HostOptions options,
+        CancellationToken cancellationToken)
+    {
+        await using NetworkControlConnection connection =
+            await NetworkControlConnection
+                .ConnectAsync(
+                    options.NetworkAddress,
+                    options.NetworkPort,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        await RunConnectedAsync(
+                options,
+                connection.Stream,
+                "native UDP network",
+                connection.RemoteAddress,
+                cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task RunConnectedAsync(
+        HostOptions options,
+        Stream stream,
+        string transportDescription,
+        IPAddress? networkRemoteAddress,
+        CancellationToken cancellationToken)
+    {
+        using var writer = new PacketWriter(stream);
+        using var reader = new PacketReader(stream);
+        byte[] networkToken = networkRemoteAddress == null
+            ? Array.Empty<byte>()
+            : NetworkSecurity.DecodePairingToken(
+                options.PairingToken);
+        byte[] hostNonce = networkRemoteAddress == null
+            ? Array.Empty<byte>()
+            : NetworkSecurity.CreateNonce();
+        byte[] hostProof = networkRemoteAddress == null
+            ? Array.Empty<byte>()
+            : NetworkSecurity.ComputeHostProof(
+                networkToken,
+                options.HostId,
+                hostNonce);
+        NetworkSessionKeys? networkSessionKeys = null;
+
         try
         {
-            capabilitiesPacket = await reader
-                .ReadAsync(handshakeTimeout.Token)
+            byte[] hello = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                host = Environment.MachineName,
+                hostId = options.HostId,
+                pairingToken = networkRemoteAddress == null
+                    ? options.PairingToken
+                    : string.Empty,
+                purpose = "stream",
+                version = "0.5.0",
+                requestedWidth = options.Width,
+                requestedHeight = options.Height,
+                requestedFps = options.Fps,
+                codec = "h264",
+                transport = transportDescription,
+                usbSpeed = transportDescription,
+                touchEnabled = options.TouchEnabled,
+                security = networkRemoteAddress == null
+                    ? string.Empty
+                    : NetworkSecurity.SessionScheme,
+                hostNonce = hostNonce.Length == 0
+                    ? string.Empty
+                    : Convert.ToBase64String(hostNonce),
+                authProof = hostProof.Length == 0
+                    ? string.Empty
+                    : Convert.ToBase64String(hostProof),
+            });
+            await writer
+                .WriteAsync(
+                    PacketType.Hello,
+                    hello,
+                    PacketFlags.None,
+                    cancellationToken)
                 .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-            when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException(
-                "The Android receiver did not answer the USB handshake within 12 seconds.");
-        }
-        if (capabilitiesPacket.Type == PacketType.PairingRequired)
-        {
-            throw new UnauthorizedAccessException(
-                "Android requires ScreenBridge pairing. "
-                + "Pair this device in ScreenBridge.App before streaming.");
-        }
-        if (capabilitiesPacket.Type != PacketType.Capabilities)
-        {
-            throw new InvalidDataException(
-                $"Expected Capabilities, received {capabilitiesPacket.Type}.");
-        }
 
-        using JsonDocument capabilities = JsonDocument.Parse(
-            capabilitiesPacket.Payload);
-        CapabilitySelector.Validate(capabilities, options);
-        byte[] videoConfig = JsonSerializer.SerializeToUtf8Bytes(new
-        {
-            mime = "video/avc",
-            width = options.Width,
-            height = options.Height,
-            fps = options.Fps,
-            bitrate = options.BitrateMbps * 1_000_000,
-            annexB = true,
-        });
-        await writer
-            .WriteAsync(
-                PacketType.VideoConfig,
-                videoConfig,
-                PacketFlags.None,
-                cancellationToken)
-            .ConfigureAwait(false);
-
-        using var sessionCancellation =
-            CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken);
-        TouchInjector? touchInjector = options.TouchEnabled
-            ? CreateTouchInjector(options.MonitorDevicePath)
-            : null;
-        using (touchInjector)
-        {
-            await using var source = new NativeCaptureSource(options);
-            Task videoTask = SendVideoAsync(
-                writer,
-                source.ReadAllAsync(sessionCancellation.Token),
-                options.Fps,
-                sessionCancellation.Token);
-            Task inputTask = ReceiveInputAsync(
-                reader,
-                touchInjector,
-                sessionCancellation.Token);
-            Task completed = await Task.WhenAny(videoTask, inputTask)
-                .ConfigureAwait(false);
-            sessionCancellation.Cancel();
+            using var handshakeTimeout =
+                CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken);
+            handshakeTimeout.CancelAfter(TimeSpan.FromSeconds(12));
+            Packet capabilitiesPacket;
             try
             {
-                await completed.ConfigureAwait(false);
-            }
-            finally
-            {
-                await IgnoreSessionShutdownAsync(
-                        videoTask == completed ? inputTask : videoTask)
+                capabilitiesPacket = await reader
+                    .ReadAsync(handshakeTimeout.Token)
                     .ConfigureAwait(false);
             }
+            catch (OperationCanceledException)
+                when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new TimeoutException(
+                    "The Android receiver did not answer the handshake "
+                    + "within 12 seconds.");
+            }
+            if (capabilitiesPacket.Type == PacketType.PairingRequired)
+            {
+                throw new UnauthorizedAccessException(
+                    "Android requires secure ScreenBridge pairing. "
+                    + "Pair this device in ScreenBridge.App before "
+                    + "streaming.");
+            }
+            if (capabilitiesPacket.Type != PacketType.Capabilities)
+            {
+                throw new InvalidDataException(
+                    "Expected Capabilities, received "
+                    + $"{capabilitiesPacket.Type}.");
+            }
+
+            using JsonDocument capabilities = JsonDocument.Parse(
+                capabilitiesPacket.Payload);
+            CapabilitySelector.Validate(capabilities, options);
+            networkSessionKeys = networkRemoteAddress == null
+                ? null
+                : AuthenticateNetworkCapabilities(
+                        capabilities.RootElement,
+                        options.HostId,
+                        networkToken,
+                        hostNonce);
+            if (networkSessionKeys != null)
+            {
+                writer.EnableEncryption(
+                    networkSessionKeys.HostToDeviceControlKey);
+                reader.EnableEncryption(
+                    networkSessionKeys.DeviceToHostControlKey);
+            }
+            NetworkVideoSender? networkVideoSender =
+                networkRemoteAddress == null
+                    ? null
+                    : CreateNetworkVideoSender(
+                        capabilities.RootElement,
+                        networkRemoteAddress,
+                        options,
+                        networkSessionKeys!.VideoKey);
+            byte[] videoConfig = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                mime = "video/avc",
+                width = options.Width,
+                height = options.Height,
+                fps = options.Fps,
+                bitrate = options.BitrateMbps * 1_000_000,
+                annexB = true,
+            });
+            await writer
+                .WriteAsync(
+                    PacketType.VideoConfig,
+                    videoConfig,
+                    PacketFlags.None,
+                    cancellationToken)
+                .ConfigureAwait(false);
+
+            using var sessionCancellation =
+                CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken);
+            TouchInjector? touchInjector = options.TouchEnabled
+                ? CreateTouchInjector(options.MonitorDevicePath)
+                : null;
+            using (touchInjector)
+            using (networkVideoSender)
+            {
+                await using var source =
+                    new NativeCaptureSource(options);
+                NetworkSessionMetrics? networkMetrics =
+                    networkVideoSender == null
+                        ? null
+                        : new NetworkSessionMetrics(
+                            writer,
+                            source.RequestKeyFrame,
+                            networkVideoSender.ApplyFeedback);
+                Task videoTask = SendVideoAsync(
+                    writer,
+                    networkVideoSender,
+                    networkMetrics,
+                    source.ReadAllAsync(sessionCancellation.Token),
+                    options.Fps,
+                    sessionCancellation.Token);
+                Task inputTask = ReceiveInputAsync(
+                    reader,
+                    touchInjector,
+                    networkMetrics,
+                    sessionCancellation.Token);
+                Task clockTask = networkMetrics?.RunClockSyncAsync(
+                        sessionCancellation.Token)
+                    ?? Task.CompletedTask;
+                Task completed = await Task.WhenAny(videoTask, inputTask)
+                    .ConfigureAwait(false);
+                sessionCancellation.Cancel();
+                try
+                {
+                    await completed.ConfigureAwait(false);
+                }
+                finally
+                {
+                    await IgnoreSessionShutdownAsync(
+                            videoTask == completed
+                                ? inputTask
+                                : videoTask)
+                        .ConfigureAwait(false);
+                    await IgnoreSessionShutdownAsync(clockTask)
+                        .ConfigureAwait(false);
+                }
+            }
         }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(networkToken);
+            CryptographicOperations.ZeroMemory(hostProof);
+            CryptographicOperations.ZeroMemory(hostNonce);
+            if (networkSessionKeys != null)
+            {
+                CryptographicOperations.ZeroMemory(
+                    networkSessionKeys.HostToDeviceControlKey);
+                CryptographicOperations.ZeroMemory(
+                    networkSessionKeys.DeviceToHostControlKey);
+                CryptographicOperations.ZeroMemory(
+                    networkSessionKeys.VideoKey);
+            }
+        }
+    }
+
+    private static NetworkSessionKeys AuthenticateNetworkCapabilities(
+        JsonElement capabilities,
+        string hostId,
+        ReadOnlySpan<byte> pairingToken,
+        ReadOnlySpan<byte> hostNonce)
+    {
+        string security = capabilities.TryGetProperty(
+                "security",
+                out JsonElement securityElement)
+            ? securityElement.GetString() ?? string.Empty
+            : string.Empty;
+        if (!security.Equals(
+                NetworkSecurity.SessionScheme,
+                StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "Android does not support authenticated ScreenBridge "
+                + "network transport.");
+        }
+        string deviceId = RequiredCapabilityString(
+            capabilities,
+            "deviceId");
+        byte[] deviceNonce = RequiredCapabilityBase64(
+            capabilities,
+            "deviceNonce",
+            NetworkSecurity.NonceSize);
+        byte[] deviceProof = RequiredCapabilityBase64(
+            capabilities,
+            "deviceProof",
+            32);
+        byte[] expected = NetworkSecurity.ComputeDeviceProof(
+            pairingToken,
+            hostId,
+            deviceId,
+            hostNonce,
+            deviceNonce);
+        if (!NetworkSecurity.FixedTimeEquals(expected, deviceProof))
+        {
+            throw new UnauthorizedAccessException(
+                "The Android receiver could not authenticate the "
+                + "paired network session.");
+        }
+        return NetworkSecurity.DeriveSessionKeys(
+            pairingToken,
+            hostId,
+            deviceId,
+            hostNonce,
+            deviceNonce);
+    }
+
+    private static string RequiredCapabilityString(
+        JsonElement root,
+        string name)
+    {
+        if (!root.TryGetProperty(name, out JsonElement value)
+            || value.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(value.GetString()))
+        {
+            throw new InvalidDataException(
+                $"Android did not provide {name}.");
+        }
+        return value.GetString()!;
+    }
+
+    private static byte[] RequiredCapabilityBase64(
+        JsonElement root,
+        string name,
+        int expectedLength)
+    {
+        string encoded = RequiredCapabilityString(root, name);
+        byte[] decoded;
+        try
+        {
+            decoded = Convert.FromBase64String(encoded);
+        }
+        catch (FormatException error)
+        {
+            throw new InvalidDataException(
+                $"Android returned invalid Base64 for {name}.",
+                error);
+        }
+        if (decoded.Length != expectedLength)
+        {
+            throw new InvalidDataException(
+                $"Android returned an invalid {name} length.");
+        }
+        return decoded;
+    }
+
+    private static NetworkVideoSender CreateNetworkVideoSender(
+        JsonElement capabilities,
+        IPAddress remoteAddress,
+        HostOptions options,
+        ReadOnlySpan<byte> videoKey)
+    {
+        string videoTransport = capabilities.TryGetProperty(
+                "videoTransport",
+                out JsonElement transport)
+            ? transport.GetString() ?? string.Empty
+            : string.Empty;
+        if (!videoTransport.Equals(
+                "udp",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                "The Android receiver did not offer the UDP video channel.");
+        }
+        if (!capabilities.TryGetProperty(
+                "networkVideoVersion",
+                out JsonElement versionElement)
+            || !versionElement.TryGetUInt16(out ushort videoVersion)
+            || videoVersion != NetworkVideoProtocol.Version)
+        {
+            throw new InvalidDataException(
+                "The Android receiver does not support the required "
+                + "secure UDP video protocol.");
+        }
+        string fec = capabilities.TryGetProperty(
+                "networkFec",
+                out JsonElement fecElement)
+            ? fecElement.GetString() ?? string.Empty
+            : string.Empty;
+        if (options.NetworkFec
+            && !fec.Equals(
+                "reed-solomon",
+                StringComparison.Ordinal))
+        {
+            throw new InvalidDataException(
+                "The Android receiver does not support "
+                + "Reed-Solomon recovery.");
+        }
+        if (!capabilities.TryGetProperty(
+                "videoPort",
+                out JsonElement portElement)
+            || !portElement.TryGetInt32(out int port)
+            || port is < 1 or > 65535)
+        {
+            throw new InvalidDataException(
+                "The Android receiver returned an invalid UDP video port.");
+        }
+        string sessionText = capabilities.TryGetProperty(
+                "videoSession",
+                out JsonElement sessionElement)
+            ? sessionElement.GetString() ?? string.Empty
+            : string.Empty;
+        if (!ulong.TryParse(
+                sessionText,
+                NumberStyles.AllowHexSpecifier,
+                CultureInfo.InvariantCulture,
+                out ulong sessionId))
+        {
+            throw new InvalidDataException(
+                "The Android receiver returned an invalid video session.");
+        }
+        return new NetworkVideoSender(
+            remoteAddress,
+            port,
+            sessionId,
+            options.BitrateMbps,
+            options.Fps,
+            options.NetworkFec,
+            videoKey);
     }
 
     private static TouchInjector CreateTouchInjector(
@@ -143,6 +443,7 @@ internal static class ScreenBridgeSession
     private static async Task ReceiveInputAsync(
         PacketReader reader,
         TouchInjector? touchInjector,
+        NetworkSessionMetrics? networkMetrics,
         CancellationToken cancellationToken)
     {
         while (true)
@@ -150,6 +451,10 @@ internal static class ScreenBridgeSession
             Packet packet = await reader
                 .ReadAsync(cancellationToken)
                 .ConfigureAwait(false);
+            if (networkMetrics?.TryHandle(packet) == true)
+            {
+                continue;
+            }
             if (packet.Type != PacketType.TouchFrame)
             {
                 throw new InvalidDataException(
@@ -176,6 +481,8 @@ internal static class ScreenBridgeSession
 
     private static async Task SendVideoAsync(
         PacketWriter writer,
+        NetworkVideoSender? networkVideoSender,
+        NetworkSessionMetrics? networkMetrics,
         IAsyncEnumerable<EncodedAccessUnit> accessUnits,
         int targetFps,
         CancellationToken cancellationToken)
@@ -200,16 +507,25 @@ internal static class ScreenBridgeSession
             }
             lastFrameTimestamp = frameTimestamp;
 
-            PacketFlags flags = accessUnit.IsKeyFrame
-                ? PacketFlags.KeyFrame
-                : PacketFlags.None;
-            await writer
-                .WriteAsync(
-                    PacketType.VideoFrame,
-                    accessUnit.Data,
-                    flags,
-                    cancellationToken)
-                .ConfigureAwait(false);
+            if (networkVideoSender != null)
+            {
+                networkVideoSender.Send(
+                    accessUnit,
+                    cancellationToken);
+            }
+            else
+            {
+                PacketFlags flags = accessUnit.IsKeyFrame
+                    ? PacketFlags.KeyFrame
+                    : PacketFlags.None;
+                await writer
+                    .WriteAsync(
+                        PacketType.VideoFrame,
+                        accessUnit.Data,
+                        flags,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+            }
 
             frames++;
             bytes += accessUnit.Data.Length;
@@ -221,7 +537,8 @@ internal static class ScreenBridgeSession
             double seconds = interval.Elapsed.TotalSeconds;
             Console.WriteLine(
                 $"{frames / seconds:F1}/{targetFps} fps, "
-                + $"{bytes * 8 / seconds / 1_000_000:F1} Mbps");
+                + $"{bytes * 8 / seconds / 1_000_000:F1} Mbps"
+                + (networkMetrics?.Snapshot() ?? string.Empty));
             frames = 0;
             bytes = 0;
             interval.Restart();

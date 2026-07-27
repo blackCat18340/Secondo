@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -27,6 +28,10 @@ public partial class MainWindow : Window
 {
     private static readonly SolidColorBrush ConnectedBrush =
         new(Color.FromRgb(47, 211, 154));
+    private static readonly SolidColorBrush StatusIdleBrush =
+        new(Color.FromRgb(0x5A, 0x66, 0x6C));
+    private static readonly SolidColorBrush StatusErrorBrush =
+        new(Color.FromRgb(0xEF, 0x8C, 0x96));
     private static readonly SolidColorBrush WaitingBrush =
         new(Color.FromRgb(255, 184, 107));
     private static readonly SolidColorBrush PhysicalDisplayBrush =
@@ -65,6 +70,9 @@ public partial class MainWindow : Window
     private readonly Dictionary<int, string> _ownedMonitorDevicePaths = [];
     private readonly Dictionary<string, StreamProcessState> _streamProcesses =
         new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, NetworkDeviceSnapshot>
+        _networkDeviceCache =
+            new(StringComparer.OrdinalIgnoreCase);
     private readonly DispatcherTimer _deviceRefreshTimer = new()
     {
         Interval = TimeSpan.FromSeconds(4),
@@ -84,6 +92,8 @@ public partial class MainWindow : Window
     private bool _refreshingDevices;
     private bool _updatingSettings;
     private bool _resolutionPortrait;
+    private DeviceTransport _deviceTransport = DeviceTransport.Usb;
+    private DeviceStatusKind _deviceStatus = DeviceStatusKind.Detecting;
     private bool _closing;
     private bool _trayHintShown;
 
@@ -136,10 +146,16 @@ public partial class MainWindow : Window
             _trayIconImage = (DrawingIcon) sourceIcon.Clone();
         }
 
-        var openItem = new FormsToolStripMenuItem("開啟 ScreenBridge");
+        var openItem = new FormsToolStripMenuItem(
+            LocalizationManager.Text(
+                "開啟 ScreenBridge",
+                "Open ScreenBridge"));
         openItem.Click += (_, _) =>
             Dispatcher.BeginInvoke(new Action(RestoreFromTray));
-        var exitItem = new FormsToolStripMenuItem("結束 ScreenBridge");
+        var exitItem = new FormsToolStripMenuItem(
+            LocalizationManager.Text(
+                "結束 ScreenBridge",
+                "Exit ScreenBridge"));
         exitItem.Click += (_, _) =>
             Dispatcher.BeginInvoke(new Action(ExitFromTray));
 
@@ -256,9 +272,12 @@ public partial class MainWindow : Window
         }
 
         _trayHintShown = true;
-        _trayIcon.BalloonTipTitle = "ScreenBridge 仍在背景執行";
-        _trayIcon.BalloonTipText =
-            "雙擊右下角圖示可重新開啟；右鍵可完全結束。";
+        _trayIcon.BalloonTipTitle = LocalizationManager.Text(
+            "ScreenBridge 仍在背景執行",
+            "ScreenBridge is still running");
+        _trayIcon.BalloonTipText = LocalizationManager.Text(
+            "雙擊右下角圖示可重新開啟；右鍵可完全結束。",
+            "Double-click the tray icon to reopen ScreenBridge, or right-click to exit.");
         _trayIcon.ShowBalloonTip(3000);
     }
 
@@ -330,8 +349,8 @@ public partial class MainWindow : Window
         }
         catch (Exception)
         {
-            UsbStatusText.Text = "找不到必要工具";
-            UsbStatusDot.Fill = WaitingBrush;
+            _deviceStatus = DeviceStatusKind.MissingTools;
+            UpdateDeviceStatus();
         }
     }
 
@@ -362,7 +381,7 @@ public partial class MainWindow : Window
         await RefreshConnectedDevicesAsync();
     }
 
-    private void SettingsButton_Click(
+    private async void SettingsButton_Click(
         object sender,
         RoutedEventArgs eventArgs)
     {
@@ -379,8 +398,29 @@ public partial class MainWindow : Window
             return;
         }
 
+        string previousLanguage =
+            _applicationPreferences.Language;
         _applicationPreferences = dialog.Preferences;
         _applicationSettingsStore.Save(_applicationPreferences);
+        bool languageChanged =
+            !previousLanguage.Equals(
+                _applicationPreferences.Language,
+                StringComparison.OrdinalIgnoreCase);
+        if (languageChanged)
+        {
+            LocalizationManager.Apply(
+                _applicationPreferences.Language);
+            DisposeTrayIcon();
+            InitializeTrayIcon();
+            UpdateDeviceStatus();
+            RefreshDisplayTopology();
+            if (_settingsDisplayDeviceName != null)
+            {
+                PopulateSettingsPanel();
+            }
+            UpdateActionStates();
+            await RefreshConnectedDevicesAsync();
+        }
         if (_applicationPreferences.AutoDetectDevices)
         {
             _deviceRefreshTimer.Start();
@@ -590,14 +630,18 @@ public partial class MainWindow : Window
         {
             var empty = new TextBlock
             {
-                Text = "Windows 目前沒有啟用的顯示器",
+                Text = LocalizationManager.Text(
+                    "Windows 目前沒有啟用的顯示器",
+                    "Windows has no active displays"),
                 Foreground = (Brush)FindResource("MutedTextBrush"),
                 FontSize = 14,
             };
             Canvas.SetLeft(empty, 28);
             Canvas.SetTop(empty, 28);
             DisplayCanvas.Children.Add(empty);
-            TopologyStatusText.Text = "找不到有效的 Windows 顯示配置";
+            TopologyStatusText.Text = LocalizationManager.Text(
+                "找不到有效的 Windows 顯示配置",
+                "No valid Windows display layout was found");
             return;
         }
 
@@ -644,7 +688,9 @@ public partial class MainWindow : Window
         {
             var hint = new TextBlock
             {
-                Text = "按 ＋ 新增螢幕",
+                Text = LocalizationManager.Text(
+                    "按 ＋ 新增螢幕",
+                    "Select + to add a display"),
                 Foreground = (Brush)FindResource("MutedTextBrush"),
                 FontSize = 13,
                 Width = canvasWidth,
@@ -693,7 +739,9 @@ public partial class MainWindow : Window
                 $"{display.FriendlyName}\n"
                 + $"{display.Width} × {display.Height} @ "
                 + $"{display.RefreshRate} Hz\n"
-                + $"位置：{display.X}, {display.Y}",
+                + LocalizationManager.Text(
+                    $"位置：{display.X}, {display.Y}",
+                    $"Position: {display.X}, {display.Y}"),
         };
         if (isOwnedScreenBridge)
         {
@@ -730,7 +778,9 @@ public partial class MainWindow : Window
                     Color.FromArgb(26, 255, 255, 255)),
                 Child = new TextBlock
                 {
-                    Text = "主要",
+                    Text = LocalizationManager.Text(
+                        "主要",
+                        "Primary"),
                     FontSize = 9.5,
                     Foreground = (Brush)FindResource("MutedTextBrush"),
                 },
@@ -750,22 +800,17 @@ public partial class MainWindow : Window
         Grid.SetRow(numberText, 1);
         content.Children.Add(numberText);
 
+        StreamProcessState? activeStream = display.IsScreenBridge
+            ? GetActiveStream(display.DeviceName)
+            : null;
         string displayName;
         if (display.IsScreenBridge)
         {
-            string serial = _preferences.TryGetValue(
-                display.DeviceName,
-                out DisplayPreference? cardPreference)
-                ? cardPreference.DeviceSerial
-                : string.Empty;
-            AdbDeviceInfo? assigned =
-                string.IsNullOrWhiteSpace(serial)
-                    ? null
-                    : _adbDevices.FirstOrDefault(device =>
-                        device.Serial.Equals(
-                            serial,
-                            StringComparison.OrdinalIgnoreCase));
-            displayName = assigned?.Model ?? "未指派";
+            displayName =
+                activeStream?.DeviceDisplayName
+                ?? LocalizationManager.Text(
+                    "尚未串流",
+                    "Not streaming");
         }
         else
         {
@@ -776,7 +821,7 @@ public partial class MainWindow : Window
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Center,
         };
-        if (HasActiveStream(display.DeviceName))
+        if (activeStream != null)
         {
             footer.Children.Add(new Ellipse
             {
@@ -989,7 +1034,9 @@ public partial class MainWindow : Window
                 : null;
         try
         {
-            TopologyStatusText.Text = "正在安全套用顯示器位置…";
+            TopologyStatusText.Text = LocalizationManager.Text(
+                "正在安全套用顯示器位置…",
+                "Applying the display position…");
             if (restartStream)
             {
                 await StopStreamingAsync(display.DeviceName);
@@ -1017,7 +1064,9 @@ public partial class MainWindow : Window
         }
         catch (PairingCancelledException)
         {
-            StreamStateText.Text = "配對已取消";
+            SetStreamStatus(
+                StreamStatusKind.Error,
+                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
         }
         catch (Exception error)
         {
@@ -1067,7 +1116,9 @@ public partial class MainWindow : Window
         IReadOnlyList<OwnedDisplaySnapshot> existingDisplaySnapshots =
             Array.Empty<OwnedDisplaySnapshot>();
         UpdateActionStates();
-        TopologyStatusText.Text = "正在建立 ScreenBridge 顯示器…";
+        TopologyStatusText.Text = LocalizationManager.Text(
+            "正在建立 ScreenBridge 顯示器…",
+            "Creating a ScreenBridge display…");
         try
         {
             existingDisplaySnapshots =
@@ -1086,12 +1137,14 @@ public partial class MainWindow : Window
                 _displayController.GetNextAvailableMonitorIndex();
             SavedDisplaySettings? saved =
                 _displaySettingsStore.Find(expectedMonitorIndex);
-            var assignedDevices = new HashSet<string>(
+            var assignedDeviceKeys = new HashSet<string>(
                 _preferences.Values
                     .Where(preference =>
                         !string.IsNullOrWhiteSpace(
                             preference.DeviceSerial))
-                    .Select(preference => preference.DeviceSerial),
+                    .Select(preference =>
+                        GetDeviceAssignmentKey(
+                            preference.DeviceSerial)),
                 StringComparer.OrdinalIgnoreCase);
             AdbDeviceInfo? savedDevice = saved == null
                 ? null
@@ -1101,11 +1154,13 @@ public partial class MainWindow : Window
                         StringComparison.OrdinalIgnoreCase));
             bool restoreSavedDevice =
                 savedDevice != null
-                && !assignedDevices.Contains(savedDevice.Serial);
+                && !assignedDeviceKeys.Contains(
+                    GetDeviceAssignmentKey(savedDevice));
             AdbDeviceInfo? assignedDevice = restoreSavedDevice
                 ? savedDevice
                 : _adbDevices.FirstOrDefault(device =>
-                    !assignedDevices.Contains(device.Serial));
+                    !assignedDeviceKeys.Contains(
+                        GetDeviceAssignmentKey(device)));
             string assignedSerial =
                 assignedDevice?.Serial ?? string.Empty;
             SavedDisplaySettings? effectiveSaved = saved == null
@@ -1329,12 +1384,24 @@ public partial class MainWindow : Window
             GpuNameText.Text =
                 VirtualDisplayController.GetDisplayGpuName(
                     display.MonitorDevicePath)
-                ?? "無法辨識";
+                ?? LocalizationManager.Text(
+                    "無法辨識",
+                    "Unknown");
             StreamProcessState? activeStream =
                 GetActiveStream(display.DeviceName);
-            StreamStateText.Text = activeStream == null
-                ? "待機中"
-                : $"串流中 · {activeStream.DeviceDisplayName}";
+            if (activeStream == null)
+            {
+                SetStreamStatus(
+                    StreamStatusKind.Idle,
+                    LocalizationManager.Text("待機中", "Idle"));
+            }
+            else
+            {
+                SetStreamStatus(
+                    StreamStatusKind.Live,
+                    LocalizationManager.Text("串流中", "Streaming"),
+                    activeStream.DeviceDisplayName);
+            }
         }
         finally
         {
@@ -1747,35 +1814,122 @@ public partial class MainWindow : Window
 
     private void PopulateDeviceChoices(string preferredSerial)
     {
-        var reservedDevices = new HashSet<string>(
-            _preferences
-                .Where(entry =>
-                    !entry.Key.Equals(
-                        _settingsDisplayDeviceName,
-                        StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrWhiteSpace(
-                        entry.Value.DeviceSerial))
-                .Select(entry => entry.Value.DeviceSerial),
-            StringComparer.OrdinalIgnoreCase);
         AdbDeviceInfo[] availableDevices = _adbDevices
             .Where(device =>
-                !reservedDevices.Contains(device.Serial)
-                && !_streamProcesses.Values.Any(state =>
+                !_streamProcesses.Values.Any(state =>
                     state.IsRunning
                     && !state.DisplayDeviceName.Equals(
                         _settingsDisplayDeviceName,
                         StringComparison.OrdinalIgnoreCase)
-                    && state.DeviceSerial.Equals(
-                        device.Serial,
+                    && state.DeviceAssignmentKey.Equals(
+                        GetDeviceAssignmentKey(device),
                         StringComparison.OrdinalIgnoreCase)))
             .ToArray();
-        DeviceComboBox.ItemsSource = availableDevices;
-        AdbDeviceInfo? selected = availableDevices.FirstOrDefault(
+
+        AdbDeviceInfo? assigned = availableDevices.FirstOrDefault(
+            device => device.Serial.Equals(
+                preferredSerial,
+                StringComparison.OrdinalIgnoreCase));
+        if (assigned != null)
+        {
+            _deviceTransport = assigned.Transport;
+        }
+        else if (!availableDevices.Any(
+                     device => device.Transport == _deviceTransport))
+        {
+            _deviceTransport = availableDevices.FirstOrDefault()?.Transport
+                ?? DeviceTransport.Usb;
+        }
+        UpdateTransportButtons(availableDevices);
+
+        AdbDeviceInfo[] listedDevices = availableDevices
+            .Where(device => device.Transport == _deviceTransport)
+            .OrderBy(device => device.Model, StringComparer.CurrentCulture)
+            .ToArray();
+        DeviceComboBox.ItemsSource = listedDevices;
+        DeviceComboBox.SelectedItem = listedDevices.FirstOrDefault(
             device => device.Serial.Equals(
                 preferredSerial,
                 StringComparison.OrdinalIgnoreCase))
-            ?? availableDevices.FirstOrDefault();
-        DeviceComboBox.SelectedItem = selected;
+            ?? listedDevices.FirstOrDefault();
+    }
+
+    private void UpdateTransportButtons(
+        IReadOnlyList<AdbDeviceInfo> availableDevices)
+    {
+        bool usbSelected = _deviceTransport == DeviceTransport.Usb;
+        Brush active = new SolidColorBrush(
+            Color.FromRgb(0x29, 0x3A, 0x3F));
+        Brush activeText = (Brush)FindResource("TextBrush");
+        Brush inactiveText = (Brush)FindResource("MutedTextBrush");
+        UsbTransportButton.Background =
+            usbSelected ? active : Brushes.Transparent;
+        NetworkTransportButton.Background =
+            usbSelected ? Brushes.Transparent : active;
+        UsbTransportButton.Foreground =
+            usbSelected ? activeText : inactiveText;
+        NetworkTransportButton.Foreground =
+            usbSelected ? inactiveText : activeText;
+
+        int usbCount = availableDevices.Count(device => device.IsUsb);
+        int networkCount = availableDevices.Count - usbCount;
+        UsbTransportButton.IsEnabled = usbCount > 0 || !usbSelected;
+        NetworkTransportButton.IsEnabled = networkCount > 0 || usbSelected;
+        UsbTransportButton.ToolTip = LocalizationManager.Text(
+            $"USB：{usbCount} 台裝置",
+            $"USB: {usbCount} device(s)");
+        NetworkTransportButton.ToolTip = LocalizationManager.Text(
+            $"Wi-Fi：{networkCount} 台裝置",
+            $"Wi-Fi: {networkCount} device(s)");
+    }
+
+    private void TransportButton_Click(
+        object sender,
+        RoutedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        DeviceTransport transport =
+            ReferenceEquals(sender, NetworkTransportButton)
+                ? DeviceTransport.Network
+                : DeviceTransport.Usb;
+        if (_deviceTransport == transport
+            || _settingsDisplayDeviceName == null)
+        {
+            return;
+        }
+
+        IReadOnlyList<DisplayInfo> displays =
+            _layout.GetActiveDisplays();
+        RebindOwnedDisplays(displays);
+        DisplayInfo? display =
+            _ownedMonitorIndices.TryGetValue(
+                _settingsDisplayDeviceName,
+                out int monitorIndex)
+                ? FindOwnedDisplay(displays, monitorIndex)
+                : null;
+        if (display == null)
+        {
+            return;
+        }
+
+        _deviceTransport = transport;
+        ResolutionChoice? previousChoice =
+            ResolutionComboBox.SelectedItem as ResolutionChoice;
+        DisplayPreference preference = EnsurePreference(display);
+        _updatingSettings = true;
+        try
+        {
+            PopulateDeviceChoices(string.Empty);
+            PopulateResolutionChoices(display, preference, previousChoice);
+            PopulateFpsChoices(
+                GetPreferredDeviceRefreshRate(
+                    DeviceComboBox.SelectedItem as AdbDeviceInfo,
+                    preference.Fps));
+        }
+        finally
+        {
+            _updatingSettings = false;
+        }
     }
 
     private async void ApplySettingsButton_Click(
@@ -2249,8 +2403,10 @@ public partial class MainWindow : Window
             requested = ClampPreferenceRefreshRate(requested);
 
             bool deviceChanged =
-                !previousPreference.DeviceSerial.Equals(
-                    requested.DeviceSerial,
+                !GetDeviceAssignmentKey(
+                    previousPreference.DeviceSerial).Equals(
+                    GetDeviceAssignmentKey(
+                        requested.DeviceSerial),
                     StringComparison.OrdinalIgnoreCase);
             bool modeChanged =
                 current.Width != requested.Width
@@ -2309,8 +2465,11 @@ public partial class MainWindow : Window
 
             if (requiresReplacement)
             {
-                StreamStateText.Text =
-                    "正在切換 Android 顯示器…";
+                SetStreamStatus(
+                    StreamStatusKind.Busy,
+                    LocalizationManager.Text(
+                        "正在切換 Android 顯示器…",
+                        "Switching the Android display…"));
                 activeDeviceName = await ReplaceOwnedDisplayAsync(
                     monitorIndex,
                     current,
@@ -2327,7 +2486,11 @@ public partial class MainWindow : Window
                 _preferences[activeDeviceName] = requested;
                 if (modeChanged)
                 {
-                    StreamStateText.Text = "正在套用顯示模式…";
+                    SetStreamStatus(
+                    StreamStatusKind.Busy,
+                    LocalizationManager.Text(
+                        "正在套用顯示模式…",
+                        "Applying the display mode…"));
                     current = _layout.SetDisplayMode(
                         activeDeviceName,
                         requested.Width,
@@ -2358,7 +2521,9 @@ public partial class MainWindow : Window
         }
         catch (PairingCancelledException)
         {
-            StreamStateText.Text = "配對已取消";
+            SetStreamStatus(
+                StreamStatusKind.Error,
+                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
         }
         catch (Exception error)
         {
@@ -2477,8 +2642,9 @@ public partial class MainWindow : Window
         if (string.IsNullOrWhiteSpace(preference.DeviceSerial))
         {
             throw new InvalidOperationException(
-                "找不到可用的 Android USB 裝置。"
-                + "請連接手機或平板並允許 USB 偵錯。");
+                "找不到可用的 Android 裝置。"
+                + "請接上 USB，或讓已開啟 ScreenBridge 的裝置"
+                + "連到相同區域網路。");
         }
         EnsureDeviceAssignmentAvailable(
             displayDeviceName,
@@ -2501,11 +2667,13 @@ public partial class MainWindow : Window
             device.Serial.Equals(
                 preference.DeviceSerial,
                 StringComparison.OrdinalIgnoreCase));
+        string selectedDeviceKey =
+            GetDeviceAssignmentKey(selectedDevice);
         StreamProcessState? deviceInUse = _streamProcesses.Values
             .FirstOrDefault(state =>
                 state.IsRunning
-                && state.DeviceSerial.Equals(
-                    preference.DeviceSerial,
+                && state.DeviceAssignmentKey.Equals(
+                    selectedDeviceKey,
                     StringComparison.OrdinalIgnoreCase));
         if (deviceInUse != null)
         {
@@ -2518,11 +2686,28 @@ public partial class MainWindow : Window
             selectedDevice,
             preference.Width,
             preference.Height);
+        selectedDeviceKey = CreatePhysicalDeviceKey(pairing.DeviceId);
+        EnsureDeviceAssignmentKeyAvailable(
+            displayDeviceName,
+            selectedDeviceKey);
+        deviceInUse = _streamProcesses.Values.FirstOrDefault(state =>
+            state.IsRunning
+            && state.DeviceAssignmentKey.Equals(
+                selectedDeviceKey,
+                StringComparison.OrdinalIgnoreCase));
+        if (deviceInUse != null)
+        {
+            throw new InvalidOperationException(
+                $"Android 裝置「{selectedDevice.Model}」目前已由 "
+                + $"{deviceInUse.DisplayDeviceName} 使用。"
+                + "每支手機或平板同時只能接收一個螢幕。");
+        }
 
         string host = ToolLocator.FindHost();
-        string adb = ToolLocator.FindAdb();
         string capture = ToolLocator.FindCapture();
-        int adbPort = AllocateAdbPort();
+        int adbPort = selectedDevice.IsUsb
+            ? AllocateAdbPort()
+            : 0;
         var startInfo = new ProcessStartInfo
         {
             FileName = host,
@@ -2545,18 +2730,36 @@ public partial class MainWindow : Window
             preference.Fps.ToString(),
             "--bitrate",
             preference.BitrateMbps.ToString(),
-            "--adb",
-            adb,
-            "--adb-serial",
-            preference.DeviceSerial,
-            "--adb-port",
-            adbPort.ToString(),
             "--host-id",
             pairing.HostId,
             "--pairing-token",
             pairing.PairingToken,
             "--capture",
             capture);
+        if (selectedDevice.IsUsb)
+        {
+            AddArguments(
+                startInfo,
+                "--transport",
+                "usb",
+                "--adb",
+                ToolLocator.FindAdb(),
+                "--adb-serial",
+                preference.DeviceSerial,
+                "--adb-port",
+                adbPort.ToString());
+        }
+        else
+        {
+            AddArguments(
+                startInfo,
+                "--transport",
+                "network",
+                "--network-address",
+                selectedDevice.NetworkAddress,
+                "--network-port",
+                selectedDevice.NetworkPort.ToString());
+        }
         if (preference.TouchEnabled)
         {
             startInfo.ArgumentList.Add("--touch");
@@ -2570,7 +2773,9 @@ public partial class MainWindow : Window
             display.DeviceName,
             selectedDevice.DisplayName,
             preference.DeviceSerial,
+            selectedDeviceKey,
             adbPort,
+            selectedDevice.Transport,
             process);
         process.OutputDataReceived += (_, eventArgs) =>
             Process_OutputDataReceived(state, eventArgs);
@@ -2582,14 +2787,22 @@ public partial class MainWindow : Window
         {
             process.Dispose();
             throw new InvalidOperationException(
-                "無法啟動 ScreenBridge Host。");
+                LocalizationManager.Text(
+                    "無法啟動 ScreenBridge Host。",
+                    "Unable to start ScreenBridge Host."));
         }
 
         _streamProcesses[display.DeviceName] = state;
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
-        StreamButton.Content = "停止串流";
-        StreamStateText.Text = "正在連線 Android 裝置…";
+        StreamButton.Content = LocalizationManager.Text(
+            "停止串流",
+            "Stop streaming");
+        SetStreamStatus(
+            StreamStatusKind.Busy,
+            LocalizationManager.Text(
+                "正在連線 Android 裝置…",
+                "Connecting to the Android device…"));
         process.EnableRaisingEvents = true;
         RenderDisplayTopology();
         UpdateActionStates();
@@ -2600,6 +2813,10 @@ public partial class MainWindow : Window
         int streamWidth,
         int streamHeight)
     {
+        if (!device.IsUsb)
+        {
+            return await EnsureNetworkReadyAsync(device);
+        }
         string adb = ToolLocator.FindAdb();
         bool allowDaemonRestart = !_streamProcesses.Values.Any(
             state => state.IsRunning);
@@ -2611,11 +2828,18 @@ public partial class MainWindow : Window
         {
             MessageBoxResult install = MessageBox.Show(
                 this,
-                $"選擇的裝置「{device.Model}」沒有安裝 ScreenBridge。"
-                    + Environment.NewLine
-                    + Environment.NewLine
-                    + "是否現在透過 USB 安裝？",
-                "裝置尚未安裝 ScreenBridge",
+                LocalizationManager.Text(
+                    $"選擇的裝置「{device.Model}」沒有安裝 ScreenBridge。"
+                        + Environment.NewLine
+                        + Environment.NewLine
+                        + "是否現在透過 USB 安裝？",
+                    $"ScreenBridge is not installed on “{device.Model}”."
+                        + Environment.NewLine
+                        + Environment.NewLine
+                        + "Install it over USB now?"),
+                LocalizationManager.Text(
+                    "裝置尚未安裝 ScreenBridge",
+                    "ScreenBridge is not installed"),
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
             if (install != MessageBoxResult.Yes)
@@ -2623,14 +2847,20 @@ public partial class MainWindow : Window
                 throw new PairingCancelledException();
             }
 
-            StreamStateText.Text = "正在安裝 Android ScreenBridge…";
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "正在安裝 Android ScreenBridge…",
+                    "Installing ScreenBridge on Android…"));
             await service.InstallAsync(
                 ToolLocator.FindAndroidApk(),
                 CancellationToken.None);
             if (!await service.IsInstalledAsync(CancellationToken.None))
             {
                 throw new IOException(
-                    "ADB 回報安裝完成，但裝置上仍找不到 ScreenBridge。");
+                    LocalizationManager.Text(
+                        "ADB 回報安裝完成，但裝置上仍找不到 ScreenBridge。",
+                        "ADB reported a successful install, but ScreenBridge is still unavailable on the device."));
             }
         }
 
@@ -2642,12 +2872,20 @@ public partial class MainWindow : Window
         {
             MessageBoxResult update = MessageBox.Show(
                 this,
-                $"「{device.Model}」上的 ScreenBridge 需要更新。"
-                    + Environment.NewLine
-                    + Environment.NewLine
-                    + "是否現在透過 USB 更新至 "
-                    + $"{AndroidPairingService.PackagedVersionName}？",
-                "需要更新 Android ScreenBridge",
+                LocalizationManager.Text(
+                    $"「{device.Model}」上的 ScreenBridge 需要更新。"
+                        + Environment.NewLine
+                        + Environment.NewLine
+                        + "是否現在透過 USB 更新至 "
+                        + $"{AndroidPairingService.PackagedVersionName}？",
+                    $"ScreenBridge on “{device.Model}” must be updated."
+                        + Environment.NewLine
+                        + Environment.NewLine
+                        + "Update it over USB to "
+                        + $"{AndroidPairingService.PackagedVersionName} now?"),
+                LocalizationManager.Text(
+                    "需要更新 Android ScreenBridge",
+                    "Android ScreenBridge update required"),
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question);
             if (update != MessageBoxResult.Yes)
@@ -2655,7 +2893,11 @@ public partial class MainWindow : Window
                 throw new PairingCancelledException();
             }
 
-            StreamStateText.Text = "正在更新 Android ScreenBridge…";
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "正在更新 Android ScreenBridge…",
+                    "Updating Android ScreenBridge…"));
             await service.InstallAsync(
                 ToolLocator.FindAndroidApk(),
                 CancellationToken.None);
@@ -2667,8 +2909,10 @@ public partial class MainWindow : Window
                     < AndroidPairingService.PackagedVersionCode)
             {
                 throw new IOException(
-                    "ADB 回報更新完成，但 Android ScreenBridge "
-                    + "版本仍未更新。");
+                    LocalizationManager.Text(
+                        "ADB 回報更新完成，但 Android ScreenBridge "
+                            + "版本仍未更新。",
+                        "ADB reported a successful update, but the Android ScreenBridge version did not change."));
             }
         }
 
@@ -2681,7 +2925,11 @@ public partial class MainWindow : Window
 
         PairingDecision? ShowChallenge(PairingChallenge challenge)
         {
-            StreamStateText.Text = "等待使用者確認配對碼…";
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "等待使用者確認配對碼…",
+                    "Waiting for pairing code confirmation…"));
             var dialog = new PairingDialog(
                 challenge.DeviceName,
                 challenge.Code)
@@ -2693,13 +2941,23 @@ public partial class MainWindow : Window
                 return null;
             }
             rememberOnWindows = dialog.RememberDevice;
-            StreamStateText.Text = "等待 Android 裝置確認配對…";
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "等待 Android 裝置確認配對…",
+                    "Waiting for the Android device to confirm pairing…"));
             return new PairingDecision(rememberOnWindows);
         }
 
-        StreamStateText.Text = string.IsNullOrWhiteSpace(existingToken)
-            ? "正在要求首次配對…"
-            : "正在驗證已配對裝置…";
+        SetStreamStatus(
+            StreamStatusKind.Busy,
+            string.IsNullOrWhiteSpace(existingToken)
+                ? LocalizationManager.Text(
+                    "正在要求首次配對…",
+                    "Requesting first-time pairing…")
+                : LocalizationManager.Text(
+                    "正在驗證已配對裝置…",
+                    "Verifying the paired device…"));
         PairingCredential credential = await service.PairAsync(
             _pairingStore.HostId,
             existingToken,
@@ -2728,6 +2986,80 @@ public partial class MainWindow : Window
         return credential;
     }
 
+    private async Task<PairingCredential> EnsureNetworkReadyAsync(
+        AdbDeviceInfo device)
+    {
+        TrustedAndroidDevice? remembered =
+            _pairingStore.Find(device.Serial)
+            ?? _pairingStore.FindByDeviceId(
+                device.Serial["network:".Length..]);
+        string existingToken =
+            remembered?.PairingToken
+            ?? string.Empty;
+        bool rememberOnWindows = remembered != null;
+
+        PairingDecision? ShowChallenge(PairingChallenge challenge)
+        {
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "請確認兩端顯示相同的配對碼",
+                    "Confirm the pairing code on both sides"));
+            var dialog = new PairingDialog(
+                challenge.DeviceName,
+                challenge.Code)
+            {
+                Owner = this,
+            };
+            if (dialog.ShowDialog() != true)
+            {
+                return null;
+            }
+            rememberOnWindows = dialog.RememberDevice;
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "等待 Android 裝置確認配對…",
+                    "Waiting for the Android device to confirm pairing…"));
+            return new PairingDecision(rememberOnWindows);
+        }
+
+        SetStreamStatus(
+            StreamStatusKind.Busy,
+            string.IsNullOrWhiteSpace(existingToken)
+                ? LocalizationManager.Text(
+                    "正在透過區域網路配對…",
+                    "Pairing over the local network…")
+                : LocalizationManager.Text(
+                    "正在驗證已記住的網路裝置…",
+                    "Verifying the remembered network device…"));
+        var service = new NetworkPairingService(
+            device.NetworkAddress,
+            device.NetworkPort);
+        PairingCredential credential = await service.PairAsync(
+            _pairingStore.HostId,
+            existingToken,
+            ShowChallenge,
+            CancellationToken.None);
+        credential = credential with
+        {
+            RememberedDevice = rememberOnWindows,
+        };
+        if (rememberOnWindows)
+        {
+            _pairingStore.Remember(
+                device.Serial,
+                credential.DeviceId,
+                credential.DeviceName,
+                credential.PairingToken);
+        }
+        else
+        {
+            _pairingStore.Forget(device.Serial);
+        }
+        return credential;
+    }
+
     private async Task StopStreamingAsync(string displayDeviceName)
     {
         if (!_streamProcesses.Remove(
@@ -2752,17 +3084,24 @@ public partial class MainWindow : Window
         {
             state.Process.Dispose();
         }
-        await RemoveAdbForwardAsync(
-            state.DeviceSerial,
-            state.AdbPort);
+        if (state.Transport == DeviceTransport.Usb)
+        {
+            await RemoveAdbForwardAsync(
+                state.DeviceSerial,
+                state.AdbPort);
+        }
 
         if (string.Equals(
                 _settingsDisplayDeviceName,
                 displayDeviceName,
                 StringComparison.OrdinalIgnoreCase))
         {
-            StreamButton.Content = "開始串流";
-            StreamStateText.Text = "待機中";
+            StreamButton.Content = LocalizationManager.Text(
+                "開始串流",
+                "Start streaming");
+            SetStreamStatus(
+                StreamStatusKind.Idle,
+                LocalizationManager.Text("待機中", "Idle"));
         }
         RenderDisplayTopology();
         UpdateActionStates();
@@ -2837,12 +3176,14 @@ public partial class MainWindow : Window
                         state.DisplayDeviceName,
                         StringComparison.OrdinalIgnoreCase))
                 {
-                    StreamStateText.Text =
-                        $"串流中 · {outputData}";
+                    StreamMetrics? metrics =
+                        ParseStreamMetrics(outputData);
+                    SetStreamStatus(
+                        StreamStatusKind.Live,
+                        LocalizationManager.Text("串流中", "Streaming"),
+                        outputData.Replace(", ", " · "),
+                        metrics);
                 }
-                UsbStatusText.Text =
-                    $"{_streamProcesses.Count} 個 Android USB 串流";
-                UsbStatusDot.Fill = ConnectedBrush;
             }));
     }
 
@@ -2866,31 +3207,49 @@ public partial class MainWindow : Window
             return;
         }
         string failureStatus;
+        string failureDetail;
         if (errorData.Contains(
                 "no devices",
                 StringComparison.OrdinalIgnoreCase))
         {
-            failureStatus =
-                "找不到 Android USB 裝置，串流已停止";
+            failureStatus = LocalizationManager.Text(
+                "串流已停止",
+                "Streaming stopped");
+            failureDetail = LocalizationManager.Text(
+                "找不到 Android USB 裝置",
+                "Android USB device not found");
         }
         else if (errorData.Contains(
                  "unauthorized",
                  StringComparison.OrdinalIgnoreCase))
         {
-            failureStatus =
-                "請在 Android 裝置允許 USB 偵錯，串流已停止";
+            failureStatus = LocalizationManager.Text(
+                "串流已停止",
+                "Streaming stopped");
+            failureDetail = LocalizationManager.Text(
+                "請在 Android 裝置允許 USB 偵錯",
+                "Allow USB debugging on the Android device");
         }
         else if (errorData.Contains(
                  "pairing",
                  StringComparison.OrdinalIgnoreCase))
         {
-            failureStatus = "Android 配對失效，串流已停止";
+            failureStatus = LocalizationManager.Text(
+                "串流已停止",
+                "Streaming stopped");
+            failureDetail = LocalizationManager.Text(
+                "Android 配對已失效",
+                "Android pairing is no longer valid");
         }
         else
         {
-            failureStatus = $"串流錯誤：{errorData}";
+            failureStatus = LocalizationManager.Text(
+                "串流錯誤",
+                "Streaming error");
+            failureDetail = errorData;
         }
         state.FailureStatus = failureStatus;
+        state.FailureDetail = failureDetail;
 
         _ = Dispatcher.BeginInvoke(
             DispatcherPriority.Background,
@@ -2901,7 +3260,10 @@ public partial class MainWindow : Window
                         state.DisplayDeviceName,
                         StringComparison.OrdinalIgnoreCase))
                 {
-                    StreamStateText.Text = failureStatus;
+                    SetStreamStatus(
+                        StreamStatusKind.Error,
+                        failureStatus,
+                        failureDetail);
                 }
             }));
     }
@@ -2928,14 +3290,342 @@ public partial class MainWindow : Window
                         state.DisplayDeviceName,
                         StringComparison.OrdinalIgnoreCase))
                 {
-                    StreamButton.Content = "開始串流";
-                    StreamStateText.Text =
-                        state.FailureStatus ?? "串流已停止";
+                    StreamButton.Content = LocalizationManager.Text(
+                        "開始串流",
+                        "Start streaming");
+                    SetStreamStatus(
+                        state.FailureStatus == null
+                            ? StreamStatusKind.Idle
+                            : StreamStatusKind.Error,
+                        state.FailureStatus
+                            ?? LocalizationManager.Text(
+                                "串流已停止",
+                                "Streaming stopped"),
+                        state.FailureDetail ?? string.Empty);
                 }
                 state.Process.Dispose();
                 RenderDisplayTopology();
                 UpdateActionStates();
             }));
+    }
+
+    private enum DeviceStatusKind
+    {
+        Detecting,
+        Connected,
+        Waiting,
+        Unauthorized,
+        Reconnecting,
+        MissingTools,
+        IncompleteInstallation,
+        Reconfirming,
+        Recovering,
+    }
+
+    private void UpdateDeviceStatus()
+    {
+        int deviceCount = _adbDevices
+            .GroupBy(
+                GetDeviceAssignmentKey,
+                StringComparer.OrdinalIgnoreCase)
+            .Count();
+        UsbStatusText.Text = _deviceStatus switch
+        {
+            DeviceStatusKind.Connected => LocalizationManager.Text(
+                $"{deviceCount} 個 Android 裝置",
+                deviceCount == 1
+                    ? "1 Android device"
+                    : $"{deviceCount} Android devices"),
+            DeviceStatusKind.Unauthorized => LocalizationManager.Text(
+                "請在 Android 上允許 USB 偵錯",
+                "Allow USB debugging on Android"),
+            DeviceStatusKind.Reconnecting => LocalizationManager.Text(
+                "正在重新連接 Android USB…",
+                "Reconnecting Android USB…"),
+            DeviceStatusKind.MissingTools => LocalizationManager.Text(
+                "找不到必要工具",
+                "Required tools are missing"),
+            DeviceStatusKind.IncompleteInstallation =>
+                LocalizationManager.Text(
+                    "ScreenBridge 安裝不完整",
+                    "The ScreenBridge installation is incomplete"),
+            DeviceStatusKind.Reconfirming => LocalizationManager.Text(
+                "正在重新確認 Android 連線…",
+                "Rechecking Android connections…"),
+            DeviceStatusKind.Recovering => LocalizationManager.Text(
+                "正在恢復 Android 連線…",
+                "Recovering Android connections…"),
+            DeviceStatusKind.Detecting => LocalizationManager.Text(
+                "偵測 Android 裝置…",
+                "Detecting Android devices…"),
+            _ => LocalizationManager.Text(
+                "等待 Android 裝置",
+                "Waiting for an Android device"),
+        };
+        UsbStatusDot.Fill = _deviceStatus == DeviceStatusKind.Connected
+            ? ConnectedBrush
+            : WaitingBrush;
+    }
+
+    private enum StreamStatusKind
+    {
+        Idle,
+        Busy,
+        Live,
+        Error,
+    }
+
+    private void SetStreamStatus(
+        StreamStatusKind kind,
+        string state,
+        string detail = "",
+        StreamMetrics? metrics = null)
+    {
+        StreamStateText.Text = state;
+        StreamDetailText.Text = detail;
+        bool showMetrics = metrics != null;
+        StreamDetailText.Visibility = showMetrics
+            ? Visibility.Collapsed
+            : Visibility.Visible;
+        StreamMetricsGrid.Visibility = showMetrics
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (metrics != null)
+        {
+            StreamFpsValueText.Text =
+                metrics.ActualFps.ToString(
+                    "F1",
+                    CultureInfo.InvariantCulture)
+                + "/"
+                + metrics.TargetFps.ToString(
+                    CultureInfo.InvariantCulture);
+            StreamBitrateValueText.Text =
+                metrics.BitrateMbps.ToString(
+                    "F1",
+                    CultureInfo.InvariantCulture);
+            SetNetworkMetricsVisible(metrics.HasNetworkMetrics);
+            StreamLatencyValueText.Text =
+                FormatOptionalMetric(metrics.NetworkLatencyMs, "F1");
+            StreamJitterValueText.Text =
+                FormatOptionalMetric(metrics.JitterP95Ms, "F2");
+            StreamRecoveredValueText.Text =
+                metrics.RecoveredFragments.ToString(
+                    CultureInfo.InvariantCulture);
+            StreamDroppedValueText.Text =
+                metrics.DroppedFrames.ToString(
+                    CultureInfo.InvariantCulture);
+        }
+        else
+        {
+            SetNetworkMetricsVisible(false);
+        }
+        StreamStateDot.Fill = kind switch
+        {
+            StreamStatusKind.Live => ConnectedBrush,
+            StreamStatusKind.Busy => WaitingBrush,
+            StreamStatusKind.Error => StatusErrorBrush,
+            _ => StatusIdleBrush,
+        };
+        StreamStatusRow.ToolTip = metrics != null
+            ? FormatStreamMetricsToolTip(state, metrics)
+            : detail.Length == 0
+                ? state
+                : $"{state} · {detail}";
+    }
+
+    private void SetNetworkMetricsVisible(bool visible)
+    {
+        // Wi-Fi-only rows share the metrics grid, so collapse them together
+        // to keep it a tidy 1x2 for USB and 3x2 for network streams.
+        Visibility visibility = visible
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        LatencyMetricCell.Visibility = visibility;
+        JitterMetricCell.Visibility = visibility;
+        RecoveredMetricCell.Visibility = visibility;
+        DroppedMetricCell.Visibility = visibility;
+    }
+
+    private static StreamMetrics? ParseStreamMetrics(string output)
+    {
+        Match match = Regex.Match(
+            output,
+            @"(?<actual>\d+(?:\.\d+)?)/(?<target>\d+)\s*fps,\s*"
+                + @"(?<bitrate>\d+(?:\.\d+)?)\s*Mbps",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        if (!match.Success
+            || !double.TryParse(
+                match.Groups["actual"].Value,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out double actualFps)
+            || !int.TryParse(
+                match.Groups["target"].Value,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out int targetFps)
+            || !double.TryParse(
+                match.Groups["bitrate"].Value,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out double bitrateMbps))
+        {
+            return null;
+        }
+        double? latencyMs = ParseOptionalMetric(
+            output,
+            @"\bready\s+(?<value>\d+(?:\.\d+)?)\s*ms");
+        double? jitterP95Ms = ParseOptionalMetric(
+            output,
+            @"\bjitter\s+P95\s+(?<value>\d+(?:\.\d+)?)\s*ms");
+        double? assemblyP95Ms = ParseOptionalMetric(
+            output,
+            @"\bassembly\s+P95\s+(?<value>\d+(?:\.\d+)?)\s*ms");
+        bool hasNetworkMetrics =
+            latencyMs != null
+            || jitterP95Ms != null
+            || assemblyP95Ms != null;
+        long recoveredFragments = ParseOptionalCount(
+            output,
+            @"\brecovered\s+(?<value>\d+)");
+        long droppedFrames = ParseOptionalCount(
+            output,
+            @"\bdropped\s+(?<value>\d+)");
+        return new StreamMetrics(
+            actualFps,
+            targetFps,
+            bitrateMbps,
+            latencyMs,
+            jitterP95Ms,
+            assemblyP95Ms,
+            recoveredFragments,
+            droppedFrames,
+            hasNetworkMetrics);
+    }
+
+    private static double? ParseOptionalMetric(
+        string output,
+        string pattern)
+    {
+        Match match = Regex.Match(
+            output,
+            pattern,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return match.Success
+            && double.TryParse(
+                match.Groups["value"].Value,
+                NumberStyles.Float,
+                CultureInfo.InvariantCulture,
+                out double value)
+                    ? value
+                    : null;
+    }
+
+    private static long ParseOptionalCount(
+        string output,
+        string pattern)
+    {
+        Match match = Regex.Match(
+            output,
+            pattern,
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return match.Success
+            && long.TryParse(
+                match.Groups["value"].Value,
+                NumberStyles.Integer,
+                CultureInfo.InvariantCulture,
+                out long value)
+                    ? value
+                    : 0;
+    }
+
+    private static string FormatOptionalMetric(
+        double? value,
+        string format)
+    {
+        return value?.ToString(
+            format,
+            CultureInfo.InvariantCulture)
+            ?? "—";
+    }
+
+    private static string FormatStreamMetricsToolTip(
+        string state,
+        StreamMetrics metrics)
+    {
+        var details = new List<string>
+        {
+            LocalizationManager.Text("幀率", "FPS")
+                + " "
+                + metrics.ActualFps.ToString(
+                    "F1",
+                    CultureInfo.InvariantCulture)
+                + "/"
+                + metrics.TargetFps.ToString(
+                    CultureInfo.InvariantCulture)
+                + " fps",
+            LocalizationManager.Text("位元率", "Bitrate")
+                + " "
+                + metrics.BitrateMbps.ToString(
+                    "F1",
+                    CultureInfo.InvariantCulture)
+                + " Mbps",
+        };
+        if (metrics.HasNetworkMetrics)
+        {
+            details.Add(
+                LocalizationManager.Text("延遲", "Latency")
+                    + " "
+                    + FormatOptionalMetric(
+                        metrics.NetworkLatencyMs,
+                        "F1")
+                    + " ms");
+            details.Add(
+                LocalizationManager.Text("抖動 P95", "Jitter P95")
+                    + " "
+                    + FormatOptionalMetric(
+                        metrics.JitterP95Ms,
+                        "F2")
+                    + " ms");
+            details.Add(
+                LocalizationManager.Text("組幀 P95", "Frame P95")
+                    + " "
+                    + FormatOptionalMetric(
+                        metrics.AssemblyP95Ms,
+                        "F2")
+                    + " ms");
+            details.Add(
+                LocalizationManager.Text("修復", "Recovered")
+                    + " "
+                    + metrics.RecoveredFragments.ToString(
+                        CultureInfo.InvariantCulture)
+                    + " "
+                    + LocalizationManager.Text("片段", "fragments"));
+            details.Add(
+                LocalizationManager.Text("遺失", "Dropped")
+                    + " "
+                    + metrics.DroppedFrames.ToString(
+                        CultureInfo.InvariantCulture)
+                    + " "
+                    + LocalizationManager.Text("幀", "frames"));
+        }
+        return state + "\n" + string.Join(" · ", details);
+    }
+
+    private void DisplayMenuButton_Click(
+        object sender,
+        RoutedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        if (sender is not Button button
+            || button.ContextMenu is not ContextMenu menu)
+        {
+            return;
+        }
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives
+            .PlacementMode.Bottom;
+        menu.IsOpen = true;
     }
 
     private async void RemoveDisplayButton_Click(
@@ -3015,6 +3705,10 @@ public partial class MainWindow : Window
         _refreshingDevices = true;
         try
         {
+            Task<IReadOnlyList<NetworkDeviceInfo>> networkDiscovery =
+                NetworkDeviceDiscovery.DiscoverAsync(
+                    TimeSpan.FromMilliseconds(900),
+                    CancellationToken.None);
             string adb = ToolLocator.FindAdb();
             var adbClient = new AdbClient(adb);
             bool allowDaemonRestart = !_streamProcesses.Values.Any(
@@ -3078,6 +3772,56 @@ public partial class MainWindow : Window
             devices = await PopulateDisplayMetricsAsync(
                 adb,
                 devices);
+            IReadOnlyList<NetworkDeviceInfo> networkDevices;
+            try
+            {
+                networkDevices = await networkDiscovery;
+            }
+            catch (Exception error)
+                when (error is SocketException
+                    or IOException
+                    or InvalidOperationException)
+            {
+                networkDevices = Array.Empty<NetworkDeviceInfo>();
+            }
+            DateTime networkNow = DateTime.UtcNow;
+            foreach (NetworkDeviceInfo device in networkDevices)
+            {
+                _networkDeviceCache[device.DeviceId] =
+                    new NetworkDeviceSnapshot(device, networkNow);
+            }
+            foreach (string deviceId in _networkDeviceCache
+                         .Where(entry =>
+                             networkNow - entry.Value.LastSeen
+                                 > TimeSpan.FromSeconds(15))
+                         .Select(entry => entry.Key)
+                         .ToArray())
+            {
+                _networkDeviceCache.Remove(deviceId);
+            }
+            networkDevices = _networkDeviceCache.Values
+                .Select(snapshot => snapshot.Device)
+                .ToArray();
+            devices = await PopulatePhysicalDeviceIdsAsync(
+                adb,
+                devices,
+                networkDevices);
+            devices = devices
+                .Concat(networkDevices.Select(device =>
+                    new AdbDeviceInfo(
+                        $"network:{device.DeviceId}",
+                        device.DeviceName,
+                        device.NativeWidth,
+                        device.NativeHeight,
+                        device.PhysicalWidthMm,
+                        device.PhysicalHeightMm,
+                        device.MaximumRefreshRate,
+                        DeviceTransport.Network,
+                        device.Address,
+                        device.ControlPort,
+                        device.DeviceId)))
+                .ToArray();
+            devices = NormalizePhysicalDeviceNames(devices);
             bool changed = !_adbDevices.SequenceEqual(devices);
             _adbDevices = devices;
 
@@ -3089,21 +3833,15 @@ public partial class MainWindow : Window
                 device.State.Equals(
                     "offline",
                     StringComparison.OrdinalIgnoreCase));
-            UsbStatusText.Text = devices.Length switch
-            {
-                0 when unauthorized =>
-                    "請在 Android 上允許 USB 偵錯",
-                0 when reconnecting =>
-                    "正在重新連接 Android USB…",
-                0 => "等待 Android USB",
-                1 => devices[0].DisplayName,
-                _ => $"{devices.Length} 個 Android 裝置",
-            };
-            UsbStatusDot.Fill =
-                devices.Length > 0 ? ConnectedBrush : WaitingBrush;
+            _deviceStatus = devices.Length > 0
+                ? DeviceStatusKind.Connected
+                : unauthorized
+                    ? DeviceStatusKind.Unauthorized
+                    : reconnecting
+                        ? DeviceStatusKind.Reconnecting
+                        : DeviceStatusKind.Waiting;
+            UpdateDeviceStatus();
 
-            var assignedDevices = new HashSet<string>(
-                StringComparer.OrdinalIgnoreCase);
             foreach (string key in _preferences.Keys.ToArray())
             {
                 DisplayPreference preference = _preferences[key];
@@ -3111,13 +3849,6 @@ public partial class MainWindow : Window
                         preference.DeviceSerial))
                 {
                     continue;
-                }
-                if (!assignedDevices.Add(preference.DeviceSerial))
-                {
-                    preference = preference with
-                    {
-                        DeviceSerial = string.Empty,
-                    };
                 }
                 _preferences[key] =
                     ClampPreferenceRefreshRate(preference);
@@ -3204,15 +3935,15 @@ public partial class MainWindow : Window
         }
         catch (FileNotFoundException)
         {
-            UsbStatusText.Text = "ScreenBridge 安裝不完整";
-            UsbStatusDot.Fill = WaitingBrush;
+            _deviceStatus = DeviceStatusKind.IncompleteInstallation;
+            UpdateDeviceStatus();
         }
         catch (Exception)
         {
-            UsbStatusText.Text = _adbDevices.Count > 0
-                ? "正在重新確認 Android USB…"
-                : "正在恢復 Android USB…";
-            UsbStatusDot.Fill = WaitingBrush;
+            _deviceStatus = _adbDevices.Count > 0
+                ? DeviceStatusKind.Reconfirming
+                : DeviceStatusKind.Recovering;
+            UpdateDeviceStatus();
         }
         finally
         {
@@ -3246,6 +3977,8 @@ public partial class MainWindow : Window
                         PhysicalHeightMm = cached.PhysicalHeightMm,
                         MaximumRefreshRate =
                             cached.MaximumRefreshRate,
+                        PhysicalDeviceId =
+                            cached.PhysicalDeviceId,
                     };
                 }
                 return await ReadDisplayMetricsAsync(
@@ -3254,6 +3987,138 @@ public partial class MainWindow : Window
             })
             .ToArray();
         return await Task.WhenAll(tasks);
+    }
+
+    private async Task<AdbDeviceInfo[]>
+        PopulatePhysicalDeviceIdsAsync(
+            string adb,
+            IReadOnlyList<AdbDeviceInfo> usbDevices,
+            IReadOnlyList<NetworkDeviceInfo> networkDevices)
+    {
+        Task<AdbDeviceInfo>[] tasks = usbDevices
+            .Select(async device =>
+            {
+                string rememberedDeviceId =
+                    _pairingStore.Find(device.Serial)?.DeviceId
+                    ?? string.Empty;
+                if (!string.IsNullOrWhiteSpace(rememberedDeviceId))
+                {
+                    return device with
+                    {
+                        PhysicalDeviceId = rememberedDeviceId,
+                    };
+                }
+                if (networkDevices.Count == 0)
+                {
+                    return device;
+                }
+
+                IReadOnlySet<string> addresses =
+                    await ReadDeviceIpv4AddressesAsync(
+                        adb,
+                        device.Serial);
+                NetworkDeviceInfo? matchingDevice =
+                    networkDevices.FirstOrDefault(candidate =>
+                        addresses.Contains(candidate.Address));
+                return matchingDevice == null
+                    ? device
+                    : device with
+                    {
+                        PhysicalDeviceId = matchingDevice.DeviceId,
+                    };
+            })
+            .ToArray();
+        return await Task.WhenAll(tasks);
+    }
+
+    private AdbDeviceInfo[] NormalizePhysicalDeviceNames(
+        IReadOnlyList<AdbDeviceInfo> devices)
+    {
+        var names = new Dictionary<string, string>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach (IGrouping<string, AdbDeviceInfo> group in
+                 devices.GroupBy(
+                     GetDeviceAssignmentKey,
+                     StringComparer.OrdinalIgnoreCase))
+        {
+            AdbDeviceInfo[] connections = group.ToArray();
+            string name = connections
+                .FirstOrDefault(device => !device.IsUsb)
+                ?.Model
+                ?? string.Empty;
+            TrustedAndroidDevice? remembered = connections
+                .Select(device => _pairingStore.Find(device.Serial))
+                .FirstOrDefault(device => device != null);
+            string physicalDeviceId = connections
+                .Select(device => device.PhysicalDeviceId)
+                .FirstOrDefault(deviceId =>
+                    !string.IsNullOrWhiteSpace(deviceId))
+                ?? string.Empty;
+            remembered ??= string.IsNullOrWhiteSpace(physicalDeviceId)
+                ? null
+                : _pairingStore.FindByDeviceId(physicalDeviceId);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                name = remembered?.DeviceName ?? string.Empty;
+            }
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                name = connections[0].Model;
+            }
+            names[group.Key] = name;
+        }
+        return devices
+            .Select(device => device with
+            {
+                Model = names[GetDeviceAssignmentKey(device)],
+            })
+            .ToArray();
+    }
+
+    private static async Task<IReadOnlySet<string>>
+        ReadDeviceIpv4AddressesAsync(
+            string adb,
+            string serial)
+    {
+        var addresses = new HashSet<string>(
+            StringComparer.OrdinalIgnoreCase);
+        try
+        {
+            var adbClient = new AdbClient(adb, serial);
+            AdbCommandResult result =
+                await adbClient.ExecuteDeviceAsync(
+                    TimeSpan.FromSeconds(6),
+                    allowDaemonRestart: false,
+                    CancellationToken.None,
+                    "shell",
+                    "ip",
+                    "-o",
+                    "-4",
+                    "addr",
+                    "show");
+            if (!result.Succeeded)
+            {
+                return addresses;
+            }
+            foreach (Match match in Regex.Matches(
+                         result.Output,
+                         @"\binet\s+((?:\d{1,3}\.){3}\d{1,3})/",
+                         RegexOptions.IgnoreCase
+                             | RegexOptions.CultureInvariant))
+            {
+                addresses.Add(match.Groups[1].Value);
+            }
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (IOException)
+        {
+        }
+        catch (SystemException)
+        {
+        }
+        return addresses;
     }
 
     private static async Task<AdbDeviceInfo>
@@ -3919,15 +4784,18 @@ public partial class MainWindow : Window
             _preferences[display.DeviceName] = restored;
             return restored;
         }
-        var assignedDevices = new HashSet<string>(
+        var assignedDeviceKeys = new HashSet<string>(
             _preferences.Values
                 .Where(preference =>
                     !string.IsNullOrWhiteSpace(
                         preference.DeviceSerial))
-                .Select(preference => preference.DeviceSerial),
+                .Select(preference =>
+                    GetDeviceAssignmentKey(
+                        preference.DeviceSerial)),
             StringComparer.OrdinalIgnoreCase);
         string serial = _adbDevices.FirstOrDefault(device =>
-                !assignedDevices.Contains(device.Serial))?.Serial
+                !assignedDeviceKeys.Contains(
+                    GetDeviceAssignmentKey(device)))?.Serial
             ?? string.Empty;
         DisplayPreference preference =
             RestoreDeviceRefreshRate(
@@ -3965,17 +4833,30 @@ public partial class MainWindow : Window
         {
             return null;
         }
-        foreach (KeyValuePair<string, DisplayPreference> entry in
-                 _preferences)
+        return FindOtherDisplayAssignedToDeviceKey(
+            displayDeviceName,
+            GetDeviceAssignmentKey(deviceSerial));
+    }
+
+    private string? FindOtherDisplayAssignedToDeviceKey(
+        string displayDeviceName,
+        string deviceKey)
+    {
+        if (string.IsNullOrWhiteSpace(deviceKey))
         {
-            if (!entry.Key.Equals(
+            return null;
+        }
+        foreach (StreamProcessState state in _streamProcesses.Values)
+        {
+            if (state.IsRunning
+                && !state.DisplayDeviceName.Equals(
                     displayDeviceName,
                     StringComparison.OrdinalIgnoreCase)
-                && entry.Value.DeviceSerial.Equals(
-                    deviceSerial,
+                && state.DeviceAssignmentKey.Equals(
+                    deviceKey,
                     StringComparison.OrdinalIgnoreCase))
             {
-                return entry.Key;
+                return state.DisplayDeviceName;
             }
         }
         return null;
@@ -3985,16 +4866,83 @@ public partial class MainWindow : Window
         string displayDeviceName,
         string deviceSerial)
     {
+        EnsureDeviceAssignmentKeyAvailable(
+            displayDeviceName,
+            GetDeviceAssignmentKey(deviceSerial));
+    }
+
+    private void EnsureDeviceAssignmentKeyAvailable(
+        string displayDeviceName,
+        string deviceKey)
+    {
         string? assignedDisplay =
-            FindOtherDisplayAssignedToDevice(
+            FindOtherDisplayAssignedToDeviceKey(
                 displayDeviceName,
-                deviceSerial);
+                deviceKey);
         if (assignedDisplay != null)
         {
             throw new InvalidOperationException(
                 $"選取的 Android 裝置已指定給 {assignedDisplay}。"
                 + "每個虛擬螢幕必須使用不同的 Android 裝置。");
         }
+    }
+
+    private string GetDeviceAssignmentKey(string deviceSerial)
+    {
+        if (string.IsNullOrWhiteSpace(deviceSerial))
+        {
+            return string.Empty;
+        }
+        AdbDeviceInfo? device = _adbDevices.FirstOrDefault(candidate =>
+            candidate.Serial.Equals(
+                deviceSerial,
+                StringComparison.OrdinalIgnoreCase));
+        if (device != null)
+        {
+            return GetDeviceAssignmentKey(device);
+        }
+
+        TrustedAndroidDevice? remembered = _pairingStore.Find(deviceSerial);
+        if (!string.IsNullOrWhiteSpace(remembered?.DeviceId))
+        {
+            return CreatePhysicalDeviceKey(remembered.DeviceId);
+        }
+        const string networkPrefix = "network:";
+        if (deviceSerial.StartsWith(
+                networkPrefix,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return CreatePhysicalDeviceKey(
+                deviceSerial[networkPrefix.Length..]);
+        }
+        return $"connection:{deviceSerial}";
+    }
+
+    private string GetDeviceAssignmentKey(AdbDeviceInfo device)
+    {
+        string physicalDeviceId = device.PhysicalDeviceId;
+        if (string.IsNullOrWhiteSpace(physicalDeviceId))
+        {
+            physicalDeviceId =
+                _pairingStore.Find(device.Serial)?.DeviceId
+                ?? string.Empty;
+        }
+        if (string.IsNullOrWhiteSpace(physicalDeviceId)
+            && !device.IsUsb
+            && device.Serial.StartsWith(
+                "network:",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            physicalDeviceId = device.Serial["network:".Length..];
+        }
+        return string.IsNullOrWhiteSpace(physicalDeviceId)
+            ? $"connection:{device.Serial}"
+            : CreatePhysicalDeviceKey(physicalDeviceId);
+    }
+
+    private static string CreatePhysicalDeviceKey(string deviceId)
+    {
+        return $"device:{deviceId}";
     }
 
     private int AllocateAdbPort()
@@ -4026,10 +4974,15 @@ public partial class MainWindow : Window
             screenBridgeCount >= VirtualDisplayController.MaximumMonitors;
         AddDisplayButton.IsEnabled = !_busy && !reachedLimit;
         AddDisplayButton.ToolTip = reachedLimit
-            ? $"目前最多支援 "
-                + $"{VirtualDisplayController.MaximumMonitors} 個 "
-                + "ScreenBridge 顯示器"
-            : "新增 ScreenBridge Android 顯示器";
+            ? LocalizationManager.Text(
+                $"目前最多支援 "
+                    + $"{VirtualDisplayController.MaximumMonitors} 個 "
+                    + "ScreenBridge 顯示器",
+                $"ScreenBridge supports up to "
+                    + $"{VirtualDisplayController.MaximumMonitors} displays")
+            : LocalizationManager.Text(
+                "新增 ScreenBridge Android 顯示器",
+                "Add a ScreenBridge Android display");
 
         bool settingsOpen =
             _settingsDisplayDeviceName != null
@@ -4052,15 +5005,19 @@ public partial class MainWindow : Window
             && !_busy
             && (DeviceComboBox.SelectedItem is AdbDeviceInfo
                 || selectedStreamActive);
-        RemoveDisplayButton.IsEnabled =
+        RemoveDisplayMenuItem.IsEnabled =
             selectedDisplayOwned
             && !_busy
             && _ownedMonitorIndices.ContainsKey(
                 _settingsDisplayDeviceName!);
         StreamButton.Content =
             selectedStreamActive
-                ? "停止串流"
-                : "開始串流";
+                ? LocalizationManager.Text(
+                    "停止串流",
+                    "Stop streaming")
+                : LocalizationManager.Text(
+                    "開始串流",
+                    "Start streaming");
         StreamButton.Style = (Style)FindResource(
             selectedStreamActive
                 ? "StreamingButton"
@@ -4243,28 +5200,39 @@ public partial class MainWindow : Window
         int PhysicalWidthMm,
         int PhysicalHeightMm);
 
+    private sealed record NetworkDeviceSnapshot(
+        NetworkDeviceInfo Device,
+        DateTime LastSeen);
+
     private sealed class StreamProcessState
     {
         internal StreamProcessState(
             string displayDeviceName,
             string deviceDisplayName,
             string deviceSerial,
+            string deviceAssignmentKey,
             int adbPort,
+            DeviceTransport transport,
             Process process)
         {
             DisplayDeviceName = displayDeviceName;
             DeviceDisplayName = deviceDisplayName;
             DeviceSerial = deviceSerial;
+            DeviceAssignmentKey = deviceAssignmentKey;
             AdbPort = adbPort;
+            Transport = transport;
             Process = process;
         }
 
         internal string DisplayDeviceName { get; private set; }
         internal string DeviceDisplayName { get; }
         internal string DeviceSerial { get; }
+        internal string DeviceAssignmentKey { get; }
         internal int AdbPort { get; }
+        internal DeviceTransport Transport { get; }
         internal Process Process { get; }
         internal string? FailureStatus { get; set; }
+        internal string? FailureDetail { get; set; }
 
         internal void RebindDisplayDeviceName(string displayDeviceName)
         {
@@ -4298,6 +5266,23 @@ public partial class MainWindow : Window
         }
     }
 
+    private sealed record StreamMetrics(
+        double ActualFps,
+        int TargetFps,
+        double BitrateMbps,
+        double? NetworkLatencyMs,
+        double? JitterP95Ms,
+        double? AssemblyP95Ms,
+        long RecoveredFragments,
+        long DroppedFrames,
+        bool HasNetworkMetrics);
+
+    private enum DeviceTransport
+    {
+        Usb,
+        Network,
+    }
+
     private sealed record AdbDeviceInfo(
         string Serial,
         string Model,
@@ -4305,9 +5290,19 @@ public partial class MainWindow : Window
         int NativeHeight = 0,
         int PhysicalWidthMm = 0,
         int PhysicalHeightMm = 0,
-        int MaximumRefreshRate = 0)
+        int MaximumRefreshRate = 0,
+        DeviceTransport Transport = DeviceTransport.Usb,
+        string NetworkAddress = "",
+        int NetworkPort = 0,
+        string PhysicalDeviceId = "")
     {
-        internal string DisplayName => $"{Model} · USB";
+        internal string DisplayName => Transport == DeviceTransport.Usb
+            ? $"{Model} · USB"
+            : $"{Model} · Wi-Fi";
+        internal bool IsUsb => Transport == DeviceTransport.Usb;
+        internal string TransportDetail => IsUsb
+            ? string.Empty
+            : NetworkAddress;
         internal bool HasNativeResolution =>
             NativeWidth > 0 && NativeHeight > 0;
         internal bool HasPhysicalSize =>
@@ -4317,7 +5312,9 @@ public partial class MainWindow : Window
 
         public override string ToString()
         {
-            return $"{Model} · {Serial}";
+            return Transport == DeviceTransport.Usb
+                ? $"{Model} · USB"
+                : $"{Model} · Wi-Fi · {NetworkAddress}";
         }
     }
 }

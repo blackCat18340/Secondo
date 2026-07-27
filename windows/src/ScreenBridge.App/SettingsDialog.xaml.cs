@@ -23,8 +23,22 @@ public partial class SettingsDialog : Window
             preferences.RunInBackground;
         AutoDetectDevicesCheckBox.IsChecked =
             preferences.AutoDetectDevices;
+        LanguageComboBox.ItemsSource =
+        new LanguageChoice[]
+        {
+            new LanguageChoice(
+                LocalizationManager.English,
+                "English"),
+            new LanguageChoice(
+                LocalizationManager.TraditionalChinese,
+                "繁體中文"),
+        };
+        LanguageComboBox.SelectedValue =
+            LocalizationManager.Normalize(preferences.Language);
         VersionText.Text = versionLabel;
-        UpdateStatusText.Text = $"目前版本 {versionLabel}";
+        UpdateStatusText.Text = LocalizationManager.Text(
+            $"目前版本 {versionLabel}",
+            $"Current version: {versionLabel}");
     }
 
     internal ApplicationPreferences Preferences =>
@@ -34,6 +48,8 @@ public partial class SettingsDialog : Window
                 RunInBackgroundCheckBox.IsChecked == true,
             AutoDetectDevices =
                 AutoDetectDevicesCheckBox.IsChecked == true,
+            Language = LocalizationManager.Normalize(
+                LanguageComboBox.SelectedValue as string),
         };
 
     [DllImport("dwmapi.dll")]
@@ -107,8 +123,12 @@ public partial class SettingsDialog : Window
         }
 
         CheckUpdateButton.IsEnabled = false;
-        CheckUpdateButton.Content = "檢查中…";
-        UpdateStatusText.Text = "正在取得最新版本…";
+        CheckUpdateButton.Content = LocalizationManager.Text(
+            "檢查中…",
+            "Checking…");
+        UpdateStatusText.Text = LocalizationManager.Text(
+            "正在取得最新版本…",
+            "Getting the latest release…");
         try
         {
             ReleaseInfo release =
@@ -116,15 +136,21 @@ public partial class SettingsDialog : Window
             if (release.Version > _currentVersion)
             {
                 _availableReleaseUri = release.PageUri;
-                UpdateStatusText.Text =
-                    $"有新版本 {release.TagName} 可供下載。";
-                CheckUpdateButton.Content = "前往下載";
+                UpdateStatusText.Text = LocalizationManager.Text(
+                    $"有新版本 {release.TagName} 可供下載。",
+                    $"Version {release.TagName} is available.");
+                CheckUpdateButton.Content = LocalizationManager.Text(
+                    "前往下載",
+                    "Download");
             }
             else
             {
-                UpdateStatusText.Text =
-                    $"已是最新版本（{release.TagName}）。";
-                CheckUpdateButton.Content = "再次檢查";
+                UpdateStatusText.Text = LocalizationManager.Text(
+                    $"已是最新版本（{release.TagName}）。",
+                    $"ScreenBridge is up to date ({release.TagName}).");
+                CheckUpdateButton.Content = LocalizationManager.Text(
+                    "再次檢查",
+                    "Check again");
             }
         }
         catch (Exception error) when (
@@ -132,9 +158,12 @@ public partial class SettingsDialog : Window
                 or TaskCanceledException
                 or InvalidDataException)
         {
-            UpdateStatusText.Text =
-                "目前無法連線至 GitHub，請稍後再試。";
-            CheckUpdateButton.Content = "重試";
+            UpdateStatusText.Text = LocalizationManager.Text(
+                "目前無法連線至 GitHub，請稍後再試。",
+                "Unable to reach GitHub. Try again later.");
+            CheckUpdateButton.Content = LocalizationManager.Text(
+                "重試",
+                "Retry");
         }
         finally
         {
@@ -151,16 +180,22 @@ public partial class SettingsDialog : Window
         string? uninstaller = FindUninstaller();
         if (uninstaller == null)
         {
-            UninstallStatusText.Text =
-                "目前是預覽或可攜版本，找不到解除安裝程式。";
+            UninstallStatusText.Text = LocalizationManager.Text(
+                "目前是預覽或可攜版本，找不到解除安裝程式。",
+                "The uninstaller is unavailable in this preview or portable build.");
             return;
         }
 
         MessageBoxResult confirmation = MessageBox.Show(
             this,
-            "確定要解除安裝 ScreenBridge？\n"
-                + "目前的串流會停止，顯示驅動程式也會一併移除。",
-            "解除安裝 ScreenBridge",
+            LocalizationManager.Text(
+                "確定要解除安裝 ScreenBridge？\n"
+                    + "目前的串流會停止，顯示驅動程式也會一併移除。",
+                "Uninstall ScreenBridge?\n"
+                    + "Active streams will stop and the display driver will be removed."),
+            LocalizationManager.Text(
+                "解除安裝 ScreenBridge",
+                "Uninstall ScreenBridge"),
             MessageBoxButton.YesNo,
             MessageBoxImage.Warning,
             MessageBoxResult.No);
@@ -218,5 +253,15 @@ public partial class SettingsDialog : Window
             version.Minor,
             Math.Max(0, version.Build),
             Math.Max(0, version.Revision));
+    }
+
+    private sealed record LanguageChoice(
+        string Code,
+        string DisplayName)
+    {
+        public override string ToString()
+        {
+            return DisplayName;
+        }
     }
 }

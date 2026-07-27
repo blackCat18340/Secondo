@@ -80,6 +80,7 @@ struct Options
     uint32_t Fps = 120;
     uint32_t BitrateMbps = 120;
     std::wstring PipePath;
+    std::wstring KeyFrameEventName;
 };
 
 [[noreturn]] void ThrowHr(const char* operation, HRESULT result)
@@ -331,6 +332,10 @@ Options ParseOptions(int argc, wchar_t** argv)
         else if (option == L"--pipe")
         {
             options.PipePath = next();
+        }
+        else if (option == L"--keyframe-event")
+        {
+            options.KeyFrameEventName = next();
         }
         else
         {
@@ -1881,6 +1886,19 @@ public:
         : _options(options),
           _monitor(FindMonitor(options.MonitorDevicePath))
     {
+        if (!_options.KeyFrameEventName.empty())
+        {
+            _keyFrameEvent = OpenEventW(
+                SYNCHRONIZE,
+                FALSE,
+                _options.KeyFrameEventName.c_str());
+            if (_keyFrameEvent == nullptr)
+            {
+                ThrowHr(
+                    "OpenEventW(key-frame request)",
+                    HRESULT_FROM_WIN32(GetLastError()));
+            }
+        }
         CreateCaptureDevice();
         CreateDesktopDuplication();
         CreateVideoProcessor();
@@ -1891,6 +1909,10 @@ public:
     {
         StopCaptureWorker();
         ReleaseDesktopDuplicationFrame();
+        if (_keyFrameEvent != nullptr)
+        {
+            CloseHandle(_keyFrameEvent);
+        }
     }
 
     int Run()
@@ -1939,6 +1961,7 @@ public:
                 EncodedPacket packet = _encoder->Encode(
                     totalFrames,
                     _encoderNeedsKeyFrame
+                        || ConsumeKeyFrameRequest()
                         || totalFrames == 0
                         || totalFrames % (_options.Fps * 2ULL) == 0);
                 _encoderNeedsKeyFrame = false;
@@ -1959,6 +1982,13 @@ public:
 
 private:
     static constexpr size_t CaptureSurfaceCount = 3;
+
+    bool ConsumeKeyFrameRequest() const noexcept
+    {
+        return _keyFrameEvent != nullptr
+            && WaitForSingleObject(_keyFrameEvent, 0)
+                == WAIT_OBJECT_0;
+    }
 
     struct CaptureSurface
     {
@@ -2904,6 +2934,7 @@ private:
     }
 
     Options _options;
+    HANDLE _keyFrameEvent = nullptr;
     HMONITOR _monitor = nullptr;
     ComPtr<IDXGIOutput> _output;
     ComPtr<IDXGIOutputDuplication> _duplication;

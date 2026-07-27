@@ -8,7 +8,7 @@
 <h1 align="center">ScreenBridge</h1>
 
 <p align="center">
-  <strong>Turn an Android device into a wired USB external display for Windows.</strong>
+  <strong>Turn an Android device into a Windows external display over USB or local Wi-Fi.</strong>
 </p>
 
 <p align="center">
@@ -20,9 +20,9 @@
 </p>
 
 ScreenBridge creates independent virtual displays in Windows, sends the
-extended desktop to Android over USB, and returns touch input to Windows. Each
-virtual display has its own display configuration, device assignment, pairing
-state, and streaming session.
+extended desktop to Android over USB or a local Wi-Fi network, and returns
+touch input to Windows. Each virtual display has its own display
+configuration, device assignment, pairing state, and streaming session.
 
 ## Features
 
@@ -37,6 +37,9 @@ state, and streaming session.
   encoding duplicate idle frames or building a stale-frame backlog
 - Android MediaCodec hardware decoding with automatic orientation and
   aspect-preserving presentation
+- Direct USB transport and low-latency local Wi-Fi transport
+- Authenticated Wi-Fi pairing, encrypted control and video traffic, short
+  packet reordering, and adaptive Reed-Solomon packet-loss recovery
 - Android touch input with Windows cursor feedback
 - Six-digit first-connection pairing with independent remember choices on
   Windows and Android
@@ -49,12 +52,14 @@ state, and streaming session.
 - Windows 11 x64
 - Android 11 or later
 - A GPU with hardware H.264 encoding support
-- A data-capable USB connection
-- Android USB debugging
+- A data-capable USB connection with Android USB debugging, or both endpoints
+  connected to the same local IPv4 network
 - Administrator access for display driver installation
 
 USB 3.x ports and cables are recommended for high-resolution,
-high-refresh-rate modes. Laptop power mode and GPU driver settings directly
+high-refresh-rate modes. For Wi-Fi, a direct 5 GHz or 6 GHz local connection
+with low channel contention is recommended. Internet bandwidth is not used by
+the local Wi-Fi transport. Laptop power mode and GPU driver settings directly
 affect the available frame rate.
 
 ## Install and Start
@@ -63,14 +68,15 @@ affect the available frame rate.
    [ScreenBridge Releases](https://github.com/danielChinPai/ScreenBridge-Releases/releases/latest).
 2. Run the installer. Setup installs the ScreenBridge display driver and
    offers desktop and Start menu shortcuts.
-3. Enable Developer options and USB debugging on the Android device, then
-   connect it to Windows over USB.
+3. Open the Android receiver. For USB, enable Developer options and USB
+   debugging, then connect the device to Windows with a data-capable cable.
+   For Wi-Fi, connect both endpoints to the same local network.
 4. Open ScreenBridge and select `+` to add a display.
-5. Choose the Android device, resolution, frame rate, bitrate, and touch
-   setting, then apply the configuration.
+5. Choose the Android device and transport, resolution, frame rate, bitrate,
+   and touch setting, then apply the configuration.
 6. Select **Start streaming**. ScreenBridge prompts to install the receiver
-   when required. On the first connection, confirm the same pairing code on
-   Windows and Android.
+   over USB when required. On the first connection, confirm the same pairing
+   code on Windows and Android.
 
 Closing the main window keeps ScreenBridge and active streams in the Windows
 notification area. Use the notification-area menu to reopen the window or
@@ -94,9 +100,17 @@ foreground GPU time available to games and other applications.
 
 Physical keyboards and mice continue through the normal Windows input stack;
 ScreenBridge does not hook or forward them. Android touch packets travel back
-through an independent asynchronous USB reader and are mapped to Windows
+through an independent asynchronous control path and are mapped to Windows
 synthetic touch input. Single-contact interaction also updates the Windows
 cursor on the selected virtual display.
+
+The Wi-Fi path keeps control and input on an authenticated AES-256-GCM TCP
+channel. H.264 frames use a separate paced UDP channel, are authenticated and
+encrypted once per frame, and are divided into small shards. A bounded
+reordering window and adaptive Reed-Solomon parity recover short bursts of
+packet loss without allowing stale frames to build up. Receiver feedback
+adjusts pacing and parity while keyframe requests restore decoding after an
+unrecoverable loss.
 
 ## Streaming Pipeline
 
@@ -108,7 +122,9 @@ flowchart LR
     Convert --> Encode["GPU H.264 encoder"]
     Encode --> Host["ScreenBridge Host"]
     Host --> USB["ADB USB tunnel"]
+    Host --> WiFi["Encrypted TCP control<br>and paced UDP video"]
     USB --> Decode["Android MediaCodec"]
+    WiFi --> Decode
     Decode --> Surface["Fullscreen SurfaceView"]
     Surface --> Touch["Windows touch injection"]
     Touch --> Desktop
@@ -121,8 +137,10 @@ virtual display:
 - Intel: oneVPL Quick Sync
 - Other supported GPUs: a Media Foundation hardware H.264 encoder
 
-Every stream binds one virtual display to one Android USB device and owns an
-independent capture, encode, transport, and decode session.
+Every stream binds one virtual display to one Android device and owns an
+independent capture, encode, transport, and decode session. USB and Wi-Fi
+identities for the same physical device are deduplicated so one receiver
+cannot be assigned to multiple active streams.
 
 ## Repository Layout
 

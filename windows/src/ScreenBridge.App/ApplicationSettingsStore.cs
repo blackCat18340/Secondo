@@ -34,6 +34,7 @@ internal sealed class ApplicationSettingsStore
             {
                 RunInBackground = data.RunInBackground,
                 AutoDetectDevices = data.AutoDetectDevices,
+                Language = LocalizationManager.Normalize(data.Language),
             };
         }
         catch (IOException)
@@ -64,6 +65,7 @@ internal sealed class ApplicationSettingsStore
             FormatVersion = CurrentFormatVersion,
             RunInBackground = preferences.RunInBackground,
             AutoDetectDevices = preferences.AutoDetectDevices,
+            Language = LocalizationManager.Normalize(preferences.Language),
         };
         string json = JsonSerializer.Serialize(
             data,
@@ -83,6 +85,9 @@ internal sealed class ApplicationSettingsStore
         public bool RunInBackground { get; set; } = true;
 
         public bool AutoDetectDevices { get; set; } = true;
+
+        public string Language { get; set; } =
+            LocalizationManager.TraditionalChinese;
     }
 }
 
@@ -91,4 +96,7 @@ internal sealed class ApplicationPreferences
     internal bool RunInBackground { get; init; } = true;
 
     internal bool AutoDetectDevices { get; init; } = true;
+
+    internal string Language { get; init; } =
+        LocalizationManager.TraditionalChinese;
 }

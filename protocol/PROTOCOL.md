@@ -1,62 +1,167 @@
-# ScreenBridge Wire Protocol v1
+# ScreenBridge Wire Protocol
 
-Each packet starts with a 32-byte little-endian header:
+ScreenBridge uses the same 32-byte packet framing for USB and Wi-Fi control
+traffic. USB also carries encoded video in that stream. Wi-Fi keeps control
+and input on TCP and sends authenticated video frames through a separate UDP
+protocol.
+
+All integers are little-endian unless stated otherwise. The current control
+protocol version is `1`; the current network video protocol version is `2`.
+
+## Control Packet
+
+Each packet starts with this header:
 
 | Offset | Size | Field |
-|---:|---:|---|
-| 0 | 4 | magic, ASCII `SBG1` |
-| 4 | 2 | protocol version (`1`) |
-| 6 | 2 | packet type |
-| 8 | 4 | flags |
-| 12 | 4 | payload length |
-| 16 | 8 | monotonically increasing sequence |
-| 24 | 8 | sender timestamp in microseconds |
+| ---: | ---: | --- |
+| 0 | 4 | Magic, ASCII `SBG1` |
+| 4 | 2 | Protocol version (`1`) |
+| 6 | 2 | Packet type |
+| 8 | 4 | Flags |
+| 12 | 4 | Wire payload length |
+| 16 | 8 | Monotonically increasing sequence |
+| 24 | 8 | Sender monotonic timestamp in microseconds |
 
-The maximum payload is 16 MiB.
-
-## Packet types
+The maximum plaintext payload is 16 MiB. Sequence numbers begin at zero in
+each direction for every connection.
 
 | Value | Name | Direction | Payload |
-|---:|---|---|---|
-| 1 | Hello | Windows to Android | UTF-8 JSON |
-| 2 | Capabilities | Android to Windows | UTF-8 JSON |
-| 3 | VideoConfig | Windows to Android | UTF-8 JSON |
-| 4 | VideoFrame | Windows to Android | one H.264 Annex-B access unit |
-| 5 | PairingRequired | Android to Windows | UTF-8 JSON |
-| 6 | PairingConfirm | Windows to Android | UTF-8 JSON |
-| 7 | PairingResult | Android to Windows | UTF-8 JSON |
-| 8 | TouchFrame | Android to Windows | compact touch-contact frame |
+| ---: | --- | --- | --- |
+| 1 | `Hello` | Windows to Android | UTF-8 JSON |
+| 2 | `Capabilities` | Android to Windows | UTF-8 JSON |
+| 3 | `VideoConfig` | Windows to Android | UTF-8 JSON |
+| 4 | `VideoFrame` | Windows to Android | One H.264 Annex-B access unit on USB only |
+| 5 | `PairingRequired` | Android to Windows | UTF-8 JSON |
+| 6 | `PairingConfirm` | Windows to Android | UTF-8 JSON |
+| 7 | `PairingResult` | Android to Windows | UTF-8 JSON |
+| 8 | `TouchFrame` | Android to Windows | Compact touch-contact frame |
+| 9 | `StreamFeedback` | Android to Windows | UTF-8 JSON |
+| 10 | `TimeSync` | Bidirectional | Three 64-bit monotonic timestamps |
 
-## Pairing
+Flag bit 0 marks an IDR/keyframe. UDP network video additionally uses bit 31
+to mark parity shards.
 
-Every `Hello` includes a stable Windows `hostId`, a `purpose` (`pair` or
-`stream`), and an optional random `pairingToken`. Android must not accept
-`VideoConfig` or `VideoFrame` until that token has been authorized.
+## USB Transport
 
-For a remembered token, a `pair` connection receives a successful
-`PairingResult`; a `stream` connection receives `Capabilities` and can
-continue normally.
-
-For a new or forgotten host, Android responds with `PairingRequired`
-containing a request ID and a six-digit code. Both screens show the same code.
-Windows sends `PairingConfirm` only after its user confirms the code and
-chooses whether Windows should remember the Android device. Android separately
-asks its user whether to allow and remember the Windows computer. A successful
-`PairingResult` returns a 256-bit random token. The token is persisted
-independently on either side only when that side's user selected its remember
-option. A non-persisted token is consumed by the first authorized stream, so
-the next connection must pair again.
-
-The only video flag is bit 0 (`1`), which marks an IDR/key frame.
+USB creates a dedicated ADB forward from a Windows loopback TCP port to the
+receiver's Android `localabstract` socket. Handshake, configuration, video,
+touch, and pairing packets use the control packet format directly. Every
+active stream owns a separate forwarding rule and Android serial.
 
 `VideoConfig` contains `mime`, `width`, `height`, `fps`, `bitrate`, and
-`annexB`. SPS/PPS are repeated in-band before each IDR.
+`annexB`. SPS and PPS are repeated in-band before every IDR.
+
+## Wi-Fi Discovery
+
+Windows broadcasts:
+
+```text
+SCREENBRIDGE_DISCOVER_V2 <random nonce>
+```
+
+to UDP port `28182`. Android returns JSON containing protocol `2`, the same
+nonce, its stable device identity and display capabilities, and its TCP
+control port. Windows accepts only responses that contain the request nonce
+and merges USB and Wi-Fi entries that share the same device identity.
+
+## Wi-Fi Pairing and Session Security
+
+The first Wi-Fi pairing uses ephemeral ECDH over NIST P-256. Both endpoints
+derive keys with HKDF-SHA256 from the ECDH shared secret and a transcript that
+binds:
+
+- Host and device identities
+- Host and device 256-bit nonces
+- Both encoded ephemeral public keys
+
+The displayed six-digit short-authentication string is derived independently
+on both endpoints from that transcript. The Windows confirmation includes an
+HMAC proof. After the Android user approves the request, Android returns a
+random 256-bit pairing token encrypted with AES-256-GCM plus a separate result
+proof. Remember choices remain independent on Windows and Android.
+
+A remembered Wi-Fi session does not transmit the pairing token. Windows sends
+a fresh nonce and HMAC host proof. Android verifies it, returns a fresh nonce
+and HMAC device proof, and both endpoints derive three independent 256-bit
+session keys with HKDF-SHA256:
+
+- Windows-to-Android control
+- Android-to-Windows control
+- UDP video
+
+After `Capabilities`, control payloads are encrypted with AES-256-GCM. The
+32-byte packet header is authenticated as associated data. The 96-bit nonce is
+four zero bytes followed by the packet sequence. Direction-specific keys make
+the nonce space independent in each direction.
+
+The cryptographic scheme identifiers are:
+
+```text
+sb-ecdh-p256-aes256-gcm-v2
+sb-psk-aes256-gcm-v2
+```
+
+## Wi-Fi Video
+
+One H.264 access unit is authenticated and encrypted with AES-256-GCM before
+fragmentation. Encrypting once per frame keeps cryptographic setup off the
+per-datagram path while authenticating the complete frame and its metadata.
+The 96-bit nonce is the 32-bit frame ID followed by the 64-bit random session
+ID.
+
+The frame associated data contains:
+
+| Offset | Size | Field |
+| ---: | ---: | --- |
+| 0 | 4 | Network video magic |
+| 4 | 2 | Network video version |
+| 6 | 2 | Reserved |
+| 8 | 8 | Session ID |
+| 16 | 4 | Frame ID |
+| 20 | 4 | Plaintext frame length |
+| 24 | 8 | Sender timestamp in microseconds |
+| 32 | 4 | Frame flags |
+| 36 | 2 | Fragment count |
+| 38 | 2 | Reserved |
+
+The encrypted frame is divided into 1,156-byte data shards. Each UDP datagram
+is at most 1,200 bytes and begins with this 44-byte header:
+
+| Offset | Size | Field |
+| ---: | ---: | --- |
+| 0 | 4 | Magic, ASCII `SBN1` |
+| 4 | 2 | Version (`2`) |
+| 6 | 2 | Header size (`44`) |
+| 8 | 8 | Random session ID |
+| 16 | 4 | Frame ID |
+| 20 | 4 | Plaintext frame length |
+| 24 | 8 | Sender timestamp in microseconds |
+| 32 | 2 | Data fragment index, or block start for parity |
+| 34 | 2 | Total data fragment count |
+| 36 | 4 | Frame flags |
+| 40 | 1 | Data shards in this block |
+| 41 | 1 | Parity shards in this block |
+| 42 | 1 | Local data or parity shard index |
+| 43 | 1 | Reserved |
+
+The sender groups up to 16 data shards and creates between one and four
+systematic Reed-Solomon parity shards over GF(256). The initial target is two
+parity shards per full block. Receiver loss, recovery, queue, and jitter
+feedback adjusts that target while sender pacing distributes datagrams across
+the frame budget.
+
+Android keeps a small ordered set of incomplete frames. It waits between 2 and
+8 milliseconds, based on the configured FPS, for reordering and recovery.
+After an unrecoverable loss or authentication failure, the receiver drops the
+frame, requests an IDR, and does not submit dependent frames until that IDR
+arrives.
+
+## Touch Frame
 
 `TouchFrame` starts with an action byte (`0` down, `1` move, `2` up,
 `3` cancel), the changed contact ID (`255` for move or cancel), and a
-little-endian 16-bit contact count. Each contact is eight bytes: ID, reserved,
-normalized X, normalized Y, and pressure. Coordinates use the full unsigned
-16-bit range and pressure uses `0..1024`. At most ten contacts are sent.
+little-endian 16-bit contact count.
 
-Sequence numbers restart at zero for every connection. The first encoded frame
-of each connection is an IDR.
+Each contact is eight bytes: ID, reserved, normalized X, normalized Y, and
+pressure. Coordinates use the full unsigned 16-bit range and pressure uses
+`0..1024`. At most ten contacts are sent.

@@ -140,7 +140,7 @@ can copy `ScreenBridge.Native.dll` into its output.
 Create the application package and installer:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.4.0
+.\scripts\build-installer.ps1 -Version 0.5.0
 ```
 
 The installer build:
@@ -155,7 +155,7 @@ The installer build:
 The output is:
 
 ```text
-artifacts\installer\ScreenBridge-0.4.0-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.5.0-win-x64-setup.exe
 ```
 
 The installer version argument controls the setup filename and managed
@@ -200,7 +200,7 @@ Update every product version before producing a release:
 Then build the installer with the same version:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.4.0
+.\scripts\build-installer.ps1 -Version 0.5.0
 ```
 
 ## Release Signing
@@ -221,14 +221,20 @@ Before publishing an installer:
 
 1. Install it on a clean Windows 11 x64 system.
 2. Confirm that the ScreenBridge display adapter starts successfully.
-3. Connect and pair an Android device through the packaged receiver flow.
+3. Connect and pair an Android device through the packaged USB receiver flow.
 4. Test one preset mode and the device's native landscape and portrait modes.
 5. Verify the selected FPS, touch input, cursor visibility, and USB reconnect.
-6. Test multiple independent ScreenBridge displays.
-7. Confirm that an unchanged desktop does not continuously encode duplicate
+6. Open the receiver on the same local network, pair over Wi-Fi, and verify
+   discovery plus remembered reconnection.
+7. Exercise Wi-Fi with mild packet loss and verify that recovered frames do
+   not produce decoder corruption, stale-frame buildup, or unnecessary
+   keyframe requests.
+8. Test multiple independent ScreenBridge displays and confirm that USB and
+   Wi-Fi entries for one physical device cannot be assigned twice.
+9. Confirm that an unchanged desktop does not continuously encode duplicate
    frames.
-8. Run a high-refresh-rate stream beside a GPU-intensive application and
+10. Run a high-refresh-rate stream beside a GPU-intensive application and
    verify foreground frame rate plus physical keyboard and mouse input.
-9. Install the new version over the previous release.
-10. Run the uninstaller and confirm that the application and driver are
+11. Install the new version over the previous release.
+12. Run the uninstaller and confirm that the application and driver are
    removed.

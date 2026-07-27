@@ -77,6 +77,24 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="StreamMetricLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground"
+                    Value="{StaticResource MutedTextBrush}"/>
+            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+        </Style>
+        <Style x:Key="StreamMetricValue" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="TextAlignment" Value="Right"/>
+            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/>
+            <Setter Property="FontSize" Value="10.5"/>
+        </Style>
+        <Style x:Key="StreamMetricUnit"
+               TargetType="TextBlock"
+               BasedOn="{StaticResource StreamMetricLabel}">
+            <Setter Property="TextAlignment" Value="Right"/>
+        </Style>
     </Window.Resources>
     <Grid x:Name="RootLayout">
         <Grid.RowDefinitions>
@@ -137,7 +155,7 @@
                     <TextBlock x:Name="UsbStatusText"
                                VerticalAlignment="Center"
                                FontSize="12"
-                               Text="偵測 Android 裝置…"/>
+                               Text="{DynamicResource Main.DetectingDevices}"/>
                 </StackPanel>
             </Border>
 
@@ -147,7 +165,7 @@
                     Height="34"
                     Padding="0"
                     VerticalAlignment="Center"
-                    ToolTip="重新偵測"
+                    ToolTip="{DynamicResource Main.Refresh}"
                     WindowChrome.IsHitTestVisibleInChrome="True"
                     Style="{StaticResource IconButton}"
                     Click="RefreshButton_Click">
@@ -162,8 +180,8 @@
                     Height="34"
                     Padding="0"
                     VerticalAlignment="Center"
-                    ToolTip="設定"
-                    AutomationProperties.Name="設定"
+                    ToolTip="{DynamicResource Common.Settings}"
+                    AutomationProperties.Name="{DynamicResource Common.Settings}"
                     WindowChrome.IsHitTestVisibleInChrome="True"
                     Style="{StaticResource IconButton}"
                     Click="SettingsButton_Click">
@@ -219,7 +237,7 @@
                             Height="52"
                             Padding="0"
                             HorizontalAlignment="Center"
-                            ToolTip="新增顯示器"
+                            ToolTip="{DynamicResource Main.AddDisplay}"
                             Style="{StaticResource RoundedButton}"
                             Click="AddDisplayButton_Click">
                         <TextBlock Margin="0,-3,0,0"
@@ -256,18 +274,41 @@
                         <TextBlock VerticalAlignment="Center"
                                    FontSize="18"
                                    FontWeight="SemiBold"
-                                   Text="螢幕設定"/>
-                        <Button Width="30"
-                                Height="30"
-                                Padding="0"
-                                HorizontalAlignment="Right"
-                                ToolTip="關閉設定"
-                                Style="{StaticResource IconButton}"
-                                Click="CloseSettingsButton_Click">
-                            <TextBlock FontFamily="Segoe Fluent Icons"
-                                       FontSize="11"
-                                       Text="&#xE711;"/>
-                        </Button>
+                                   Text="{DynamicResource Main.DisplaySettings}"/>
+                        <StackPanel HorizontalAlignment="Right"
+                                    Orientation="Horizontal">
+                            <Button x:Name="DisplayMenuButton"
+                                    Width="30"
+                                    Height="30"
+                                    Margin="0,0,8,0"
+                                    Padding="0"
+                                    ToolTip="{DynamicResource Common.MoreActions}"
+                                    AutomationProperties.Name="{DynamicResource Common.MoreActions}"
+                                    Style="{StaticResource IconButton}"
+                                    Click="DisplayMenuButton_Click">
+                                <TextBlock FontFamily="Segoe Fluent Icons"
+                                           FontSize="13"
+                                           Text="&#xE712;"/>
+                                <Button.ContextMenu>
+                                    <ContextMenu>
+                                        <MenuItem x:Name="RemoveDisplayMenuItem"
+                                                  Foreground="#EF8C96"
+                                                  Header="{DynamicResource Main.RemoveDisplay}"
+                                                  Click="RemoveDisplayButton_Click"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
+                            <Button Width="30"
+                                    Height="30"
+                                    Padding="0"
+                                    ToolTip="{DynamicResource Main.CloseSettings}"
+                                    Style="{StaticResource IconButton}"
+                                    Click="CloseSettingsButton_Click">
+                                <TextBlock FontFamily="Segoe Fluent Icons"
+                                           FontSize="11"
+                                           Text="&#xE711;"/>
+                            </Button>
+                        </StackPanel>
                     </Grid>
 
                     <ScrollViewer Grid.Row="1"
@@ -276,7 +317,7 @@
                             <Border Style="{StaticResource SettingsSection}">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource SettingsSectionTitle}"
-                                               Text="顯示"/>
+                                               Text="{DynamicResource Main.Display}"/>
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -284,7 +325,7 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock VerticalAlignment="Center"
                                                    Style="{StaticResource SettingsLabel}"
-                                                   Text="解析度"/>
+                                                   Text="{DynamicResource Main.Resolution}"/>
                                         <Border Grid.Column="1"
                                                 Padding="2"
                                                 CornerRadius="7"
@@ -293,11 +334,11 @@
                                                 <Button x:Name="LandscapeButton"
                                                         Style="{StaticResource SegmentButton}"
                                                         Click="OrientationButton_Click"
-                                                        Content="橫向"/>
+                                                        Content="{DynamicResource Main.Landscape}"/>
                                                 <Button x:Name="PortraitButton"
                                                         Style="{StaticResource SegmentButton}"
                                                         Click="OrientationButton_Click"
-                                                        Content="直向"/>
+                                                        Content="{DynamicResource Main.Portrait}"/>
                                             </StackPanel>
                                         </Border>
                                     </Grid>
@@ -307,7 +348,7 @@
 
                                     <TextBlock Margin="0,14,0,0"
                                                Style="{StaticResource SettingsLabel}"
-                                               Text="更新頻率"/>
+                                               Text="{DynamicResource Main.RefreshRate}"/>
                                     <ComboBox x:Name="FpsComboBox"
                                               Margin="0,7,0,0"/>
                                 </StackPanel>
@@ -316,9 +357,9 @@
                             <Border Style="{StaticResource SettingsSection}">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource SettingsSectionTitle}"
-                                               Text="效能"/>
+                                               Text="{DynamicResource Main.Performance}"/>
                                     <TextBlock Style="{StaticResource SettingsLabel}"
-                                               Text="位元率 (Mbps)"/>
+                                               Text="{DynamicResource Main.Bitrate}"/>
                                     <ComboBox x:Name="BitrateComboBox"
                                               Margin="0,7,0,0"/>
 
@@ -338,7 +379,7 @@
                                                    Foreground="{StaticResource MutedTextBrush}"
                                                    FontSize="12"
                                                    TextWrapping="Wrap"
-                                                   Text="偵測中…"/>
+                                                   Text="{DynamicResource Main.Detecting}"/>
                                     </Grid>
                                 </StackPanel>
                             </Border>
@@ -354,12 +395,12 @@
                                         <TextBlock VerticalAlignment="Center"
                                                    Style="{StaticResource SettingsSectionTitle}"
                                                    Margin="0"
-                                                   Text="裝置"/>
+                                                   Text="{DynamicResource Main.Device}"/>
                                         <Button Grid.Column="1"
                                                 Width="26"
                                                 Height="26"
                                                 Padding="0"
-                                                ToolTip="重新偵測裝置"
+                                                ToolTip="{DynamicResource Main.RefreshDevices}"
                                                 Style="{StaticResource IconButton}"
                                                 Click="RefreshDevicesButton_Click">
                                             <TextBlock FontFamily="Segoe Fluent Icons"
@@ -367,11 +408,46 @@
                                                        Text="&#xE72C;"/>
                                         </Button>
                                     </Grid>
-                                    <TextBlock Style="{StaticResource SettingsLabel}"
-                                               Text="Android 裝置"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Main.AndroidDevice}"/>
+                                        <Border Grid.Column="1"
+                                                Padding="2"
+                                                CornerRadius="7"
+                                                Background="#14FFFFFF">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="UsbTransportButton"
+                                                        Style="{StaticResource SegmentButton}"
+                                                        Click="TransportButton_Click"
+                                                        Content="USB"/>
+                                                <Button x:Name="NetworkTransportButton"
+                                                        Style="{StaticResource SegmentButton}"
+                                                        Click="TransportButton_Click"
+                                                        Content="Wi-Fi"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
                                     <ComboBox x:Name="DeviceComboBox"
                                               Margin="0,7,0,0"
-                                              SelectionChanged="DeviceComboBox_SelectionChanged"/>
+                                              SelectionChanged="DeviceComboBox_SelectionChanged">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding Model}"/>
+                                                    <TextBlock Margin="8,0,0,0"
+                                                               VerticalAlignment="Center"
+                                                               Foreground="{StaticResource MutedTextBrush}"
+                                                               FontSize="11"
+                                                               Text="{Binding TransportDetail}"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
                                     <Grid Margin="0,16,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -379,12 +455,12 @@
                                         </Grid.ColumnDefinitions>
                                         <TextBlock VerticalAlignment="Center"
                                                    Style="{StaticResource SettingsLabel}"
-                                                   Text="觸控"/>
+                                                   Text="{DynamicResource Main.Touch}"/>
                                         <CheckBox x:Name="TouchEnabledCheckBox"
                                                   Grid.Column="1"
                                                   VerticalAlignment="Center"
                                                   IsChecked="True"
-                                                  ToolTip="將裝置觸控傳送到 Windows"
+                                                  ToolTip="{DynamicResource Main.TouchHint}"
                                                   Style="{StaticResource ToggleSwitch}"/>
                                     </Grid>
                                 </StackPanel>
@@ -393,11 +469,158 @@
                     </ScrollViewer>
 
                     <StackPanel Grid.Row="2" Margin="2,12,2,0">
-                        <TextBlock x:Name="StreamStateText"
-                                   FontSize="12"
-                                   Foreground="{StaticResource MutedTextBrush}"
-                                   TextWrapping="Wrap"
-                                   Text="待機中"/>
+                        <Border x:Name="StreamStatusRow"
+                                MinHeight="51"
+                                Padding="10,7"
+                                CornerRadius="7"
+                                Background="#0CFFFFFF"
+                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="18"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Ellipse x:Name="StreamStateDot"
+                                         Width="7"
+                                         Height="7"
+                                         Margin="0,0,8,0"
+                                         VerticalAlignment="Center"
+                                         Fill="{StaticResource MutedTextBrush}"/>
+                                <TextBlock x:Name="StreamStateText"
+                                           Grid.Column="1"
+                                           VerticalAlignment="Center"
+                                           FontSize="12"
+                                           FontWeight="SemiBold"
+                                           TextTrimming="CharacterEllipsis"
+                                           Text="{DynamicResource Main.Idle}"/>
+                                <Grid Grid.Row="1"
+                                      Grid.Column="1">
+                                    <TextBlock x:Name="StreamDetailText"
+                                               VerticalAlignment="Center"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               FontSize="11"
+                                               TextTrimming="CharacterEllipsis"/>
+                                    <UniformGrid x:Name="StreamMetricsGrid"
+                                                 Columns="2"
+                                                 Grid.IsSharedSizeScope="True"
+                                                 Visibility="Collapsed">
+                                        <Grid Height="17" Margin="0,1,10,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricValue"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricUnit"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource StreamMetricLabel}"
+                                                       Text="{DynamicResource Main.FpsLabel}"/>
+                                            <TextBlock x:Name="StreamFpsValueText"
+                                                       Grid.Column="1"
+                                                       Margin="8,0,5,0"
+                                                       Style="{StaticResource StreamMetricValue}"/>
+                                            <TextBlock Grid.Column="2"
+                                                       Style="{StaticResource StreamMetricUnit}"
+                                                       Text="fps"/>
+                                        </Grid>
+                                        <Grid Height="17" Margin="0,1,10,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricValue"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricUnit"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource StreamMetricLabel}"
+                                                       Text="{DynamicResource Main.BitrateLabel}"/>
+                                            <TextBlock x:Name="StreamBitrateValueText"
+                                                       Grid.Column="1"
+                                                       Margin="8,0,5,0"
+                                                       Style="{StaticResource StreamMetricValue}"/>
+                                            <TextBlock Grid.Column="2"
+                                                       Style="{StaticResource StreamMetricUnit}"
+                                                       Text="Mbps"/>
+                                        </Grid>
+                                        <Grid x:Name="LatencyMetricCell" Height="17" Margin="0,1,10,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricValue"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricUnit"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource StreamMetricLabel}"
+                                                       Text="{DynamicResource Main.LatencyLabel}"/>
+                                            <TextBlock x:Name="StreamLatencyValueText"
+                                                       Grid.Column="1"
+                                                       Margin="8,0,5,0"
+                                                       Style="{StaticResource StreamMetricValue}"/>
+                                            <TextBlock Grid.Column="2"
+                                                       Style="{StaticResource StreamMetricUnit}"
+                                                       Text="ms"/>
+                                        </Grid>
+                                        <Grid x:Name="JitterMetricCell" Height="17" Margin="0,1,10,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricValue"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricUnit"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource StreamMetricLabel}"
+                                                       Text="{DynamicResource Main.JitterP95Label}"/>
+                                            <TextBlock x:Name="StreamJitterValueText"
+                                                       Grid.Column="1"
+                                                       Margin="8,0,5,0"
+                                                       Style="{StaticResource StreamMetricValue}"/>
+                                            <TextBlock Grid.Column="2"
+                                                       Style="{StaticResource StreamMetricUnit}"
+                                                       Text="ms"/>
+                                        </Grid>
+                                        <Grid x:Name="RecoveredMetricCell" Height="17" Margin="0,1,10,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricValue"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricUnit"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource StreamMetricLabel}"
+                                                       Text="{DynamicResource Main.RecoveredLabel}"/>
+                                            <TextBlock x:Name="StreamRecoveredValueText"
+                                                       Grid.Column="1"
+                                                       Margin="8,0,5,0"
+                                                       Style="{StaticResource StreamMetricValue}"/>
+                                            <TextBlock Grid.Column="2"
+                                                       Style="{StaticResource StreamMetricUnit}"
+                                                       Text="{DynamicResource Main.FragmentsUnit}"/>
+                                        </Grid>
+                                        <Grid x:Name="DroppedMetricCell" Height="17" Margin="0,1,10,1">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricValue"/>
+                                                <ColumnDefinition Width="Auto"
+                                                                  SharedSizeGroup="MetricUnit"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource StreamMetricLabel}"
+                                                       Text="{DynamicResource Main.DroppedLabel}"/>
+                                            <TextBlock x:Name="StreamDroppedValueText"
+                                                       Grid.Column="1"
+                                                       Margin="8,0,5,0"
+                                                       Style="{StaticResource StreamMetricValue}"/>
+                                            <TextBlock Grid.Column="2"
+                                                       Style="{StaticResource StreamMetricUnit}"
+                                                       Text="{DynamicResource Main.FramesUnit}"/>
+                                        </Grid>
+                                    </UniformGrid>
+                                </Grid>
+                            </Grid>
+                        </Border>
                         <Grid Margin="0,10,0,0">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
@@ -409,20 +632,14 @@
                                     Padding="0,12"
                                     Style="{StaticResource RoundedButton}"
                                     Click="ApplySettingsButton_Click"
-                                    Content="套用"/>
+                                    Content="{DynamicResource Common.Apply}"/>
                             <Button x:Name="StreamButton"
                                     Grid.Column="2"
                                     Padding="0,12"
                                     Style="{StaticResource AccentButton}"
                                     Click="StreamButton_Click"
-                                    Content="開始串流"/>
+                                    Content="{DynamicResource Main.StartStreaming}"/>
                         </Grid>
-                        <Button x:Name="RemoveDisplayButton"
-                                Margin="0,6,0,0"
-                                HorizontalAlignment="Left"
-                                Style="{StaticResource DangerTextButton}"
-                                Click="RemoveDisplayButton_Click"
-                                Content="移除顯示器"/>
                     </StackPanel>
                 </Grid>
             </Border>

@@ -10,6 +10,7 @@ windows/driver/**/x64/
 windows/native/**/x64/
 windows/native/**/ScreenBr.*/
 artifacts/
+.verify/
 *.user
 *.suo
 *.pdb

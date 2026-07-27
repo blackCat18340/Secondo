@@ -16,6 +16,7 @@ import android.net.LocalSocket;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.util.DisplayMetrics;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -36,6 +37,7 @@ import android.widget.TextView;
 import org.json.JSONObject;
 
 import java.io.IOException;
+import java.net.Socket;
 
 public final class MainActivity extends Activity
     implements SurfaceHolder.Callback, StreamSession.Listener {
@@ -54,6 +56,7 @@ public final class MainActivity extends Activity
     private PairingManager pairingManager;
     private StreamSession session;
     private AdbBridgeServer adbBridgeServer;
+    private NetworkBridgeServer networkBridgeServer;
     private final Object adbBridgeGate = new Object();
     private Thread adbBridgeStartThread;
     private volatile boolean destroyed;
@@ -201,6 +204,7 @@ public final class MainActivity extends Activity
         selectDisplayMode(preferredStreamFps);
         hideSystemUi();
         startAdbBridge();
+        startNetworkBridge();
     }
 
     @Override
@@ -393,6 +397,116 @@ public final class MainActivity extends Activity
     private static String getAdbSocketName() {
         int userId = Process.myUid() / UID_PER_ANDROID_USER;
         return "screenbridge_" + userId;
+    }
+
+    private void startNetworkBridge() {
+        try {
+            networkBridgeServer = new NetworkBridgeServer(
+                createNetworkDiscoveryInfo(),
+                this::dispatchNetworkSocket
+            );
+        } catch (IOException ignored) {
+        }
+    }
+
+    private JSONObject createNetworkDiscoveryInfo() {
+        JSONObject info = new JSONObject();
+        try {
+            info.put("deviceId", pairingManager.getDeviceId());
+            info.put("deviceName", pairingManager.getDeviceName());
+            info.put("model", Build.MODEL);
+
+            Display display = getDisplay();
+            if (display != null) {
+                Display.Mode mode = display.getMode();
+                info.put("nativeWidth", mode.getPhysicalWidth());
+                info.put("nativeHeight", mode.getPhysicalHeight());
+
+                float maximumRefreshRate = mode.getRefreshRate();
+                for (Display.Mode supported : display.getSupportedModes()) {
+                    maximumRefreshRate = Math.max(
+                        maximumRefreshRate,
+                        supported.getRefreshRate()
+                    );
+                }
+                info.put(
+                    "maximumRefreshRate",
+                    Math.round(maximumRefreshRate)
+                );
+
+                DisplayMetrics metrics = new DisplayMetrics();
+                display.getRealMetrics(metrics);
+                if (metrics.xdpi > 0f && metrics.ydpi > 0f) {
+                    info.put(
+                        "physicalWidthMm",
+                        Math.round(
+                            mode.getPhysicalWidth()
+                                * 25.4f
+                                / metrics.xdpi
+                        )
+                    );
+                    info.put(
+                        "physicalHeightMm",
+                        Math.round(
+                            mode.getPhysicalHeight()
+                                * 25.4f
+                                / metrics.ydpi
+                        )
+                    );
+                }
+            }
+        } catch (Exception error) {
+            throw new IllegalStateException(error);
+        }
+        return info;
+    }
+
+    private void dispatchNetworkSocket(Socket socket) {
+        if (destroyed) {
+            closeSocket(socket);
+            return;
+        }
+        runOnUiThread(() -> {
+            if (destroyed) {
+                closeSocket(socket);
+            } else {
+                openNetworkSocket(socket);
+            }
+        });
+    }
+
+    private static void closeSocket(Socket socket) {
+        try {
+            socket.close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void openNetworkSocket(Socket socket) {
+        closeSession();
+        try {
+            session = new StreamSession(
+                socket.getInputStream(),
+                socket.getOutputStream(),
+                socket,
+                capabilities,
+                pairingManager,
+                this,
+                getAppVsyncOffsetNanos(),
+                getApplicationContext(),
+                socket.getInetAddress()
+            );
+            Surface surface = surfaceView.getHolder().getSurface();
+            if (surface != null && surface.isValid()) {
+                session.setSurface(surface);
+            }
+        } catch (IOException ignored) {
+            closeSocket(socket);
+            showStatus(
+                "Connection failed",
+                "Unable to open the ScreenBridge network connection"
+            );
+        }
     }
 
     private void dispatchAdbSocket(LocalSocket socket) {
@@ -741,6 +855,10 @@ public final class MainActivity extends Activity
         }
         if (bridge != null) {
             bridge.close();
+        }
+        if (networkBridgeServer != null) {
+            networkBridgeServer.close();
+            networkBridgeServer = null;
         }
         if (bridgeStartThread != null) {
             bridgeStartThread.interrupt();

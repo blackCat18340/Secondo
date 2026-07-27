@@ -6,6 +6,12 @@ internal enum HostCommand
     Stream,
 }
 
+internal enum HostTransport
+{
+    Usb,
+    Network,
+}
+
 internal sealed record HostOptions(
     HostCommand Command,
     int Width,
@@ -17,6 +23,10 @@ internal sealed record HostOptions(
     string AdbPath,
     string AdbSerial,
     int AdbPort,
+    HostTransport Transport,
+    string NetworkAddress,
+    int NetworkPort,
+    bool NetworkFec,
     bool TouchEnabled,
     string HostId,
     string PairingToken)
@@ -74,6 +84,22 @@ internal sealed record HostOptions(
                 {
                     AdbPort = ReadInt(args, ref index, option),
                 },
+                "--transport" => options with
+                {
+                    Transport = ReadTransport(args, ref index),
+                },
+                "--network-address" => options with
+                {
+                    NetworkAddress = Read(args, ref index),
+                },
+                "--network-port" => options with
+                {
+                    NetworkPort = ReadInt(args, ref index, option),
+                },
+                "--no-network-fec" => options with
+                {
+                    NetworkFec = false,
+                },
                 "--touch" => options with
                 {
                     TouchEnabled = true,
@@ -103,9 +129,21 @@ internal sealed record HostOptions(
             throw new ArgumentException(
                 "--monitor-path must identify an active display.");
         }
-        if (string.IsNullOrWhiteSpace(options.AdbSerial))
+        if (options.Transport == HostTransport.Usb
+            && string.IsNullOrWhiteSpace(options.AdbSerial))
         {
             throw new ArgumentException("--adb-serial is required.");
+        }
+        if (options.Transport == HostTransport.Network
+            && string.IsNullOrWhiteSpace(options.NetworkAddress))
+        {
+            throw new ArgumentException(
+                "--network-address is required for network transport.");
+        }
+        if (options.NetworkPort is < 1 or > 65535)
+        {
+            throw new ArgumentException(
+                "--network-port must be between 1 and 65535.");
         }
         if (string.IsNullOrWhiteSpace(options.HostId)
             || string.IsNullOrWhiteSpace(options.PairingToken))
@@ -130,6 +168,10 @@ internal sealed record HostOptions(
             "adb.exe",
             string.Empty,
             27183,
+            HostTransport.Usb,
+            string.Empty,
+            28183,
+            true,
             false,
             string.Empty,
             string.Empty);
@@ -150,5 +192,19 @@ internal sealed record HostOptions(
         return int.TryParse(value, out int result)
             ? result
             : throw new ArgumentException($"{option} requires an integer.");
+    }
+
+    private static HostTransport ReadTransport(
+        string[] args,
+        ref int index)
+    {
+        string value = Read(args, ref index);
+        return value.ToLowerInvariant() switch
+        {
+            "usb" => HostTransport.Usb,
+            "network" => HostTransport.Network,
+            _ => throw new ArgumentException(
+                "--transport must be usb or network."),
+        };
     }
 }

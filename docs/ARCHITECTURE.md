@@ -1,8 +1,9 @@
 # ScreenBridge Architecture
 
-ScreenBridge presents Android devices to Windows as independent IddCx displays.
-Each active display has an isolated capture, encode, USB transport, decode,
-and input session.
+ScreenBridge presents Android devices to Windows as independent IddCx
+displays. Each active display has an isolated capture, encode, transport,
+decode, and input session. A stream can use either a direct ADB USB tunnel or
+the authenticated local Wi-Fi transport.
 
 ## System Overview
 
@@ -16,10 +17,15 @@ flowchart LR
     ENCODER --> PIPE["Named pipe"]
     PIPE --> HOST["ScreenBridge Host"]
     HOST <--> ADB["ADB-forwarded USB socket"]
+    HOST <--> CONTROL["Encrypted TCP control and input"]
+    HOST --> VIDEO["Encrypted paced UDP video"]
     ADB --> CODEC["Android MediaCodec"]
+    VIDEO --> FEC["Short reorder and Reed-Solomon recovery"]
+    FEC --> CODEC
     CODEC --> SURFACE["SurfaceView"]
     SURFACE --> INPUT["Touch frames"]
     INPUT --> ADB
+    INPUT --> CONTROL
     HOST --> WININPUT["Windows synthetic touch input"]
 ```
 
@@ -32,9 +38,9 @@ flowchart LR
 | `ScreenBridge.Native` | Native bridge for software-device and driver control operations |
 | `ScreenBridgeIdd` | IddCx adapter, monitor connectors, EDID generation, and display mode publication |
 | `ScreenBridge.Capture` | DDA capture, cursor composition, D3D11 conversion, and hardware H.264 encoding |
-| `ScreenBridge.Host` | USB session setup, protocol handshake, video forwarding, and touch injection |
-| `ScreenBridge.Protocol` | Shared Windows packet framing and touch frame definitions |
-| Android receiver | Pairing, capability reporting, MediaCodec decoding, presentation, and touch transmission |
+| `ScreenBridge.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video forwarding, transport feedback, and touch injection |
+| `ScreenBridge.Protocol` | Packet framing, network security, UDP video framing, Reed-Solomon recovery, and touch definitions |
+| Android receiver | Discovery, pairing, transport authentication, packet recovery, MediaCodec decoding, presentation, and touch transmission |
 
 ## Display Lifecycle
 
@@ -96,20 +102,30 @@ One `ScreenBridge.Host` process is created for every active stream.
 2. Receiver capabilities provide native pixel dimensions, physical size, and
    maximum refresh rate.
 3. The UI verifies pairing and obtains an authorized pairing token.
-4. The Host launches the receiver for the Android user's current profile.
-5. A dedicated loopback TCP port is forwarded to the receiver's
-   `localabstract` socket through ADB.
-6. Windows sends `Hello`; Android validates the pairing token and returns
+4. USB starts the receiver for the Android user's current profile and opens a
+   dedicated ADB forwarding rule. Wi-Fi connects directly to the receiver's
+   local TCP listener.
+5. Windows sends `Hello`; Android authenticates the relationship and returns
    `Capabilities`.
+6. A Wi-Fi session derives fresh directional control keys and a separate video
+   key from the remembered pairing secret and fresh nonces. USB retains the
+   existing direct packet stream.
 7. Windows sends `VideoConfig` and starts the native capture process.
-8. Encoded H.264 access units are framed as `VideoFrame` packets.
-9. Android decodes and presents the stream while touch packets travel in the
-   reverse direction.
-10. Session shutdown cancels capture, closes the socket, and removes the ADB
-    forwarding rule for that stream.
+8. USB frames each H.264 access unit as a `VideoFrame` packet. Wi-Fi encrypts
+   each access unit once, divides it into UDP shards, and adds adaptive
+   Reed-Solomon parity.
+9. Android reorders and recovers network shards within a bounded deadline,
+   authenticates the complete frame, and submits it to MediaCodec. Touch
+   packets travel in the reverse control direction.
+10. Receiver feedback reports loss, recovery, jitter, assembly time, queue
+    drops, and keyframe demand. The network sender adapts pacing and parity.
+11. Session shutdown cancels capture and closes only the selected stream's
+    transport resources.
 
-Every concurrent stream uses its own Host process, ADB port, monitor path, and
-Android serial.
+Every concurrent stream uses its own Host process, monitor path, receiver
+assignment, and transport session. A USB stream additionally owns its ADB
+forwarding port and Android serial; a Wi-Fi stream owns its TCP connection,
+UDP port, random session identifier, and session keys.
 
 ## Capture and Encoding
 
@@ -190,7 +206,9 @@ completed frame, and idle time does not submit duplicate work to the hardware
 encoder. These policies prevent a stream from accumulating GPU work behind a
 foreground game.
 
-## USB Transport
+## Transport
+
+### USB
 
 The Host addresses every ADB operation with the selected Android serial. It
 starts the receiver activity, waits for the per-user bridge socket, and creates
@@ -204,15 +222,52 @@ The connection carries ScreenBridge packet framing in both directions:
 The packet format is defined in
 [`protocol/PROTOCOL.md`](../protocol/PROTOCOL.md).
 
+### Local Wi-Fi
+
+The Android receiver advertises its stable device identity on the local IPv4
+network with nonce-bound UDP discovery responses. The Windows UI merges that
+identity with the corresponding USB entry when both transports are available.
+Selection and ownership are keyed by the physical device identity, not by its
+transport label.
+
+The network data plane separates latency-sensitive traffic:
+
+| Channel | Contents | Reliability policy |
+| --- | --- | --- |
+| Encrypted TCP control | Handshake, capabilities, video configuration, time synchronization, feedback, and touch | Ordered and reliable |
+| Encrypted UDP video | H.264 access units split into 1,156-byte shards | Bounded reordering, Reed-Solomon recovery, then drop and request an IDR |
+
+The UDP datagram size is capped at 1,200 bytes to avoid IP fragmentation on
+normal local networks. Each group contains up to 16 data shards. The sender
+starts with two parity shards and selects between one and four from receiver
+loss and jitter feedback. Datagram pacing spreads a frame across most of its
+frame interval instead of emitting a large burst.
+
+The receiver keeps at most four frame assemblies and uses a deadline derived
+from the target FPS, bounded between 2 and 8 milliseconds. A late or
+unrecoverable reference frame is discarded; dependent frames are held until a
+new IDR arrives. These bounds prioritize current visual state over eventual
+delivery of stale video.
+
 ## Pairing
 
 Windows has a stable `hostId`. A new relationship begins with a pairing
 connection that shows the same six-digit code on both endpoints. Windows and
 Android independently decide whether to persist the returned 256-bit token.
 
-A streaming connection includes the host identity and token in `Hello`.
-Android validates them before returning `Capabilities` or accepting video
-configuration. Session-only tokens are consumed by the authorized stream.
+USB pairing uses the direct ADB tunnel. Network pairing creates ephemeral
+P-256 ECDH keys on both endpoints and derives the displayed six-digit
+short-authentication string from the full handshake transcript. The pairing
+token is encrypted with an AES-256-GCM key derived from that exchange; it is
+never sent in plaintext over the network.
+
+A remembered Wi-Fi stream uses the token as a pre-shared secret. HMAC proofs
+authenticate both endpoints, and HKDF-SHA256 derives new host-to-device,
+device-to-host, and video keys from fresh 256-bit nonces for every connection.
+Control packet headers are authenticated as associated data and payloads use
+AES-256-GCM. Video frames use independent AES-256-GCM authentication and
+encryption before fragmentation and FEC. Failed authentication terminates the
+affected session.
 
 ## Touch Input
 
@@ -225,7 +280,9 @@ desktop bounds and submits them through the Windows synthetic pointer API.
 Single-contact input also updates the Windows mouse position so the hardware
 cursor remains visible in the captured display.
 
-Video transmission and touch reception run as independent asynchronous tasks
-over the same full-duplex USB socket. Touch packets are small and do not wait
-for video encoding or frame writes. Physical Windows keyboard and mouse input
-does not pass through ScreenBridge and is never intercepted by the Host.
+Video transmission and touch reception run as independent asynchronous tasks.
+USB shares a full-duplex forwarded socket; Wi-Fi uses its TCP control channel
+for touch and a separate UDP channel for video. Touch packets are small and do
+not wait for video encoding or frame writes. Physical Windows keyboard and
+mouse input does not pass through ScreenBridge and is never intercepted by the
+Host.

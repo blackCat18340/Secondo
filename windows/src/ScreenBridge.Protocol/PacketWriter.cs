@@ -1,17 +1,35 @@
 using System.Buffers.Binary;
 using System.Diagnostics;
+using System.Security.Cryptography;
 
 namespace ScreenBridge.Protocol;
 
-public sealed class PacketWriter
+public sealed class PacketWriter : IDisposable
 {
     private readonly Stream _stream;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
+    private AesGcm? _cipher;
     private ulong _sequence;
 
     public PacketWriter(Stream stream)
     {
         _stream = stream;
+    }
+
+    public void EnableEncryption(ReadOnlySpan<byte> key)
+    {
+        if (_cipher != null)
+        {
+            throw new InvalidOperationException(
+                "Packet encryption is already enabled.");
+        }
+        if (key.Length != NetworkSecurity.KeySize)
+        {
+            throw new ArgumentException(
+                "Packet encryption requires a 256-bit key.",
+                nameof(key));
+        }
+        _cipher = new AesGcm(key, NetworkSecurity.GcmTagSize);
     }
 
     public async ValueTask WriteAsync(
@@ -30,15 +48,33 @@ public sealed class PacketWriter
         await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            ulong sequence = _sequence++;
+            int wirePayloadLength = payload.Length
+                + (_cipher == null ? 0 : NetworkSecurity.GcmTagSize);
             byte[] header = new byte[ProtocolConstants.HeaderSize];
-            FillHeader(header, type, flags, payload.Length, _sequence++);
+            FillHeader(
+                header,
+                type,
+                flags,
+                wirePayloadLength,
+                sequence);
+            ReadOnlyMemory<byte> wirePayload = payload;
+            byte[]? encryptedPayload = null;
+            if (_cipher != null)
+            {
+                encryptedPayload = EncryptPayload(
+                    sequence,
+                    header,
+                    payload.Span);
+                wirePayload = encryptedPayload;
+            }
             await _stream
                 .WriteAsync(header.AsMemory(), cancellationToken)
                 .ConfigureAwait(false);
-            if (!payload.IsEmpty)
+            if (!wirePayload.IsEmpty)
             {
                 await _stream
-                    .WriteAsync(payload, cancellationToken)
+                    .WriteAsync(wirePayload, cancellationToken)
                     .ConfigureAwait(false);
             }
         }
@@ -46,6 +82,27 @@ public sealed class PacketWriter
         {
             _writeGate.Release();
         }
+    }
+
+    private byte[] EncryptPayload(
+        ulong sequence,
+        byte[] header,
+        ReadOnlySpan<byte> plaintext)
+    {
+        byte[] encrypted = new byte[
+            plaintext.Length + NetworkSecurity.GcmTagSize];
+        Span<byte> nonce = stackalloc byte[NetworkSecurity.GcmNonceSize];
+        nonce.Clear();
+        BinaryPrimitives.WriteUInt64LittleEndian(nonce[4..], sequence);
+        _cipher!.Encrypt(
+            nonce,
+            plaintext,
+            encrypted.AsSpan(0, plaintext.Length),
+            encrypted.AsSpan(
+                plaintext.Length,
+                NetworkSecurity.GcmTagSize),
+            header);
+        return encrypted;
     }
 
     private static void FillHeader(
@@ -68,5 +125,11 @@ public sealed class PacketWriter
     private static long MonotonicMicroseconds()
     {
         return Stopwatch.GetTimestamp() * 1_000_000L / Stopwatch.Frequency;
+    }
+
+    public void Dispose()
+    {
+        _cipher?.Dispose();
+        _writeGate.Dispose();
     }
 }
