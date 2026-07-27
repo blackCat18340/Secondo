@@ -34,12 +34,9 @@ $driverRoot = Join-Path $projectRoot 'driver'
 $certificate = Join-Path $driverRoot 'ScreenBridgeIdd.cer'
 $driverInf = Join-Path $driverRoot 'ScreenBridgeIdd.inf'
 $deviceInstanceId = 'SWD\ScreenBridgeIdd\ScreenBridgeIdd'
-$displayAgent = @(
-    (Join-Path $projectRoot 'app\ScreenBridge.DisplayAgent.exe'),
-    (Join-Path $projectRoot 'ScreenBridge.DisplayAgent.exe')
-) | Where-Object {
-    Test-Path -LiteralPath $_
-} | Select-Object -First 1
+$displayAgent = Join-Path `
+    $projectRoot `
+    'app\display-agent\ScreenBridge.DisplayAgent.exe'
 
 if (-not (Test-Path -LiteralPath $certificate)) {
     throw "Missing ScreenBridge driver certificate: $certificate"
@@ -48,7 +45,7 @@ if (-not (Test-Path -LiteralPath $driverInf)) {
     throw "Missing ScreenBridge driver package: $driverInf"
 }
 
-if ([string]::IsNullOrWhiteSpace($displayAgent)) {
+if (-not (Test-Path -LiteralPath $displayAgent)) {
     throw "Missing ScreenBridge display agent: $displayAgent"
 }
 

@@ -15,8 +15,6 @@
   <ItemGroup>
     <Resource Include="Assets\ScreenBridge-Windows.ico" />
     <Resource Include="Assets\ScreenBridge-Windows.png" />
-    <ProjectReference Include="..\ScreenBridge.DisplayAgent\ScreenBridge.DisplayAgent.csproj"
-                      ReferenceOutputAssembly="false" />
     <ProjectReference Include="..\ScreenBridge.Protocol\ScreenBridge.Protocol.csproj" />
     <ProjectReference Include="..\ScreenBridge.Windows\ScreenBridge.Windows.csproj" />
     <None Include="..\..\native\ScreenBridge.Native\x64\$(Configuration)\ScreenBridge.Native.dll"

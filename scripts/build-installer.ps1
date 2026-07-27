@@ -213,6 +213,43 @@ try {
             ($missingPayloadFiles -join ', ')
     }
 
+    $legacyDisplayAgentFiles = @(
+        'app\ScreenBridge.DisplayAgent.exe',
+        'app\ScreenBridge.DisplayAgent.dll',
+        'app\ScreenBridge.DisplayAgent.deps.json',
+        'app\ScreenBridge.DisplayAgent.runtimeconfig.json'
+    )
+    $unexpectedLegacyDisplayAgentFiles = @(
+        $legacyDisplayAgentFiles | Where-Object {
+            Test-Path -LiteralPath (Join-Path $payloadPath $_)
+        }
+    )
+    if ($unexpectedLegacyDisplayAgentFiles.Count -gt 0) {
+        throw 'Installer payload contains a display agent outside its ' +
+            'dedicated directory: ' +
+            ($unexpectedLegacyDisplayAgentFiles -join ', ')
+    }
+
+    $displayAgentPath = Join-Path `
+        $payloadPath `
+        'app\display-agent\ScreenBridge.DisplayAgent.exe'
+    $displayAgentProcess = Start-Process `
+        -FilePath $displayAgentPath `
+        -ArgumentList '--package-smoke-test' `
+        -WorkingDirectory (Split-Path $displayAgentPath -Parent) `
+        -WindowStyle Hidden `
+        -PassThru `
+        -Wait
+    try {
+        if ($displayAgentProcess.ExitCode -ne 2) {
+            throw 'Packaged display agent did not reach its managed entry ' +
+                "point. Exit code: $($displayAgentProcess.ExitCode)"
+        }
+    }
+    finally {
+        $displayAgentProcess.Dispose()
+    }
+
     $installerScript =
         Join-Path $projectRoot 'installer\ScreenBridge.iss'
     & $innoCompiler `

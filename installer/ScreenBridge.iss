@@ -58,6 +58,12 @@ DriverInstallFailed=The ScreenBridge display driver could not be installed or st
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "startup"; Description: "{cm:StartWithWindows}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[InstallDelete]
+Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.exe"
+Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.dll"
+Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.deps.json"
+Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.runtimeconfig.json"
+
 [Files]
 Source: "{#PayloadDir}\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\android\*"; DestDir: "{app}\android"; Flags: ignoreversion recursesubdirs createallsubdirs
