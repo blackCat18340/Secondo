@@ -55,6 +55,7 @@ public final class MainActivity extends Activity
     private PairingManager pairingManager;
     private volatile StreamSession session;
     private AdbBridgeServer adbBridgeServer;
+    private NetworkBridgeServer networkBridgeServer;
     private final Object adbBridgeGate = new Object();
     private Thread adbBridgeStartThread;
     private volatile boolean destroyed;
@@ -202,11 +203,7 @@ public final class MainActivity extends Activity
         selectDisplayMode(preferredStreamFps);
         hideSystemUi();
         startAdbBridge();
-        NetworkReceiverService.attach(
-            this,
-            this::dispatchNetworkSocket
-        );
-        NetworkReceiverService.start(this);
+        startNetworkBridge();
     }
 
     @Override
@@ -235,7 +232,6 @@ public final class MainActivity extends Activity
     @Override
     protected void onResume() {
         super.onResume();
-        NetworkReceiverService.setActivityVisible(this, true);
         setGameState(true);
         hideSystemUi();
         surfaceView.postDelayed(this::hideSystemUi, 300);
@@ -252,7 +248,6 @@ public final class MainActivity extends Activity
 
     @Override
     protected void onPause() {
-        NetworkReceiverService.setActivityVisible(this, false);
         if (session != null) {
             session.cancelTouch();
         }
@@ -403,16 +398,30 @@ public final class MainActivity extends Activity
         return "screenbridge_" + userId;
     }
 
+    private void startNetworkBridge() {
+        try {
+            networkBridgeServer = new NetworkBridgeServer(
+                DeviceDiscoveryInfo.create(this),
+                this::hasActiveStream,
+                this::dispatchNetworkSocket
+            );
+        } catch (IOException ignored) {
+        }
+    }
+
+    private boolean hasActiveStream() {
+        StreamSession activeSession = session;
+        return activeSession != null && activeSession.isStreaming();
+    }
+
     private void dispatchNetworkSocket(Socket socket) {
         if (destroyed) {
             closeSocket(socket);
-            NetworkReceiverService.releaseSession();
             return;
         }
         runOnUiThread(() -> {
             if (destroyed) {
                 closeSocket(socket);
-                NetworkReceiverService.releaseSession();
             } else {
                 openNetworkSocket(socket);
             }
@@ -430,11 +439,9 @@ public final class MainActivity extends Activity
         StreamSession activeSession = session;
         if (activeSession != null && !activeSession.isClosed()) {
             closeSocket(socket);
-            NetworkReceiverService.markSessionActive();
             return;
         }
         closeSession();
-        NetworkReceiverService.markSessionActive();
         try {
             session = new StreamSession(
                 socket.getInputStream(),
@@ -453,7 +460,6 @@ public final class MainActivity extends Activity
             }
         } catch (IOException ignored) {
             closeSocket(socket);
-            NetworkReceiverService.releaseSession();
             showStatus(
                 "Connection failed",
                 "Unable to open the ScreenBridge network connection"
@@ -466,14 +472,9 @@ public final class MainActivity extends Activity
             closeSocket(socket);
             return;
         }
-        if (!NetworkReceiverService.tryClaimSession()) {
-            closeSocket(socket);
-            return;
-        }
         runOnUiThread(() -> {
             if (destroyed) {
                 closeSocket(socket);
-                NetworkReceiverService.releaseSession();
             } else {
                 openAdbSocket(socket);
             }
@@ -491,11 +492,9 @@ public final class MainActivity extends Activity
         StreamSession activeSession = session;
         if (activeSession != null && !activeSession.isClosed()) {
             closeSocket(socket);
-            NetworkReceiverService.markSessionActive();
             return;
         }
         closeSession();
-        NetworkReceiverService.markSessionActive();
         try {
             session = new StreamSession(
                 socket.getInputStream(),
@@ -515,7 +514,6 @@ public final class MainActivity extends Activity
                 socket.close();
             } catch (IOException closeError) {
             }
-            NetworkReceiverService.releaseSession();
             showStatus(
                 "Connection failed",
                 "Unable to open the ScreenBridge USB connection"
@@ -544,7 +542,6 @@ public final class MainActivity extends Activity
 
     @Override
     public void onStreamAuthorized(String hostName) {
-        NetworkReceiverService.markSessionActive();
         runOnUiThread(() -> {
             showStatus("Paired with " + hostName, "Waiting for video…");
             statusContainer.setVisibility(View.VISIBLE);
@@ -601,9 +598,6 @@ public final class MainActivity extends Activity
 
     @Override
     public void onSessionClosed(StreamSession closedSession) {
-        if (session == closedSession) {
-            NetworkReceiverService.releaseSession();
-        }
         runOnUiThread(() -> {
             if (session != closedSession) {
                 return;
@@ -806,7 +800,6 @@ public final class MainActivity extends Activity
     private void closeSession() {
         StreamSession activeSession = session;
         if (activeSession != null) {
-            NetworkReceiverService.releaseSession();
             activeSession.close();
             session = null;
         }
@@ -815,8 +808,6 @@ public final class MainActivity extends Activity
     @Override
     protected void onDestroy() {
         destroyed = true;
-        NetworkReceiverService.setActivityVisible(this, false);
-        NetworkReceiverService.detach(this);
         if (pairingDialog != null) {
             pairingDialog.dismiss();
             pairingDialog = null;
@@ -832,6 +823,10 @@ public final class MainActivity extends Activity
         }
         if (bridge != null) {
             bridge.close();
+        }
+        if (networkBridgeServer != null) {
+            networkBridgeServer.close();
+            networkBridgeServer = null;
         }
         if (bridgeStartThread != null) {
             bridgeStartThread.interrupt();

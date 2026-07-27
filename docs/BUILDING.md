@@ -224,9 +224,9 @@ Before publishing an installer:
 3. Connect and pair an Android device through the packaged USB receiver flow.
 4. Test one preset mode and the device's native landscape and portrait modes.
 5. Verify the selected FPS, touch input, cursor visibility, and USB reconnect.
-6. Open the receiver once on the same local network, close its Activity, and
-   verify that foreground-service discovery and remembered Wi-Fi reconnection
-   remain available.
+6. Keep the receiver Activity open on the same local network and verify that
+   discovery appears, cross-host streaming ownership changes promptly, and
+   the device disappears after the Activity is closed.
 7. Exercise Wi-Fi with mild packet loss and verify that recovered frames do
    not produce decoder corruption, stale-frame buildup, or unnecessary
    keyframe requests.

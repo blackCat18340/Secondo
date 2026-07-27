@@ -2,7 +2,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
-using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
@@ -77,6 +76,10 @@ public partial class MainWindow : Window
     {
         Interval = TimeSpan.FromSeconds(2),
     };
+    private readonly DispatcherTimer _networkStatusRefreshTimer = new()
+    {
+        Interval = TimeSpan.FromSeconds(1),
+    };
 
     private FormsNotifyIcon? _trayIcon;
     private FormsContextMenuStrip? _trayMenu;
@@ -90,6 +93,7 @@ public partial class MainWindow : Window
     private string? _settingsDisplayDeviceName;
     private bool _busy;
     private bool _refreshingDevices;
+    private bool _refreshingNetworkStatus;
     private bool _updatingSettings;
     private bool _resolutionPortrait;
     private DeviceTransport _deviceTransport = DeviceTransport.Usb;
@@ -113,6 +117,8 @@ public partial class MainWindow : Window
         AppVersionText.Text = GetApplicationVersionLabel();
         InitializeTrayIcon();
         _deviceRefreshTimer.Tick += DeviceRefreshTimer_Tick;
+        _networkStatusRefreshTimer.Tick +=
+            NetworkStatusRefreshTimer_Tick;
     }
 
     private static string GetApplicationVersionLabel()
@@ -341,6 +347,10 @@ public partial class MainWindow : Window
         try
         {
             RefreshDisplayTopology();
+            if (_applicationPreferences.AutoDetectDevices)
+            {
+                _networkStatusRefreshTimer.Start();
+            }
             await RefreshConnectedDevicesAsync();
             if (_applicationPreferences.AutoDetectDevices)
             {
@@ -365,6 +375,15 @@ public partial class MainWindow : Window
             await RefreshConnectedDevicesAsync();
             CaptureOwnedDisplaySettings();
         }
+    }
+
+    private async void NetworkStatusRefreshTimer_Tick(
+        object? sender,
+        EventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        await RefreshNetworkDeviceStatusAsync();
     }
 
     private async void RefreshButton_Click(
@@ -424,10 +443,12 @@ public partial class MainWindow : Window
         if (_applicationPreferences.AutoDetectDevices)
         {
             _deviceRefreshTimer.Start();
+            _networkStatusRefreshTimer.Start();
         }
         else
         {
             _deviceRefreshTimer.Stop();
+            _networkStatusRefreshTimer.Stop();
         }
     }
 
@@ -3733,10 +3754,9 @@ public partial class MainWindow : Window
         _refreshingDevices = true;
         try
         {
-            Task<IReadOnlyList<NetworkDeviceInfo>> networkDiscovery =
-                NetworkDeviceDiscovery.DiscoverAsync(
-                    TimeSpan.FromMilliseconds(900),
-                    CancellationToken.None);
+            await RefreshNetworkDeviceStatusAsync();
+            IReadOnlyList<NetworkDeviceInfo> networkDevices =
+                GetCachedNetworkDevices(DateTime.UtcNow);
             string adb = ToolLocator.FindAdb();
             var adbClient = new AdbClient(adb);
             bool allowDaemonRestart = !_streamProcesses.Values.Any(
@@ -3800,63 +3820,32 @@ public partial class MainWindow : Window
             devices = await PopulateDisplayMetricsAsync(
                 adb,
                 devices);
-            IReadOnlyList<NetworkDeviceInfo> networkDevices;
-            try
-            {
-                networkDevices = await networkDiscovery;
-            }
-            catch (Exception error)
-                when (error is SocketException
-                    or IOException
-                    or InvalidOperationException)
-            {
-                networkDevices = Array.Empty<NetworkDeviceInfo>();
-            }
-            DateTime networkNow = DateTime.UtcNow;
-            foreach (NetworkDeviceInfo device in networkDevices)
-            {
-                _networkDeviceCache[device.DeviceId] =
-                    new NetworkDeviceSnapshot(device, networkNow);
-            }
-            foreach (string deviceId in _networkDeviceCache
-                         .Where(entry =>
-                             networkNow - entry.Value.LastSeen
-                                 > TimeSpan.FromSeconds(15))
-                         .Select(entry => entry.Key)
-                         .ToArray())
-            {
-                _networkDeviceCache.Remove(deviceId);
-            }
-            networkDevices = _networkDeviceCache.Values
-                .Select(snapshot =>
-                    snapshot.Device.IsStreaming
-                    && networkNow - snapshot.LastSeen
-                        > TimeSpan.FromSeconds(3)
-                        ? snapshot.Device with
-                        {
-                            IsStreaming = false,
-                        }
-                        : snapshot.Device)
-                .ToArray();
+            networkDevices =
+                GetCachedNetworkDevices(DateTime.UtcNow);
             devices = await PopulatePhysicalDeviceIdsAsync(
                 adb,
                 devices,
                 networkDevices);
             devices = devices
                 .Concat(networkDevices.Select(device =>
-                    new AdbDeviceInfo(
-                        $"network:{device.DeviceId}",
-                        device.DeviceName,
-                        device.NativeWidth,
-                        device.NativeHeight,
-                        device.PhysicalWidthMm,
-                        device.PhysicalHeightMm,
-                        device.MaximumRefreshRate,
-                        DeviceTransport.Network,
-                        device.Address,
-                        device.ControlPort,
-                        device.DeviceId,
-                        device.IsStreaming)))
+                    CreateNetworkDevice(device)))
+                .Select(device =>
+                {
+                    string deviceKey =
+                        GetDeviceAssignmentKey(device);
+                    bool locallyStreaming =
+                        _streamProcesses.Values.Any(state =>
+                            state.IsRunning
+                            && state.DeviceAssignmentKey.Equals(
+                                deviceKey,
+                                StringComparison.OrdinalIgnoreCase));
+                    return locallyStreaming
+                        ? device with
+                        {
+                            IsStreaming = true,
+                        }
+                        : device;
+                })
                 .ToArray();
             devices = NormalizePhysicalDeviceNames(devices);
             bool changed = !_adbDevices.SequenceEqual(devices);
@@ -3986,6 +3975,133 @@ public partial class MainWindow : Window
         {
             _refreshingDevices = false;
         }
+    }
+
+    private async Task RefreshNetworkDeviceStatusAsync()
+    {
+        if (_refreshingNetworkStatus || _closing)
+        {
+            return;
+        }
+        _refreshingNetworkStatus = true;
+        try
+        {
+            IReadOnlyList<NetworkDeviceInfo> discovered =
+                await NetworkDeviceDiscovery.DiscoverAsync(
+                    TimeSpan.FromMilliseconds(700),
+                    CancellationToken.None);
+            DateTime now = DateTime.UtcNow;
+            UpdateNetworkDeviceCache(discovered, now);
+            ApplyCachedNetworkDevices(now);
+        }
+        catch (Exception)
+        {
+            ApplyCachedNetworkDevices(DateTime.UtcNow);
+        }
+        finally
+        {
+            _refreshingNetworkStatus = false;
+        }
+    }
+
+    private void UpdateNetworkDeviceCache(
+        IReadOnlyList<NetworkDeviceInfo> devices,
+        DateTime observedAt)
+    {
+        foreach (NetworkDeviceInfo device in devices)
+        {
+            _networkDeviceCache[device.DeviceId] =
+                new NetworkDeviceSnapshot(device, observedAt);
+        }
+        foreach (string deviceId in _networkDeviceCache
+                     .Where(entry =>
+                         observedAt - entry.Value.LastSeen
+                             > TimeSpan.FromSeconds(15))
+                     .Select(entry => entry.Key)
+                     .ToArray())
+        {
+            _networkDeviceCache.Remove(deviceId);
+        }
+    }
+
+    private NetworkDeviceInfo[] GetCachedNetworkDevices(DateTime now)
+    {
+        UpdateNetworkDeviceCache(
+            Array.Empty<NetworkDeviceInfo>(),
+            now);
+        return _networkDeviceCache.Values
+            .Select(snapshot => snapshot.Device)
+            .OrderBy(
+                device => device.DeviceName,
+                StringComparer.CurrentCulture)
+            .ThenBy(
+                device => device.DeviceId,
+                StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    private void ApplyCachedNetworkDevices(DateTime now)
+    {
+        NetworkDeviceInfo[] networkDevices =
+            GetCachedNetworkDevices(now);
+        var remoteStreamingKeys = new HashSet<string>(
+            networkDevices
+                .Where(device => device.IsStreaming)
+                .Select(device =>
+                    CreatePhysicalDeviceKey(device.DeviceId)),
+            StringComparer.OrdinalIgnoreCase);
+        var localStreamingKeys = new HashSet<string>(
+            _streamProcesses.Values
+                .Where(state => state.IsRunning)
+                .Select(state => state.DeviceAssignmentKey),
+            StringComparer.OrdinalIgnoreCase);
+
+        AdbDeviceInfo[] devices = _adbDevices
+            .Where(device => device.IsUsb)
+            .Concat(networkDevices.Select(CreateNetworkDevice))
+            .Select(device =>
+            {
+                string deviceKey = GetDeviceAssignmentKey(device);
+                return device with
+                {
+                    IsStreaming =
+                        remoteStreamingKeys.Contains(deviceKey)
+                        || localStreamingKeys.Contains(deviceKey),
+                };
+            })
+            .ToArray();
+        devices = NormalizePhysicalDeviceNames(devices);
+        if (_adbDevices.SequenceEqual(devices))
+        {
+            return;
+        }
+
+        _adbDevices = devices;
+        if (devices.Length > 0)
+        {
+            _deviceStatus = DeviceStatusKind.Connected;
+            UpdateDeviceStatus();
+        }
+        RefreshOpenDeviceChoices();
+        UpdateActionStates();
+    }
+
+    private static AdbDeviceInfo CreateNetworkDevice(
+        NetworkDeviceInfo device)
+    {
+        return new AdbDeviceInfo(
+            $"network:{device.DeviceId}",
+            device.DeviceName,
+            device.NativeWidth,
+            device.NativeHeight,
+            device.PhysicalWidthMm,
+            device.PhysicalHeightMm,
+            device.MaximumRefreshRate,
+            DeviceTransport.Network,
+            device.Address,
+            device.ControlPort,
+            device.DeviceId,
+            device.IsStreaming);
     }
 
     private async Task<AdbDeviceInfo[]>
@@ -5185,6 +5301,7 @@ public partial class MainWindow : Window
         CaptureOwnedDisplaySettings();
         DisposeTrayIcon();
         _deviceRefreshTimer.Stop();
+        _networkStatusRefreshTimer.Stop();
         foreach (StreamProcessState state in _streamProcesses.Values)
         {
             if (state.Process is { HasExited: false })

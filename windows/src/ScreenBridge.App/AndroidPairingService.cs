@@ -10,7 +10,7 @@ namespace ScreenBridge.App;
 
 internal sealed class AndroidPairingService
 {
-    internal const int PackagedVersionCode = 14;
+    internal const int PackagedVersionCode = 15;
     internal const string PackagedVersionName = "0.5.0";
 
     private const int PairingPort = 28184;

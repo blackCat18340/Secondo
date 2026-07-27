@@ -68,11 +68,10 @@ affect the available frame rate.
    [ScreenBridge Releases](https://github.com/danielChinPai/ScreenBridge-Releases/releases/latest).
 2. Run the installer. Setup installs the ScreenBridge display driver and
    offers desktop and Start menu shortcuts.
-3. Open the Android receiver once. Its foreground receiver service keeps
-   local Wi-Fi discovery available after the receiver UI is closed. For USB,
-   enable Developer options and USB debugging, then connect the device to
-   Windows with a data-capable cable. For Wi-Fi, connect both endpoints to the
-   same local network.
+3. For Wi-Fi, open the Android receiver and keep it open while Windows
+   discovers or streams to it. Connect both endpoints to the same local
+   network. For USB, enable Developer options and USB debugging, then connect
+   the device to Windows with a data-capable cable.
 4. Open ScreenBridge and select `+` to add a display.
 5. Choose the Android device and transport, resolution, frame rate, bitrate,
    and touch setting, then apply the configuration.
