@@ -152,7 +152,7 @@ can copy `ScreenBridge.Native.dll` into its output.
 Create the application package and installer:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.5.2
+.\scripts\build-installer.ps1 -Version 0.5.3
 ```
 
 The installer build:
@@ -167,7 +167,7 @@ The installer build:
 The output is:
 
 ```text
-artifacts\installer\ScreenBridge-0.5.2-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.5.3-win-x64-setup.exe
 ```
 
 The installer version argument controls the setup filename and installer
@@ -213,7 +213,7 @@ Update every product version before producing a release:
 Then build the installer with the same version:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.5.2
+.\scripts\build-installer.ps1 -Version 0.5.3
 ```
 
 ## Release Signing
@@ -236,12 +236,14 @@ Before publishing an installer:
 2. Confirm that the ScreenBridge display adapter starts successfully.
 3. Connect and pair an Android device through the packaged USB receiver flow.
 4. Test one preset mode and the device's native landscape and portrait modes.
-5. Verify the selected FPS, touch input, cursor visibility, and USB reconnect.
+5. Verify H.264 and HEVC on supported hardware, the selected FPS, touch input,
+   cursor visibility, and USB reconnect.
 6. Keep the receiver Activity open on the same local network and verify that
    discovery appears, cross-host streaming ownership changes promptly, and
    the device disappears after the Activity is closed.
 7. Exercise Wi-Fi with mild packet loss and verify clean recovered frames,
-   bounded frame assembly, and keyframe recovery.
+   bounded frame assembly, keyframe recovery, and encoder bitrate changes
+   that follow the active FEC level without restarting capture.
 8. Test multiple independent ScreenBridge displays and confirm that USB and
    Wi-Fi entries for one physical device cannot be assigned twice.
 9. Install an older updater-capable receiver, confirm that Wi-Fi discovery

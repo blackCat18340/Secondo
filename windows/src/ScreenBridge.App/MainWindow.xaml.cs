@@ -54,6 +54,11 @@ public partial class MainWindow : Window
         144,
         165,
     };
+    private static readonly CodecChoice[] CodecChoices =
+    {
+        new("h264", "H.264"),
+        new("hevc", "HEVC"),
+    };
     private const int DefaultDeviceMaximumRefreshRate = 60;
 
     private readonly DisplayLayoutService _layout = new();
@@ -1408,6 +1413,12 @@ public partial class MainWindow : Window
                 bitrates.Contains(preference.BitrateMbps)
                     ? preference.BitrateMbps
                     : 120;
+            CodecComboBox.ItemsSource = CodecChoices;
+            CodecComboBox.SelectedItem =
+                CodecChoices.First(choice =>
+                    choice.Id.Equals(
+                        NormalizeCodec(preference.Codec),
+                        StringComparison.OrdinalIgnoreCase));
             TouchEnabledCheckBox.IsChecked =
                 preference.TouchEnabled;
             GpuNameText.Text =
@@ -2606,7 +2617,8 @@ public partial class MainWindow : Window
     {
         if (ResolutionComboBox.SelectedItem is not ResolutionChoice resolution
             || FpsComboBox.SelectedItem is not int fps
-            || BitrateComboBox.SelectedItem is not int bitrate)
+            || BitrateComboBox.SelectedItem is not int bitrate
+            || CodecComboBox.SelectedItem is not CodecChoice codec)
         {
             MessageBox.Show(
                 this,
@@ -2626,7 +2638,8 @@ public partial class MainWindow : Window
             bitrate,
             serial,
             resolution.IsNative,
-            TouchEnabledCheckBox.IsChecked == true);
+            TouchEnabledCheckBox.IsChecked == true,
+            codec.Id);
     }
 
     private async void StreamButton_Click(
@@ -2790,6 +2803,8 @@ public partial class MainWindow : Window
             preference.Fps.ToString(),
             "--bitrate",
             preference.BitrateMbps.ToString(),
+            "--codec",
+            NormalizeCodec(preference.Codec),
             "--host-id",
             pairing.HostId,
             "--pairing-token",
@@ -4831,6 +4846,7 @@ public partial class MainWindow : Window
                     Height = saved.Height,
                     Fps = saved.RefreshRate,
                     BitrateMbps = saved.BitrateMbps,
+                    Codec = NormalizeCodec(saved.Codec),
                     IsNative = saved.IsNative,
                     TouchEnabled = saved.TouchEnabled,
                 }
@@ -4893,7 +4909,8 @@ public partial class MainWindow : Window
             saved.BitrateMbps,
             assignedSerial ?? saved.DeviceSerial,
             saved.IsNative,
-            saved.TouchEnabled);
+            saved.TouchEnabled,
+            NormalizeCodec(saved.Codec));
     }
 
     private SavedDisplaySettings AdaptSavedSettingsToDevice(
@@ -5081,6 +5098,7 @@ public partial class MainWindow : Window
                     display.FixedOutput,
                     display.IsPrimary,
                     preference.BitrateMbps,
+                    NormalizeCodec(preference.Codec),
                     preference.DeviceSerial,
                     preference.IsNative,
                     preference.TouchEnabled,
@@ -5542,6 +5560,22 @@ public partial class MainWindow : Window
         return controller;
     }
 
+    private static string NormalizeCodec(string? codec)
+    {
+        return codec?.Equals(
+                "hevc",
+                StringComparison.OrdinalIgnoreCase) == true
+            ? "hevc"
+            : "h264";
+    }
+
+    private sealed record CodecChoice(
+        string Id,
+        string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
+
     private sealed record DisplayPreference(
         int Width,
         int Height,
@@ -5549,7 +5583,8 @@ public partial class MainWindow : Window
         int BitrateMbps,
         string DeviceSerial,
         bool IsNative = false,
-        bool TouchEnabled = true);
+        bool TouchEnabled = true,
+        string Codec = "h264");
 
     private sealed record OwnedDisplaySnapshot(
         int MonitorIndex,

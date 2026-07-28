@@ -6,11 +6,15 @@ namespace ScreenBridge.Host.Video;
 
 internal sealed class NativeCaptureSource : IAsyncDisposable
 {
+    private const int CapturePipeBufferSize = 64 * 1024;
+
     private readonly Process _process;
     private readonly NamedPipeServerStream _pipe;
     private readonly EventWaitHandle _keyFrameEvent;
     private readonly object _errorGate = new();
+    private readonly object _controlGate = new();
     private readonly Queue<string> _errorTail = new();
+    private int _bitrateMbps;
 
     internal NativeCaptureSource(HostOptions options)
     {
@@ -31,6 +35,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             CreateNoWindow = true,
             RedirectStandardOutput = false,
             RedirectStandardError = true,
+            RedirectStandardInput = true,
         };
         string pipeName =
             $"ScreenBridge.Capture.{Environment.ProcessId}.{Guid.NewGuid():N}";
@@ -42,7 +47,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             1,
             PipeTransmissionMode.Byte,
             PipeOptions.Asynchronous,
-            1024 * 1024,
+            CapturePipeBufferSize,
             0);
         _keyFrameEvent = new EventWaitHandle(
             false,
@@ -60,6 +65,10 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             options.Fps.ToString(),
             "--bitrate",
             options.BitrateMbps.ToString(),
+            "--codec",
+            options.Codec == VideoCodec.Hevc
+                ? "hevc"
+                : "h264",
             "--pipe",
             $@"\\.\pipe\{pipeName}",
             "--keyframe-event",
@@ -70,6 +79,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             StartInfo = startInfo,
             EnableRaisingEvents = true,
         };
+        _bitrateMbps = options.BitrateMbps;
         _process.ErrorDataReceived += (_, eventArgs) =>
         {
             if (string.IsNullOrWhiteSpace(eventArgs.Data))
@@ -94,6 +104,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
                     "The native capture process did not start.");
             }
             _process.BeginErrorReadLine();
+            _process.StandardInput.AutoFlush = true;
         }
         catch (Exception error)
         {
@@ -109,6 +120,34 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
     internal void RequestKeyFrame()
     {
         _keyFrameEvent.Set();
+    }
+
+    internal void SetBitrateMbps(int bitrateMbps)
+    {
+        if (bitrateMbps < 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(bitrateMbps));
+        }
+        lock (_controlGate)
+        {
+            if (_bitrateMbps == bitrateMbps || _process.HasExited)
+            {
+                return;
+            }
+            try
+            {
+                _process.StandardInput.WriteLine(
+                    $"bitrate {bitrateMbps}");
+                _process.StandardInput.Flush();
+                _bitrateMbps = bitrateMbps;
+            }
+            catch (IOException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
     }
 
     internal async IAsyncEnumerable<EncodedAccessUnit> ReadAllAsync(
@@ -174,6 +213,19 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        lock (_controlGate)
+        {
+            try
+            {
+                _process.StandardInput.Close();
+            }
+            catch (InvalidOperationException)
+            {
+            }
+            catch (IOException)
+            {
+            }
+        }
         if (!_process.HasExited)
         {
             _process.Kill(entireProcessTree: true);

@@ -17,4 +17,6 @@ public:
     virtual EncodedPacket Encode(
         uint64_t frameIndex,
         bool forceKeyFrame) = 0;
+
+    virtual void SetBitrateMbps(uint32_t bitrateMbps) = 0;
 };

@@ -7,10 +7,11 @@
 #include <cstdint>
 #include <memory>
 
-std::unique_ptr<IVideoEncoder> CreateVplH264Encoder(
+std::unique_ptr<IVideoEncoder> CreateVplVideoEncoder(
     ID3D11Device* device,
     ID3D11Texture2D* inputTexture,
     uint32_t width,
     uint32_t height,
     uint32_t fps,
-    uint32_t bitrateMbps);
+    uint32_t bitrateMbps,
+    bool hevc);

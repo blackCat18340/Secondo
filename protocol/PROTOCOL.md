@@ -30,7 +30,7 @@ each direction for every connection.
 | 1 | `Hello` | Windows to Android | UTF-8 JSON |
 | 2 | `Capabilities` | Android to Windows | UTF-8 JSON |
 | 3 | `VideoConfig` | Windows to Android | UTF-8 JSON |
-| 4 | `VideoFrame` | Windows to Android | One H.264 Annex-B access unit on USB only |
+| 4 | `VideoFrame` | Windows to Android | One Annex-B H.264 or HEVC access unit on USB only |
 | 5 | `PairingRequired` | Android to Windows | UTF-8 JSON |
 | 6 | `PairingConfirm` | Windows to Android | UTF-8 JSON |
 | 7 | `PairingResult` | Android to Windows | UTF-8 JSON |
@@ -51,7 +51,8 @@ touch, and pairing packets use the control packet format directly. Every
 active stream owns a separate forwarding rule and Android serial.
 
 `VideoConfig` contains `mime`, `width`, `height`, `fps`, `bitrate`, and
-`annexB`. SPS and PPS are repeated in-band before every IDR.
+`annexB`. H.264 SPS/PPS or HEVC VPS/SPS/PPS are repeated in-band before every
+IDR.
 
 ## Wi-Fi Discovery
 
@@ -119,8 +120,8 @@ installer always requires device-user approval before replacing the app.
 
 ## Wi-Fi Video
 
-One H.264 access unit is authenticated and encrypted with AES-256-GCM before
-fragmentation. Encrypting once per frame keeps cryptographic setup off the
+One H.264 or HEVC access unit is authenticated and encrypted with AES-256-GCM
+before fragmentation. Encrypting once per frame keeps cryptographic setup off the
 per-datagram path while authenticating the complete frame and its metadata.
 The 96-bit nonce is the 32-bit frame ID followed by the 64-bit random session
 ID.

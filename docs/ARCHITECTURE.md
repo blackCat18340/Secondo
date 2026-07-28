@@ -13,7 +13,7 @@ flowchart LR
     IDD --> DDA["DXGI Desktop Duplication"]
     DDA --> CURSOR["D3D11 desktop and cursor composition"]
     CURSOR --> NV12["D3D11 BGRA to NV12 conversion"]
-    NV12 --> ENCODER["Display-GPU H.264 encoder"]
+    NV12 --> ENCODER["Display-GPU H.264 or HEVC encoder"]
     ENCODER --> PIPE["Named pipe"]
     PIPE --> HOST["ScreenBridge Host"]
     HOST <--> ADB["ADB-forwarded USB socket"]
@@ -37,7 +37,7 @@ flowchart LR
 | `ScreenBridge.DisplayAgent` | Elevated creation and probing of the software display adapter |
 | `ScreenBridge.Native` | Native bridge for software-device and driver control operations |
 | `ScreenBridgeIdd` | IddCx adapter, monitor connectors, EDID generation, and display mode publication |
-| `ScreenBridge.Capture` | DDA capture, cursor composition, D3D11 conversion, and hardware H.264 encoding |
+| `ScreenBridge.Capture` | DDA capture, cursor composition, D3D11 conversion, and hardware H.264 or HEVC encoding |
 | `ScreenBridge.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video forwarding, transport feedback, and touch injection |
 | `ScreenBridge.Protocol` | Packet framing, network security, UDP video framing, Reed-Solomon recovery, and touch definitions |
 | Android receiver | Discovery, pairing, transport authentication, packet recovery, MediaCodec decoding, presentation, and touch transmission |
@@ -81,6 +81,7 @@ Each record contains:
 - Orientation and fixed-output mode
 - Native resolution and physical size
 - Encoder bitrate
+- Video codec
 - Android device assignment
 - Touch setting
 
@@ -111,15 +112,19 @@ One `ScreenBridge.Host` process is created for every active stream.
    key from the remembered pairing secret and fresh nonces. USB retains the
    existing direct packet stream.
 7. Windows sends `VideoConfig` and starts the native capture process.
-8. USB frames each H.264 access unit as a `VideoFrame` packet. Wi-Fi encrypts
-   each access unit once, divides it into UDP shards, and adds adaptive
+8. USB frames each selected-codec access unit as a `VideoFrame` packet.
+   Wi-Fi encrypts each access unit once, divides it into UDP shards, and adds
+   adaptive
    Reed-Solomon parity.
 9. Android reorders and recovers network shards within a bounded deadline,
    authenticates the complete frame, and submits it to MediaCodec. Touch
    packets travel in the reverse control direction.
 10. Receiver feedback reports loss, recovery, jitter, assembly time, queue
-    drops, and keyframe demand. The network sender adapts pacing and parity.
-11. Session shutdown cancels capture and closes only the selected stream's
+    drops, and keyframe demand. The network sender smooths pacing from queue
+    and jitter pressure, while parity follows actual transport loss.
+11. The sender recalculates the encoder bitrate when the active FEC level
+    changes and reconfigures the hardware encoder without restarting capture.
+12. Session shutdown cancels capture and closes only the selected stream's
     transport resources.
 
 Every concurrent stream uses its own Host process, monitor path, receiver
@@ -142,7 +147,7 @@ Encoder selection follows the display adapter:
 | --- | --- |
 | NVIDIA | NVENC |
 | Intel | oneVPL Quick Sync |
-| Other supported adapters | Media Foundation hardware H.264 encoder |
+| Other supported adapters | Media Foundation hardware video encoder |
 
 ### Threading and Texture Ownership
 
@@ -185,10 +190,10 @@ The texture pool keeps resource allocation outside the per-frame path.
 ### Frame and Latency Policy
 
 - A new connection starts with an IDR frame.
-- SPS and PPS are repeated before every IDR.
+- H.264 SPS/PPS or HEVC VPS/SPS/PPS are repeated before every IDR.
 - The configured FPS is an upper bound. Encoding remains idle while the output
   is unchanged.
-- Encoded H.264 reference frames remain ordered through the Host and Android
+- Encoded reference frames remain ordered through the Host and Android
   decoder.
 - Socket and decoder queues are intentionally small to apply backpressure near
   the source.
@@ -214,7 +219,7 @@ an ADB forward from a dedicated loopback TCP port to that socket.
 
 The connection carries ScreenBridge packet framing in both directions:
 
-- Windows to Android: handshake, video configuration, and H.264 access units
+- Windows to Android: handshake, video configuration, and encoded access units
 - Android to Windows: capabilities, pairing responses, and touch frames
 
 The packet format is defined in
@@ -259,13 +264,18 @@ The network data plane separates latency-sensitive traffic:
 | Channel | Contents | Reliability policy |
 | --- | --- | --- |
 | Encrypted TCP control | Handshake, capabilities, video configuration, time synchronization, feedback, and touch | Ordered and reliable |
-| Encrypted UDP video | H.264 access units split into 1,156-byte shards | Bounded reordering, Reed-Solomon recovery, then drop and request an IDR |
+| Encrypted UDP video | H.264 or HEVC access units split into 1,156-byte shards | Bounded reordering, Reed-Solomon recovery, then drop and request an IDR |
 
 The UDP datagram size is capped at 1,200 bytes to avoid IP fragmentation on
 normal local networks. Each group contains up to 16 data shards. The sender
 starts with two parity shards and selects between one and four from receiver
-loss and jitter feedback. Datagram pacing spreads a frame across most of its
-frame interval to limit burst size.
+loss feedback. Datagram pacing spreads a frame across most of its frame
+interval, and the selected bitrate caps the complete encrypted UDP stream,
+including parity and headers. The encoder receives the remaining budget after
+the current parity ratio and datagram headers are accounted for. Receiver
+feedback changes the parity level immediately under loss and gradually returns
+capacity to the encoder after healthy intervals. On Windows, a network session also keeps the
+connected WLAN interface in media-streaming mode until the session closes.
 
 The receiver keeps at most four frame assemblies and uses a deadline derived
 from the target FPS, bounded between 2 and 8 milliseconds. A late or

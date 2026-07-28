@@ -23,6 +23,7 @@
     <sys:String x:Key="Main.RefreshRate">Refresh rate</sys:String>
     <sys:String x:Key="Main.Performance">Performance</sys:String>
     <sys:String x:Key="Main.Bitrate">Bitrate (Mbps)</sys:String>
+    <sys:String x:Key="Main.Codec">Video codec</sys:String>
     <sys:String x:Key="Main.Detecting">Detecting…</sys:String>
     <sys:String x:Key="Main.Device">Device</sys:String>
     <sys:String x:Key="Main.RefreshDevices">Refresh devices</sys:String>

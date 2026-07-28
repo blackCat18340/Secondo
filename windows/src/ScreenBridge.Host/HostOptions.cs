@@ -6,11 +6,18 @@ internal enum HostTransport
     Network,
 }
 
+internal enum VideoCodec
+{
+    H264,
+    Hevc,
+}
+
 internal sealed record HostOptions(
     int Width,
     int Height,
     int Fps,
     int BitrateMbps,
+    VideoCodec Codec,
     string MonitorDevicePath,
     string CapturePath,
     string AdbPath,
@@ -55,6 +62,10 @@ internal sealed record HostOptions(
                 "--bitrate" => options with
                 {
                     BitrateMbps = ReadInt(args, ref index, option),
+                },
+                "--codec" => options with
+                {
+                    Codec = ReadCodec(args, ref index),
                 },
                 "--monitor-path" => options with
                 {
@@ -150,6 +161,7 @@ internal sealed record HostOptions(
             1600,
             120,
             120,
+            VideoCodec.H264,
             string.Empty,
             "ScreenBridge.Capture.exe",
             "adb.exe",
@@ -191,6 +203,20 @@ internal sealed record HostOptions(
             "network" => HostTransport.Network,
             _ => throw new ArgumentException(
                 "--transport must be usb or network."),
+        };
+    }
+
+    private static VideoCodec ReadCodec(
+        string[] args,
+        ref int index)
+    {
+        string value = Read(args, ref index);
+        return value.ToLowerInvariant() switch
+        {
+            "h264" => VideoCodec.H264,
+            "hevc" => VideoCodec.Hevc,
+            _ => throw new ArgumentException(
+                "--codec must be h264 or hevc."),
         };
     }
 }

@@ -11,6 +11,8 @@ import org.json.JSONObject;
 import java.util.Locale;
 
 public final class CapabilityProbe {
+    private static final String AVC_MIME = "video/avc";
+    private static final String HEVC_MIME = "video/hevc";
     private static final int[][] TARGETS = {
         {2560, 1600, 120}
     };
@@ -38,7 +40,8 @@ public final class CapabilityProbe {
                 continue;
             }
             for (String mime : info.getSupportedTypes()) {
-                if (!mime.equalsIgnoreCase("video/avc")) {
+                if (!mime.equalsIgnoreCase(AVC_MIME)
+                    && !mime.equalsIgnoreCase(HEVC_MIME)) {
                     continue;
                 }
 

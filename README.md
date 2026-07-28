@@ -31,8 +31,8 @@ configuration, device assignment, pairing state, and streaming session.
   `2560 x 1600`, `2560 x 1440`, `1920 x 1200`, and `1920 x 1080`
 - `50`, `60`, `90`, `120`, `144`, and `165 FPS` options capped by the
   selected device's native refresh rate
-- Low-latency DXGI Desktop Duplication, D3D11 processing, and GPU H.264
-  hardware encoding
+- Low-latency DXGI Desktop Duplication, D3D11 processing, and selectable
+  H.264 or HEVC hardware encoding
 - Event-driven capture and a bounded shared GPU texture pool that avoid
   encoding duplicate idle frames or building a stale-frame backlog
 - Android MediaCodec hardware decoding with automatic orientation and
@@ -46,14 +46,15 @@ configuration, device assignment, pairing state, and streaming session.
 - Receiver discovery and user-confirmed installation over USB
 - Local QR transfer for installing the Android receiver without a USB cable
 - Receiver version discovery and authenticated in-app APK transfer over Wi-Fi
-- Persistent position, resolution, refresh rate, orientation, bitrate, touch,
-  and device settings for every display slot
+- Persistent position, resolution, refresh rate, orientation, bitrate, codec,
+  touch, and device settings for every display slot
 
 ## Requirements
 
 - Windows 11 x64
 - Android 11 or later
-- A GPU with hardware H.264 encoding support
+- A GPU with hardware H.264 encoding support; HEVC requires hardware support
+  on both the Windows GPU and Android receiver
 - A data-capable USB connection with Android USB debugging, or both endpoints
   connected to the same local IPv4 network
 - Administrator access for display driver installation
@@ -76,7 +77,7 @@ available frame rate.
    app** on Windows and scan the local QR code.
 4. Open ScreenBridge and select `+` to add a display.
 5. Choose the Android device and transport, resolution, frame rate, bitrate,
-   and touch setting, then apply the configuration.
+   codec, and touch setting, then apply the configuration.
 6. Select **Start streaming**. ScreenBridge prompts to install the receiver
    over USB when required. On the first connection, confirm the same pairing
    code on Windows and Android.
@@ -111,12 +112,16 @@ are mapped to Windows synthetic touch input. Single-contact interaction also
 updates the Windows cursor on the selected virtual display.
 
 The Wi-Fi path keeps control and input on an authenticated AES-256-GCM TCP
-channel. H.264 frames use a separate paced UDP channel, are authenticated and
-encrypted once per frame, and are divided into small shards. A bounded
+channel. H.264 or HEVC frames use a separate paced UDP channel, are
+authenticated and encrypted once per frame, and are divided into small
+shards. A bounded
 reordering window and adaptive Reed-Solomon parity recover short bursts of
 packet loss while expired frame assemblies are discarded. Receiver feedback
-adjusts pacing and parity while keyframe requests restore decoding after an
-unrecoverable loss.
+smooths pacing and adjusts loss-driven parity while keyframe requests restore
+decoding after an unrecoverable loss. The selected network bitrate is the
+complete transport budget. The encoder budget is recalculated from the active
+FEC level and protocol overhead, so a clean link gives more bandwidth back to
+the video encoder while a lossy link reserves additional recovery capacity.
 
 ## Streaming Pipeline
 
@@ -125,7 +130,7 @@ flowchart LR
     Desktop["Windows desktop"] --> Display["ScreenBridge IddCx<br>virtual display"]
     Display --> Capture["DXGI Desktop Duplication"]
     Capture --> Convert["D3D11 BGRA to NV12"]
-    Convert --> Encode["GPU H.264 encoder"]
+    Convert --> Encode["GPU H.264 or HEVC encoder"]
     Encode --> Host["ScreenBridge Host"]
     Host --> USB["ADB USB tunnel"]
     Host --> WiFi["Encrypted TCP control<br>and paced UDP video"]
@@ -141,7 +146,7 @@ virtual display:
 
 - NVIDIA: NVENC
 - Intel: oneVPL Quick Sync
-- Other supported GPUs: a Media Foundation hardware H.264 encoder
+- Other supported GPUs: a Media Foundation hardware video encoder
 
 Every stream binds one virtual display to one Android device and owns an
 independent capture, encode, transport, and decode session. USB and Wi-Fi

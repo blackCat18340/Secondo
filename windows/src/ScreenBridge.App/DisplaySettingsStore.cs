@@ -151,6 +151,7 @@ internal sealed class DisplaySettingsStore
             foreach (SavedDisplaySettings settings in data.Displays)
             {
                 settings.DeviceSerial ??= string.Empty;
+                settings.Codec = NormalizeCodec(settings.Codec);
                 if (settings.IsValid())
                 {
                     slots[settings.MonitorIndex] = settings.Clone();
@@ -176,6 +177,15 @@ internal sealed class DisplaySettingsStore
         }
 
         return CreateEmptyData();
+    }
+
+    private static string NormalizeCodec(string? codec)
+    {
+        return codec?.Equals(
+                "hevc",
+                StringComparison.OrdinalIgnoreCase) == true
+            ? "hevc"
+            : "h264";
     }
 
     private static (
@@ -253,6 +263,7 @@ internal sealed class SavedDisplaySettings
         int fixedOutput,
         bool isPrimary,
         int bitrateMbps,
+        string codec,
         string deviceSerial,
         bool isNative,
         bool touchEnabled,
@@ -271,6 +282,7 @@ internal sealed class SavedDisplaySettings
         FixedOutput = fixedOutput;
         IsPrimary = isPrimary;
         BitrateMbps = bitrateMbps;
+        Codec = codec;
         DeviceSerial = deviceSerial;
         IsNative = isNative;
         TouchEnabled = touchEnabled;
@@ -299,6 +311,8 @@ internal sealed class SavedDisplaySettings
     public bool IsPrimary { get; set; }
 
     public int BitrateMbps { get; set; }
+
+    public string Codec { get; set; } = "h264";
 
     public string DeviceSerial { get; set; } = string.Empty;
 
@@ -344,6 +358,7 @@ internal sealed class SavedDisplaySettings
             && Orientation is >= 0 and <= 3
             && FixedOutput is >= 0 and <= 3
             && BitrateMbps is >= 1 and <= 1000
+            && Codec is "h264" or "hevc"
             && DeviceSerial.Length <= 512
             && nativeSizeValid
             && physicalSizeValid
@@ -376,6 +391,7 @@ internal sealed class SavedDisplaySettings
             FixedOutput,
             IsPrimary,
             BitrateMbps,
+            Codec,
             DeviceSerial,
             IsNative,
             TouchEnabled,
@@ -397,6 +413,9 @@ internal sealed class SavedDisplaySettings
             && FixedOutput == other.FixedOutput
             && IsPrimary == other.IsPrimary
             && BitrateMbps == other.BitrateMbps
+            && Codec.Equals(
+                other.Codec,
+                StringComparison.OrdinalIgnoreCase)
             && DeviceSerial.Equals(
                 other.DeviceSerial,
                 StringComparison.OrdinalIgnoreCase)

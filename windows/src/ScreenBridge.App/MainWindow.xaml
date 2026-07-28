@@ -363,6 +363,12 @@
                                     <ComboBox x:Name="BitrateComboBox"
                                               Margin="0,7,0,0"/>
 
+                                    <TextBlock Margin="0,14,0,0"
+                                               Style="{StaticResource SettingsLabel}"
+                                               Text="{DynamicResource Main.Codec}"/>
+                                    <ComboBox x:Name="CodecComboBox"
+                                              Margin="0,7,0,0"/>
+
                                     <Grid Margin="0,14,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="Auto"/>

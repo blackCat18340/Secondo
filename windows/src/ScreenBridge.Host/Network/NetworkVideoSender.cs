@@ -13,12 +13,14 @@ namespace ScreenBridge.Host.Network;
 internal sealed class NetworkVideoSender : IDisposable
 {
     private const int PacingBatchSize = 8;
+    private const int EncoderBudgetSafetyPercent = 99;
 
     private readonly Socket _socket;
     private readonly ulong _sessionId;
     private readonly long _configuredBitrate;
-    private readonly long _frameBudgetTicks;
+    private readonly int _framesPerSecond;
     private readonly AesGcm _cipher;
+    private readonly HighResolutionWaiter _waiter = new();
     private readonly byte[] _header =
         new byte[NetworkVideoProtocol.HeaderSize];
     private readonly List<ArraySegment<byte>> _segments = new(2);
@@ -32,6 +34,12 @@ internal sealed class NetworkVideoSender : IDisposable
     private int _healthyFeedbackIntervals;
     private double _lossEwma;
     private double _jitterEwmaUs;
+    private bool _receiverQueuePressure;
+    private long _wireBytesSinceReport;
+    private int _encoderBitrateMbps;
+
+    internal int EncoderBitrateMbps =>
+        Volatile.Read(ref _encoderBitrateMbps);
 
     internal NetworkVideoSender(
         IPAddress remoteAddress,
@@ -43,12 +51,11 @@ internal sealed class NetworkVideoSender : IDisposable
     {
         _sessionId = sessionId;
         _configuredBitrate = bitrateMbps * 1_000_000L;
-        _frameBudgetTicks = Math.Max(
-            1,
-            Stopwatch.Frequency * 72L
-                / Math.Max(1, framesPerSecond)
-                / 100L);
+        _framesPerSecond = Math.Max(1, framesPerSecond);
         _targetParityShards = 2;
+        _encoderBitrateMbps = CalculateEncoderBitrateMbps(
+            _targetParityShards,
+            receiverQueuePressure: false);
         _cipher = new AesGcm(
             videoKey,
             NetworkSecurity.GcmTagSize);
@@ -57,7 +64,7 @@ internal sealed class NetworkVideoSender : IDisposable
             SocketType.Dgram,
             ProtocolType.Udp)
         {
-            SendBufferSize = 4 * 1024 * 1024,
+            SendBufferSize = 1024 * 1024,
             DontFragment = true,
         };
         TrySetTrafficClass(_socket, 0x88);
@@ -104,14 +111,8 @@ internal sealed class NetworkVideoSender : IDisposable
                 * NetworkVideoProtocol.HeaderSize
             + (long)parityDatagrams
                 * NetworkVideoProtocol.MaximumDatagramSize;
-        long adaptivePacing = CalculateAdaptivePacing(targetParity);
-        long frameDeadlinePacing = checked(
-            totalWireBytes * 8L * Stopwatch.Frequency
-                / _frameBudgetTicks);
-        _framePacingBitsPerSecond = Math.Clamp(
-            Math.Max(adaptivePacing, frameDeadlinePacing),
-            30_000_000L,
-            1_000_000_000L);
+        _framePacingBitsPerSecond =
+            CalculateFramePacing(totalWireBytes);
 
         uint frameFlags = accessUnit.IsKeyFrame
             ? (uint)PacketFlags.KeyFrame
@@ -199,14 +200,12 @@ internal sealed class NetworkVideoSender : IDisposable
                 requestedParity = 4;
                 _healthyFeedbackIntervals = 0;
             }
-            else if (_lossEwma >= 0.006
-                     || _jitterEwmaUs >= 4_000)
+            else if (_lossEwma >= 0.006)
             {
                 requestedParity = 3;
                 _healthyFeedbackIntervals = 0;
             }
-            else if (_lossEwma >= 0.0015
-                     || _jitterEwmaUs >= 2_000)
+            else if (_lossEwma >= 0.0015)
             {
                 requestedParity = 2;
                 _healthyFeedbackIntervals = 0;
@@ -219,12 +218,23 @@ internal sealed class NetworkVideoSender : IDisposable
             else
             {
                 _healthyFeedbackIntervals++;
-                requestedParity = _healthyFeedbackIntervals >= 5
-                    ? 1
-                    : Math.Max(2, _targetParityShards);
+                requestedParity = _healthyFeedbackIntervals >= 3
+                    ? Math.Max(1, _targetParityShards - 1)
+                    : _targetParityShards;
             }
+            _receiverQueuePressure = queueDrops > 0;
             Volatile.Write(ref _targetParityShards, requestedParity);
+            Volatile.Write(
+                ref _encoderBitrateMbps,
+                CalculateEncoderBitrateMbps(
+                    requestedParity,
+                    _receiverQueuePressure));
         }
+    }
+
+    internal long ConsumeWireBytes()
+    {
+        return Interlocked.Exchange(ref _wireBytesSinceReport, 0);
     }
 
     private void SendBlock(
@@ -375,6 +385,7 @@ internal sealed class NetworkVideoSender : IDisposable
             throw new IOException(
                 $"UDP sent {sent} of {expected} bytes.");
         }
+        Interlocked.Add(ref _wireBytesSinceReport, sent);
         SchedulePacing(sent);
     }
 
@@ -461,24 +472,63 @@ internal sealed class NetworkVideoSender : IDisposable
             NetworkVideoProtocol.MaximumParityShards);
     }
 
-    private long CalculateAdaptivePacing(int parityShards)
+    private int CalculateEncoderBitrateMbps(
+        int targetParity,
+        bool receiverQueuePressure)
     {
-        double loss;
+        int parityShards = Math.Clamp(
+            targetParity,
+            1,
+            NetworkVideoProtocol.MaximumParityShards);
+        long numerator = checked(
+            _configuredBitrate
+            * NetworkVideoProtocol.EncodedShardSize
+            * NetworkVideoProtocol.DataShardsPerBlock
+            * EncoderBudgetSafetyPercent);
+        long denominator = checked(
+            NetworkVideoProtocol.MaximumDatagramSize
+            * (NetworkVideoProtocol.DataShardsPerBlock
+                + parityShards)
+            * 100L);
+        long videoBitsPerSecond = numerator / denominator;
+        if (receiverQueuePressure)
+        {
+            videoBitsPerSecond = videoBitsPerSecond * 95 / 100;
+        }
+        return Math.Max(
+            1,
+            checked((int)(
+                (videoBitsPerSecond + 500_000L)
+                / 1_000_000L)));
+    }
+
+    private long CalculateFramePacing(long totalWireBytes)
+    {
         double jitter;
+        bool receiverQueuePressure;
         lock (_adaptationGate)
         {
-            loss = _lossEwma;
             jitter = _jitterEwmaUs;
+            receiverQueuePressure = _receiverQueuePressure;
         }
-        double overhead = 1.0 + parityShards
-            / (double)NetworkVideoProtocol.DataShardsPerBlock;
-        double multiplier = loss >= 0.01 || jitter >= 6_000
-            ? 1.20
-            : jitter >= 2_000
-                ? 1.35
-                : 1.55;
-        return checked((long)(
-            _configuredBitrate * overhead * multiplier));
+
+        int deliveryWindowPercent = receiverQueuePressure
+            || jitter >= 8_000
+                ? 96
+                : jitter >= 3_000
+                    ? 92
+                    : jitter >= 1_000
+                        ? 86
+                        : 80;
+        long requiredBitrate = checked(
+            totalWireBytes
+                * 8L
+                * _framesPerSecond
+                * 100L
+                / deliveryWindowPercent);
+        return Math.Min(
+            _configuredBitrate,
+            Math.Max(1_000_000L, requiredBitrate));
     }
 
     private void SchedulePacing(int bytes)
@@ -510,6 +560,11 @@ internal sealed class NetworkVideoSender : IDisposable
             if (remaining <= 0)
             {
                 return;
+            }
+            if (remaining > Stopwatch.Frequency / 2_000
+                && _waiter.Wait(remaining))
+            {
+                continue;
             }
             if (remaining > Stopwatch.Frequency * 3 / 2_000)
             {
@@ -551,5 +606,6 @@ internal sealed class NetworkVideoSender : IDisposable
     {
         _cipher.Dispose();
         _socket.Dispose();
+        _waiter.Dispose();
     }
 }

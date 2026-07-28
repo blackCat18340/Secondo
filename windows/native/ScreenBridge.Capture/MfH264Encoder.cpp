@@ -161,14 +161,15 @@ std::vector<uint8_t> NormalizeAnnexB(std::vector<uint8_t> data)
     {
         throw std::runtime_error(
             "The display GPU hardware encoder returned an unsupported "
-            "H.264 byte-stream format.");
+            "video byte-stream format.");
     }
     return annexB;
 }
 
 bool ContainsNalType(
     const std::vector<uint8_t>& data,
-    uint8_t expectedType)
+    uint8_t expectedType,
+    bool hevc)
 {
     for (size_t position = 0; position < data.size(); ++position)
     {
@@ -178,8 +179,16 @@ bool ContainsNalType(
             continue;
         }
         const size_t nalPosition = position + startCodeLength;
-        if (nalPosition < data.size()
-            && (data[nalPosition] & 0x1fU) == expectedType)
+        if (nalPosition >= data.size())
+        {
+            continue;
+        }
+        const uint8_t nalType = hevc
+            ? static_cast<uint8_t>(
+                (data[nalPosition] >> 1) & 0x3fU)
+            : static_cast<uint8_t>(
+                data[nalPosition] & 0x1fU);
+        if (nalType == expectedType)
         {
             return true;
         }
@@ -230,12 +239,14 @@ public:
         uint32_t width,
         uint32_t height,
         uint32_t fps,
-        uint32_t bitrateMbps)
+        uint32_t bitrateMbps,
+        bool hevc)
         : _device(device),
           _inputTexture(inputTexture),
           _width(width),
           _height(height),
           _fps(fps),
+          _hevc(hevc),
           _bitrate(
               bitrateMbps > std::numeric_limits<uint32_t>::max()
                       / 1'000'000U
@@ -332,6 +343,37 @@ public:
         return packet;
     }
 
+    void SetBitrateMbps(uint32_t bitrateMbps) override
+    {
+        const uint32_t bitrate =
+            bitrateMbps > std::numeric_limits<uint32_t>::max()
+                    / 1'000'000U
+                ? std::numeric_limits<uint32_t>::max()
+                : bitrateMbps * 1'000'000U;
+        if (bitrate == 0 || bitrate == _bitrate)
+        {
+            return;
+        }
+
+        _bitrate = bitrate;
+        SetCodecUInt32(
+            _codecApi.Get(),
+            CODECAPI_AVEncCommonMeanBitRate,
+            _bitrate);
+        SetCodecUInt32(
+            _codecApi.Get(),
+            CODECAPI_AVEncCommonBufferSize,
+            std::max<uint32_t>(
+                1,
+                _bitrate / _fps / 8));
+        if (_outputType)
+        {
+            _outputType->SetUINT32(
+                MF_MT_AVG_BITRATE,
+                _bitrate);
+        }
+    }
+
 private:
     void InitializeForAdapter(const LUID& adapterLuid)
     {
@@ -351,11 +393,11 @@ private:
             MFVideoFormat_NV12};
         const MFT_REGISTER_TYPE_INFO outputType{
             MFMediaType_Video,
-            MFVideoFormat_H264};
+            _hevc ? MFVideoFormat_HEVC : MFVideoFormat_H264};
         IMFActivate** rawActivations = nullptr;
         UINT32 activationCount = 0;
         CheckMf(
-            "MFTEnum2(display adapter H.264 encoder)",
+            "MFTEnum2(display adapter video encoder)",
             MFTEnum2(
                 MFT_CATEGORY_VIDEO_ENCODER,
                 MFT_ENUM_FLAG_HARDWARE
@@ -396,7 +438,8 @@ private:
         {
             throw std::runtime_error(
                 "The GPU that owns this display does not expose a hardware "
-                "H.264 encoder.");
+                + std::string(_hevc ? "HEVC" : "H.264")
+                + " encoder.");
         }
 
         std::string lastError;
@@ -417,7 +460,9 @@ private:
         }
 
         throw std::runtime_error(
-            "No hardware H.264 encoder associated with the display GPU "
+            "No hardware "
+            + std::string(_hevc ? "HEVC" : "H.264")
+            + " encoder associated with the display GPU "
             "could start"
             + (lastError.empty() ? std::string(".")
                                  : std::string(": ") + lastError));
@@ -470,7 +515,7 @@ private:
         if (inputCount != 1 || outputCount != 1)
         {
             throw std::runtime_error(
-                "The display GPU H.264 encoder has an unsupported stream "
+                "The display GPU video encoder has an unsupported stream "
                 "layout.");
         }
 
@@ -576,16 +621,19 @@ private:
             _codecApi.Get(),
             CODECAPI_AVEncMPVGOPSize,
             std::max<uint32_t>(1, _fps * 2));
-        SetCodecBoolean(
-            _codecApi.Get(),
-            CODECAPI_AVEncH264CABACEnable,
-            true);
+        if (!_hevc)
+        {
+            SetCodecBoolean(
+                _codecApi.Get(),
+                CODECAPI_AVEncH264CABACEnable,
+                true);
+        }
     }
 
     void ConfigureMediaTypes()
     {
         CheckMf(
-            "MFCreateMediaType(H.264 output)",
+            "MFCreateMediaType(video output)",
             MFCreateMediaType(&_outputType));
         CheckMf(
             "IMFMediaType::SetGUID(output major type)",
@@ -596,7 +644,9 @@ private:
             "IMFMediaType::SetGUID(output subtype)",
             _outputType->SetGUID(
                 MF_MT_SUBTYPE,
-                MFVideoFormat_H264));
+                _hevc
+                    ? MFVideoFormat_HEVC
+                    : MFVideoFormat_H264));
         CheckMf(
             "IMFMediaType::SetUINT32(output bitrate)",
             _outputType->SetUINT32(
@@ -625,7 +675,9 @@ private:
             "IMFMediaType::SetUINT32(output profile)",
             _outputType->SetUINT32(
                 MF_MT_MPEG2_PROFILE,
-                eAVEncH264VProfile_High));
+                _hevc
+                    ? eAVEncH265VProfile_Main_420_8
+                    : eAVEncH264VProfile_High));
         CheckMf(
             "MFSetAttributeRatio(output pixel aspect ratio)",
             MFSetAttributeRatio(
@@ -853,11 +905,19 @@ private:
                  MFSampleExtension_CleanPoint,
                  &cleanPoint))
                 && cleanPoint != FALSE)
-            || ContainsNalType(packet.Data, 5);
+            || (_hevc
+                ? ContainsNalType(packet.Data, 19, true)
+                    || ContainsNalType(packet.Data, 20, true)
+                    || ContainsNalType(packet.Data, 21, true)
+                : ContainsNalType(packet.Data, 5, false));
 
         if (packet.KeyFrame
-            && (!ContainsNalType(packet.Data, 7)
-                || !ContainsNalType(packet.Data, 8)))
+            && (_hevc
+                ? !ContainsNalType(packet.Data, 32, true)
+                    || !ContainsNalType(packet.Data, 33, true)
+                    || !ContainsNalType(packet.Data, 34, true)
+                : !ContainsNalType(packet.Data, 7, false)
+                    || !ContainsNalType(packet.Data, 8, false)))
         {
             RefreshSequenceHeader();
             if (!_sequenceHeader.empty())
@@ -965,7 +1025,8 @@ private:
     const uint32_t _width;
     const uint32_t _height;
     const uint32_t _fps;
-    const uint32_t _bitrate;
+    const bool _hevc;
+    uint32_t _bitrate;
 
     ComPtr<IMFActivate> _activation;
     ComPtr<IMFTransform> _transform;
@@ -984,14 +1045,15 @@ private:
 };
 }
 
-std::unique_ptr<IVideoEncoder> CreateMfH264Encoder(
+std::unique_ptr<IVideoEncoder> CreateMfVideoEncoder(
     ID3D11Device* device,
     ID3D11Texture2D* inputTexture,
     const LUID& adapterLuid,
     uint32_t width,
     uint32_t height,
     uint32_t fps,
-    uint32_t bitrateMbps)
+    uint32_t bitrateMbps,
+    bool hevc)
 {
     return std::make_unique<MfH264Encoder>(
         device,
@@ -1000,5 +1062,6 @@ std::unique_ptr<IVideoEncoder> CreateMfH264Encoder(
         width,
         height,
         fps,
-        bitrateMbps);
+        bitrateMbps,
+        hevc);
 }

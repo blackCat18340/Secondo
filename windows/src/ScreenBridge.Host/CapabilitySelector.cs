@@ -8,8 +8,9 @@ internal static class CapabilitySelector
         JsonDocument capabilities,
         HostOptions options)
     {
-        _ = options;
-        const string Mime = "video/avc";
+        string mime = options.Codec == VideoCodec.Hevc
+            ? "video/hevc"
+            : "video/avc";
         bool decoderFound = false;
 
         if (capabilities.RootElement.TryGetProperty(
@@ -19,7 +20,10 @@ internal static class CapabilitySelector
             foreach (JsonElement decoder in decoders.EnumerateArray())
             {
                 if (!decoder.TryGetProperty("mime", out JsonElement decoderMime)
-                    || decoderMime.GetString() != Mime
+                    || !string.Equals(
+                        decoderMime.GetString(),
+                        mime,
+                        StringComparison.OrdinalIgnoreCase)
                     || !decoder.TryGetProperty(
                         "hardwareAccelerated",
                         out JsonElement hardware)
@@ -34,8 +38,11 @@ internal static class CapabilitySelector
 
         if (!decoderFound)
         {
+            string codecName = options.Codec == VideoCodec.Hevc
+                ? "HEVC"
+                : "H.264";
             throw new InvalidOperationException(
-                "The Android device has no hardware H.264 decoder.");
+                $"The Android device has no hardware {codecName} decoder.");
         }
     }
 }

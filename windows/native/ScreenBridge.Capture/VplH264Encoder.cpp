@@ -107,7 +107,8 @@ bool HasStartCodeAt(
 
 bool ContainsNalType(
     const std::vector<uint8_t>& data,
-    uint8_t expectedType)
+    uint8_t expectedType,
+    bool hevc)
 {
     for (size_t position = 0; position < data.size(); ++position)
     {
@@ -118,8 +119,16 @@ bool ContainsNalType(
         }
 
         const size_t nalPosition = position + startCodeLength;
-        if (nalPosition < data.size()
-            && (data[nalPosition] & 0x1fU) == expectedType)
+        if (nalPosition >= data.size())
+        {
+            continue;
+        }
+        const uint8_t nalType = hevc
+            ? static_cast<uint8_t>(
+                (data[nalPosition] >> 1) & 0x3fU)
+            : static_cast<uint8_t>(
+                data[nalPosition] & 0x1fU);
+        if (nalType == expectedType)
         {
             return true;
         }
@@ -129,9 +138,11 @@ bool ContainsNalType(
 }
 
 std::vector<uint8_t> ExtractParameterSets(
-    const std::vector<uint8_t>& data)
+    const std::vector<uint8_t>& data,
+    bool hevc)
 {
     std::vector<uint8_t> parameterSets;
+    bool foundVps = !hevc;
     bool foundSps = false;
     bool foundPps = false;
     for (size_t position = 0; position < data.size();)
@@ -160,8 +171,15 @@ std::vector<uint8_t> ExtractParameterSets(
             ++next;
         }
 
-        const uint8_t nalType = data[nalPosition] & 0x1fU;
-        if (nalType == 7 || nalType == 8)
+        const uint8_t nalType = hevc
+            ? static_cast<uint8_t>(
+                (data[nalPosition] >> 1) & 0x3fU)
+            : static_cast<uint8_t>(
+                data[nalPosition] & 0x1fU);
+        const bool parameterSet = hevc
+            ? nalType == 32 || nalType == 33 || nalType == 34
+            : nalType == 7 || nalType == 8;
+        if (parameterSet)
         {
             parameterSets.insert(
                 parameterSets.end(),
@@ -169,13 +187,16 @@ std::vector<uint8_t> ExtractParameterSets(
                     + static_cast<std::ptrdiff_t>(position),
                 data.begin()
                     + static_cast<std::ptrdiff_t>(next));
-            foundSps = foundSps || nalType == 7;
-            foundPps = foundPps || nalType == 8;
+            foundVps = foundVps || nalType == 32;
+            foundSps = foundSps
+                || nalType == (hevc ? 33 : 7);
+            foundPps = foundPps
+                || nalType == (hevc ? 34 : 8);
         }
         position = next;
     }
 
-    if (!foundSps || !foundPps)
+    if (!foundVps || !foundSps || !foundPps)
     {
         parameterSets.clear();
     }
@@ -225,13 +246,15 @@ public:
         uint32_t width,
         uint32_t height,
         uint32_t fps,
-        uint32_t bitrateMbps)
+        uint32_t bitrateMbps,
+        bool hevc)
         : _device(device),
           _inputTexture(inputTexture),
           _width(width),
           _height(height),
           _fps(fps),
-          _bitrateMbps(bitrateMbps)
+          _bitrateMbps(bitrateMbps),
+          _hevc(hevc)
     {
         if (_device == nullptr || _inputTexture == nullptr)
         {
@@ -395,13 +418,25 @@ public:
         packet.Data.assign(
             begin,
             begin + _bitstream.DataLength);
-        packet.KeyFrame = ContainsNalType(packet.Data, 5);
-        const bool hasSps = ContainsNalType(packet.Data, 7);
-        const bool hasPps = ContainsNalType(packet.Data, 8);
-        if (hasSps && hasPps)
+        packet.KeyFrame = _hevc
+            ? ContainsNalType(packet.Data, 19, true)
+                || ContainsNalType(packet.Data, 20, true)
+                || ContainsNalType(packet.Data, 21, true)
+            : ContainsNalType(packet.Data, 5, false);
+        const bool hasVps = !_hevc
+            || ContainsNalType(packet.Data, 32, true);
+        const bool hasSps = ContainsNalType(
+            packet.Data,
+            _hevc ? 33 : 7,
+            _hevc);
+        const bool hasPps = ContainsNalType(
+            packet.Data,
+            _hevc ? 34 : 8,
+            _hevc);
+        if (hasVps && hasSps && hasPps)
         {
             _sequenceHeader =
-                ExtractParameterSets(packet.Data);
+                ExtractParameterSets(packet.Data, _hevc);
         }
         else if (packet.KeyFrame && !_sequenceHeader.empty())
         {
@@ -419,6 +454,28 @@ public:
             packet.Data = std::move(withHeader);
         }
         return packet;
+    }
+
+    void SetBitrateMbps(uint32_t bitrateMbps) override
+    {
+        if (bitrateMbps == 0 || bitrateMbps == _bitrateMbps)
+        {
+            return;
+        }
+
+        const uint32_t previousBitrate = _bitrateMbps;
+        _bitrateMbps = bitrateMbps;
+        PopulateParameters(_lowPower, _rateControlMethod);
+        mfxStatus status = MFXVideoENCODE_Reset(
+            _session,
+            &_parameters);
+        if (status < MFX_ERR_NONE)
+        {
+            _bitrateMbps = previousBitrate;
+            PopulateParameters(_lowPower, _rateControlMethod);
+            ThrowVpl("MFXVideoENCODE_Reset", status);
+        }
+        ResizeBitstream(QueryRequiredBitstreamSize());
     }
 
 private:
@@ -513,7 +570,7 @@ private:
             SetU32Property(
                 "mfxImplDescription.mfxEncoderDescription.encoder."
                 "CodecID",
-                MFX_CODEC_AVC);
+                _hevc ? MFX_CODEC_HEVC : MFX_CODEC_AVC);
         }
         catch (...)
         {
@@ -535,8 +592,13 @@ private:
         _parameters.IOPattern =
             MFX_IOPATTERN_IN_VIDEO_MEMORY;
         _parameters.AsyncDepth = 1;
-        _parameters.mfx.CodecId = MFX_CODEC_AVC;
-        _parameters.mfx.CodecProfile = MFX_PROFILE_AVC_HIGH;
+        _parameters.mfx.CodecId =
+            _hevc ? MFX_CODEC_HEVC : MFX_CODEC_AVC;
+        _parameters.mfx.CodecProfile =
+            static_cast<mfxU16>(
+                _hevc
+                    ? MFX_PROFILE_HEVC_MAIN
+                    : MFX_PROFILE_AVC_HIGH);
         _parameters.mfx.LowPower =
             static_cast<mfxU16>(
                 lowPower
@@ -700,6 +762,8 @@ private:
         {
             _memoryInterface = memoryInterface;
         }
+        _lowPower = lowPower;
+        _rateControlMethod = rateControlMethod;
         return status;
     }
 
@@ -908,6 +972,9 @@ private:
     uint32_t _height;
     uint32_t _fps;
     uint32_t _bitrateMbps;
+    bool _hevc;
+    bool _lowPower = false;
+    mfxU16 _rateControlMethod = MFX_RATECONTROL_VBR;
 
     mfxLoader _loader = nullptr;
     mfxSession _session = nullptr;
@@ -924,13 +991,14 @@ private:
 };
 }
 
-std::unique_ptr<IVideoEncoder> CreateVplH264Encoder(
+std::unique_ptr<IVideoEncoder> CreateVplVideoEncoder(
     ID3D11Device* device,
     ID3D11Texture2D* inputTexture,
     uint32_t width,
     uint32_t height,
     uint32_t fps,
-    uint32_t bitrateMbps)
+    uint32_t bitrateMbps,
+    bool hevc)
 {
     return std::make_unique<VplH264Encoder>(
         device,
@@ -938,5 +1006,6 @@ std::unique_ptr<IVideoEncoder> CreateVplH264Encoder(
         width,
         height,
         fps,
-        bitrateMbps);
+        bitrateMbps,
+        hevc);
 }

@@ -46,6 +46,8 @@ internal static class ScreenBridgeSession
         HostOptions options,
         CancellationToken cancellationToken)
     {
+        using WirelessStreamingMode? streamingMode =
+            WirelessStreamingMode.TryEnable();
         await using NetworkControlConnection connection =
             await NetworkControlConnection
                 .ConnectAsync(
@@ -96,11 +98,13 @@ internal static class ScreenBridgeSession
                     ? options.PairingToken
                     : string.Empty,
                 purpose = "stream",
-                version = "0.5.2",
+                version = "0.5.3",
                 requestedWidth = options.Width,
                 requestedHeight = options.Height,
                 requestedFps = options.Fps,
-                codec = "h264",
+                codec = options.Codec == VideoCodec.Hevc
+                    ? "hevc"
+                    : "h264",
                 transport = transportDescription,
                 usbSpeed = transportDescription,
                 touchEnabled = options.TouchEnabled,
@@ -179,13 +183,22 @@ internal static class ScreenBridgeSession
                         networkRemoteAddress,
                         options,
                         networkSessionKeys!.VideoKey);
+            HostOptions captureOptions = networkVideoSender == null
+                ? options
+                : options with
+                {
+                    BitrateMbps =
+                        networkVideoSender.EncoderBitrateMbps,
+                };
             byte[] videoConfig = JsonSerializer.SerializeToUtf8Bytes(new
             {
-                mime = "video/avc",
+                mime = options.Codec == VideoCodec.Hevc
+                    ? "video/hevc"
+                    : "video/avc",
                 width = options.Width,
                 height = options.Height,
                 fps = options.Fps,
-                bitrate = options.BitrateMbps * 1_000_000,
+                bitrate = captureOptions.BitrateMbps * 1_000_000,
                 annexB = true,
             });
             await writer
@@ -206,14 +219,30 @@ internal static class ScreenBridgeSession
             using (networkVideoSender)
             {
                 await using var source =
-                    new NativeCaptureSource(options);
+                    new NativeCaptureSource(captureOptions);
                 NetworkSessionMetrics? networkMetrics =
                     networkVideoSender == null
                         ? null
                         : new NetworkSessionMetrics(
                             writer,
                             source.RequestKeyFrame,
-                            networkVideoSender.ApplyFeedback);
+                            (
+                                receivedFragments,
+                                lostFragments,
+                                droppedFrames,
+                                queueDrops,
+                                jitterP95Us) =>
+                            {
+                                networkVideoSender.ApplyFeedback(
+                                    receivedFragments,
+                                    lostFragments,
+                                    droppedFrames,
+                                    queueDrops,
+                                    jitterP95Us);
+                                source.SetBitrateMbps(
+                                    networkVideoSender
+                                        .EncoderBitrateMbps);
+                            });
                 Task videoTask = SendVideoAsync(
                     writer,
                     networkVideoSender,
@@ -501,6 +530,7 @@ internal static class ScreenBridgeSession
             {
                 frames = 0;
                 bytes = 0;
+                networkVideoSender?.ConsumeWireBytes();
                 interval.Restart();
             }
             lastFrameTimestamp = frameTimestamp;
@@ -533,9 +563,11 @@ internal static class ScreenBridgeSession
             }
 
             double seconds = interval.Elapsed.TotalSeconds;
+            long measuredBytes = networkVideoSender?.ConsumeWireBytes()
+                ?? bytes;
             Console.WriteLine(
                 $"{frames / seconds:F1}/{targetFps} fps, "
-                + $"{bytes * 8 / seconds / 1_000_000:F1} Mbps"
+                + $"{measuredBytes * 8 / seconds / 1_000_000:F1} Mbps"
                 + (networkMetrics?.Snapshot() ?? string.Empty));
             frames = 0;
             bytes = 0;

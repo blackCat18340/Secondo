@@ -7,11 +7,12 @@
 #include <cstdint>
 #include <memory>
 
-std::unique_ptr<IVideoEncoder> CreateMfH264Encoder(
+std::unique_ptr<IVideoEncoder> CreateMfVideoEncoder(
     ID3D11Device* device,
     ID3D11Texture2D* inputTexture,
     const LUID& adapterLuid,
     uint32_t width,
     uint32_t height,
     uint32_t fps,
-    uint32_t bitrateMbps);
+    uint32_t bitrateMbps,
+    bool hevc);

@@ -62,11 +62,8 @@ public final class VideoDecoder implements AutoCloseable {
                 return false;
             }
 
-            // H.264 P-frames depend on earlier encoded frames. Dropping
-            // one here corrupts the whole prediction chain until the next
-            // IDR. Apply backpressure to the USB reader instead; the socket
-            // buffers are intentionally small so this cannot build a long
-            // latency queue.
+            // Inter frames depend on earlier encoded frames. Apply
+            // backpressure instead of corrupting the prediction chain.
             while (!closed && queuedFrames >= MAX_QUEUED_FRAMES) {
                 try {
                     gate.wait();

@@ -13,6 +13,7 @@
 #include <ffnvcodec/nvEncodeAPI.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -20,10 +21,12 @@
 #include <cstring>
 #include <cwchar>
 #include <exception>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -72,6 +75,12 @@ static_assert(
         && NVENCAPI_MINOR_VERSION == 0,
     "Review NVENC structure compatibility before updating headers.");
 
+enum class VideoCodec
+{
+    H264,
+    Hevc,
+};
+
 struct Options
 {
     std::wstring MonitorDevicePath;
@@ -79,6 +88,7 @@ struct Options
     uint32_t Height = 1600;
     uint32_t Fps = 120;
     uint32_t BitrateMbps = 120;
+    VideoCodec Codec = VideoCodec::H264;
     std::wstring PipePath;
     std::wstring KeyFrameEventName;
 };
@@ -328,6 +338,23 @@ Options ParseOptions(int argc, wchar_t** argv)
         else if (option == L"--bitrate")
         {
             options.BitrateMbps = ReadUInt(next(), L"--bitrate");
+        }
+        else if (option == L"--codec")
+        {
+            const std::wstring_view codec(next());
+            if (codec == L"h264")
+            {
+                options.Codec = VideoCodec::H264;
+            }
+            else if (codec == L"hevc")
+            {
+                options.Codec = VideoCodec::Hevc;
+            }
+            else
+            {
+                throw std::invalid_argument(
+                    "--codec must be h264 or hevc.");
+            }
         }
         else if (option == L"--pipe")
         {
@@ -589,7 +616,13 @@ public:
         const Options& options)
         : _inputTexture(inputTexture),
           _frameWidth(options.Width),
-          _frameHeight(options.Height)
+          _frameHeight(options.Height),
+          _fps(options.Fps),
+          _codec(options.Codec),
+          _codecGuid(
+              options.Codec == VideoCodec::Hevc
+                  ? NV_ENC_CODEC_HEVC_GUID
+                  : NV_ENC_CODEC_H264_GUID)
     {
         _library = LoadLibraryExW(
             L"nvEncodeAPI64.dll",
@@ -638,10 +671,6 @@ public:
                 + "; ScreenBridge requires 11.0 or newer.");
         }
 
-        // H.264 needs only NVENC API 11.0. Requesting the newest header
-        // version needlessly rejects otherwise compatible NVIDIA drivers.
-        // Structure revisions must be lowered with the API version; changing
-        // only session.apiVersion still returns NV_ENC_ERR_INVALID_VERSION.
         _api.version = NvencStructVersion(
             NV_ENCODE_API_FUNCTION_LIST_VER,
             2U);
@@ -657,6 +686,38 @@ public:
         CheckNv(
             "nvEncOpenEncodeSessionEx",
             _api.nvEncOpenEncodeSessionEx(&session, &_encoder));
+
+        uint32_t codecCount = 0;
+        CheckNv(
+            "nvEncGetEncodeGUIDCount",
+            _api.nvEncGetEncodeGUIDCount(
+                _encoder,
+                &codecCount));
+        std::vector<GUID> codecGuids(codecCount);
+        uint32_t returnedCodecCount = 0;
+        CheckNv(
+            "nvEncGetEncodeGUIDs",
+            _api.nvEncGetEncodeGUIDs(
+                _encoder,
+                codecGuids.data(),
+                codecCount,
+                &returnedCodecCount));
+        const bool codecSupported = std::any_of(
+            codecGuids.begin(),
+            codecGuids.begin() + returnedCodecCount,
+            [&](const GUID& codecGuid)
+            {
+                return IsEqualGUID(codecGuid, _codecGuid);
+            });
+        if (!codecSupported)
+        {
+            throw std::runtime_error(
+                _codec == VideoCodec::Hevc
+                    ? "The selected NVIDIA GPU does not support HEVC "
+                      "hardware encoding."
+                    : "The selected NVIDIA GPU does not support H.264 "
+                      "hardware encoding.");
+        }
 
         _asyncEvent = CreateEventW(
             nullptr,
@@ -674,7 +735,7 @@ public:
             int supported = 0;
             if (_api.nvEncGetEncodeCaps(
                     _encoder,
-                    NV_ENC_CODEC_H264_GUID,
+                    _codecGuid,
                     &capability,
                     &supported) == NV_ENC_SUCCESS
                 && supported != 0)
@@ -699,65 +760,56 @@ public:
             "nvEncGetEncodePresetConfigEx",
             _api.nvEncGetEncodePresetConfigEx(
                 _encoder,
-                NV_ENC_CODEC_H264_GUID,
+                _codecGuid,
                 NV_ENC_PRESET_P1_GUID,
                 NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY,
                 &preset));
 
-        NV_ENC_CONFIG config = preset.presetCfg;
-        config.profileGUID = NV_ENC_H264_PROFILE_HIGH_GUID;
-        config.gopLength = std::max<uint32_t>(1, options.Fps * 2);
-        config.frameIntervalP = 1;
-        config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
-        config.rcParams.averageBitRate =
+        _config = preset.presetCfg;
+        _config.profileGUID =
+            _codec == VideoCodec::Hevc
+                ? NV_ENC_HEVC_PROFILE_MAIN_GUID
+                : NV_ENC_H264_PROFILE_HIGH_GUID;
+        _config.gopLength = std::max<uint32_t>(1, options.Fps * 2);
+        _config.frameIntervalP = 1;
+        _config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
+        _config.rcParams.averageBitRate =
             options.BitrateMbps * 1'000'000U;
-        config.rcParams.maxBitRate =
+        _config.rcParams.maxBitRate =
             options.BitrateMbps * 1'000'000U;
-        config.rcParams.vbvBufferSize = std::max<uint32_t>(
+        _config.rcParams.vbvBufferSize = std::max<uint32_t>(
             1,
-            config.rcParams.averageBitRate / options.Fps);
-        config.rcParams.vbvInitialDelay = config.rcParams.vbvBufferSize;
-        config.rcParams.zeroReorderDelay = 1;
-        config.rcParams.enableLookahead = 0;
-        config.rcParams.lowDelayKeyFrameScale = 1;
-        config.rcParams.multiPass = NV_ENC_MULTI_PASS_DISABLED;
+            _config.rcParams.averageBitRate / options.Fps);
+        _config.rcParams.vbvInitialDelay =
+            _config.rcParams.vbvBufferSize;
+        _config.rcParams.zeroReorderDelay = 1;
+        _config.rcParams.enableLookahead = 0;
+        _config.rcParams.lowDelayKeyFrameScale = 1;
+        _config.rcParams.multiPass = NV_ENC_MULTI_PASS_DISABLED;
 
-        auto& h264 = config.encodeCodecConfig.h264Config;
-        h264.idrPeriod = config.gopLength;
-        h264.repeatSPSPPS = 1;
-        h264.outputAUD = 1;
-        h264.maxNumRefFrames = 1;
-        h264.numRefL0 = NV_ENC_NUM_REF_FRAMES_1;
-        h264.h264VUIParameters.videoSignalTypePresentFlag = 1;
-        h264.h264VUIParameters.videoFullRangeFlag = 1;
-        h264.h264VUIParameters.colourDescriptionPresentFlag = 1;
-        h264.h264VUIParameters.colourPrimaries =
-            NV_ENC_VUI_COLOR_PRIMARIES_BT709;
-        h264.h264VUIParameters.transferCharacteristics =
-            NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
-        h264.h264VUIParameters.colourMatrix =
-            NV_ENC_VUI_MATRIX_COEFFS_BT709;
-        h264.h264VUIParameters.bitstreamRestrictionFlag = 1;
+        ConfigureCodec();
 
-        NV_ENC_INITIALIZE_PARAMS initialize{};
-        initialize.version = NvencStructVersion(
+        _initialize.version = NvencStructVersion(
             NV_ENC_INITIALIZE_PARAMS_VER,
             5U);
-        initialize.encodeGUID = NV_ENC_CODEC_H264_GUID;
-        initialize.presetGUID = NV_ENC_PRESET_P1_GUID;
-        initialize.tuningInfo = NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY;
-        initialize.encodeWidth = options.Width;
-        initialize.encodeHeight = options.Height;
-        initialize.darWidth = options.Width;
-        initialize.darHeight = options.Height;
-        initialize.frameRateNum = options.Fps;
-        initialize.frameRateDen = 1;
-        initialize.enablePTD = 1;
-        initialize.enableEncodeAsync = _asyncEnabled ? 1 : 0;
-        initialize.encodeConfig = &config;
+        _initialize.encodeGUID = _codecGuid;
+        _initialize.presetGUID = NV_ENC_PRESET_P1_GUID;
+        _initialize.tuningInfo =
+            NV_ENC_TUNING_INFO_ULTRA_LOW_LATENCY;
+        _initialize.encodeWidth = options.Width;
+        _initialize.encodeHeight = options.Height;
+        _initialize.darWidth = options.Width;
+        _initialize.darHeight = options.Height;
+        _initialize.frameRateNum = options.Fps;
+        _initialize.frameRateDen = 1;
+        _initialize.enablePTD = 1;
+        _initialize.enableEncodeAsync = _asyncEnabled ? 1 : 0;
+        _initialize.encodeConfig = &_config;
         CheckNv(
             "nvEncInitializeEncoder",
-            _api.nvEncInitializeEncoder(_encoder, &initialize));
+            _api.nvEncInitializeEncoder(
+                _encoder,
+                &_initialize));
 
         if (_asyncEnabled)
         {
@@ -862,7 +914,87 @@ public:
         return packet;
     }
 
+    void SetBitrateMbps(uint32_t bitrateMbps) override
+    {
+        if (bitrateMbps == 0
+            || bitrateMbps
+                > std::numeric_limits<uint32_t>::max()
+                    / 1'000'000U)
+        {
+            throw std::invalid_argument(
+                "NVENC received an invalid bitrate.");
+        }
+        const uint32_t bitrate = bitrateMbps * 1'000'000U;
+        if (_config.rcParams.averageBitRate == bitrate)
+        {
+            return;
+        }
+
+        _config.rcParams.averageBitRate = bitrate;
+        _config.rcParams.maxBitRate = bitrate;
+        _config.rcParams.vbvBufferSize = std::max<uint32_t>(
+            1,
+            bitrate / _fps);
+        _config.rcParams.vbvInitialDelay =
+            _config.rcParams.vbvBufferSize;
+        _initialize.encodeConfig = &_config;
+
+        NV_ENC_RECONFIGURE_PARAMS reconfigure{};
+        reconfigure.version = NvencStructVersion(
+            NV_ENC_RECONFIGURE_PARAMS_VER,
+            1U);
+        reconfigure.reInitEncodeParams = _initialize;
+        reconfigure.reInitEncodeParams.encodeConfig = &_config;
+        CheckNv(
+            "nvEncReconfigureEncoder",
+            _api.nvEncReconfigureEncoder(
+                _encoder,
+                &reconfigure));
+    }
+
 private:
+    void ConfigureCodec()
+    {
+        if (_codec == VideoCodec::Hevc)
+        {
+            auto& hevc = _config.encodeCodecConfig.hevcConfig;
+            hevc.idrPeriod = _config.gopLength;
+            hevc.repeatSPSPPS = 1;
+            hevc.outputAUD = 1;
+            hevc.chromaFormatIDC = 1;
+            hevc.maxNumRefFramesInDPB = 1;
+            hevc.numRefL0 = NV_ENC_NUM_REF_FRAMES_1;
+            hevc.hevcVUIParameters.videoSignalTypePresentFlag = 1;
+            hevc.hevcVUIParameters.videoFullRangeFlag = 1;
+            hevc.hevcVUIParameters.colourDescriptionPresentFlag = 1;
+            hevc.hevcVUIParameters.colourPrimaries =
+                NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+            hevc.hevcVUIParameters.transferCharacteristics =
+                NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
+            hevc.hevcVUIParameters.colourMatrix =
+                NV_ENC_VUI_MATRIX_COEFFS_BT709;
+            hevc.hevcVUIParameters.bitstreamRestrictionFlag = 1;
+            return;
+        }
+
+        auto& h264 = _config.encodeCodecConfig.h264Config;
+        h264.idrPeriod = _config.gopLength;
+        h264.repeatSPSPPS = 1;
+        h264.outputAUD = 1;
+        h264.maxNumRefFrames = 1;
+        h264.numRefL0 = NV_ENC_NUM_REF_FRAMES_1;
+        h264.h264VUIParameters.videoSignalTypePresentFlag = 1;
+        h264.h264VUIParameters.videoFullRangeFlag = 1;
+        h264.h264VUIParameters.colourDescriptionPresentFlag = 1;
+        h264.h264VUIParameters.colourPrimaries =
+            NV_ENC_VUI_COLOR_PRIMARIES_BT709;
+        h264.h264VUIParameters.transferCharacteristics =
+            NV_ENC_VUI_TRANSFER_CHARACTERISTIC_BT709;
+        h264.h264VUIParameters.colourMatrix =
+            NV_ENC_VUI_MATRIX_COEFFS_BT709;
+        h264.h264VUIParameters.bitstreamRestrictionFlag = 1;
+    }
+
     Result EncodeLocked(uint64_t frameIndex, bool forceIdr)
     {
         NV_ENC_MAP_INPUT_RESOURCE mapped{};
@@ -974,6 +1106,11 @@ private:
     ComPtr<ID3D11Texture2D> _inputTexture;
     uint32_t _frameWidth = 0;
     uint32_t _frameHeight = 0;
+    uint32_t _fps = 0;
+    VideoCodec _codec = VideoCodec::H264;
+    GUID _codecGuid{};
+    NV_ENC_CONFIG _config{};
+    NV_ENC_INITIALIZE_PARAMS _initialize{};
 };
 
 ComPtr<ID3DBlob> CompileCursorShader(
@@ -1882,8 +2019,11 @@ float4 main(float4 position : SV_Position, float2 texCoord : TEXCOORD0)
 class CapturePipeline
 {
 public:
-    explicit CapturePipeline(const Options& options)
+    CapturePipeline(
+        const Options& options,
+        std::shared_ptr<std::atomic<uint32_t>> requestedBitrate)
         : _options(options),
+          _requestedBitrate(std::move(requestedBitrate)),
           _monitor(FindMonitor(options.MonitorDevicePath))
     {
         if (!_options.KeyFrameEventName.empty())
@@ -1958,6 +2098,7 @@ public:
                 }
                 ReleaseCaptureSurface(*surfaceIndex);
 
+                ApplyRequestedBitrate();
                 EncodedPacket packet = _encoder->Encode(
                     totalFrames,
                     _encoderNeedsKeyFrame
@@ -1982,6 +2123,18 @@ public:
 
 private:
     static constexpr size_t CaptureSurfaceCount = 3;
+
+    void ApplyRequestedBitrate()
+    {
+        const uint32_t requested =
+            _requestedBitrate->load(std::memory_order_relaxed);
+        if (requested == 0 || requested == _options.BitrateMbps)
+        {
+            return;
+        }
+        _encoder->SetBitrateMbps(requested);
+        _options.BitrateMbps = requested;
+    }
 
     bool ConsumeKeyFrameRequest() const noexcept
     {
@@ -2286,24 +2439,26 @@ private:
         }
         else if (_captureAdapterVendorId == 0x8086)
         {
-            _encoder = CreateVplH264Encoder(
+            _encoder = CreateVplVideoEncoder(
                 _encodeDevice.Get(),
                 _nv12Texture.Get(),
                 _options.Width,
                 _options.Height,
                 _options.Fps,
-                _options.BitrateMbps);
+                _options.BitrateMbps,
+                _options.Codec == VideoCodec::Hevc);
         }
         else
         {
-            _encoder = CreateMfH264Encoder(
+            _encoder = CreateMfVideoEncoder(
                 _encodeDevice.Get(),
                 _nv12Texture.Get(),
                 _captureAdapterLuid,
                 _options.Width,
                 _options.Height,
                 _options.Fps,
-                _options.BitrateMbps);
+                _options.BitrateMbps,
+                _options.Codec == VideoCodec::Hevc);
         }
         _encoderNeedsKeyFrame = true;
     }
@@ -2934,6 +3089,7 @@ private:
     }
 
     Options _options;
+    std::shared_ptr<std::atomic<uint32_t>> _requestedBitrate;
     HANDLE _keyFrameEvent = nullptr;
     HMONITOR _monitor = nullptr;
     ComPtr<IDXGIOutput> _output;
@@ -2966,6 +3122,38 @@ private:
     bool _captureReinitialize = false;
     std::thread _captureThread;
 };
+
+std::shared_ptr<std::atomic<uint32_t>> StartBitrateControl(
+    uint32_t initialBitrate)
+{
+    auto requested =
+        std::make_shared<std::atomic<uint32_t>>(initialBitrate);
+    std::thread(
+        [requested]()
+        {
+            std::string line;
+            while (std::getline(std::cin, line))
+            {
+                std::istringstream input(line);
+                std::string command;
+                uint32_t bitrate = 0;
+                std::string trailing;
+                if (!(input >> command >> bitrate)
+                    || command != "bitrate"
+                    || bitrate == 0
+                    || bitrate > 1'000
+                    || input >> trailing)
+                {
+                    continue;
+                }
+                requested->store(
+                    bitrate,
+                    std::memory_order_relaxed);
+            }
+        })
+        .detach();
+    return requested;
+}
 }
 
 int wmain(int argc, wchar_t** argv)
@@ -2994,7 +3182,9 @@ int wmain(int argc, wchar_t** argv)
                 "CreateFileW(capture pipe)",
                 HRESULT_FROM_WIN32(GetLastError()));
         }
-        CapturePipeline pipeline(options);
+        CapturePipeline pipeline(
+            options,
+            StartBitrateControl(options.BitrateMbps));
         int result = pipeline.Run();
         if (g_outputHandle != INVALID_HANDLE_VALUE)
         {
