@@ -141,6 +141,30 @@
                         <StackPanel Margin="0,0,24,0"
                                     VerticalAlignment="Center">
                             <TextBlock Style="{StaticResource SettingsRowTitle}"
+                                       Text="{DynamicResource Settings.AndroidApp}"/>
+                            <TextBlock Style="{StaticResource SettingsRowHint}"
+                                       Text="{DynamicResource Settings.AndroidAppHint}"/>
+                        </StackPanel>
+                        <Button Grid.Column="1"
+                                MinWidth="96"
+                                Padding="14,8"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Style="{StaticResource RoundedButton}"
+                                Click="GetAndroidAppButton_Click"
+                                Content="{DynamicResource Settings.GetAndroidApp}"/>
+                    </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource SettingsRow}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,24,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingsRowTitle}"
                                        Text="{DynamicResource Settings.Update}"/>
                             <TextBlock x:Name="UpdateStatusText"
                                        Style="{StaticResource SettingsRowHint}"/>

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.5.0'
+    [string]$Version = '0.5.1'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -194,6 +194,7 @@ try {
         'licenses\dotnet\ThirdPartyNotices.txt',
         'licenses\onevpl\LICENSE.txt',
         'licenses\onevpl\THIRD-PARTY-PROGRAMS.txt',
+        'licenses\qrcoder\LICENSE.txt',
         'scripts\install-driver.ps1',
         'scripts\uninstall-driver.ps1',
         'THIRD_PARTY_NOTICES.md'

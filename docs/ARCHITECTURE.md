@@ -240,6 +240,12 @@ session to select it. The Android receiver rejects additional USB or network
 sessions while one session is active, so another host cannot replace the
 current stream.
 
+Before the receiver is installed, the Windows settings dialog can start a
+tokenized local HTTP endpoint on TCP port 28185 and render its APK URL as a QR
+code. The endpoint serves only the APK embedded in the Windows installation and
+exists only while the download dialog is open. The installer allows this port
+from the local subnet and removes the rule during uninstallation.
+
 The network data plane separates latency-sensitive traffic:
 
 | Channel | Contents | Reliability policy |

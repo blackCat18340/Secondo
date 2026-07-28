@@ -212,6 +212,37 @@ public partial class SettingsDialog : Window
         System.Windows.Application.Current.Shutdown();
     }
 
+    private void GetAndroidAppButton_Click(
+        object sender,
+        RoutedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        try
+        {
+            var dialog = new AndroidAppDownloadDialog(
+                ToolLocator.FindAndroidApk())
+            {
+                Owner = this,
+            };
+            dialog.ShowDialog();
+        }
+        catch (Exception error) when (
+            error is FileNotFoundException
+                or IOException
+                or InvalidOperationException)
+        {
+            MessageBox.Show(
+                this,
+                error.Message,
+                LocalizationManager.Text(
+                    "無法取得 Android App",
+                    "Unable to get the Android app"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Error);
+        }
+    }
+
     private static string? FindUninstaller()
     {
         DirectoryInfo? installationDirectory =

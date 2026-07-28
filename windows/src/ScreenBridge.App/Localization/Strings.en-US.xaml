@@ -7,6 +7,7 @@
     <sys:String x:Key="Common.Cancel">Cancel</sys:String>
     <sys:String x:Key="Common.Save">Save</sys:String>
     <sys:String x:Key="Common.Apply">Apply</sys:String>
+    <sys:String x:Key="Common.Copy">Copy</sys:String>
     <sys:String x:Key="Common.MoreActions">More actions</sys:String>
 
     <sys:String x:Key="Main.DetectingDevices">Detecting Android devices…</sys:String>
@@ -49,12 +50,22 @@
     <sys:String x:Key="Settings.Language">Language</sys:String>
     <sys:String x:Key="Settings.LanguageHint">Choose the ScreenBridge display language</sys:String>
     <sys:String x:Key="Settings.Application">Application</sys:String>
+    <sys:String x:Key="Settings.AndroidApp">Android app</sys:String>
+    <sys:String x:Key="Settings.AndroidAppHint">Transfer the Android receiver without a USB cable</sys:String>
+    <sys:String x:Key="Settings.GetAndroidApp">Get app</sys:String>
     <sys:String x:Key="Settings.Update">Updates</sys:String>
     <sys:String x:Key="Settings.CheckUpdates">Check for updates</sys:String>
     <sys:String x:Key="Settings.Uninstall">Uninstall</sys:String>
     <sys:String x:Key="Settings.UninstallHint">Remove the application and display driver</sys:String>
     <sys:String x:Key="Settings.About">About</sys:String>
     <sys:String x:Key="Settings.Description">Turn an Android device into a wired USB external display for Windows.</sys:String>
+
+    <sys:String x:Key="AndroidDownload.Title">Get the Android app</sys:String>
+    <sys:String x:Key="AndroidDownload.Description">Connect this PC and the Android device to the same local network, then scan the QR code.</sys:String>
+    <sys:String x:Key="AndroidDownload.Network">Download address</sys:String>
+    <sys:String x:Key="AndroidDownload.Ready">Waiting for the Android device. Keep this window open.</sys:String>
+    <sys:String x:Key="AndroidDownload.Sent">APK transferred. Open the downloaded file on Android to install it.</sys:String>
+    <sys:String x:Key="AndroidDownload.Error">The local APK download could not be started.</sys:String>
 
     <sys:String x:Key="Pairing.Title">Pair device</sys:String>
     <sys:String x:Key="Pairing.Remember">Remember this device</sys:String>

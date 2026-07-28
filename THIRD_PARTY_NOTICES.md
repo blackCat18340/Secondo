@@ -33,6 +33,14 @@ Source: <https://github.com/intel/libvpl>
 The packaged ADB runtime comes from Android SDK Platform-Tools. Its accompanying
 `NOTICE.txt` is distributed beside `adb.exe` under `app/tools/adb`.
 
+## QRCoder
+
+The Windows application uses QRCoder to render local Android APK download
+links as QR codes. QRCoder is distributed under the MIT License. Its complete
+license is included under `licenses/qrcoder` in application packages.
+
+Source: <https://github.com/Shane32/QRCoder>
+
 ## .NET
 
 The single-file Windows installer contains the Microsoft .NET runtime for

@@ -7,6 +7,7 @@
     <sys:String x:Key="Common.Cancel">取消</sys:String>
     <sys:String x:Key="Common.Save">儲存</sys:String>
     <sys:String x:Key="Common.Apply">套用</sys:String>
+    <sys:String x:Key="Common.Copy">複製</sys:String>
     <sys:String x:Key="Common.MoreActions">更多動作</sys:String>
 
     <sys:String x:Key="Main.DetectingDevices">偵測 Android 裝置…</sys:String>
@@ -49,12 +50,22 @@
     <sys:String x:Key="Settings.Language">語言</sys:String>
     <sys:String x:Key="Settings.LanguageHint">選擇 ScreenBridge 的顯示語言</sys:String>
     <sys:String x:Key="Settings.Application">應用程式</sys:String>
+    <sys:String x:Key="Settings.AndroidApp">Android App</sys:String>
+    <sys:String x:Key="Settings.AndroidAppHint">不使用 USB 線，將 Android 接收程式傳送到裝置</sys:String>
+    <sys:String x:Key="Settings.GetAndroidApp">取得 App</sys:String>
     <sys:String x:Key="Settings.Update">更新</sys:String>
     <sys:String x:Key="Settings.CheckUpdates">檢查更新</sys:String>
     <sys:String x:Key="Settings.Uninstall">解除安裝</sys:String>
     <sys:String x:Key="Settings.UninstallHint">移除應用程式與顯示驅動程式</sys:String>
     <sys:String x:Key="Settings.About">關於</sys:String>
     <sys:String x:Key="Settings.Description">把 Android 裝置變成 Windows 的有線 USB 外接螢幕。</sys:String>
+
+    <sys:String x:Key="AndroidDownload.Title">取得 Android App</sys:String>
+    <sys:String x:Key="AndroidDownload.Description">將此電腦與 Android 裝置連到相同區域網路，然後掃描 QR Code。</sys:String>
+    <sys:String x:Key="AndroidDownload.Network">下載位址</sys:String>
+    <sys:String x:Key="AndroidDownload.Ready">正在等待 Android 裝置下載，請保持此視窗開啟。</sys:String>
+    <sys:String x:Key="AndroidDownload.Sent">APK 已傳送，請在 Android 裝置開啟下載的檔案並安裝。</sys:String>
+    <sys:String x:Key="AndroidDownload.Error">無法啟動本機 APK 下載。</sys:String>
 
     <sys:String x:Key="Pairing.Title">配對</sys:String>
     <sys:String x:Key="Pairing.Remember">記住此裝置</sys:String>

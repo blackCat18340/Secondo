@@ -72,8 +72,8 @@ Package layout:
 | `scripts\` | Driver installation and removal scripts |
 | `licenses\` | Packaged third-party license files |
 
-The current alpha package uses
-`android\app\build\outputs\apk\debug\app-debug.apk` as
+The application package embeds the signed
+`android\app\build\outputs\apk\release\app-release.apk` as
 `android\ScreenBridge-Android.apk`.
 
 ## Build Individual Components
@@ -91,6 +91,18 @@ Build the release APK:
 ```powershell
 .\scripts\build-android.ps1 -Release
 ```
+
+Release builds read `android\signing.properties`:
+
+```properties
+storeFile=../secrets/android/screenbridge-release.jks
+storePassword=<keystore password>
+keyAlias=screenbridge
+keyPassword=<key password>
+```
+
+Keep the referenced keystore and `signing.properties` outside version control.
+Every published APK must use the same signing key.
 
 Outputs:
 
@@ -140,26 +152,27 @@ can copy `ScreenBridge.Native.dll` into its output.
 Create the application package and installer:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.5.0
+.\scripts\build-installer.ps1 -Version 0.5.1
 ```
 
 The installer build:
 
 1. Creates the Release application package.
-2. Publishes the managed applications as self-contained `win-x64` files.
-3. Adds the packaged runtime and third-party licenses.
-4. Verifies the required payload.
-5. Compiles the Inno Setup definition.
+2. Builds the signed Android Release APK.
+3. Publishes the managed applications as self-contained `win-x64` files.
+4. Adds the packaged runtime and third-party licenses.
+5. Verifies the required payload.
+6. Compiles the Inno Setup definition.
 
 The output is:
 
 ```text
-artifacts\installer\ScreenBridge-0.5.0-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.5.1-win-x64-setup.exe
 ```
 
-The installer version argument controls the setup filename and managed
-assembly version. Keep it synchronized with the source version fields listed
-below.
+The installer version argument controls the setup filename and installer
+metadata. Keep it synchronized with the managed and Android version fields
+listed below.
 
 ## Install the Packaged Driver
 
@@ -193,13 +206,14 @@ Update every product version before producing a release:
 | `scripts/build-installer.ps1` | Default installer version |
 | `installer/ScreenBridge.iss` | Default `MyAppVersion` |
 | `windows/src/ScreenBridge.App/AndroidPairingService.cs` | Packaged receiver and pairing protocol version |
+| `windows/src/ScreenBridge.App/NetworkPairingService.cs` | Network discovery version |
 | `windows/src/ScreenBridge.App/UpdateService.cs` | Update client product version |
 | `windows/src/ScreenBridge.Host/ScreenBridgeSession.cs` | Stream handshake version |
 
 Then build the installer with the same version:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.5.0
+.\scripts\build-installer.ps1 -Version 0.5.1
 ```
 
 ## Release Signing

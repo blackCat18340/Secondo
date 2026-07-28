@@ -71,6 +71,7 @@ if ($LASTEXITCODE -ne 0) {
 & dotnet msbuild (Join-Path $projectRoot "windows\ScreenBridge.sln") `
     -restore `
     "-p:Configuration=$Configuration" `
+    -p:NuGetAudit=false `
     -m:1 `
     -nr:false `
     -p:BuildInParallel=false
@@ -78,7 +79,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Windows build failed."
 }
 
-& (Join-Path $PSScriptRoot "build-android.ps1")
+& (Join-Path $PSScriptRoot "build-android.ps1") -Release
 if ($LASTEXITCODE -ne 0) {
     throw "Android build failed."
 }
@@ -107,7 +108,8 @@ $runtimeGroups = @(
             "ScreenBridge.App.runtimeconfig.json",
             "ScreenBridge.Native.dll",
             "ScreenBridge.Protocol.dll",
-            "ScreenBridge.Windows.dll"
+            "ScreenBridge.Windows.dll",
+            "QRCoder.dll"
         )
     },
     @{
@@ -173,6 +175,17 @@ Copy-Item -LiteralPath (
     -Destination $oneVplLicenseDestination `
     -Force
 
+$qrCoderLicenseDestination = Join-Path $outputPath `
+    "licenses\qrcoder"
+New-Item -ItemType Directory `
+    -Path $qrCoderLicenseDestination `
+    -Force | Out-Null
+Copy-Item -LiteralPath (
+    Join-Path $projectRoot `
+        "windows\src\ScreenBridge.App\third_party\qrcoder\LICENSE.txt") `
+    -Destination $qrCoderLicenseDestination `
+    -Force
+
 $adbSource = Join-Path $projectRoot ".tools\android-sdk\platform-tools"
 $adbDestination = Join-Path $applicationOutput "tools\adb"
 New-Item -ItemType Directory -Path $adbDestination -Force | Out-Null
@@ -210,7 +223,7 @@ Copy-Item -LiteralPath (Join-Path $projectRoot "scripts\uninstall-driver.ps1") `
 $androidDestination = Join-Path $outputPath "android"
 New-Item -ItemType Directory -Path $androidDestination -Force | Out-Null
 Copy-Item -LiteralPath (
-    Join-Path $projectRoot "android\app\build\outputs\apk\debug\app-debug.apk") `
+    Join-Path $projectRoot "android\app\build\outputs\apk\release\app-release.apk") `
     -Destination (Join-Path $androidDestination "ScreenBridge-Android.apk")
 
 Copy-Item -LiteralPath (Join-Path $projectRoot "THIRD_PARTY_NOTICES.md") `

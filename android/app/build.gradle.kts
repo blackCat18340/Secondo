@@ -1,9 +1,35 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
 }
 
 tasks.withType<JavaCompile>().configureEach {
     options.compilerArgs.add("-Xlint:deprecation")
+}
+
+val signingPropertiesFile = rootProject.file("signing.properties")
+val signingProperties = Properties()
+if (signingPropertiesFile.isFile) {
+    signingPropertiesFile.inputStream().use(signingProperties::load)
+    listOf(
+        "storeFile",
+        "storePassword",
+        "keyAlias",
+        "keyPassword"
+    ).forEach { property ->
+        require(!signingProperties.getProperty(property).isNullOrBlank()) {
+            "Android signing property is missing: $property"
+        }
+    }
+}
+val releaseTaskRequested = gradle.startParameter.taskNames.any {
+    it.contains("release", ignoreCase = true)
+}
+if (releaseTaskRequested && !signingPropertiesFile.isFile) {
+    throw GradleException(
+        "Release signing configuration is missing: ${signingPropertiesFile.path}"
+    )
 }
 
 android {
@@ -14,12 +40,26 @@ android {
         applicationId = "com.screenbridge.client"
         minSdk = 30
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.5.0"
+        versionCode = 16
+        versionName = "0.5.1"
+    }
+
+    val releaseSigningConfig = if (signingPropertiesFile.isFile) {
+        signingConfigs.create("release") {
+            storeFile = rootProject.file(
+                signingProperties.getProperty("storeFile")
+            )
+            storePassword = signingProperties.getProperty("storePassword")
+            keyAlias = signingProperties.getProperty("keyAlias")
+            keyPassword = signingProperties.getProperty("keyPassword")
+        }
+    } else {
+        null
     }
 
     buildTypes {
         release {
+            signingConfig = releaseSigningConfig
             isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),

@@ -15,6 +15,11 @@ $androidUserHome = Join-Path $toolsRoot 'android-home'
 if (-not (Test-Path -LiteralPath $gradle)) {
     & (Join-Path $PSScriptRoot 'setup-android.ps1')
 }
+if ($Release -and -not (Test-Path -LiteralPath (
+        Join-Path $projectRoot 'android\signing.properties'))) {
+    throw 'Android release signing configuration is missing: ' +
+        'android\signing.properties'
+}
 
 $javac = Get-Command javac -ErrorAction Stop
 $env:JAVA_HOME = Split-Path (Split-Path $javac.Source -Parent) -Parent
@@ -31,4 +36,7 @@ if ($LASTEXITCODE -ne 0) {
 
 $variant = if ($Release) { 'release' } else { 'debug' }
 $apk = Join-Path $projectRoot "android\app\build\outputs\apk\$variant\app-$variant.apk"
+if (-not (Test-Path -LiteralPath $apk)) {
+    throw "Android APK was not created: $apk"
+}
 Write-Host "APK: $apk"

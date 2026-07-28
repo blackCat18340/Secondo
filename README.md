@@ -44,6 +44,7 @@ configuration, device assignment, pairing state, and streaming session.
 - Six-digit first-connection pairing with independent remember choices on
   Windows and Android
 - Receiver discovery and user-confirmed installation over USB
+- Local QR transfer for installing the Android receiver without a USB cable
 - Persistent position, resolution, refresh rate, orientation, bitrate, touch,
   and device settings for every display slot
 
@@ -70,6 +71,8 @@ available frame rate.
    discovers or streams to it. Connect both endpoints to the same local
    network. For USB, enable Developer options and USB debugging, then connect
    the device to Windows with a data-capable cable.
+   To install the receiver without USB, open **Settings > Android app > Get
+   app** on Windows and scan the local QR code.
 4. Open ScreenBridge and select `+` to add a display.
 5. Choose the Android device and transport, resolution, frame rate, bitrate,
    and touch setting, then apply the configuration.

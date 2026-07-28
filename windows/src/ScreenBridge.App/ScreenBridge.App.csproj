@@ -13,6 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.8.0" />
     <Resource Include="Assets\ScreenBridge-Windows.ico" />
     <Resource Include="Assets\ScreenBridge-Windows.png" />
     <ProjectReference Include="..\ScreenBridge.Protocol\ScreenBridge.Protocol.csproj" />
