@@ -15,6 +15,7 @@ import org.json.JSONObject;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Locale;
 import java.util.concurrent.ArrayBlockingQueue;
 
 public final class VideoDecoder implements AutoCloseable {
@@ -212,7 +213,8 @@ public final class VideoDecoder implements AutoCloseable {
                     } else if (video.isSizeSupported(width, height)) {
                         score += 250;
                     }
-                    String name = info.getName().toLowerCase();
+                    String name =
+                        info.getName().toLowerCase(Locale.ROOT);
                     if (caps.isFeatureSupported(
                         MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency
                     )) {

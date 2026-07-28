@@ -47,8 +47,7 @@ if ($LASTEXITCODE -notin 0, 259, 1167) {
 $screenBridgeDrivers = Get-WindowsDriver -Online |
     Where-Object {
         $_.ProviderName -eq 'ScreenBridge' -and
-        $_.OriginalFileName -match
-            '\\(ScreenBridgeIdd|IddSampleDriver)\.inf$'
+        $_.OriginalFileName -like '*\ScreenBridgeIdd.inf'
     }
 foreach ($driver in $screenBridgeDrivers) {
     & pnputil.exe /delete-driver $driver.Driver /uninstall /force

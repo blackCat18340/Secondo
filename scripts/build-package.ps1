@@ -1,8 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$Configuration = "Release",
-    [string]$OutputDirectory = "",
-    [switch]$SkipBuild
+    [string]$OutputDirectory = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,65 +24,63 @@ if (Test-Path -LiteralPath $outputPath) {
 }
 New-Item -ItemType Directory -Path $outputPath | Out-Null
 
-if (-not $SkipBuild) {
-    $vswhere = Join-Path ${env:ProgramFiles(x86)} `
-        "Microsoft Visual Studio\Installer\vswhere.exe"
-    $nativeMsbuild = & $vswhere `
-        -latest `
-        -products * `
-        -requires Microsoft.Component.MSBuild `
-        -find "MSBuild\**\Bin\amd64\MSBuild.exe" |
-        Select-Object -First 1
-    if ([string]::IsNullOrWhiteSpace($nativeMsbuild)) {
-        throw "Visual Studio C++ MSBuild was not found."
-    }
-    & $nativeMsbuild `
-        (Join-Path $projectRoot `
-            "windows\native\ScreenBridge.Native\ScreenBridge.Native.vcxproj") `
-        "/p:Configuration=$Configuration" `
-        "/p:Platform=x64" `
-        "/m:1" `
-        "/nr:false"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Native display-control build failed."
-    }
+$vswhere = Join-Path ${env:ProgramFiles(x86)} `
+    "Microsoft Visual Studio\Installer\vswhere.exe"
+$nativeMsbuild = & $vswhere `
+    -latest `
+    -products * `
+    -requires Microsoft.Component.MSBuild `
+    -find "MSBuild\**\Bin\amd64\MSBuild.exe" |
+    Select-Object -First 1
+if ([string]::IsNullOrWhiteSpace($nativeMsbuild)) {
+    throw "Visual Studio C++ MSBuild was not found."
+}
+& $nativeMsbuild `
+    (Join-Path $projectRoot `
+        "windows\native\ScreenBridge.Native\ScreenBridge.Native.vcxproj") `
+    "/p:Configuration=$Configuration" `
+    "/p:Platform=x64" `
+    "/m:1" `
+    "/nr:false"
+if ($LASTEXITCODE -ne 0) {
+    throw "Native display-control build failed."
+}
 
-    & $nativeMsbuild `
-        (Join-Path $projectRoot `
-            "windows\native\ScreenBridge.Capture\ScreenBridge.Capture.vcxproj") `
-        "/p:Configuration=$Configuration" `
-        "/p:Platform=x64" `
-        "/m:1" `
-        "/nr:false"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Native capture build failed."
-    }
+& $nativeMsbuild `
+    (Join-Path $projectRoot `
+        "windows\native\ScreenBridge.Capture\ScreenBridge.Capture.vcxproj") `
+    "/p:Configuration=$Configuration" `
+    "/p:Platform=x64" `
+    "/m:1" `
+    "/nr:false"
+if ($LASTEXITCODE -ne 0) {
+    throw "Native capture build failed."
+}
 
-    & $nativeMsbuild `
-        (Join-Path $projectRoot "windows\driver\ScreenBridgeIdd.sln") `
-        "/p:Configuration=$Configuration" `
-        "/p:Platform=x64" `
-        "/p:Inf2CatUseLocalTime=true" `
-        "/m:1" `
-        "/nr:false"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Display driver build failed."
-    }
+& $nativeMsbuild `
+    (Join-Path $projectRoot "windows\driver\ScreenBridgeIdd.sln") `
+    "/p:Configuration=$Configuration" `
+    "/p:Platform=x64" `
+    "/p:Inf2CatUseLocalTime=true" `
+    "/m:1" `
+    "/nr:false"
+if ($LASTEXITCODE -ne 0) {
+    throw "Display driver build failed."
+}
 
-    & dotnet msbuild (Join-Path $projectRoot "windows\ScreenBridge.sln") `
-        -restore `
-        "-p:Configuration=$Configuration" `
-        -m:1 `
-        -nr:false `
-        -p:BuildInParallel=false
-    if ($LASTEXITCODE -ne 0) {
-        throw "Windows build failed."
-    }
+& dotnet msbuild (Join-Path $projectRoot "windows\ScreenBridge.sln") `
+    -restore `
+    "-p:Configuration=$Configuration" `
+    -m:1 `
+    -nr:false `
+    -p:BuildInParallel=false
+if ($LASTEXITCODE -ne 0) {
+    throw "Windows build failed."
+}
 
-    & (Join-Path $PSScriptRoot "build-android.ps1")
-    if ($LASTEXITCODE -ne 0) {
-        throw "Android build failed."
-    }
+& (Join-Path $PSScriptRoot "build-android.ps1")
+if ($LASTEXITCODE -ne 0) {
+    throw "Android build failed."
 }
 
 $applicationOutput = Join-Path $outputPath "app"
@@ -216,8 +213,6 @@ Copy-Item -LiteralPath (
     Join-Path $projectRoot "android\app\build\outputs\apk\debug\app-debug.apk") `
     -Destination (Join-Path $androidDestination "ScreenBridge-Android.apk")
 
-Copy-Item -LiteralPath (Join-Path $projectRoot "docs\QUICKSTART.txt") `
-    -Destination (Join-Path $outputPath "QUICKSTART.txt")
 Copy-Item -LiteralPath (Join-Path $projectRoot "THIRD_PARTY_NOTICES.md") `
     -Destination (Join-Path $outputPath "THIRD_PARTY_NOTICES.md")
 

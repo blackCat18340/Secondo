@@ -16,7 +16,6 @@ internal sealed class NetworkVideoSender : IDisposable
 
     private readonly Socket _socket;
     private readonly ulong _sessionId;
-    private readonly bool _fecEnabled;
     private readonly long _configuredBitrate;
     private readonly long _frameBudgetTicks;
     private readonly AesGcm _cipher;
@@ -40,18 +39,16 @@ internal sealed class NetworkVideoSender : IDisposable
         ulong sessionId,
         int bitrateMbps,
         int framesPerSecond,
-        bool fecEnabled,
         ReadOnlySpan<byte> videoKey)
     {
         _sessionId = sessionId;
-        _fecEnabled = fecEnabled;
         _configuredBitrate = bitrateMbps * 1_000_000L;
         _frameBudgetTicks = Math.Max(
             1,
             Stopwatch.Frequency * 72L
                 / Math.Max(1, framesPerSecond)
                 / 100L);
-        _targetParityShards = fecEnabled ? 2 : 0;
+        _targetParityShards = 2;
         _cipher = new AesGcm(
             videoKey,
             NetworkSecurity.GcmTagSize);
@@ -177,10 +174,6 @@ internal sealed class NetworkVideoSender : IDisposable
         long queueDrops,
         long jitterP95Us)
     {
-        if (!_fecEnabled)
-        {
-            return;
-        }
         double sampleLoss = lostFragments <= 0
             ? 0
             : lostFragments
@@ -456,7 +449,7 @@ internal sealed class NetworkVideoSender : IDisposable
         int dataShards,
         int targetParity)
     {
-        if (!_fecEnabled || targetParity <= 0)
+        if (targetParity <= 0)
         {
             return 0;
         }

@@ -1,9 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.5.0',
-    [switch]$SkipBuild,
-    [switch]$KeepPayload
+    [string]$Version = '0.5.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -28,13 +26,11 @@ foreach ($path in $packagePath, $payloadPath, $outputPath) {
     }
 }
 
-if (-not $SkipBuild) {
-    & (Join-Path $PSScriptRoot 'build-package.ps1') `
-        -Configuration Release `
-        -OutputDirectory $packagePath
-    if ($LASTEXITCODE -ne 0) {
-        throw 'ScreenBridge package build failed.'
-    }
+& (Join-Path $PSScriptRoot 'build-package.ps1') `
+    -Configuration Release `
+    -OutputDirectory $packagePath
+if ($LASTEXITCODE -ne 0) {
+    throw 'ScreenBridge package build failed.'
 }
 
 if (-not (Test-Path -LiteralPath (
@@ -213,43 +209,6 @@ try {
             ($missingPayloadFiles -join ', ')
     }
 
-    $legacyDisplayAgentFiles = @(
-        'app\ScreenBridge.DisplayAgent.exe',
-        'app\ScreenBridge.DisplayAgent.dll',
-        'app\ScreenBridge.DisplayAgent.deps.json',
-        'app\ScreenBridge.DisplayAgent.runtimeconfig.json'
-    )
-    $unexpectedLegacyDisplayAgentFiles = @(
-        $legacyDisplayAgentFiles | Where-Object {
-            Test-Path -LiteralPath (Join-Path $payloadPath $_)
-        }
-    )
-    if ($unexpectedLegacyDisplayAgentFiles.Count -gt 0) {
-        throw 'Installer payload contains a display agent outside its ' +
-            'dedicated directory: ' +
-            ($unexpectedLegacyDisplayAgentFiles -join ', ')
-    }
-
-    $displayAgentPath = Join-Path `
-        $payloadPath `
-        'app\display-agent\ScreenBridge.DisplayAgent.exe'
-    $displayAgentProcess = Start-Process `
-        -FilePath $displayAgentPath `
-        -ArgumentList '--package-smoke-test' `
-        -WorkingDirectory (Split-Path $displayAgentPath -Parent) `
-        -WindowStyle Hidden `
-        -PassThru `
-        -Wait
-    try {
-        if ($displayAgentProcess.ExitCode -ne 2) {
-            throw 'Packaged display agent did not reach its managed entry ' +
-                "point. Exit code: $($displayAgentProcess.ExitCode)"
-        }
-    }
-    finally {
-        $displayAgentProcess.Dispose()
-    }
-
     $installerScript =
         Join-Path $projectRoot 'installer\ScreenBridge.iss'
     & $innoCompiler `
@@ -270,8 +229,7 @@ try {
     Write-Host "Installer: $installerPath"
 }
 finally {
-    if (-not $KeepPayload -and
-        (Test-Path -LiteralPath $payloadPath)) {
+    if (Test-Path -LiteralPath $payloadPath) {
         Remove-Item -LiteralPath $payloadPath -Recurse -Force
     }
 }

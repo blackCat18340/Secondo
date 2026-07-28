@@ -20,7 +20,6 @@ AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
 AppPublisher=ScreenBridge
-AppReadmeFile={app}\QUICKSTART.txt
 DefaultDirName={autopf}\ScreenBridge
 DefaultGroupName=ScreenBridge
 DisableProgramGroupPage=yes
@@ -69,7 +68,6 @@ Source: "{#PayloadDir}\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recurs
 Source: "{#PayloadDir}\android\*"; DestDir: "{app}\android"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\driver\*"; DestDir: "{app}\driver"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "{#PayloadDir}\QUICKSTART.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\scripts\uninstall-driver.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "{#PayloadDir}\scripts\install-driver.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion

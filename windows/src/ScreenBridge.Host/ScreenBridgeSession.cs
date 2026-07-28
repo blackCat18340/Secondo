@@ -387,8 +387,7 @@ internal static class ScreenBridgeSession
                 out JsonElement fecElement)
             ? fecElement.GetString() ?? string.Empty
             : string.Empty;
-        if (options.NetworkFec
-            && !fec.Equals(
+        if (!fec.Equals(
                 "reed-solomon",
                 StringComparison.Ordinal))
         {
@@ -425,7 +424,6 @@ internal static class ScreenBridgeSession
             sessionId,
             options.BitrateMbps,
             options.Fps,
-            options.NetworkFec,
             videoKey);
     }
 

@@ -1,11 +1,5 @@
 namespace ScreenBridge.Host;
 
-internal enum HostCommand
-{
-    Help,
-    Stream,
-}
-
 internal enum HostTransport
 {
     Usb,
@@ -13,7 +7,6 @@ internal enum HostTransport
 }
 
 internal sealed record HostOptions(
-    HostCommand Command,
     int Width,
     int Height,
     int Fps,
@@ -26,23 +19,22 @@ internal sealed record HostOptions(
     HostTransport Transport,
     string NetworkAddress,
     int NetworkPort,
-    bool NetworkFec,
     bool TouchEnabled,
     string HostId,
     string PairingToken)
 {
     public static HostOptions Parse(string[] args)
     {
-        if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
+        if (args.Length == 0
+            || !args[0].Equals(
+                "stream",
+                StringComparison.OrdinalIgnoreCase))
         {
-            return Defaults(HostCommand.Help);
-        }
-        if (!args[0].Equals("stream", StringComparison.OrdinalIgnoreCase))
-        {
-            throw new ArgumentException($"Unknown command: {args[0]}");
+            throw new ArgumentException(
+                "ScreenBridge.Host must be started by ScreenBridge.App.");
         }
 
-        HostOptions options = Defaults(HostCommand.Stream);
+        HostOptions options = Defaults();
         for (int index = 1; index < args.Length; index++)
         {
             string option = args[index];
@@ -95,10 +87,6 @@ internal sealed record HostOptions(
                 "--network-port" => options with
                 {
                     NetworkPort = ReadInt(args, ref index, option),
-                },
-                "--no-network-fec" => options with
-                {
-                    NetworkFec = false,
                 },
                 "--touch" => options with
                 {
@@ -155,10 +143,9 @@ internal sealed record HostOptions(
         return options;
     }
 
-    private static HostOptions Defaults(HostCommand command)
+    private static HostOptions Defaults()
     {
         return new HostOptions(
-            command,
             2560,
             1600,
             120,
@@ -171,7 +158,6 @@ internal sealed record HostOptions(
             HostTransport.Usb,
             string.Empty,
             28183,
-            true,
             false,
             string.Empty,
             string.Empty);
