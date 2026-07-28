@@ -56,11 +56,9 @@ configuration, device assignment, pairing state, and streaming session.
   connected to the same local IPv4 network
 - Administrator access for display driver installation
 
-USB 3.x ports and cables are recommended for high-resolution,
-high-refresh-rate modes. For Wi-Fi, a direct 5 GHz or 6 GHz local connection
-with low channel contention is recommended. Internet bandwidth is not used by
-the local Wi-Fi transport. Laptop power mode and GPU driver settings directly
-affect the available frame rate.
+For Wi-Fi, use a direct 5 GHz or 6 GHz local connection with low channel
+contention. Laptop power mode and GPU driver settings directly affect the
+available frame rate.
 
 ## Install and Start
 
@@ -95,21 +93,19 @@ less than the selected FPS without reducing motion smoothness.
 
 Capture and encoding run on independent D3D11 devices and worker threads
 connected by a bounded shared-texture pool. The encoder always consumes the
-newest completed surface, stale surfaces are recycled, and ScreenBridge does
-not request real-time GPU scheduling. This keeps latency bounded while leaving
-foreground GPU time available to games and other applications.
+newest completed surface and recycles stale surfaces. This keeps latency
+bounded while leaving GPU time available to games and other applications.
 
-Physical keyboards and mice continue through the normal Windows input stack;
-ScreenBridge does not hook or forward them. Android touch packets travel back
-through an independent asynchronous control path and are mapped to Windows
-synthetic touch input. Single-contact interaction also updates the Windows
-cursor on the selected virtual display.
+Physical keyboards and mice remain on the normal Windows input path. Android
+touch packets travel back through an independent asynchronous control path and
+are mapped to Windows synthetic touch input. Single-contact interaction also
+updates the Windows cursor on the selected virtual display.
 
 The Wi-Fi path keeps control and input on an authenticated AES-256-GCM TCP
 channel. H.264 frames use a separate paced UDP channel, are authenticated and
 encrypted once per frame, and are divided into small shards. A bounded
 reordering window and adaptive Reed-Solomon parity recover short bursts of
-packet loss without allowing stale frames to build up. Receiver feedback
+packet loss while expired frame assemblies are discarded. Receiver feedback
 adjusts pacing and parity while keyframe requests restore decoding after an
 unrecoverable loss.
 

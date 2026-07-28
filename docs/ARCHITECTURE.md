@@ -149,8 +149,8 @@ Encoder selection follows the display adapter:
 Capture and encoding run on separate worker threads and separate D3D11
 devices. A bounded pool of shared BGRA textures connects them. Each texture is
 opened on both devices and synchronized with an `IDXGIKeyedMutex`, allowing
-capture and conversion commands to be queued independently without sharing an
-immediate context.
+capture and conversion commands to be queued independently while each device
+retains its own immediate context.
 
 The capture worker:
 
@@ -186,8 +186,8 @@ The texture pool keeps resource allocation outside the per-frame path.
 
 - A new connection starts with an IDR frame.
 - SPS and PPS are repeated before every IDR.
-- The configured FPS is an upper bound. An unchanged output does not generate
-  duplicate encoded frames.
+- The configured FPS is an upper bound. Encoding remains idle while the output
+  is unchanged.
 - Encoded H.264 reference frames remain ordered through the Host and Android
   decoder.
 - Socket and decoder queues are intentionally small to apply backpressure near
@@ -199,12 +199,10 @@ The texture pool keeps resource allocation outside the per-frame path.
 ### Foreground Workload Coexistence
 
 The capture worker uses `THREAD_PRIORITY_HIGHEST` and the encoder worker uses
-`THREAD_PRIORITY_ABOVE_NORMAL`, matching the latency-sensitive split without
-raising the process or GPU scheduler to real-time priority. DDA waits for
-actual display updates, the shared surface queue retains only the newest
-completed frame, and idle time does not submit duplicate work to the hardware
-encoder. These policies prevent a stream from accumulating GPU work behind a
-foreground game.
+`THREAD_PRIORITY_ABOVE_NORMAL`. DDA waits for actual display updates, the
+shared surface queue retains only the newest completed frame, and idle periods
+leave the hardware encoder unscheduled. These policies prevent a stream from
+accumulating GPU work behind a foreground game.
 
 ## Transport
 
@@ -253,7 +251,7 @@ The UDP datagram size is capped at 1,200 bytes to avoid IP fragmentation on
 normal local networks. Each group contains up to 16 data shards. The sender
 starts with two parity shards and selects between one and four from receiver
 loss and jitter feedback. Datagram pacing spreads a frame across most of its
-frame interval instead of emitting a large burst.
+frame interval to limit burst size.
 
 The receiver keeps at most four frame assemblies and uses a deadline derived
 from the target FPS, bounded between 2 and 8 milliseconds. A late or
@@ -270,8 +268,8 @@ Android independently decide whether to persist the returned 256-bit token.
 USB pairing uses the direct ADB tunnel. Network pairing creates ephemeral
 P-256 ECDH keys on both endpoints and derives the displayed six-digit
 short-authentication string from the full handshake transcript. The pairing
-token is encrypted with an AES-256-GCM key derived from that exchange; it is
-never sent in plaintext over the network.
+token remains encrypted with an AES-256-GCM key derived from that exchange
+throughout network delivery.
 
 A remembered Wi-Fi stream uses the token as a pre-shared secret. HMAC proofs
 authenticate both endpoints, and HKDF-SHA256 derives new host-to-device,
@@ -296,5 +294,4 @@ Video transmission and touch reception run as independent asynchronous tasks.
 USB shares a full-duplex forwarded socket; Wi-Fi uses its TCP control channel
 for touch and a separate UDP channel for video. Touch packets are small and do
 not wait for video encoding or frame writes. Physical Windows keyboard and
-mouse input does not pass through ScreenBridge and is never intercepted by the
-Host.
+mouse input remains exclusively on the normal Windows input path.

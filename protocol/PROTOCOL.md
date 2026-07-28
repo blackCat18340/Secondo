@@ -80,10 +80,10 @@ HMAC proof. After the Android user approves the request, Android returns a
 random 256-bit pairing token encrypted with AES-256-GCM plus a separate result
 proof. Remember choices remain independent on Windows and Android.
 
-A remembered Wi-Fi session does not transmit the pairing token. Windows sends
-a fresh nonce and HMAC host proof. Android verifies it, returns a fresh nonce
-and HMAC device proof, and both endpoints derive three independent 256-bit
-session keys with HKDF-SHA256:
+A remembered Wi-Fi session authenticates the stored pairing token through
+HMAC proofs. Windows sends a fresh nonce and HMAC host proof. Android verifies
+it, returns a fresh nonce and HMAC device proof, and both endpoints derive
+three independent 256-bit session keys with HKDF-SHA256:
 
 - Windows-to-Android control
 - Android-to-Windows control
@@ -153,8 +153,7 @@ the frame budget.
 Android keeps a small ordered set of incomplete frames. It waits between 2 and
 8 milliseconds, based on the configured FPS, for reordering and recovery.
 After an unrecoverable loss or authentication failure, the receiver drops the
-frame, requests an IDR, and does not submit dependent frames until that IDR
-arrives.
+frame, requests an IDR, and resumes decoder submission from the requested IDR.
 
 ## Touch Frame
 

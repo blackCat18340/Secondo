@@ -149,8 +149,7 @@ The installer build:
 2. Publishes the managed applications as self-contained `win-x64` files.
 3. Adds the packaged runtime and third-party licenses.
 4. Verifies the required payload.
-5. Runs the Display Agent package smoke test.
-6. Compiles the Inno Setup definition.
+5. Compiles the Inno Setup definition.
 
 The output is:
 
@@ -227,13 +226,11 @@ Before publishing an installer:
 6. Keep the receiver Activity open on the same local network and verify that
    discovery appears, cross-host streaming ownership changes promptly, and
    the device disappears after the Activity is closed.
-7. Exercise Wi-Fi with mild packet loss and verify that recovered frames do
-   not produce decoder corruption, stale-frame buildup, or unnecessary
-   keyframe requests.
+7. Exercise Wi-Fi with mild packet loss and verify clean recovered frames,
+   bounded frame assembly, and keyframe recovery.
 8. Test multiple independent ScreenBridge displays and confirm that USB and
    Wi-Fi entries for one physical device cannot be assigned twice.
-9. Confirm that an unchanged desktop does not continuously encode duplicate
-   frames.
+9. Confirm that an unchanged desktop leaves the encoder idle.
 10. Run a high-refresh-rate stream beside a GPU-intensive application and
    verify foreground frame rate plus physical keyboard and mouse input.
 11. Install the new version over the previous release.
