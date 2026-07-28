@@ -152,7 +152,7 @@ can copy `ScreenBridge.Native.dll` into its output.
 Create the application package and installer:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.5.1
+.\scripts\build-installer.ps1 -Version 0.5.2
 ```
 
 The installer build:
@@ -167,7 +167,7 @@ The installer build:
 The output is:
 
 ```text
-artifacts\installer\ScreenBridge-0.5.1-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.5.2-win-x64-setup.exe
 ```
 
 The installer version argument controls the setup filename and installer
@@ -213,7 +213,7 @@ Update every product version before producing a release:
 Then build the installer with the same version:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.5.1
+.\scripts\build-installer.ps1 -Version 0.5.2
 ```
 
 ## Release Signing
@@ -244,9 +244,12 @@ Before publishing an installer:
    bounded frame assembly, and keyframe recovery.
 8. Test multiple independent ScreenBridge displays and confirm that USB and
    Wi-Fi entries for one physical device cannot be assigned twice.
-9. Confirm that an unchanged desktop leaves the encoder idle.
-10. Run a high-refresh-rate stream beside a GPU-intensive application and
+9. Install an older updater-capable receiver, confirm that Wi-Fi discovery
+   reports its version, and complete the authenticated in-app update using the
+   packaged APK.
+10. Confirm that an unchanged desktop leaves the encoder idle.
+11. Run a high-refresh-rate stream beside a GPU-intensive application and
    verify foreground frame rate plus physical keyboard and mouse input.
-11. Install the new version over the previous release.
-12. Run the uninstaller and confirm that the application and driver are
+12. Install the new version over the previous release.
+13. Run the uninstaller and confirm that the application and driver are
    removed.

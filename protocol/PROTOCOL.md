@@ -37,6 +37,8 @@ each direction for every connection.
 | 8 | `TouchFrame` | Android to Windows | Compact touch-contact frame |
 | 9 | `StreamFeedback` | Android to Windows | UTF-8 JSON |
 | 10 | `TimeSync` | Bidirectional | Three 64-bit monotonic timestamps |
+| 11 | `UpdatePackage` | Windows to Android | Signed ScreenBridge APK |
+| 12 | `UpdateResult` | Android to Windows | UTF-8 JSON |
 
 Flag bit 0 marks an IDR/keyframe. UDP network video additionally uses bit 31
 to mark parity shards.
@@ -61,8 +63,10 @@ SCREENBRIDGE_DISCOVER_V2 <random nonce>
 
 to UDP port `28182`. Android returns JSON containing protocol `2`, the same
 nonce, its stable device identity and display capabilities, and its TCP
-control port. Windows accepts only responses that contain the request nonce
-and merges USB and Wi-Fi entries that share the same device identity.
+control port. It also reports `versionCode`, `versionName`, and
+`networkUpdateVersion`. Windows accepts only responses that contain the
+request nonce and merges USB and Wi-Fi entries that share the same device
+identity.
 
 ## Wi-Fi Pairing and Session Security
 
@@ -100,6 +104,18 @@ The cryptographic scheme identifiers are:
 sb-ecdh-p256-aes256-gcm-v2
 sb-psk-aes256-gcm-v2
 ```
+
+## Wi-Fi Receiver Update
+
+An updater-capable receiver accepts a `Hello` packet with purpose `update`
+after pairing has been established. The session uses the same bidirectional
+HMAC authentication and fresh AES-256-GCM keys as a streaming session.
+Windows sends the APK embedded in its installation as `UpdatePackage`, and
+Android returns `UpdateResult` after validating and staging it.
+
+Android accepts only a newer APK with the ScreenBridge package name and the
+same signing certificate as the installed receiver. The Android package
+installer always requires device-user approval before replacing the app.
 
 ## Wi-Fi Video
 

@@ -45,6 +45,7 @@ configuration, device assignment, pairing state, and streaming session.
   Windows and Android
 - Receiver discovery and user-confirmed installation over USB
 - Local QR transfer for installing the Android receiver without a USB cable
+- Receiver version discovery and authenticated in-app APK transfer over Wi-Fi
 - Persistent position, resolution, refresh rate, orientation, bitrate, touch,
   and device settings for every display slot
 
@@ -79,6 +80,11 @@ available frame rate.
 6. Select **Start streaming**. ScreenBridge prompts to install the receiver
    over USB when required. On the first connection, confirm the same pairing
    code on Windows and Android.
+
+When Windows discovers an older receiver over Wi-Fi, it marks the device as
+requiring an update. An updater-capable receiver can accept the packaged APK
+through its authenticated encrypted connection; Android then presents the
+required installation confirmation.
 
 Closing the main window keeps ScreenBridge and active streams in the Windows
 notification area. Use the notification-area menu to reopen the window or

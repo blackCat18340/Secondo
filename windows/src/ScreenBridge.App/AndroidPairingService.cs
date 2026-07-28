@@ -10,8 +10,8 @@ namespace ScreenBridge.App;
 
 internal sealed class AndroidPairingService
 {
-    internal const int PackagedVersionCode = 16;
-    internal const string PackagedVersionName = "0.5.1";
+    internal const int PackagedVersionCode = 17;
+    internal const string PackagedVersionName = "0.5.2";
 
     private const int PairingPort = 28184;
 
@@ -214,7 +214,7 @@ internal sealed class AndroidPairingService
                 hostId,
                 pairingToken = existingToken,
                 purpose = "pair",
-                version = "0.5.1",
+                version = "0.5.2",
             });
             await writer.WriteAsync(
                 PacketType.Hello,
@@ -564,5 +564,10 @@ internal sealed record PairingCredential(
     bool RememberedDevice);
 
 internal sealed class PairingCancelledException : OperationCanceledException
+{
+}
+
+internal sealed class AndroidUpdatePendingException
+    : OperationCanceledException
 {
 }

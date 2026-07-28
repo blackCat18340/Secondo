@@ -20,6 +20,8 @@ public enum PacketType : ushort
     TouchFrame = 8,
     StreamFeedback = 9,
     TimeSync = 10,
+    UpdatePackage = 11,
+    UpdateResult = 12,
 }
 
 [Flags]

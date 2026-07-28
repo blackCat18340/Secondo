@@ -1,6 +1,7 @@
 package com.screenbridge.client;
 
 import android.content.Context;
+import android.content.pm.PackageInfo;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.util.DisplayMetrics;
@@ -19,6 +20,20 @@ final class DeviceDiscoveryInfo {
             info.put("deviceId", pairingManager.getDeviceId());
             info.put("deviceName", pairingManager.getDeviceName());
             info.put("model", Build.MODEL);
+            PackageInfo packageInfo = context
+                .getPackageManager()
+                .getPackageInfo(context.getPackageName(), 0);
+            info.put(
+                "versionCode",
+                packageInfo.getLongVersionCode()
+            );
+            info.put(
+                "versionName",
+                packageInfo.versionName == null
+                    ? ""
+                    : packageInfo.versionName
+            );
+            info.put("networkUpdateVersion", 1);
 
             DisplayManager displayManager =
                 context.getSystemService(DisplayManager.class);

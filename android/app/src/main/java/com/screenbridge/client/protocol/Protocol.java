@@ -21,6 +21,8 @@ public final class Protocol {
     public static final short TOUCH_FRAME = 8;
     public static final short STREAM_FEEDBACK = 9;
     public static final short TIME_SYNC = 10;
+    public static final short UPDATE_PACKAGE = 11;
+    public static final short UPDATE_RESULT = 12;
 
     public static final int FLAG_KEY_FRAME = 1;
 

@@ -1089,6 +1089,14 @@ public partial class MainWindow : Window
                 StreamStatusKind.Error,
                 LocalizationManager.Text("配對已取消", "Pairing cancelled"));
         }
+        catch (AndroidUpdatePendingException)
+        {
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "等待 Android App 更新",
+                    "Waiting for the Android app update"));
+        }
         catch (Exception error)
         {
             RefreshDisplayTopology();
@@ -2569,6 +2577,14 @@ public partial class MainWindow : Window
                 StreamStatusKind.Error,
                 LocalizationManager.Text("配對已取消", "Pairing cancelled"));
         }
+        catch (AndroidUpdatePendingException)
+        {
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "等待 Android App 更新",
+                    "Waiting for the Android app update"));
+        }
         catch (Exception error)
         {
             RefreshDisplayTopology();
@@ -3034,6 +3050,39 @@ public partial class MainWindow : Window
     private async Task<PairingCredential> EnsureNetworkReadyAsync(
         AdbDeviceInfo device)
     {
+        if (device.RequiresUpdate
+            && !device.SupportsNetworkUpdate)
+        {
+            MessageBoxResult openDownload = MessageBox.Show(
+                this,
+                LocalizationManager.Text(
+                    $"「{device.Model}」上的 ScreenBridge 需要更新。"
+                        + Environment.NewLine
+                        + Environment.NewLine
+                        + "目前安裝的版本尚不支援直接 Wi-Fi 更新。"
+                        + "是否開啟 QR 下載視窗？",
+                    $"ScreenBridge on “{device.Model}” must be updated."
+                        + Environment.NewLine
+                        + Environment.NewLine
+                        + "The installed version does not support direct "
+                        + "Wi-Fi updates yet. Open the QR download window?"),
+                LocalizationManager.Text(
+                    "需要更新 Android ScreenBridge",
+                    "Android ScreenBridge update required"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Information);
+            if (openDownload == MessageBoxResult.Yes)
+            {
+                var download = new AndroidAppDownloadDialog(
+                    ToolLocator.FindAndroidApk())
+                {
+                    Owner = this,
+                };
+                download.ShowDialog();
+            }
+            throw new AndroidUpdatePendingException();
+        }
+
         TrustedAndroidDevice? remembered =
             _pairingStore.Find(device.Serial)
             ?? _pairingStore.FindByDeviceId(
@@ -3101,6 +3150,72 @@ public partial class MainWindow : Window
         else
         {
             _pairingStore.Forget(device.Serial);
+        }
+
+        if (device.RequiresUpdate)
+        {
+            string installedVersion =
+                string.IsNullOrWhiteSpace(device.AppVersionName)
+                    ? LocalizationManager.Text(
+                        "較舊版本",
+                        "an earlier version")
+                    : device.AppVersionName;
+            MessageBoxResult update = MessageBox.Show(
+                this,
+                LocalizationManager.Text(
+                    $"「{device.Model}」目前是 {installedVersion}。"
+                        + Environment.NewLine
+                        + $"是否透過 Wi-Fi 更新至 "
+                        + $"{AndroidPairingService.PackagedVersionName}？"
+                        + Environment.NewLine
+                        + Environment.NewLine
+                        + "APK 會透過已驗證的加密連線傳送，"
+                        + "Android 仍會要求你確認安裝。",
+                    $"“{device.Model}” currently has "
+                        + $"{installedVersion}. Update it over Wi-Fi to "
+                        + $"{AndroidPairingService.PackagedVersionName}?"
+                        + Environment.NewLine
+                        + Environment.NewLine
+                        + "The APK will be sent through the authenticated "
+                        + "encrypted connection. Android will still ask "
+                        + "you to confirm installation."),
+                LocalizationManager.Text(
+                    "透過 Wi-Fi 更新 Android ScreenBridge",
+                    "Update Android ScreenBridge over Wi-Fi"),
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Question);
+            if (update != MessageBoxResult.Yes)
+            {
+                throw new AndroidUpdatePendingException();
+            }
+
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "正在透過 Wi-Fi 傳送 Android 更新…",
+                    "Sending the Android update over Wi-Fi…"));
+            var updateService = new NetworkUpdateService(
+                device.NetworkAddress,
+                device.NetworkPort);
+            await updateService.SendAsync(
+                credential.HostId,
+                credential.PairingToken,
+                ToolLocator.FindAndroidApk(),
+                CancellationToken.None);
+            MessageBox.Show(
+                this,
+                LocalizationManager.Text(
+                    "APK 已安全傳送。請在 Android 裝置確認安裝，"
+                        + "更新完成並重新開啟 App 後再開始串流。",
+                    "The APK was transferred securely. Confirm the "
+                        + "installation on Android, then reopen the app "
+                        + "before starting the stream."),
+                LocalizationManager.Text(
+                    "等待 Android 安裝更新",
+                    "Waiting for Android to install the update"),
+                MessageBoxButton.OK,
+                MessageBoxImage.Information);
+            throw new AndroidUpdatePendingException();
         }
         return credential;
     }
@@ -4101,6 +4216,9 @@ public partial class MainWindow : Window
             device.Address,
             device.ControlPort,
             device.DeviceId,
+            device.AppVersionCode,
+            device.AppVersionName,
+            device.NetworkUpdateVersion,
             device.IsStreaming);
     }
 
@@ -5539,6 +5657,9 @@ public partial class MainWindow : Window
         string NetworkAddress = "",
         int NetworkPort = 0,
         string PhysicalDeviceId = "",
+        int AppVersionCode = 0,
+        string AppVersionName = "",
+        int NetworkUpdateVersion = 0,
         bool IsStreaming = false,
         bool IsSelectable = true)
     {
@@ -5555,6 +5676,12 @@ public partial class MainWindow : Window
             PhysicalWidthMm > 0 && PhysicalHeightMm > 0;
         internal bool HasMaximumRefreshRate =>
             MaximumRefreshRate > 0;
+        internal bool RequiresUpdate =>
+            !IsUsb
+            && AppVersionCode
+                < AndroidPairingService.PackagedVersionCode;
+        internal bool SupportsNetworkUpdate =>
+            !IsUsb && NetworkUpdateVersion >= 1;
 
         public override string ToString()
         {

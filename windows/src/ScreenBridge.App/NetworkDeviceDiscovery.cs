@@ -160,6 +160,9 @@ internal static class NetworkDeviceDiscovery
                 PositiveInt(root, "physicalWidthMm"),
                 PositiveInt(root, "physicalHeightMm"),
                 PositiveInt(root, "maximumRefreshRate"),
+                PositiveInt(root, "versionCode"),
+                OptionalString(root, "versionName"),
+                PositiveInt(root, "networkUpdateVersion"),
                 OptionalBoolean(root, "streaming"));
         }
         catch (JsonException)
@@ -247,4 +250,7 @@ internal sealed record NetworkDeviceInfo(
     int PhysicalWidthMm,
     int PhysicalHeightMm,
     int MaximumRefreshRate,
+    int AppVersionCode,
+    string AppVersionName,
+    int NetworkUpdateVersion,
     bool IsStreaming);

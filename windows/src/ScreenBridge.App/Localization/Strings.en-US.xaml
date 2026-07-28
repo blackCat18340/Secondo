@@ -28,6 +28,7 @@
     <sys:String x:Key="Main.RefreshDevices">Refresh devices</sys:String>
     <sys:String x:Key="Main.AndroidDevice">Android device</sys:String>
     <sys:String x:Key="Main.DeviceStreaming">(Streaming)</sys:String>
+    <sys:String x:Key="Main.DeviceUpdateRequired">(Update required)</sys:String>
     <sys:String x:Key="Main.Touch">Touch</sys:String>
     <sys:String x:Key="Main.TouchHint">Send device touch input to Windows</sys:String>
     <sys:String x:Key="Main.Idle">Idle</sys:String>

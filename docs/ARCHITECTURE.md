@@ -226,7 +226,8 @@ The Android receiver advertises its stable device identity on the local IPv4
 network with nonce-bound UDP discovery responses. The Windows UI merges that
 identity with the corresponding USB entry when both transports are available.
 Selection and ownership are keyed by the physical device identity, not by its
-transport label.
+transport label. Discovery responses also report the installed receiver
+version and supported network-update protocol.
 
 The Android Activity owns the UDP discovery socket, TCP control listener,
 presentation, pairing prompts, decoding surface, and touch input. Local Wi-Fi
@@ -245,6 +246,13 @@ tokenized local HTTP endpoint on TCP port 28185 and render its APK URL as a QR
 code. The endpoint serves only the APK embedded in the Windows installation and
 exists only while the download dialog is open. The installer allows this port
 from the local subnet and removes the rule during uninstallation.
+
+An older updater-capable receiver can obtain the APK embedded in the Windows
+installation through a dedicated authenticated session. The connection reuses
+the remembered pairing secret, derives fresh directional AES-256-GCM keys, and
+accepts only the ScreenBridge package signed by the installed receiver's
+certificate. Android's native package installer stages the APK and requires
+the device user to approve installation.
 
 The network data plane separates latency-sensitive traffic:
 

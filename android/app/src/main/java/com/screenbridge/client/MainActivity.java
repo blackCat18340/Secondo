@@ -12,10 +12,12 @@ import android.graphics.Outline;
 import android.graphics.PixelFormat;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.net.LocalSocket;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.provider.Settings;
 import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -538,6 +540,49 @@ public final class MainActivity extends Activity
                 pairingDialog = null;
             }
         });
+    }
+
+    @Override
+    public String onUpdatePackage(
+        byte[] packageData,
+        int packageLength
+    ) {
+        try {
+            AndroidUpdateInstaller.UpdateMetadata update =
+                AndroidUpdateInstaller.install(
+                    getApplicationContext(),
+                    packageData,
+                    packageLength
+                );
+            runOnUiThread(() -> showStatus(
+                "ScreenBridge " + update.versionName + " ready",
+                "Confirm the Android installation prompt"
+            ));
+            return "";
+        } catch (
+            AndroidUpdateInstaller.InstallPermissionRequiredException
+                permissionRequired
+        ) {
+            runOnUiThread(this::requestInstallPermission);
+            return permissionRequired.getMessage();
+        } catch (Exception error) {
+            String detail = error.getMessage();
+            return detail == null || detail.trim().isEmpty()
+                ? "Android could not prepare the ScreenBridge update."
+                : detail;
+        }
+    }
+
+    private void requestInstallPermission() {
+        showStatus(
+            "Update permission required",
+            "Allow ScreenBridge to install unknown apps, then retry"
+        );
+        Intent settings = new Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:" + getPackageName())
+        );
+        startActivity(settings);
     }
 
     @Override

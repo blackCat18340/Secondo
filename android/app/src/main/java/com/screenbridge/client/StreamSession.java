@@ -28,6 +28,7 @@ public final class StreamSession implements AutoCloseable {
         void onPairingFinished(PairingManager.PairingRequest request);
         void onStreamAuthorized(String hostName);
         void onVideoConfigured(int width, int height, int fps);
+        String onUpdatePackage(byte[] packageData, int packageLength);
         void onSessionClosed(StreamSession closedSession);
     }
 
@@ -47,6 +48,7 @@ public final class StreamSession implements AutoCloseable {
 
     private volatile boolean closed;
     private volatile boolean streamAuthorized;
+    private volatile boolean updateAuthorized;
     private boolean helloReceived;
     private boolean touchEnabled;
     private boolean windowsRememberDevice;
@@ -225,6 +227,10 @@ public final class StreamSession implements AutoCloseable {
                 handleTimeSync(packet);
                 return false;
 
+            case Protocol.UPDATE_PACKAGE:
+                handleUpdatePackage(packet);
+                return false;
+
             default:
                 throw new IOException(
                     "Unsupported ScreenBridge packet type " + packet.type
@@ -251,13 +257,20 @@ public final class StreamSession implements AutoCloseable {
         } else if (hostName.length() > 80) {
             hostName = hostName.substring(0, 80);
         }
-        if (!purpose.equals("pair") && !purpose.equals("stream")) {
+        if (!purpose.equals("pair")
+            && !purpose.equals("stream")
+            && !purpose.equals("update")) {
             throw new IOException("Unsupported connection purpose: " + purpose);
         }
 
         if (networkVideoReceiver != null) {
             handleNetworkHello(hello, hostId);
             return;
+        }
+        if (purpose.equals("update")) {
+            throw new IOException(
+                "App updates are available only over secure Wi-Fi"
+            );
         }
 
         PairingManager.Authentication authentication =
@@ -358,13 +371,17 @@ public final class StreamSession implements AutoCloseable {
                         hostNonce,
                         deviceNonce
                     );
-                authorizeStream();
+                if (purpose.equals("stream")) {
+                    authorizeStream();
+                } else {
+                    authorizeUpdate();
+                }
             }
             Arrays.fill(token, (byte) 0);
             return;
         }
 
-        if (purpose.equals("stream")) {
+        if (!purpose.equals("pair")) {
             JSONObject required = new JSONObject()
                 .put("deviceId", pairingManager.getDeviceId())
                 .put("deviceName", pairingManager.getDeviceName())
@@ -603,6 +620,75 @@ public final class StreamSession implements AutoCloseable {
             );
         }
         touchSender.setEnabled(touchEnabled);
+    }
+
+    private void authorizeUpdate() throws IOException {
+        updateAuthorized = true;
+        if (networkSessionKeys == null
+            || networkDeviceNonce == null
+            || networkDeviceProof == null) {
+            throw new IOException(
+                "Secure network update authorization is incomplete"
+            );
+        }
+        try {
+            JSONObject response = new JSONObject()
+                .put("security", NetworkSecurity.SESSION_SCHEME)
+                .put("deviceId", pairingManager.getDeviceId())
+                .put("deviceName", pairingManager.getDeviceName())
+                .put(
+                    "deviceNonce",
+                    NetworkSecurity.base64(networkDeviceNonce)
+                )
+                .put(
+                    "deviceProof",
+                    NetworkSecurity.base64(networkDeviceProof)
+                );
+            writer.write(
+                Protocol.CAPABILITIES,
+                0,
+                response.toString().getBytes(StandardCharsets.UTF_8)
+            );
+            writer.enableEncryption(
+                networkSessionKeys.deviceToHostControlKey
+            );
+            reader.enableEncryption(
+                networkSessionKeys.hostToDeviceControlKey
+            );
+        } catch (Exception error) {
+            throw new IOException(
+                "Unable to authorize the ScreenBridge network update",
+                error
+            );
+        }
+    }
+
+    private void handleUpdatePackage(Packet packet) throws IOException {
+        if (!updateAuthorized || !purpose.equals("update")) {
+            throw new IOException(
+                "The Windows computer has not authorized an app update"
+            );
+        }
+        updateAuthorized = false;
+        String reason = listener.onUpdatePackage(
+            packet.payload,
+            packet.payloadLength
+        );
+        boolean accepted =
+            reason == null || reason.trim().isEmpty();
+        try {
+            writeJson(
+                Protocol.UPDATE_RESULT,
+                new JSONObject()
+                    .put("accepted", accepted)
+                    .put("reason", accepted ? "" : reason)
+            );
+        } catch (Exception error) {
+            throw new IOException(
+                "Unable to return the ScreenBridge update result",
+                error
+            );
+        }
     }
 
     private boolean offerNetworkFrame(

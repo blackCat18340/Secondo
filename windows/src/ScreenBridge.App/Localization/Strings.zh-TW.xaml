@@ -28,6 +28,7 @@
     <sys:String x:Key="Main.RefreshDevices">重新偵測裝置</sys:String>
     <sys:String x:Key="Main.AndroidDevice">Android 裝置</sys:String>
     <sys:String x:Key="Main.DeviceStreaming">（串流中）</sys:String>
+    <sys:String x:Key="Main.DeviceUpdateRequired">（需要更新）</sys:String>
     <sys:String x:Key="Main.Touch">觸控</sys:String>
     <sys:String x:Key="Main.TouchHint">將裝置觸控傳送到 Windows</sys:String>
     <sys:String x:Key="Main.Idle">待機中</sys:String>
