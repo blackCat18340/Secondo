@@ -46,6 +46,8 @@ assignment and pairing state.
   tap-and-drag, two-finger scrolling, browser back and forward navigation,
   pinch zoom, haptic feedback, three- or four-finger Windows gestures, and
   optional three-finger drag
+- Virtual HID pointer and button reports that remain available on elevated
+  Windows surfaces and secure confirmation prompts
 - Six-digit first-connection pairing with independent remember choices on
   Windows and Android
 - Receiver discovery and user-confirmed installation over USB
@@ -63,7 +65,7 @@ assignment and pairing state.
   on both the Windows GPU and Android receiver
 - A data-capable USB connection with Android USB debugging, or both endpoints
   connected to the same local IPv4 network
-- Administrator access for display driver installation
+- Administrator access for driver installation
 
 For Wi-Fi, use a direct 5 GHz or 6 GHz local connection with low channel
 contention. Laptop power mode and GPU driver settings directly affect the
@@ -73,8 +75,8 @@ available frame rate.
 
 1. Download the latest `ScreenBridge-<version>-win-x64-setup.exe` from
    [ScreenBridge Releases](https://github.com/danielChinPai/ScreenBridge-Releases/releases/latest).
-2. Run the installer. Setup installs the ScreenBridge display driver and
-   offers desktop and Start menu shortcuts.
+2. Run the installer. Setup installs the ScreenBridge display and virtual
+   input drivers, then offers desktop and Start menu shortcuts.
 3. For Wi-Fi, open the Android receiver and keep it open while Windows
    discovers or streams to it. Connect both endpoints to the same local
    network. For USB, enable Developer options and USB debugging, then connect
@@ -101,7 +103,7 @@ exit the application.
 
 > [!NOTE]
 > The current `0.x` line is an alpha release and installs a test-signed
-> ScreenBridge IddCx display driver.
+> ScreenBridge display and virtual input drivers.
 
 ## Performance and Input Behavior
 
@@ -178,7 +180,7 @@ cannot be assigned to multiple active streams.
 | Path | Purpose |
 | --- | --- |
 | `android/` | Android receiver, MediaCodec decoder, display touch sender, and raw touchpad contact sender |
-| `windows/driver/` | IddCx virtual display driver |
+| `windows/driver/` | IddCx virtual display and UMDF virtual input drivers |
 | `windows/native/` | Display control, D3D11 capture, and hardware encoding |
 | `windows/src/` | Windows UI, Display Agent, Host, protocol, and shared code |
 | `protocol/` | ScreenBridge wire protocol |

@@ -12,6 +12,10 @@
   <ItemGroup>
     <ProjectReference Include="..\ScreenBridge.Protocol\ScreenBridge.Protocol.csproj" />
     <ProjectReference Include="..\ScreenBridge.Windows\ScreenBridge.Windows.csproj" />
+    <None Include="..\..\native\ScreenBridge.Native\x64\$(Configuration)\ScreenBridge.Native.dll"
+          Link="ScreenBridge.Native.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\..\native\ScreenBridge.Native\x64\$(Configuration)\ScreenBridge.Native.dll')" />
     <None Include="..\..\native\ScreenBridge.Capture\x64\$(Configuration)\ScreenBridge.Capture.exe"
           Link="ScreenBridge.Capture.exe"
           CopyToOutputDirectory="PreserveNewest"

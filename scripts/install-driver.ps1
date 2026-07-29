@@ -33,6 +33,9 @@ $projectRoot = Split-Path $PSScriptRoot -Parent
 $driverRoot = Join-Path $projectRoot 'driver'
 $certificate = Join-Path $driverRoot 'ScreenBridgeIdd.cer'
 $driverInf = Join-Path $driverRoot 'ScreenBridgeIdd.inf'
+$inputDriverInf = Join-Path `
+    $driverRoot `
+    'input\ScreenBridgeInput.inf'
 $deviceInstanceId = 'SWD\ScreenBridgeIdd\ScreenBridgeIdd'
 $displayAgent = Join-Path `
     $projectRoot `
@@ -43,6 +46,9 @@ if (-not (Test-Path -LiteralPath $certificate)) {
 }
 if (-not (Test-Path -LiteralPath $driverInf)) {
     throw "Missing ScreenBridge driver package: $driverInf"
+}
+if (-not (Test-Path -LiteralPath $inputDriverInf)) {
+    throw "Missing ScreenBridge input driver package: $inputDriverInf"
 }
 
 if (-not (Test-Path -LiteralPath $displayAgent)) {
@@ -78,7 +84,11 @@ function Invoke-ExternalProcess {
 
 function Invoke-DisplayAgent {
     param(
-        [ValidateSet('--probe-adapter', '--ensure-adapter')]
+        [ValidateSet(
+            '--probe-adapter',
+            '--ensure-adapter',
+            '--probe-input',
+            '--ensure-input')]
         [string]$Mode
     )
 
@@ -226,18 +236,71 @@ function Restart-ExistingDisplayAdapter {
 }
 
 function Install-DriverPackage {
+    param(
+        [Parameter(Mandatory)]
+        [string]$InfPath,
+        [Parameter(Mandatory)]
+        [string]$DriverName
+    )
+
     $exitCode = Invoke-ExternalProcess `
         -FilePath 'pnputil.exe' `
         -ArgumentList @(
             '/add-driver',
-            "`"$driverInf`"",
+            "`"$InfPath`"",
             '/install') `
         -TimeoutSeconds 120
     if ($exitCode -notin 0, 259, 1641, 3010) {
-        throw "Unable to install the ScreenBridge display driver. " +
+        throw "Unable to install the ScreenBridge $DriverName driver. " +
             "pnputil exited with code $exitCode."
     }
     return $exitCode
+}
+
+function Add-DriverCertificate {
+    param(
+        [Parameter(Mandatory)]
+        [string]$CertificatePath
+    )
+
+    foreach ($store in 'Root', 'TrustedPublisher') {
+        $exitCode = Invoke-ExternalProcess `
+            -FilePath 'certutil.exe' `
+            -ArgumentList @(
+                '-addstore',
+                '-f',
+                $store,
+                "`"$CertificatePath`"")
+        if ($exitCode -ne 0) {
+            throw "Unable to trust the ScreenBridge development " +
+                "certificate in $store."
+        }
+    }
+}
+
+Add-DriverCertificate -CertificatePath $certificate
+
+$null = Install-DriverPackage `
+    -InfPath $inputDriverInf `
+    -DriverName 'input'
+$inputProbe = Invoke-DisplayAgent -Mode '--probe-input'
+if ($inputProbe.ExitCode -ne 0) {
+    $inputProbe = Invoke-DisplayAgent -Mode '--ensure-input'
+}
+if ($inputProbe.ExitCode -ne 0) {
+    $null = Install-DriverPackage `
+        -InfPath $inputDriverInf `
+        -DriverName 'input'
+    $null = Invoke-ExternalProcess `
+        -FilePath 'pnputil.exe' `
+        -ArgumentList @('/scan-devices') `
+        -TimeoutSeconds 60
+    Start-Sleep -Milliseconds 1000
+    $inputProbe = Invoke-DisplayAgent -Mode '--ensure-input'
+}
+if ($inputProbe.ExitCode -ne 0) {
+    throw "The ScreenBridge virtual input driver could not be started. " +
+        $inputProbe.Detail
 }
 
 $packagedDriverVersion = Get-DriverVersionFromInf
@@ -253,27 +316,9 @@ if ($existingProbe.ExitCode -eq 0 -and
     return
 }
 
-if ((Invoke-ExternalProcess `
-        -FilePath 'certutil.exe' `
-        -ArgumentList @(
-            '-addstore',
-            '-f',
-            'Root',
-            "`"$certificate`"")) -ne 0) {
-    throw "Unable to trust the ScreenBridge development certificate."
-}
-
-if ((Invoke-ExternalProcess `
-        -FilePath 'certutil.exe' `
-        -ArgumentList @(
-            '-addstore',
-            '-f',
-            'TrustedPublisher',
-            "`"$certificate`"")) -ne 0) {
-    throw "Unable to add the ScreenBridge development certificate as a trusted publisher."
-}
-
-$driverInstallExitCode = Install-DriverPackage
+$driverInstallExitCode = Install-DriverPackage `
+    -InfPath $driverInf `
+    -DriverName 'display'
 $diagnostics = [System.Collections.Generic.List[string]]::new()
 $diagnostics.Add("Driver install command: $driverInstallExitCode.")
 
@@ -299,7 +344,9 @@ if ($finalProbe.ExitCode -ne 0) {
     # The first ensure call creates the persistent software-device instance.
     # Install the staged package again now that Windows has a matching devnode,
     # then rescan and restart that same instance path.
-    $rebindExitCode = Install-DriverPackage
+    $rebindExitCode = Install-DriverPackage `
+        -InfPath $driverInf `
+        -DriverName 'display'
     $diagnostics.Add("Driver rebind command: $rebindExitCode.")
     $scanExitCode = Invoke-ExternalProcess `
         -FilePath 'pnputil.exe' `

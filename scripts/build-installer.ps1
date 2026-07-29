@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.6.0'
+    [string]$Version = '0.6.0',
+    [string]$OutputDirectory = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,8 +15,13 @@ $packagePath = [System.IO.Path]::GetFullPath(
     (Join-Path $artifactsRoot 'ScreenBridge'))
 $payloadPath = [System.IO.Path]::GetFullPath(
     (Join-Path $artifactsRoot 'ScreenBridge-installer-payload'))
-$outputPath = [System.IO.Path]::GetFullPath(
-    (Join-Path $artifactsRoot 'installer'))
+$outputPath = if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
+    [System.IO.Path]::GetFullPath(
+        (Join-Path $artifactsRoot 'installer'))
+}
+else {
+    [System.IO.Path]::GetFullPath($OutputDirectory)
+}
 
 foreach ($path in $packagePath, $payloadPath, $outputPath) {
     if (-not $path.StartsWith(
@@ -175,6 +181,7 @@ try {
     $requiredPayloadFiles = @(
         'app\ScreenBridge.App.exe',
         'app\host\ScreenBridge.Host.exe',
+        'app\host\ScreenBridge.Native.dll',
         'app\display-agent\ScreenBridge.DisplayAgent.exe',
         'app\host\ScreenBridge.Capture.exe',
         'app\host\libvpl.dll',
@@ -187,6 +194,9 @@ try {
         'driver\ScreenBridgeIdd.cat',
         'driver\ScreenBridgeIdd.cer',
         'driver\LICENSE-MS-PL.txt',
+        'driver\input\ScreenBridgeInput.inf',
+        'driver\input\ScreenBridgeInput.cat',
+        'driver\input\ScreenBridgeInput.dll',
         'licenses\dotnet\LICENSE.txt',
         'licenses\dotnet\ThirdPartyNotices.txt',
         'licenses\onevpl\LICENSE.txt',

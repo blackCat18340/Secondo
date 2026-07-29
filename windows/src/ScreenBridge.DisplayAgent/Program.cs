@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using ScreenBridge.Windows.Display;
+using ScreenBridge.Windows.Input;
 
 namespace ScreenBridge.DisplayAgent;
 
@@ -17,7 +18,9 @@ internal static class Program
             || mode is not (
                 "--probe-adapter"
                 or "--ensure-adapter"
-                or "--remove-adapter")
+                or "--remove-adapter"
+                or "--probe-input"
+                or "--ensure-input")
             || args.Length == 3
                 && !args[1].Equals(
                     "--status-file",
@@ -29,6 +32,16 @@ internal static class Program
 
         try
         {
+            if (mode is "--probe-input" or "--ensure-input")
+            {
+                using var input = new VirtualHidMouse(
+                    createIfMissing: mode == "--ensure-input");
+                WriteStatus(
+                    statusPath,
+                    "ScreenBridge virtual input is active.");
+                return 0;
+            }
+
             if (mode == "--remove-adapter")
             {
                 using PersistentDisplayAdapter adapter =

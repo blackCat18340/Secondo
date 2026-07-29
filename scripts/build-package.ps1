@@ -151,6 +151,7 @@ $runtimeGroups = @(
             "ScreenBridge.Host.dll",
             "ScreenBridge.Host.deps.json",
             "ScreenBridge.Host.runtimeconfig.json",
+            "ScreenBridge.Native.dll",
             "ScreenBridge.Protocol.dll",
             "ScreenBridge.Windows.dll"
         )
@@ -228,6 +229,16 @@ Copy-Item -LiteralPath (Join-Path $driverBuild "ScreenBridgeIdd.cer") `
     -Destination $driverPackage
 Copy-Item -Path (Join-Path $driverBuild "ScreenBridgeIdd\*") `
     -Destination $driverPackage `
+    -Force
+$inputDriverBuild = Join-Path `
+    $projectRoot `
+    "windows\driver\ScreenBridgeInput\x64\$Configuration\ScreenBridgeInput"
+$inputDriverPackage = Join-Path $driverPackage "input"
+New-Item -ItemType Directory `
+    -Path $inputDriverPackage `
+    -Force | Out-Null
+Copy-Item -Path (Join-Path $inputDriverBuild "*") `
+    -Destination $inputDriverPackage `
     -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot "windows\driver\LICENSE") `
     -Destination (Join-Path $driverPackage "LICENSE-MS-PL.txt")

@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <swdevice.h>
 #include <setupapi.h>
+#include <hidsdi.h>
 #include <dxgi1_2.h>
 #include <wrl/client.h>
 #include <vector>
@@ -35,6 +36,305 @@ namespace
         auto* context = static_cast<CreateContext*>(rawContext);
         context->Result = createResult;
         SetEvent(context->Event);
+    }
+
+    HRESULT CreatePersistentSoftwareDevice(
+        PCWSTR enumeratorName,
+        PCWSTR instanceId,
+        PCWSTR hardwareIds,
+        PCWSTR description,
+        HSWDEVICE* deviceHandle)
+    {
+        if (deviceHandle == nullptr)
+        {
+            return E_POINTER;
+        }
+        *deviceHandle = nullptr;
+
+        HANDLE createdEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (createdEvent == nullptr)
+        {
+            return HRESULT_FROM_WIN32(GetLastError());
+        }
+
+        CreateContext context{ createdEvent, E_PENDING };
+        SW_DEVICE_CREATE_INFO createInfo{};
+        createInfo.cbSize = sizeof(createInfo);
+        createInfo.pszInstanceId = instanceId;
+        createInfo.pszzHardwareIds = hardwareIds;
+        createInfo.pszzCompatibleIds = hardwareIds;
+        createInfo.pszDeviceDescription = description;
+        createInfo.CapabilityFlags =
+            SWDeviceCapabilitiesRemovable
+            | SWDeviceCapabilitiesSilentInstall
+            | SWDeviceCapabilitiesDriverRequired;
+
+        HSWDEVICE softwareDevice = nullptr;
+        HRESULT result = SwDeviceCreate(
+            enumeratorName,
+            L"HTREE\\ROOT\\0",
+            &createInfo,
+            0,
+            nullptr,
+            OnDeviceCreated,
+            &context,
+            &softwareDevice);
+        if (FAILED(result))
+        {
+            CloseHandle(createdEvent);
+            return result;
+        }
+
+        DWORD waitResult = WaitForSingleObject(createdEvent, 20'000);
+        DWORD waitError =
+            waitResult == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
+        CloseHandle(createdEvent);
+        if (waitResult != WAIT_OBJECT_0)
+        {
+            SwDeviceClose(softwareDevice);
+            return waitResult == WAIT_TIMEOUT
+                ? HRESULT_FROM_WIN32(ERROR_TIMEOUT)
+                : HRESULT_FROM_WIN32(waitError);
+        }
+        if (FAILED(context.Result))
+        {
+            SwDeviceClose(softwareDevice);
+            return context.Result;
+        }
+
+        result = SwDeviceSetLifetime(
+            softwareDevice,
+            SWDeviceLifetimeParentPresent);
+        if (FAILED(result))
+        {
+            SwDeviceClose(softwareDevice);
+            return result;
+        }
+
+        *deviceHandle = softwareDevice;
+        return S_OK;
+    }
+
+    HRESULT OpenDeviceInterface(
+        const GUID& interfaceGuid,
+        ACCESS_MASK access,
+        HANDLE* controlHandle)
+    {
+        if (controlHandle == nullptr)
+        {
+            return E_POINTER;
+        }
+        *controlHandle = INVALID_HANDLE_VALUE;
+
+        HDEVINFO deviceInfo = SetupDiGetClassDevsW(
+            &interfaceGuid,
+            nullptr,
+            nullptr,
+            DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+        if (deviceInfo == INVALID_HANDLE_VALUE)
+        {
+            return HRESULT_FROM_WIN32(GetLastError());
+        }
+
+        HRESULT result = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        bool enumeratedInterface = false;
+        for (DWORD index = 0; ; ++index)
+        {
+            SP_DEVICE_INTERFACE_DATA interfaceData{};
+            interfaceData.cbSize = sizeof(interfaceData);
+            if (!SetupDiEnumDeviceInterfaces(
+                    deviceInfo,
+                    nullptr,
+                    &interfaceGuid,
+                    index,
+                    &interfaceData))
+            {
+                DWORD error = GetLastError();
+                if (error != ERROR_NO_MORE_ITEMS)
+                {
+                    result = HRESULT_FROM_WIN32(error);
+                }
+                else if (!enumeratedInterface)
+                {
+                    result = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+                }
+                break;
+            }
+            enumeratedInterface = true;
+
+            DWORD requiredSize = 0;
+            SetupDiGetDeviceInterfaceDetailW(
+                deviceInfo,
+                &interfaceData,
+                nullptr,
+                0,
+                &requiredSize,
+                nullptr);
+            if (requiredSize
+                < sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W))
+            {
+                continue;
+            }
+
+            std::vector<BYTE> detailStorage(requiredSize);
+            auto* detail =
+                reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(
+                    detailStorage.data());
+            detail->cbSize = sizeof(*detail);
+            if (!SetupDiGetDeviceInterfaceDetailW(
+                    deviceInfo,
+                    &interfaceData,
+                    detail,
+                    requiredSize,
+                    nullptr,
+                    nullptr))
+            {
+                result = HRESULT_FROM_WIN32(GetLastError());
+                continue;
+            }
+
+            HANDLE handle = CreateFileW(
+                detail->DevicePath,
+                access,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                nullptr,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                nullptr);
+            if (handle == INVALID_HANDLE_VALUE)
+            {
+                result = HRESULT_FROM_WIN32(GetLastError());
+                continue;
+            }
+
+            *controlHandle = handle;
+            result = S_OK;
+            break;
+        }
+
+        SetupDiDestroyDeviceInfoList(deviceInfo);
+        return result;
+    }
+
+    HRESULT OpenInputControl(HANDLE* controlHandle)
+    {
+        if (controlHandle == nullptr)
+        {
+            return E_POINTER;
+        }
+        *controlHandle = INVALID_HANDLE_VALUE;
+
+        GUID hidGuid{};
+        HidD_GetHidGuid(&hidGuid);
+        HDEVINFO deviceInfo = SetupDiGetClassDevsW(
+            &hidGuid,
+            nullptr,
+            nullptr,
+            DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
+        if (deviceInfo == INVALID_HANDLE_VALUE)
+        {
+            return HRESULT_FROM_WIN32(GetLastError());
+        }
+
+        HRESULT result = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        for (DWORD index = 0; ; ++index)
+        {
+            SP_DEVICE_INTERFACE_DATA interfaceData{};
+            interfaceData.cbSize = sizeof(interfaceData);
+            if (!SetupDiEnumDeviceInterfaces(
+                    deviceInfo,
+                    nullptr,
+                    &hidGuid,
+                    index,
+                    &interfaceData))
+            {
+                DWORD error = GetLastError();
+                if (error != ERROR_NO_MORE_ITEMS)
+                {
+                    result = HRESULT_FROM_WIN32(error);
+                }
+                break;
+            }
+
+            DWORD requiredSize = 0;
+            SetupDiGetDeviceInterfaceDetailW(
+                deviceInfo,
+                &interfaceData,
+                nullptr,
+                0,
+                &requiredSize,
+                nullptr);
+            if (requiredSize
+                < sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W))
+            {
+                continue;
+            }
+
+            std::vector<BYTE> detailStorage(requiredSize);
+            auto* detail =
+                reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(
+                    detailStorage.data());
+            detail->cbSize = sizeof(*detail);
+            if (!SetupDiGetDeviceInterfaceDetailW(
+                    deviceInfo,
+                    &interfaceData,
+                    detail,
+                    requiredSize,
+                    nullptr,
+                    nullptr))
+            {
+                result = HRESULT_FROM_WIN32(GetLastError());
+                continue;
+            }
+
+            HANDLE handle = CreateFileW(
+                detail->DevicePath,
+                GENERIC_READ | GENERIC_WRITE,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                nullptr,
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                nullptr);
+            if (handle == INVALID_HANDLE_VALUE)
+            {
+                result = HRESULT_FROM_WIN32(GetLastError());
+                continue;
+            }
+
+            HIDD_ATTRIBUTES hidAttributes{};
+            hidAttributes.Size = sizeof(hidAttributes);
+            PHIDP_PREPARSED_DATA preparsedData = nullptr;
+            HIDP_CAPS capabilities{};
+            bool matches =
+                HidD_GetAttributes(handle, &hidAttributes)
+                && hidAttributes.VendorID == 0x5342
+                && hidAttributes.ProductID == 0x0001
+                && HidD_GetPreparsedData(
+                    handle,
+                    &preparsedData)
+                && HidP_GetCaps(
+                    preparsedData,
+                    &capabilities) == HIDP_STATUS_SUCCESS
+                && capabilities.UsagePage == 0xFF00
+                && capabilities.Usage == 0x0001
+                && capabilities.OutputReportByteLength == 8;
+            if (preparsedData != nullptr)
+            {
+                HidD_FreePreparsedData(preparsedData);
+            }
+            if (!matches)
+            {
+                CloseHandle(handle);
+                continue;
+            }
+
+            *controlHandle = handle;
+            result = S_OK;
+            break;
+        }
+
+        SetupDiDestroyDeviceInfoList(deviceInfo);
+        return result;
     }
 
     HRESULT ResolveDisplayDeviceName(
@@ -244,76 +544,32 @@ HRESULT WINAPI ScreenBridgeGetDisplayGpuName(
 extern "C" __declspec(dllexport)
 HRESULT WINAPI ScreenBridgeCreateAdapter(HSWDEVICE* displayHandle)
 {
-    if (displayHandle == nullptr)
-    {
-        return E_POINTER;
-    }
-    *displayHandle = nullptr;
-
-    HANDLE createdEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    if (createdEvent == nullptr)
-    {
-        return HRESULT_FROM_WIN32(GetLastError());
-    }
-
-    CreateContext context{ createdEvent, E_PENDING };
-    SW_DEVICE_CREATE_INFO createInfo{};
-    createInfo.cbSize = sizeof(createInfo);
-    createInfo.pszInstanceId = L"ScreenBridgeIdd";
-    createInfo.pszzHardwareIds = L"ScreenBridgeIdd\0\0";
-    createInfo.pszzCompatibleIds = L"ScreenBridgeIdd\0\0";
-    createInfo.pszDeviceDescription = L"ScreenBridge USB Display";
-    createInfo.CapabilityFlags =
-        SWDeviceCapabilitiesRemovable
-        | SWDeviceCapabilitiesSilentInstall
-        | SWDeviceCapabilitiesDriverRequired;
-
-    HSWDEVICE softwareDevice = nullptr;
-    HRESULT result = SwDeviceCreate(
+    return CreatePersistentSoftwareDevice(
         L"ScreenBridgeIdd",
-        L"HTREE\\ROOT\\0",
-        &createInfo,
-        0,
-        nullptr,
-        OnDeviceCreated,
-        &context,
-        &softwareDevice);
-    if (FAILED(result))
-    {
-        CloseHandle(createdEvent);
-        return result;
-    }
+        L"ScreenBridgeIdd",
+        L"ScreenBridgeIdd\0\0",
+        L"ScreenBridge USB Display",
+        displayHandle);
+}
 
-    DWORD waitResult = WaitForSingleObject(createdEvent, 20'000);
-    DWORD waitError = waitResult == WAIT_FAILED ? GetLastError() : ERROR_SUCCESS;
-    CloseHandle(createdEvent);
-    if (waitResult != WAIT_OBJECT_0)
-    {
-        SwDeviceClose(softwareDevice);
-        return waitResult == WAIT_TIMEOUT
-            ? HRESULT_FROM_WIN32(ERROR_TIMEOUT)
-            : HRESULT_FROM_WIN32(waitError);
-    }
-    if (FAILED(context.Result))
-    {
-        SwDeviceClose(softwareDevice);
-        return context.Result;
-    }
+extern "C" __declspec(dllexport)
+HRESULT WINAPI ScreenBridgeCreateInputDevice(HSWDEVICE* inputHandle)
+{
+    return CreatePersistentSoftwareDevice(
+        L"ScreenBridgeInput",
+        L"ScreenBridgeInput",
+        L"ScreenBridgeInput\0\0",
+        L"ScreenBridge Virtual Input",
+        inputHandle);
+}
 
-    // Keep one adapter enumerated and let the app hot-plug monitors through
-    // the control IOCTLs. This mirrors the lifecycle of a physical USB display
-    // adapter and avoids rebuilding the PnP stack for each button click.
-    result = SwDeviceSetLifetime(
-        softwareDevice,
-        SWDeviceLifetimeParentPresent);
-    if (FAILED(result))
+extern "C" __declspec(dllexport)
+void WINAPI ScreenBridgeCloseInputDevice(HSWDEVICE inputHandle)
+{
+    if (inputHandle != nullptr)
     {
-        SwDeviceClose(softwareDevice);
-        return result;
+        SwDeviceClose(inputHandle);
     }
-
-    *displayHandle = softwareDevice;
-    return S_OK;
 }
 
 extern "C" __declspec(dllexport)
@@ -341,99 +597,16 @@ HRESULT WINAPI ScreenBridgePrepareAdapterRemoval(
 extern "C" __declspec(dllexport)
 HRESULT WINAPI ScreenBridgeOpenDisplayControl(HANDLE* controlHandle)
 {
-    if (controlHandle == nullptr)
-    {
-        return E_POINTER;
-    }
-    *controlHandle = INVALID_HANDLE_VALUE;
+    return OpenDeviceInterface(
+        GUID_DEVINTERFACE_SCREENBRIDGE_DISPLAY,
+        GENERIC_READ | GENERIC_WRITE,
+        controlHandle);
+}
 
-    HDEVINFO deviceInfo = SetupDiGetClassDevsW(
-        &GUID_DEVINTERFACE_SCREENBRIDGE_DISPLAY,
-        nullptr,
-        nullptr,
-        DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);
-    if (deviceInfo == INVALID_HANDLE_VALUE)
-    {
-        return HRESULT_FROM_WIN32(GetLastError());
-    }
-
-    HRESULT result = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
-    bool enumeratedInterface = false;
-    for (DWORD index = 0; ; ++index)
-    {
-        SP_DEVICE_INTERFACE_DATA interfaceData{};
-        interfaceData.cbSize = sizeof(interfaceData);
-        if (!SetupDiEnumDeviceInterfaces(
-                deviceInfo,
-                nullptr,
-                &GUID_DEVINTERFACE_SCREENBRIDGE_DISPLAY,
-                index,
-                &interfaceData))
-        {
-            DWORD error = GetLastError();
-            if (error != ERROR_NO_MORE_ITEMS)
-            {
-                result = HRESULT_FROM_WIN32(error);
-            }
-            else if (!enumeratedInterface)
-            {
-                result = HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
-            }
-            break;
-        }
-        enumeratedInterface = true;
-
-        DWORD requiredSize = 0;
-        SetupDiGetDeviceInterfaceDetailW(
-            deviceInfo,
-            &interfaceData,
-            nullptr,
-            0,
-            &requiredSize,
-            nullptr);
-        if (requiredSize < sizeof(SP_DEVICE_INTERFACE_DETAIL_DATA_W))
-        {
-            continue;
-        }
-
-        std::vector<BYTE> detailStorage(requiredSize);
-        auto* detail =
-            reinterpret_cast<SP_DEVICE_INTERFACE_DETAIL_DATA_W*>(
-                detailStorage.data());
-        detail->cbSize = sizeof(*detail);
-        if (!SetupDiGetDeviceInterfaceDetailW(
-                deviceInfo,
-                &interfaceData,
-                detail,
-                requiredSize,
-                nullptr,
-                nullptr))
-        {
-            result = HRESULT_FROM_WIN32(GetLastError());
-            continue;
-        }
-
-        HANDLE handle = CreateFileW(
-            detail->DevicePath,
-            GENERIC_READ | GENERIC_WRITE,
-            FILE_SHARE_READ | FILE_SHARE_WRITE,
-            nullptr,
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            nullptr);
-        if (handle == INVALID_HANDLE_VALUE)
-        {
-            result = HRESULT_FROM_WIN32(GetLastError());
-            continue;
-        }
-
-        *controlHandle = handle;
-        result = S_OK;
-        break;
-    }
-
-    SetupDiDestroyDeviceInfoList(deviceInfo);
-    return result;
+extern "C" __declspec(dllexport)
+HRESULT WINAPI ScreenBridgeOpenInputControl(HANDLE* controlHandle)
+{
+    return OpenInputControl(controlHandle);
 }
 
 extern "C" __declspec(dllexport)

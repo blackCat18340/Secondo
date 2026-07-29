@@ -1,7 +1,8 @@
 # Building ScreenBridge
 
 This guide covers the Windows x64 application package, Android receiver,
-IddCx display driver, and single-file Windows installer.
+IddCx display driver, UMDF virtual input driver, and single-file Windows
+installer.
 
 ## Build Environment
 
@@ -48,7 +49,7 @@ The script builds:
 
 1. `ScreenBridge.Native`
 2. `ScreenBridge.Capture`
-3. `ScreenBridgeIdd`
+3. `ScreenBridgeIdd` and `ScreenBridgeInput`
 4. The managed Windows solution
 5. The Android receiver
 6. The distributable application layout
@@ -68,7 +69,7 @@ Package layout:
 | `app\host\` | Host, native capture process, and oneVPL dispatcher |
 | `app\tools\adb\` | Packaged Android Platform-Tools runtime |
 | `android\` | ScreenBridge Android APK |
-| `driver\` | IddCx driver package and test certificate |
+| `driver\` | IddCx and UMDF virtual input driver packages plus their test certificate |
 | `scripts\` | Driver installation and removal scripts |
 | `licenses\` | Packaged third-party license files |
 
@@ -191,9 +192,10 @@ powershell -ExecutionPolicy Bypass `
   -File .\artifacts\ScreenBridge\scripts\uninstall-driver.ps1
 ```
 
-The installation script stages the driver package, trusts the current test
-certificate, preserves an existing ScreenBridge software-device identity
-during upgrades, and verifies that the display control interface is active.
+The installation script stages both driver packages, trusts the current test
+certificate, preserves existing ScreenBridge software-device identities
+during upgrades, and verifies that the display and virtual input interfaces
+are active.
 
 ## Version Update Checklist
 
@@ -221,7 +223,7 @@ Then build the installer with the same version:
 A signed public release requires:
 
 1. A stable Android release keystore for the release APK
-2. Microsoft signing for the IddCx driver package
+2. Microsoft signing for the IddCx and virtual input driver packages
 3. Authenticode signing for the Windows setup executable
 4. Installation and upgrade verification on a clean Windows 11 x64 machine
 
@@ -257,7 +259,9 @@ Before publishing an installer:
     zoom, palm rejection, and three- and four-finger gestures. Confirm that
     ordinary pointer movement never becomes a click or drag. Enable
     three-finger drag and verify it replaces three-finger app gestures, then
-    confirm the device cannot be assigned to an active display.
+    confirm the device cannot be assigned to an active display. Open a UAC
+    confirmation prompt and verify that pointer movement and clicking remain
+    available.
 13. Install the new version over the previous release.
 14. Run the uninstaller and confirm that the application and driver are
    removed.

@@ -9,6 +9,8 @@ $projectRoot = Split-Path $PSScriptRoot -Parent
 $driverRoot = Join-Path $projectRoot 'driver'
 $certificate = Join-Path $driverRoot 'ScreenBridgeIdd.cer'
 $deviceInstanceId = 'SWD\ScreenBridgeIdd\ScreenBridgeIdd'
+$inputDeviceInstanceId =
+    'SWD\ScreenBridgeInput\ScreenBridgeInput'
 $displayAgent = Join-Path `
     $projectRoot `
     'app\display-agent\ScreenBridge.DisplayAgent.exe'
@@ -44,10 +46,16 @@ if ($LASTEXITCODE -notin 0, 259, 1167) {
     throw "Unable to remove the ScreenBridge display adapter."
 }
 
+& pnputil.exe /remove-device $inputDeviceInstanceId
+if ($LASTEXITCODE -notin 0, 259, 1167) {
+    throw "Unable to remove the ScreenBridge virtual input device."
+}
+
 $screenBridgeDrivers = Get-WindowsDriver -Online |
     Where-Object {
         $_.ProviderName -eq 'ScreenBridge' -and
-        $_.OriginalFileName -like '*\ScreenBridgeIdd.inf'
+        $_.OriginalFileName -match
+            '\\ScreenBridge(?:Idd|Input)\.inf$'
     }
 foreach ($driver in $screenBridgeDrivers) {
     & pnputil.exe /delete-driver $driver.Driver /uninstall /force

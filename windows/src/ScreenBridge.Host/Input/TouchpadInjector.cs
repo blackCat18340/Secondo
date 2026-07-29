@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using ScreenBridge.Protocol;
+using ScreenBridge.Windows.Input;
 
 namespace ScreenBridge.Host.Input;
 
@@ -43,8 +44,8 @@ internal sealed class TouchpadInjector : IDisposable
     private const double DoubleTapDistance = 36.0;
     private static readonly long TapTimeoutTicks =
         MillisecondsToStopwatchTicks(260);
-    private static readonly long DoubleTapTimeoutTicks =
-        MillisecondsToStopwatchTicks(340);
+    private static readonly TimeSpan TapDragHoldTimeout =
+        TimeSpan.FromMilliseconds(340);
 
     private readonly object _gate = new();
     private readonly bool[] _activeContacts =
@@ -57,13 +58,13 @@ internal sealed class TouchpadInjector : IDisposable
     private readonly bool _tapDrag;
     private readonly bool _threeFingerDrag;
     private readonly bool _multiFingerGestures;
+    private readonly VirtualHidMouse _virtualMouse;
 
     private GestureMode _gestureMode;
     private int _maximumContactCount;
     private long _gestureStartTicks;
-    private long _lastTapTicks;
     private Point _gestureStartPoint;
-    private Point _lastTapPoint;
+    private Point _tapHoldPoint;
     private Point _lastPoint;
     private Point _lastCentroid;
     private Point _filteredPointerDelta;
@@ -89,8 +90,11 @@ internal sealed class TouchpadInjector : IDisposable
     private bool _leftDown;
     private bool _rightDown;
     private bool _middleDown;
+    private bool _tapHoldPending;
+    private bool _tapDragContinuation;
     private bool _disposed;
     private TouchpadFeedback _pendingFeedback;
+    private Timer? _tapReleaseTimer;
     private Timer? _inertiaTimer;
     private long _inertiaTimestamp;
 
@@ -102,6 +106,7 @@ internal sealed class TouchpadInjector : IDisposable
         _tapDrag = options.TapDrag;
         _threeFingerDrag = options.ThreeFingerDrag;
         _multiFingerGestures = options.MultiFingerGestures;
+        _virtualMouse = new VirtualHidMouse();
     }
 
     internal TouchpadFeedback Inject(TouchpadContactFrame frame)
@@ -163,6 +168,22 @@ internal sealed class TouchpadInjector : IDisposable
         {
             StopInertia();
             Point point = ContactPoint(contacts[0]);
+            bool continueTapDrag =
+                _tapDrag
+                && _tapHoldPending
+                && Distance(point, _tapHoldPoint)
+                    <= DoubleTapDistance;
+            if (_tapHoldPending)
+            {
+                if (continueTapDrag)
+                {
+                    CancelTapRelease(keepButtonDown: true);
+                }
+                else
+                {
+                    CompleteTapHold();
+                }
+            }
             _gestureMode = GestureMode.Pointer;
             _maximumContactCount = 1;
             _gestureStartTicks = Stopwatch.GetTimestamp();
@@ -173,13 +194,8 @@ internal sealed class TouchpadInjector : IDisposable
                 TouchpadContactFrame.NoContact;
             _maximumTravel = 0;
             _filteredPointerDelta = default;
-            _dragCandidate =
-                _tapDrag
-                && _lastTapTicks != 0
-                && _gestureStartTicks - _lastTapTicks
-                    <= DoubleTapTimeoutTicks
-                && Distance(point, _lastTapPoint)
-                    <= DoubleTapDistance;
+            _dragCandidate = continueTapDrag;
+            _tapDragContinuation = continueTapDrag;
             return;
         }
 
@@ -206,6 +222,7 @@ internal sealed class TouchpadInjector : IDisposable
                 SetButton(TouchpadButton.Left, false);
             }
             _dragCandidate = false;
+            _tapDragContinuation = false;
             _gestureMode = GestureMode.TwoFingerPending;
             _lastCentroid = Centroid(contacts);
             _gestureStartPoint = _lastCentroid;
@@ -225,6 +242,7 @@ internal sealed class TouchpadInjector : IDisposable
                 SetButton(TouchpadButton.Left, false);
             }
             _dragCandidate = false;
+            _tapDragContinuation = false;
             _gestureMode = GestureMode.ThreeFingerDragPending;
             _gestureStartPoint = Centroid(contacts);
             _lastCentroid = _gestureStartPoint;
@@ -241,6 +259,7 @@ internal sealed class TouchpadInjector : IDisposable
                 SetButton(TouchpadButton.Left, false);
             }
             _dragCandidate = false;
+            _tapDragContinuation = false;
             _gestureMode = GestureMode.MultiFingerSwipe;
             _gestureStartPoint = Centroid(contacts);
             _lastCentroid = _gestureStartPoint;
@@ -336,13 +355,21 @@ internal sealed class TouchpadInjector : IDisposable
             _maximumTravel,
             Distance(point, _gestureStartPoint));
 
-        if (_dragCandidate
-            && _maximumTravel > TapTravelThreshold)
+        if (_dragCandidate)
         {
-            SetButton(TouchpadButton.Left, true);
+            if (_maximumTravel <= TapTravelThreshold)
+            {
+                _filteredPointerDelta = default;
+                return;
+            }
+            if (!_leftDown)
+            {
+                SetButton(TouchpadButton.Left, true);
+            }
             _gestureMode = GestureMode.Drag;
             _dragCandidate = false;
             _pendingFeedback = TouchpadFeedback.Drag;
+            rawDelta = point - _gestureStartPoint;
         }
         if (rawDelta.Length < 0.08)
         {
@@ -359,9 +386,22 @@ internal sealed class TouchpadInjector : IDisposable
                 + _filteredPointerDelta.Y * (1.0 - alpha));
         double acceleration =
             1.35 + Math.Min(2.15, speed * 0.72);
+        bool dragging =
+            _gestureMode is GestureMode.Drag
+                or GestureMode.AuxiliaryDrag
+                or GestureMode.ThreeFingerDrag;
+        double dragGain = dragging
+            ? 1.0 + Math.Min(0.45, speed * 0.10)
+            : 1.0;
         MovePointer(
-            _filteredPointerDelta.X * acceleration * _pointerSpeed,
-            _filteredPointerDelta.Y * acceleration * _pointerSpeed);
+            _filteredPointerDelta.X
+                * acceleration
+                * dragGain
+                * _pointerSpeed,
+            _filteredPointerDelta.Y
+                * acceleration
+                * dragGain
+                * _pointerSpeed);
     }
 
     private void MoveTwoFingers(
@@ -599,29 +639,41 @@ internal sealed class TouchpadInjector : IDisposable
             &&
             now - _gestureStartTicks <= TapTimeoutTicks
             && _maximumTravel <= TapTravelThreshold;
-        if (_gestureMode == GestureMode.Drag || _leftDown)
+        if (_tapDragContinuation
+            && tap
+            && _dragCandidate
+            && _leftDown)
         {
             SetButton(TouchpadButton.Left, false);
-            _lastTapTicks = 0;
+            Click(TouchpadButton.Left);
+            _tapDragContinuation = false;
+            _dragCandidate = false;
+        }
+        else if (_gestureMode == GestureMode.Drag || _leftDown)
+        {
+            SetButton(TouchpadButton.Left, false);
         }
         else if (tap && _tapToClick)
         {
             if (_maximumContactCount == 1)
             {
-                Click(TouchpadButton.Left);
-                _lastTapTicks = now;
-                _lastTapPoint = _lastPoint;
+                if (_tapDrag)
+                {
+                    BeginTapHold(_lastPoint);
+                }
+                else
+                {
+                    Click(TouchpadButton.Left);
+                }
             }
             else if (_maximumContactCount == 2)
             {
                 Click(TouchpadButton.Right);
-                _lastTapTicks = 0;
             }
             else if (_maximumContactCount == 3
                 && _multiFingerGestures)
             {
                 Click(TouchpadButton.Middle);
-                _lastTapTicks = 0;
             }
         }
         else if (_gestureMode == GestureMode.Scroll)
@@ -629,11 +681,6 @@ internal sealed class TouchpadInjector : IDisposable
             StartInertia(
                 _horizontalScrollVelocity,
                 _verticalScrollVelocity);
-            _lastTapTicks = 0;
-        }
-        else
-        {
-            _lastTapTicks = 0;
         }
 
         ResetGestureState();
@@ -777,7 +824,11 @@ internal sealed class TouchpadInjector : IDisposable
         SendKey(VirtualKeyControl, false);
         try
         {
-            SendMouse(0, 0, wheel, MouseWheel);
+            SendMouse(
+                0,
+                0,
+                wheel,
+                MouseWheel);
         }
         finally
         {
@@ -785,7 +836,7 @@ internal sealed class TouchpadInjector : IDisposable
         }
     }
 
-    private static void Swipe(TouchpadSwipe swipe)
+    private void Swipe(TouchpadSwipe swipe)
     {
         switch (swipe)
         {
@@ -898,6 +949,56 @@ internal sealed class TouchpadInjector : IDisposable
         _verticalScrollVelocity = 0;
     }
 
+    private void BeginTapHold(Point point)
+    {
+        CompleteTapHold();
+        SetButton(TouchpadButton.Left, true);
+        _tapHoldPoint = point;
+        _tapHoldPending = true;
+        _tapReleaseTimer = new Timer(
+            ReleaseTapHold,
+            null,
+            TapDragHoldTimeout,
+            Timeout.InfiniteTimeSpan);
+        _pendingFeedback = TouchpadFeedback.Click;
+    }
+
+    private void ReleaseTapHold(object? state)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !_tapHoldPending)
+            {
+                return;
+            }
+            try
+            {
+                CompleteTapHold();
+            }
+            catch (Win32Exception)
+            {
+                _leftDown = false;
+            }
+        }
+    }
+
+    private void CompleteTapHold()
+    {
+        CancelTapRelease(keepButtonDown: false);
+    }
+
+    private void CancelTapRelease(bool keepButtonDown)
+    {
+        Timer? timer = _tapReleaseTimer;
+        _tapReleaseTimer = null;
+        _tapHoldPending = false;
+        timer?.Dispose();
+        if (!keepButtonDown && _leftDown)
+        {
+            SetButton(TouchpadButton.Left, false);
+        }
+    }
+
     private void Click(TouchpadButton button)
     {
         SetButton(button, true);
@@ -949,6 +1050,7 @@ internal sealed class TouchpadInjector : IDisposable
     private void ResetGesture()
     {
         StopInertia();
+        CancelTapRelease(keepButtonDown: true);
         if (_leftDown)
         {
             SetButton(TouchpadButton.Left, false);
@@ -981,6 +1083,7 @@ internal sealed class TouchpadInjector : IDisposable
         _pendingSpanTravel = 0;
         _filteredPointerDelta = default;
         _dragCandidate = false;
+        _tapDragContinuation = false;
         _swipeTriggered = false;
         _hasScanTime = false;
     }
@@ -1061,7 +1164,7 @@ internal sealed class TouchpadInjector : IDisposable
             value * Stopwatch.Frequency / 1000.0));
     }
 
-    private static void SendChord(
+    private void SendChord(
         IReadOnlyList<ushort> modifiers,
         ushort key)
     {
@@ -1083,7 +1186,7 @@ internal sealed class TouchpadInjector : IDisposable
         }
     }
 
-    private static void SendKeyStroke(ushort key)
+    private void SendKeyStroke(ushort key)
     {
         NativeInput[] inputs =
         [
@@ -1102,12 +1205,18 @@ internal sealed class TouchpadInjector : IDisposable
         }
     }
 
-    private static void SendMouse(
+    private void SendMouse(
         int x,
         int y,
         int data,
         uint flags)
     {
+        if ((flags & (MouseWheel | MouseHorizontalWheel)) == 0)
+        {
+            _virtualMouse.Send(x, y, flags);
+            return;
+        }
+
         var input = new NativeInput
         {
             Type = InputMouse,
@@ -1125,7 +1234,7 @@ internal sealed class TouchpadInjector : IDisposable
         Send(ref input);
     }
 
-    private static void SendKey(ushort virtualKey, bool up)
+    private void SendKey(ushort virtualKey, bool up)
     {
         NativeInput input = CreateKeyInput(virtualKey, up);
         Send(ref input);
@@ -1173,6 +1282,7 @@ internal sealed class TouchpadInjector : IDisposable
             ResetGesture();
             Array.Clear(_activeContacts);
             Array.Clear(_contactConfidence);
+            _virtualMouse.Dispose();
             _disposed = true;
         }
     }

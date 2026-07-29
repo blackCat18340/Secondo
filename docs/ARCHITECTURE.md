@@ -30,7 +30,9 @@ flowchart LR
     HOST --> WININPUT["Windows synthetic touch input"]
     PAD["Android raw touchpad contacts"] --> CONTROL
     PAD --> ADB
-    HOST --> MOUSE["Windows mouse, wheel, and shortcut input"]
+    HOST --> VHID["ScreenBridge virtual HID pointer"]
+    VHID --> HIDCLASS["Windows HID input stack"]
+    HOST --> MOUSE["Windows wheel and shortcut input"]
 ```
 
 ## Components
@@ -41,6 +43,7 @@ flowchart LR
 | `ScreenBridge.DisplayAgent` | Elevated creation and probing of the software display adapter |
 | `ScreenBridge.Native` | Native bridge for software-device and driver control operations |
 | `ScreenBridgeIdd` | IddCx adapter, monitor connectors, EDID generation, and display mode publication |
+| `ScreenBridgeInput` | UMDF virtual HID mouse reports for touchpad pointer movement and buttons |
 | `ScreenBridge.Capture` | DDA capture, cursor composition, D3D11 conversion, and hardware H.264 or HEVC encoding |
 | `ScreenBridge.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video forwarding, transport feedback, display-touch injection, and touchpad input injection |
 | `ScreenBridge.Protocol` | Packet framing, network security, UDP video framing, Reed-Solomon recovery, display-touch definitions, and raw touchpad contact frames |
@@ -342,7 +345,10 @@ The Host performs gesture recognition in hundredths of an inch, using the
 touch hardware's reported resolution when available. It rejects palms,
 applies speed-adaptive pointer filtering without mouse-event coalescing, and
 separates movement from tap or double-tap drag using physical-distance
-thresholds. It also generates high-resolution
+thresholds. Pointer and button events are delivered through the
+`ScreenBridgeInput` UMDF HID minidriver and the Windows HID input stack, so
+they remain usable on elevated and secure Windows surfaces. The Host also
+generates high-resolution
 two-finger scrolling with decaying inertia, direction-latched horizontal
 navigation through Windows browser back and forward input, pinch zoom, task
 view, app switching, virtual-desktop switching, and optional three-finger drag
