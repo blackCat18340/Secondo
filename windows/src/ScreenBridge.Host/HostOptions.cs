@@ -6,6 +6,12 @@ internal enum HostTransport
     Network,
 }
 
+internal enum HostMode
+{
+    Display,
+    Touchpad,
+}
+
 internal enum VideoCodec
 {
     H264,
@@ -13,6 +19,7 @@ internal enum VideoCodec
 }
 
 internal sealed record HostOptions(
+    HostMode Mode,
     int Width,
     int Height,
     int Fps,
@@ -28,20 +35,34 @@ internal sealed record HostOptions(
     int NetworkPort,
     bool TouchEnabled,
     string HostId,
-    string PairingToken)
+    string PairingToken,
+    double PointerSpeed,
+    bool NaturalScrolling,
+    bool TapToClick,
+    bool TapDrag,
+    bool ThreeFingerDrag,
+    bool Haptics,
+    bool MultiFingerGestures)
 {
     public static HostOptions Parse(string[] args)
     {
-        if (args.Length == 0
-            || !args[0].Equals(
-                "stream",
-                StringComparison.OrdinalIgnoreCase))
+        if (args.Length == 0)
         {
             throw new ArgumentException(
                 "ScreenBridge.Host must be started by ScreenBridge.App.");
         }
 
-        HostOptions options = Defaults();
+        HostMode mode = args[0].ToLowerInvariant() switch
+        {
+            "stream" => HostMode.Display,
+            "touchpad" => HostMode.Touchpad,
+            _ => throw new ArgumentException(
+                "ScreenBridge.Host must be started by ScreenBridge.App."),
+        };
+        HostOptions options = Defaults() with
+        {
+            Mode = mode,
+        };
         for (int index = 1; index < args.Length; index++)
         {
             string option = args[index];
@@ -103,6 +124,38 @@ internal sealed record HostOptions(
                 {
                     TouchEnabled = true,
                 },
+                "--pointer-speed" => options with
+                {
+                    PointerSpeed = ReadDouble(args, ref index, option),
+                },
+                "--natural-scroll" => options with
+                {
+                    NaturalScrolling = true,
+                },
+                "--no-natural-scroll" => options with
+                {
+                    NaturalScrolling = false,
+                },
+                "--no-tap-to-click" => options with
+                {
+                    TapToClick = false,
+                },
+                "--no-tap-drag" => options with
+                {
+                    TapDrag = false,
+                },
+                "--three-finger-drag" => options with
+                {
+                    ThreeFingerDrag = true,
+                },
+                "--no-haptics" => options with
+                {
+                    Haptics = false,
+                },
+                "--no-multifinger-gestures" => options with
+                {
+                    MultiFingerGestures = false,
+                },
                 "--host-id" => options with
                 {
                     HostId = Read(args, ref index),
@@ -115,18 +168,28 @@ internal sealed record HostOptions(
             };
         }
 
-        if (options.Width <= 0 || options.Height <= 0 || options.Fps <= 0)
+        if (options.Mode == HostMode.Display
+            && (options.Width <= 0
+                || options.Height <= 0
+                || options.Fps <= 0))
         {
             throw new ArgumentException("Width, height, and fps must be positive.");
         }
-        if (options.BitrateMbps is < 1 or > 150)
+        if (options.Mode == HostMode.Display
+            && options.BitrateMbps is < 1 or > 150)
         {
             throw new ArgumentException("--bitrate must be between 1 and 150 Mbps.");
         }
-        if (string.IsNullOrWhiteSpace(options.MonitorDevicePath))
+        if (options.Mode == HostMode.Display
+            && string.IsNullOrWhiteSpace(options.MonitorDevicePath))
         {
             throw new ArgumentException(
                 "--monitor-path must identify an active display.");
+        }
+        if (options.PointerSpeed is < 0.35 or > 3.0)
+        {
+            throw new ArgumentException(
+                "--pointer-speed must be between 0.35 and 3.0.");
         }
         if (options.Transport == HostTransport.Usb
             && string.IsNullOrWhiteSpace(options.AdbSerial))
@@ -157,6 +220,7 @@ internal sealed record HostOptions(
     private static HostOptions Defaults()
     {
         return new HostOptions(
+            HostMode.Display,
             2560,
             1600,
             120,
@@ -172,7 +236,14 @@ internal sealed record HostOptions(
             28183,
             false,
             string.Empty,
-            string.Empty);
+            string.Empty,
+            1.0,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true);
     }
 
     private static string Read(string[] args, ref int index)
@@ -190,6 +261,21 @@ internal sealed record HostOptions(
         return int.TryParse(value, out int result)
             ? result
             : throw new ArgumentException($"{option} requires an integer.");
+    }
+
+    private static double ReadDouble(
+        string[] args,
+        ref int index,
+        string option)
+    {
+        string value = Read(args, ref index);
+        return double.TryParse(
+                value,
+                System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out double result)
+            ? result
+            : throw new ArgumentException($"{option} requires a number.");
     }
 
     private static HostTransport ReadTransport(

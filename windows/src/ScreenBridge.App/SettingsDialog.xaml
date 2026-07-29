@@ -17,7 +17,8 @@
                             UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
-    <Border Background="{StaticResource PanelBrush}"
+    <Border x:Name="DialogRoot"
+            Background="{StaticResource PanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="1"
             CornerRadius="12">
@@ -62,7 +63,7 @@
             <ScrollViewer Grid.Row="1"
                           Padding="24,20,24,20"
                           VerticalScrollBarVisibility="Auto">
-                <StackPanel>
+                <StackPanel Grid.IsSharedSizeScope="True">
                     <TextBlock Style="{StaticResource SettingsGroupTitle}"
                                Margin="0,0,0,4"
                                Text="{DynamicResource Settings.General}"/>
@@ -136,7 +137,8 @@
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"
+                                              SharedSizeGroup="SettingsAction"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,24,0"
                                     VerticalAlignment="Center">
@@ -160,7 +162,8 @@
                     <Grid>
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"
+                                              SharedSizeGroup="SettingsAction"/>
                         </Grid.ColumnDefinitions>
                         <StackPanel Margin="0,0,24,0"
                                     VerticalAlignment="Center">

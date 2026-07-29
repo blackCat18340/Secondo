@@ -53,7 +53,7 @@
     <sys:String x:Key="Settings.LanguageHint">Choose the ScreenBridge display language</sys:String>
     <sys:String x:Key="Settings.Application">Application</sys:String>
     <sys:String x:Key="Settings.AndroidApp">Android app</sys:String>
-    <sys:String x:Key="Settings.AndroidAppHint">Transfer the Android receiver without a USB cable</sys:String>
+    <sys:String x:Key="Settings.AndroidAppHint">Install on the Android device</sys:String>
     <sys:String x:Key="Settings.GetAndroidApp">Get app</sys:String>
     <sys:String x:Key="Settings.Update">Updates</sys:String>
     <sys:String x:Key="Settings.CheckUpdates">Check for updates</sys:String>
@@ -72,4 +72,28 @@
     <sys:String x:Key="Pairing.Title">Pair device</sys:String>
     <sys:String x:Key="Pairing.Remember">Remember this device</sys:String>
     <sys:String x:Key="Pairing.Pair">Pair</sys:String>
+
+    <sys:String x:Key="AddMode.Title">Add to ScreenBridge</sys:String>
+    <sys:String x:Key="AddMode.Display">Display</sys:String>
+    <sys:String x:Key="AddMode.DisplayHint">Create a Windows external display and stream it to Android.</sys:String>
+    <sys:String x:Key="AddMode.Touchpad">Touchpad</sys:String>
+    <sys:String x:Key="AddMode.TouchpadHint">Use the whole Android screen as a wireless or USB touchpad.</sys:String>
+
+    <sys:String x:Key="Touchpad.Title">Touchpad settings</sys:String>
+    <sys:String x:Key="Touchpad.Connection">Connection</sys:String>
+    <sys:String x:Key="Touchpad.Pointing">Pointer and gestures</sys:String>
+    <sys:String x:Key="Touchpad.PointerSpeed">Pointer speed</sys:String>
+    <sys:String x:Key="Touchpad.NaturalScroll">Natural scrolling</sys:String>
+    <sys:String x:Key="Touchpad.TapToClick">Tap to click</sys:String>
+    <sys:String x:Key="Touchpad.TapToClickHint">Tap with one finger to left-click and two fingers to right-click</sys:String>
+    <sys:String x:Key="Touchpad.TapDrag">Tap and drag</sys:String>
+    <sys:String x:Key="Touchpad.TapDragHint">Double-tap and hold to drag items</sys:String>
+    <sys:String x:Key="Touchpad.ThreeFingerDrag">Three-finger drag</sys:String>
+    <sys:String x:Key="Touchpad.ThreeFingerDragHint">Drag items and windows with three fingers; three-finger app gestures are replaced</sys:String>
+    <sys:String x:Key="Touchpad.Gestures">Multi-finger gestures</sys:String>
+    <sys:String x:Key="Touchpad.GesturesHint">Enable two-finger page navigation, task view, desktop switching, zoom, and app switching</sys:String>
+    <sys:String x:Key="Touchpad.Haptics">Haptic feedback</sys:String>
+    <sys:String x:Key="Touchpad.Remove">Remove touchpad</sys:String>
+    <sys:String x:Key="Touchpad.NotConnected">Not connected</sys:String>
+    <sys:String x:Key="Touchpad.Ready">Touchpad ready</sys:String>
 </ResourceDictionary>

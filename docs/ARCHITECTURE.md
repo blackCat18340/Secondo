@@ -3,7 +3,8 @@
 ScreenBridge presents Android devices to Windows as independent IddCx
 displays. Each active display has an isolated capture, encode, transport,
 decode, and input session. A stream can use either a direct ADB USB tunnel or
-the authenticated local Wi-Fi transport.
+the authenticated local Wi-Fi transport. Touchpad sessions carry raw
+multi-contact input over the same pairing and transports.
 
 ## System Overview
 
@@ -27,6 +28,9 @@ flowchart LR
     INPUT --> ADB
     INPUT --> CONTROL
     HOST --> WININPUT["Windows synthetic touch input"]
+    PAD["Android raw touchpad contacts"] --> CONTROL
+    PAD --> ADB
+    HOST --> MOUSE["Windows mouse, wheel, and shortcut input"]
 ```
 
 ## Components
@@ -38,9 +42,9 @@ flowchart LR
 | `ScreenBridge.Native` | Native bridge for software-device and driver control operations |
 | `ScreenBridgeIdd` | IddCx adapter, monitor connectors, EDID generation, and display mode publication |
 | `ScreenBridge.Capture` | DDA capture, cursor composition, D3D11 conversion, and hardware H.264 or HEVC encoding |
-| `ScreenBridge.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video forwarding, transport feedback, and touch injection |
-| `ScreenBridge.Protocol` | Packet framing, network security, UDP video framing, Reed-Solomon recovery, and touch definitions |
-| Android receiver | Discovery, pairing, transport authentication, packet recovery, MediaCodec decoding, presentation, and touch transmission |
+| `ScreenBridge.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video forwarding, transport feedback, display-touch injection, and touchpad input injection |
+| `ScreenBridge.Protocol` | Packet framing, network security, UDP video framing, Reed-Solomon recovery, display-touch definitions, and raw touchpad contact frames |
+| Android receiver | Discovery, pairing, transport authentication, packet recovery, MediaCodec decoding, presentation, display-touch transmission, and raw touchpad contact sampling |
 
 ## Display Lifecycle
 
@@ -319,3 +323,29 @@ USB shares a full-duplex forwarded socket; Wi-Fi uses its TCP control channel
 for touch and a separate UDP channel for video. Touch packets are small and do
 not wait for video encoding or frame writes. Physical Windows keyboard and
 mouse input remains exclusively on the normal Windows input path.
+
+## Touchpad Mode
+
+The Windows UI creates one persistent touchpad accessory independently of the
+four virtual-display slots. The same physical Android identity cannot be used
+by a display and touchpad session at the same time, even when it appears
+through both USB and Wi-Fi.
+
+Android maps up to five pointers to stable contact IDs and sends ordered
+`TouchpadContacts` frames containing physical coordinates, pressure, contact
+geometry, confidence, and 100-microsecond scan time. Historical
+MotionEvent samples are retained in a bounded asynchronous queue so the Host
+receives the device's available touch sampling rate without blocking the UI
+thread.
+
+The Host performs gesture recognition in hundredths of an inch, using the
+touch hardware's reported resolution when available. It rejects palms,
+applies speed-adaptive pointer filtering without mouse-event coalescing, and
+separates movement from tap or double-tap drag using physical-distance
+thresholds. It also generates high-resolution
+two-finger scrolling with decaying inertia, direction-latched horizontal
+navigation through Windows browser back and forward input, pinch zoom, task
+view, app switching, virtual-desktop switching, and optional three-finger drag
+through the Windows input path. Confirmed clicks, drag latches, and
+multi-finger gestures are returned to Android before haptic feedback is
+produced.

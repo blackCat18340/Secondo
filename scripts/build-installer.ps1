@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.5.3'
+    [string]$Version = '0.6.0'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -60,11 +60,8 @@ if ([string]::IsNullOrWhiteSpace($innoCompiler)) {
 if (Test-Path -LiteralPath $payloadPath) {
     Remove-Item -LiteralPath $payloadPath -Recurse -Force
 }
-if (Test-Path -LiteralPath $outputPath) {
-    Remove-Item -LiteralPath $outputPath -Recurse -Force
-}
 New-Item -ItemType Directory -Path $payloadPath | Out-Null
-New-Item -ItemType Directory -Path $outputPath | Out-Null
+New-Item -ItemType Directory -Path $outputPath -Force | Out-Null
 
 try {
     Copy-Item `

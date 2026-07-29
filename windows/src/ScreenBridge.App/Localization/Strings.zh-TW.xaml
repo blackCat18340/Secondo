@@ -53,7 +53,7 @@
     <sys:String x:Key="Settings.LanguageHint">選擇 ScreenBridge 的顯示語言</sys:String>
     <sys:String x:Key="Settings.Application">應用程式</sys:String>
     <sys:String x:Key="Settings.AndroidApp">Android App</sys:String>
-    <sys:String x:Key="Settings.AndroidAppHint">不使用 USB 線，將 Android 接收程式傳送到裝置</sys:String>
+    <sys:String x:Key="Settings.AndroidAppHint">安裝到 Android 裝置</sys:String>
     <sys:String x:Key="Settings.GetAndroidApp">取得 App</sys:String>
     <sys:String x:Key="Settings.Update">更新</sys:String>
     <sys:String x:Key="Settings.CheckUpdates">檢查更新</sys:String>
@@ -72,4 +72,28 @@
     <sys:String x:Key="Pairing.Title">配對</sys:String>
     <sys:String x:Key="Pairing.Remember">記住此裝置</sys:String>
     <sys:String x:Key="Pairing.Pair">配對</sys:String>
+
+    <sys:String x:Key="AddMode.Title">新增至 ScreenBridge</sys:String>
+    <sys:String x:Key="AddMode.Display">螢幕</sys:String>
+    <sys:String x:Key="AddMode.DisplayHint">建立 Windows 外接螢幕，並將畫面串流到 Android。</sys:String>
+    <sys:String x:Key="AddMode.Touchpad">觸控板</sys:String>
+    <sys:String x:Key="AddMode.TouchpadHint">將整個 Android 畫面當成 USB 或 Wi-Fi 觸控板。</sys:String>
+
+    <sys:String x:Key="Touchpad.Title">觸控板設定</sys:String>
+    <sys:String x:Key="Touchpad.Connection">連線</sys:String>
+    <sys:String x:Key="Touchpad.Pointing">指標與手勢</sys:String>
+    <sys:String x:Key="Touchpad.PointerSpeed">指標速度</sys:String>
+    <sys:String x:Key="Touchpad.NaturalScroll">自然捲動</sys:String>
+    <sys:String x:Key="Touchpad.TapToClick">輕點來按一下</sys:String>
+    <sys:String x:Key="Touchpad.TapToClickHint">單指輕點為左鍵，雙指輕點為右鍵</sys:String>
+    <sys:String x:Key="Touchpad.TapDrag">輕點並拖移</sys:String>
+    <sys:String x:Key="Touchpad.TapDragHint">連點兩下並按住以拖移項目</sys:String>
+    <sys:String x:Key="Touchpad.ThreeFingerDrag">三指拖移</sys:String>
+    <sys:String x:Key="Touchpad.ThreeFingerDragHint">以三指拖移項目與視窗；啟用後會取代三指 App 手勢</sys:String>
+    <sys:String x:Key="Touchpad.Gestures">多指手勢</sys:String>
+    <sys:String x:Key="Touchpad.GesturesHint">啟用雙指上下頁、工作檢視、桌面切換、縮放與 App 切換</sys:String>
+    <sys:String x:Key="Touchpad.Haptics">觸覺回饋</sys:String>
+    <sys:String x:Key="Touchpad.Remove">移除觸控板</sys:String>
+    <sys:String x:Key="Touchpad.NotConnected">尚未連線</sys:String>
+    <sys:String x:Key="Touchpad.Ready">觸控板已就緒</sys:String>
 </ResourceDictionary>

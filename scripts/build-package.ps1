@@ -7,6 +7,25 @@ param(
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path $PSScriptRoot -Parent
+$androidBuildFile = Join-Path $projectRoot "android\app\build.gradle.kts"
+$pairingServiceFile = Join-Path $projectRoot `
+    "windows\src\ScreenBridge.App\AndroidPairingService.cs"
+$androidBuildText = Get-Content -LiteralPath $androidBuildFile -Raw
+$pairingServiceText = Get-Content -LiteralPath $pairingServiceFile -Raw
+$androidVersionCodeMatch = [regex]::Match(
+    $androidBuildText,
+    '(?m)^\s*versionCode\s*=\s*(\d+)\s*$')
+$packagedVersionCodeMatch = [regex]::Match(
+    $pairingServiceText,
+    '(?m)^\s*internal const int PackagedVersionCode\s*=\s*(\d+);')
+if (-not $androidVersionCodeMatch.Success `
+    -or -not $packagedVersionCodeMatch.Success) {
+    throw "Unable to read the Android package version code."
+}
+if ($androidVersionCodeMatch.Groups[1].Value `
+    -ne $packagedVersionCodeMatch.Groups[1].Value) {
+    throw "The Android APK and Windows update version codes do not match."
+}
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     $OutputDirectory = Join-Path $projectRoot "artifacts\ScreenBridge"
 }

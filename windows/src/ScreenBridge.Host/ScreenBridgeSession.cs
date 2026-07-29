@@ -47,7 +47,9 @@ internal static class ScreenBridgeSession
         CancellationToken cancellationToken)
     {
         using WirelessStreamingMode? streamingMode =
-            WirelessStreamingMode.TryEnable();
+            options.Mode == HostMode.Display
+                ? WirelessStreamingMode.TryEnable()
+                : null;
         await using NetworkControlConnection connection =
             await NetworkControlConnection
                 .ConnectAsync(
@@ -87,6 +89,10 @@ internal static class ScreenBridgeSession
                 options.HostId,
                 hostNonce);
         NetworkSessionKeys? networkSessionKeys = null;
+        using TouchpadInjector? touchpadInjector =
+            options.Mode == HostMode.Touchpad
+                ? new TouchpadInjector(options)
+                : null;
 
         try
         {
@@ -97,8 +103,10 @@ internal static class ScreenBridgeSession
                 pairingToken = networkRemoteAddress == null
                     ? options.PairingToken
                     : string.Empty,
-                purpose = "stream",
-                version = "0.5.3",
+                purpose = options.Mode == HostMode.Touchpad
+                    ? "touchpad"
+                    : "stream",
+                version = "0.6.0",
                 requestedWidth = options.Width,
                 requestedHeight = options.Height,
                 requestedFps = options.Fps,
@@ -108,6 +116,13 @@ internal static class ScreenBridgeSession
                 transport = transportDescription,
                 usbSpeed = transportDescription,
                 touchEnabled = options.TouchEnabled,
+                touchpad = options.Mode == HostMode.Touchpad
+                    ? new
+                    {
+                        haptics = options.Haptics,
+                        threeFingerDrag = options.ThreeFingerDrag,
+                    }
+                    : null,
                 security = networkRemoteAddress == null
                     ? string.Empty
                     : NetworkSecurity.SessionScheme,
@@ -160,7 +175,14 @@ internal static class ScreenBridgeSession
 
             using JsonDocument capabilities = JsonDocument.Parse(
                 capabilitiesPacket.Payload);
-            CapabilitySelector.Validate(capabilities, options);
+            if (options.Mode == HostMode.Display)
+            {
+                CapabilitySelector.Validate(capabilities, options);
+            }
+            else
+            {
+                ValidateTouchpadCapabilities(capabilities.RootElement);
+            }
             networkSessionKeys = networkRemoteAddress == null
                 ? null
                 : AuthenticateNetworkCapabilities(
@@ -175,6 +197,31 @@ internal static class ScreenBridgeSession
                 reader.EnableEncryption(
                     networkSessionKeys.DeviceToHostControlKey);
             }
+            if (options.Mode == HostMode.Touchpad)
+            {
+                // The UI watches stdout for this line to move the touchpad
+                // from "connecting" to "ready".
+                Console.WriteLine("touchpad ready");
+                try
+                {
+                    await ReceiveTouchpadInputAsync(
+                            reader,
+                            writer,
+                            touchpadInjector!,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                finally
+                {
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        await TrySendSessionEndAsync(writer)
+                            .ConfigureAwait(false);
+                    }
+                }
+                return;
+            }
+
             NetworkVideoSender? networkVideoSender =
                 networkRemoteAddress == null
                     ? null
@@ -344,6 +391,21 @@ internal static class ScreenBridgeSession
             deviceNonce);
     }
 
+    private static void ValidateTouchpadCapabilities(
+        JsonElement capabilities)
+    {
+        if (!capabilities.TryGetProperty(
+                "touchpadProtocol",
+                out JsonElement protocol)
+            || !protocol.TryGetInt32(out int version)
+            || version != 4)
+        {
+            throw new InvalidOperationException(
+                "The Android receiver does not support touchpad mode. "
+                + "Update the ScreenBridge Android app.");
+        }
+    }
+
     private static string RequiredCapabilityString(
         JsonElement root,
         string name)
@@ -492,6 +554,66 @@ internal static class ScreenBridgeSession
                 touchInjector.Inject(
                     TouchFrame.Parse(packet.Payload));
             }
+        }
+    }
+
+    private static async Task ReceiveTouchpadInputAsync(
+        PacketReader reader,
+        PacketWriter writer,
+        TouchpadInjector touchpadInjector,
+        CancellationToken cancellationToken)
+    {
+        while (true)
+        {
+            Packet packet = await reader
+                .ReadAsync(cancellationToken)
+                .ConfigureAwait(false);
+            if (packet.Type == PacketType.TouchpadContacts)
+            {
+                TouchpadFeedback feedback = touchpadInjector.Inject(
+                    TouchpadContactFrame.Parse(packet.Payload));
+                if (feedback != TouchpadFeedback.None)
+                {
+                    await writer
+                        .WriteAsync(
+                            PacketType.TouchpadFeedback,
+                            new[] { (byte)feedback },
+                            PacketFlags.None,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                continue;
+            }
+            throw new InvalidDataException(
+                $"Unexpected Android packet: {packet.Type}.");
+        }
+    }
+
+    private static async Task TrySendSessionEndAsync(PacketWriter writer)
+    {
+        using var timeout = new CancellationTokenSource(
+            TimeSpan.FromMilliseconds(500));
+        try
+        {
+            await writer
+                .WriteAsync(
+                    PacketType.SessionEnd,
+                    ReadOnlyMemory<byte>.Empty,
+                    PacketFlags.None,
+                    timeout.Token)
+                .ConfigureAwait(false);
+        }
+        catch (IOException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (OperationCanceledException)
+        {
         }
     }
 

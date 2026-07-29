@@ -23,6 +23,9 @@ public final class Protocol {
     public static final short TIME_SYNC = 10;
     public static final short UPDATE_PACKAGE = 11;
     public static final short UPDATE_RESULT = 12;
+    public static final short TOUCHPAD_CONTACTS = 14;
+    public static final short TOUCHPAD_FEEDBACK = 15;
+    public static final short SESSION_END = 16;
 
     public static final int FLAG_KEY_FRAME = 1;
 

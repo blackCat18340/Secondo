@@ -21,8 +21,9 @@
 
 ScreenBridge creates independent virtual displays in Windows, sends the
 extended desktop to Android over USB or a local Wi-Fi network, and returns
-touch input to Windows. Each virtual display has its own display
-configuration, device assignment, pairing state, and streaming session.
+touch input to Windows. It can also use an Android device as a dedicated
+low-latency touchpad. Each display or touchpad session has its own device
+assignment and pairing state.
 
 ## Features
 
@@ -41,13 +42,18 @@ configuration, device assignment, pairing state, and streaming session.
 - Authenticated Wi-Fi pairing, encrypted control and video traffic, short
   packet reordering, and adaptive Reed-Solomon packet-loss recovery
 - Android touch input with Windows cursor feedback
+- Dedicated touchpad mode with pointer acceleration, tap-to-click,
+  tap-and-drag, two-finger scrolling, browser back and forward navigation,
+  pinch zoom, haptic feedback, three- or four-finger Windows gestures, and
+  optional three-finger drag
 - Six-digit first-connection pairing with independent remember choices on
   Windows and Android
 - Receiver discovery and user-confirmed installation over USB
 - Local QR transfer for installing the Android receiver without a USB cable
 - Receiver version discovery and authenticated in-app APK transfer over Wi-Fi
 - Persistent position, resolution, refresh rate, orientation, bitrate, codec,
-  touch, and device settings for every display slot
+  touch, and device settings for every display slot, plus persistent touchpad
+  preferences
 
 ## Requirements
 
@@ -75,10 +81,12 @@ available frame rate.
    the device to Windows with a data-capable cable.
    To install the receiver without USB, open **Settings > Android app > Get
    app** on Windows and scan the local QR code.
-4. Open ScreenBridge and select `+` to add a display.
-5. Choose the Android device and transport, resolution, frame rate, bitrate,
-   codec, and touch setting, then apply the configuration.
-6. Select **Start streaming**. ScreenBridge prompts to install the receiver
+4. Open ScreenBridge and select `+`, then choose **Display** or **Touchpad**.
+5. For a display, choose the Android device and transport, resolution, frame
+   rate, bitrate, codec, and touch setting. For a touchpad, choose the device
+   and configure pointer, scrolling, clicking, and gesture behavior.
+6. Start the display stream or touchpad session. ScreenBridge prompts to
+   install the receiver
    over USB when required. On the first connection, confirm the same pairing
    code on Windows and Android.
 
@@ -111,6 +119,15 @@ touch packets travel back through an independent asynchronous control path and
 are mapped to Windows synthetic touch input. Single-contact interaction also
 updates the Windows cursor on the selected virtual display.
 
+Touchpad mode sends ordered high-rate contact samples with stable contact IDs,
+position, pressure, contact size, confidence, and sample time over the paired
+USB or encrypted Wi-Fi control channel. The Host applies physical-size
+calibration, palm rejection, adaptive low-latency pointer filtering,
+deliberate tap and drag thresholds, high-resolution scrolling with inertia,
+direction-latched browser back and forward navigation, pinch zoom, and
+three- or four-finger Windows gestures. Optional three-finger drag provides
+direct item and window movement in place of three-finger app gestures.
+
 The Wi-Fi path keeps control and input on an authenticated AES-256-GCM TCP
 channel. H.264 or HEVC frames use a separate paced UDP channel, are
 authenticated and encrypted once per frame, and are divided into small
@@ -139,6 +156,9 @@ flowchart LR
     Decode --> Surface["Fullscreen SurfaceView"]
     Surface --> Touch["Windows touch injection"]
     Touch --> Desktop
+    Pad["Android touchpad mode"] --> PadInput["Raw multi-contact input"]
+    PadInput --> Host
+    Host --> Desktop
 ```
 
 The Windows capture process selects an encoder for the GPU that owns the
@@ -157,7 +177,7 @@ cannot be assigned to multiple active streams.
 
 | Path | Purpose |
 | --- | --- |
-| `android/` | Android receiver, MediaCodec decoder, and touch sender |
+| `android/` | Android receiver, MediaCodec decoder, display touch sender, and raw touchpad contact sender |
 | `windows/driver/` | IddCx virtual display driver |
 | `windows/native/` | Display control, D3D11 capture, and hardware encoding |
 | `windows/src/` | Windows UI, Display Agent, Host, protocol, and shared code |

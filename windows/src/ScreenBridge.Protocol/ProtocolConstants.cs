@@ -22,6 +22,9 @@ public enum PacketType : ushort
     TimeSync = 10,
     UpdatePackage = 11,
     UpdateResult = 12,
+    TouchpadContacts = 14,
+    TouchpadFeedback = 15,
+    SessionEnd = 16,
 }
 
 [Flags]

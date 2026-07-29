@@ -152,7 +152,7 @@ can copy `ScreenBridge.Native.dll` into its output.
 Create the application package and installer:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.5.3
+.\scripts\build-installer.ps1 -Version 0.6.0
 ```
 
 The installer build:
@@ -167,7 +167,7 @@ The installer build:
 The output is:
 
 ```text
-artifacts\installer\ScreenBridge-0.5.3-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.6.0-win-x64-setup.exe
 ```
 
 The installer version argument controls the setup filename and installer
@@ -213,7 +213,7 @@ Update every product version before producing a release:
 Then build the installer with the same version:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.5.3
+.\scripts\build-installer.ps1 -Version 0.6.0
 ```
 
 ## Release Signing
@@ -252,6 +252,12 @@ Before publishing an installer:
 10. Confirm that an unchanged desktop leaves the encoder idle.
 11. Run a high-refresh-rate stream beside a GPU-intensive application and
    verify foreground frame rate plus physical keyboard and mouse input.
-12. Install the new version over the previous release.
-13. Run the uninstaller and confirm that the application and driver are
+12. Add a touchpad, verify USB and Wi-Fi pointer movement, clicking, dragging,
+    scrolling with inertia, two-finger browser back and forward navigation,
+    zoom, palm rejection, and three- and four-finger gestures. Confirm that
+    ordinary pointer movement never becomes a click or drag. Enable
+    three-finger drag and verify it replaces three-finger app gestures, then
+    confirm the device cannot be assigned to an active display.
+13. Install the new version over the previous release.
+14. Run the uninstaller and confirm that the application and driver are
    removed.

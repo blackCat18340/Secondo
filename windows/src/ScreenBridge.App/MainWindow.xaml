@@ -251,8 +251,42 @@
                                Foreground="{StaticResource MutedTextBrush}"
                                FontSize="11"
                                IsHitTestVisible="False"
-                               Text="v0.0.0"/>
+                                Text="v0.0.0"/>
                 </StackPanel>
+
+                <Button x:Name="TouchpadCardButton"
+                        Width="112"
+                        Height="78"
+                        Margin="20,0,0,16"
+                        Padding="8"
+                        HorizontalAlignment="Left"
+                        VerticalAlignment="Bottom"
+                        HorizontalContentAlignment="Stretch"
+                        VerticalContentAlignment="Stretch"
+                        Panel.ZIndex="50"
+                        Visibility="Collapsed"
+                        ToolTip="{DynamicResource Touchpad.Title}"
+                        Style="{StaticResource RoundedButton}"
+                        Click="TouchpadCardButton_Click">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock HorizontalAlignment="Center"
+                                   VerticalAlignment="Center"
+                                   FontFamily="Segoe Fluent Icons"
+                                   FontSize="24"
+                                   Text="&#xE7C9;"/>
+                        <TextBlock x:Name="TouchpadDeviceText"
+                                   Grid.Row="1"
+                                   HorizontalAlignment="Center"
+                                   Foreground="{StaticResource MutedTextBrush}"
+                                   FontSize="10.5"
+                                   TextTrimming="CharacterEllipsis"
+                                   Text="{DynamicResource AddMode.Touchpad}"/>
+                    </Grid>
+                </Button>
             </Grid>
 
             <Border x:Name="SettingsPanel"
@@ -271,7 +305,8 @@
                     </Grid.RowDefinitions>
 
                     <Grid Grid.Row="0" Margin="2,0,0,10">
-                        <TextBlock VerticalAlignment="Center"
+                        <TextBlock x:Name="SettingsPanelTitle"
+                                   VerticalAlignment="Center"
                                    FontSize="18"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource Main.DisplaySettings}"/>
@@ -313,7 +348,8 @@
 
                     <ScrollViewer Grid.Row="1"
                                   VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
+                        <Grid>
+                        <StackPanel x:Name="DisplaySettingsContent">
                             <Border Style="{StaticResource SettingsSection}">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource SettingsSectionTitle}"
@@ -517,6 +553,190 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
+
+                        <StackPanel x:Name="TouchpadSettingsContent"
+                                    Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsSection}">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingsSectionTitle}"
+                                               Text="{DynamicResource Touchpad.Connection}"/>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Main.AndroidDevice}"/>
+                                        <Button Grid.Column="1"
+                                                Width="26"
+                                                Height="26"
+                                                Padding="0"
+                                                ToolTip="{DynamicResource Main.RefreshDevices}"
+                                                Style="{StaticResource IconButton}"
+                                                Click="RefreshDevicesButton_Click">
+                                            <TextBlock FontFamily="Segoe Fluent Icons"
+                                                       FontSize="11"
+                                                       Text="&#xE72C;"/>
+                                        </Button>
+                                    </Grid>
+                                    <ComboBox x:Name="TouchpadDeviceComboBox"
+                                              Margin="0,7,0,0"
+                                              SelectedValuePath="Serial">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding DisplayName}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground"
+                                                                    Value="{StaticResource TextBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsStreaming}"
+                                                                             Value="True">
+                                                                    <Setter Property="Foreground"
+                                                                            Value="#EF8C96"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsSelectable}"
+                                                                             Value="False">
+                                                                    <Setter Property="Opacity"
+                                                                            Value="0.62"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                     </ComboBox>
+                                 </StackPanel>
+                             </Border>
+
+                            <Border Style="{StaticResource SettingsSection}"
+                                     BorderThickness="0">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingsSectionTitle}"
+                                               Text="{DynamicResource Touchpad.Pointing}"/>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Touchpad.PointerSpeed}"/>
+                                        <TextBlock x:Name="PointerSpeedText"
+                                                   Grid.Column="1"
+                                                   VerticalAlignment="Center"
+                                                   Foreground="{StaticResource MutedTextBrush}"
+                                                   FontFamily="Cascadia Mono, Consolas"
+                                                   FontSize="11.5"
+                                                   Text="1.00"/>
+                                    </Grid>
+                                    <Slider x:Name="PointerSpeedSlider"
+                                            Margin="0,6,0,0"
+                                            Minimum="0.35"
+                                            Maximum="3"
+                                            SmallChange="0.05"
+                                            LargeChange="0.25"
+                                            TickFrequency="0.05"
+                                            ValueChanged="PointerSpeedSlider_ValueChanged"/>
+
+                                    <Grid Margin="0,20,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Touchpad.NaturalScroll}"/>
+                                        <CheckBox x:Name="NaturalScrollCheckBox"
+                                                  Grid.Column="1"
+                                                  VerticalAlignment="Center"
+                                                  Style="{StaticResource ToggleSwitch}"/>
+                                    </Grid>
+
+                                    <Grid Margin="0,20,0,0"
+                                          ToolTip="{DynamicResource Touchpad.TapToClickHint}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Margin="0,0,12,0"
+                                                   VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Touchpad.TapToClick}"/>
+                                        <CheckBox x:Name="TapToClickCheckBox"
+                                                  Grid.Column="1"
+                                                  VerticalAlignment="Center"
+                                                  Style="{StaticResource ToggleSwitch}"/>
+                                    </Grid>
+
+                                    <Grid Margin="0,20,0,0"
+                                          ToolTip="{DynamicResource Touchpad.TapDragHint}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Margin="0,0,12,0"
+                                                   VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Touchpad.TapDrag}"/>
+                                        <CheckBox x:Name="TapDragCheckBox"
+                                                  Grid.Column="1"
+                                                  VerticalAlignment="Center"
+                                                  Style="{StaticResource ToggleSwitch}"/>
+                                    </Grid>
+
+                                    <Grid Margin="0,20,0,0"
+                                          ToolTip="{DynamicResource Touchpad.ThreeFingerDragHint}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Margin="0,0,12,0"
+                                                   VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Touchpad.ThreeFingerDrag}"/>
+                                        <CheckBox x:Name="ThreeFingerDragCheckBox"
+                                                  Grid.Column="1"
+                                                  VerticalAlignment="Center"
+                                                  Style="{StaticResource ToggleSwitch}"/>
+                                    </Grid>
+
+                                    <Grid Margin="0,20,0,0"
+                                          ToolTip="{DynamicResource Touchpad.GesturesHint}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Margin="0,0,12,0"
+                                                   VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Touchpad.Gestures}"/>
+                                        <CheckBox x:Name="GesturesCheckBox"
+                                                  Grid.Column="1"
+                                                  VerticalAlignment="Center"
+                                                  Style="{StaticResource ToggleSwitch}"/>
+                                    </Grid>
+
+                                    <Grid Margin="0,20,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Touchpad.Haptics}"/>
+                                        <CheckBox x:Name="HapticsCheckBox"
+                                                  Grid.Column="1"
+                                                  VerticalAlignment="Center"
+                                                  Style="{StaticResource ToggleSwitch}"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        </Grid>
                     </ScrollViewer>
 
                     <StackPanel Grid.Row="2" Margin="2,12,2,0">

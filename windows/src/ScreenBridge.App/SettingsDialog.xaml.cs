@@ -11,6 +11,7 @@ namespace ScreenBridge.App;
 public partial class SettingsDialog : Window
 {
     private readonly Version _currentVersion;
+    private readonly string _initialLanguage;
     private Uri? _availableReleaseUri;
 
     internal SettingsDialog(
@@ -35,6 +36,10 @@ public partial class SettingsDialog : Window
         };
         LanguageComboBox.SelectedValue =
             LocalizationManager.Normalize(preferences.Language);
+        _initialLanguage =
+            LocalizationManager.Normalize(preferences.Language);
+        LanguageComboBox.SelectionChanged +=
+            LanguageComboBox_SelectionChanged;
         VersionText.Text = versionLabel;
         UpdateStatusText.Text = LocalizationManager.Text(
             $"目前版本 {versionLabel}",
@@ -92,6 +97,30 @@ public partial class SettingsDialog : Window
         }
     }
 
+    private void LanguageComboBox_SelectionChanged(
+        object sender,
+        System.Windows.Controls.SelectionChangedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        // Apply immediately so the dialog can stay open; Cancel puts the
+        // previous language back.
+        ApplyLanguage(
+            LocalizationManager.Normalize(
+                LanguageComboBox.SelectedValue as string));
+    }
+
+    private void ApplyLanguage(string language)
+    {
+        LocalizationManager.Apply(language);
+        LanguageChanged?.Invoke(language);
+        UpdateStatusText.Text = LocalizationManager.Text(
+            $"目前版本 {VersionText.Text}",
+            $"Current version: {VersionText.Text}");
+    }
+
+    internal event Action<string>? LanguageChanged;
+
     private void SaveButton_Click(
         object sender,
         RoutedEventArgs eventArgs)
@@ -107,6 +136,14 @@ public partial class SettingsDialog : Window
     {
         _ = sender;
         _ = eventArgs;
+        string selected = LocalizationManager.Normalize(
+            LanguageComboBox.SelectedValue as string);
+        if (!selected.Equals(
+                _initialLanguage,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            ApplyLanguage(_initialLanguage);
+        }
         DialogResult = false;
     }
 
@@ -225,7 +262,7 @@ public partial class SettingsDialog : Window
             {
                 Owner = this,
             };
-            dialog.ShowDialog();
+            ModalBlur.ShowDialog(dialog, DialogRoot);
         }
         catch (Exception error) when (
             error is FileNotFoundException

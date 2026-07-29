@@ -49,7 +49,7 @@ internal sealed class NetworkPairingService
                 host = Environment.MachineName,
                 hostId,
                 purpose = "pair",
-                version = "0.5.3",
+                version = "0.6.0",
                 transport = "network",
                 security = NetworkSecurity.PairingScheme,
                 hostNonce = Convert.ToBase64String(hostNonce),

@@ -7,10 +7,18 @@ internal static class Program
         try
         {
             HostOptions options = HostOptions.Parse(args);
-
-            await ScreenBridgeSession
-                .RunAsync(options, CancellationToken.None)
-                .ConfigureAwait(false);
+            using var shutdown = new CancellationTokenSource();
+            _ = MonitorControlInputAsync(shutdown);
+            try
+            {
+                await ScreenBridgeSession
+                    .RunAsync(options, shutdown.Token)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                shutdown.Cancel();
+            }
             return 0;
         }
         catch (OperationCanceledException)
@@ -22,6 +30,28 @@ internal static class Program
             Console.Error.WriteLine(
                 $"ScreenBridge Host: {DescribeError(error)}");
             return 1;
+        }
+    }
+
+    private static async Task MonitorControlInputAsync(
+        CancellationTokenSource shutdown)
+    {
+        try
+        {
+            Stream input = Console.OpenStandardInput();
+            var buffer = new byte[1];
+            _ = await input
+                .ReadAsync(buffer.AsMemory())
+                .ConfigureAwait(false);
+            shutdown.Cancel();
+        }
+        catch (IOException)
+        {
+            shutdown.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            shutdown.Cancel();
         }
     }
 

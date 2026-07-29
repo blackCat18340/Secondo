@@ -60,13 +60,17 @@ public partial class MainWindow : Window
         new("hevc", "HEVC"),
     };
     private const int DefaultDeviceMaximumRefreshRate = 60;
+    private const string TouchpadSessionKey = "screenbridge:touchpad";
 
     private readonly DisplayLayoutService _layout = new();
     private readonly PairingStore _pairingStore = new();
     private readonly DisplaySettingsStore _displaySettingsStore = new();
+    private readonly TouchpadSettingsStore _touchpadSettingsStore = new();
     private readonly ApplicationSettingsStore _applicationSettingsStore =
         new();
+    private readonly HostProcessJob _hostProcessJob = new();
     private ApplicationPreferences _applicationPreferences;
+    private TouchpadPreference _touchpadPreference;
     private readonly Dictionary<string, DisplayPreference> _preferences =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, int> _ownedMonitorIndices =
@@ -100,6 +104,7 @@ public partial class MainWindow : Window
     private bool _refreshingDevices;
     private bool _refreshingNetworkStatus;
     private bool _updatingSettings;
+    private SettingsPanelMode _settingsMode = SettingsPanelMode.None;
     private bool _resolutionPortrait;
     private DeviceTransport _deviceTransport = DeviceTransport.Usb;
     private DeviceStatusKind _deviceStatus = DeviceStatusKind.Detecting;
@@ -117,9 +122,12 @@ public partial class MainWindow : Window
 
     public MainWindow()
     {
+        StopOrphanedHostProcesses();
         _applicationPreferences = _applicationSettingsStore.Load();
+        _touchpadPreference = _touchpadSettingsStore.Load();
         InitializeComponent();
         AppVersionText.Text = GetApplicationVersionLabel();
+        UpdateTouchpadCard();
         InitializeTrayIcon();
         _deviceRefreshTimer.Tick += DeviceRefreshTimer_Tick;
         _networkStatusRefreshTimer.Tick +=
@@ -417,34 +425,26 @@ public partial class MainWindow : Window
         {
             Owner = this,
         };
-        if (dialog.ShowDialog() != true)
+        // The dialog switches language live and stays open, so refresh the
+        // main window as it happens instead of waiting for Save.
+        dialog.LanguageChanged += ApplyLanguageToMainWindow;
+        bool saved;
+        try
+        {
+            saved = ModalBlur.ShowDialog(dialog, RootLayout) == true;
+        }
+        finally
+        {
+            dialog.LanguageChanged -= ApplyLanguageToMainWindow;
+        }
+        if (!saved)
         {
             return;
         }
 
-        string previousLanguage =
-            _applicationPreferences.Language;
         _applicationPreferences = dialog.Preferences;
         _applicationSettingsStore.Save(_applicationPreferences);
-        bool languageChanged =
-            !previousLanguage.Equals(
-                _applicationPreferences.Language,
-                StringComparison.OrdinalIgnoreCase);
-        if (languageChanged)
-        {
-            LocalizationManager.Apply(
-                _applicationPreferences.Language);
-            DisposeTrayIcon();
-            InitializeTrayIcon();
-            UpdateDeviceStatus();
-            RefreshDisplayTopology();
-            if (_settingsDisplayDeviceName != null)
-            {
-                PopulateSettingsPanel();
-            }
-            UpdateActionStates();
-            await RefreshConnectedDevicesAsync();
-        }
+        await RefreshConnectedDevicesAsync();
         if (_applicationPreferences.AutoDetectDevices)
         {
             _deviceRefreshTimer.Start();
@@ -455,6 +455,25 @@ public partial class MainWindow : Window
             _deviceRefreshTimer.Stop();
             _networkStatusRefreshTimer.Stop();
         }
+    }
+
+    private void ApplyLanguageToMainWindow(string language)
+    {
+        _ = language;
+        DisposeTrayIcon();
+        InitializeTrayIcon();
+        UpdateDeviceStatus();
+        RefreshDisplayTopology();
+        UpdateTouchpadCard();
+        if (_settingsDisplayDeviceName != null)
+        {
+            PopulateSettingsPanel();
+        }
+        else if (_settingsMode == SettingsPanelMode.Touchpad)
+        {
+            PopulateTouchpadSettingsPanel();
+        }
+        UpdateActionStates();
     }
 
     private async void RefreshDevicesButton_Click(
@@ -1132,6 +1151,37 @@ public partial class MainWindow : Window
 
         int existingCount = _displays.Count(
             display => display.IsScreenBridge);
+        bool canAddDisplay =
+            existingCount < VirtualDisplayController.MaximumMonitors;
+        bool canAddTouchpad = !_touchpadPreference.Added;
+        if (!canAddDisplay && !canAddTouchpad)
+        {
+            return;
+        }
+
+        var modeDialog = new AddModeDialog(
+            canAddDisplay,
+            canAddTouchpad)
+        {
+            Owner = this,
+        };
+        if (ModalBlur.ShowDialog(modeDialog, RootLayout) != true)
+        {
+            return;
+        }
+        if (modeDialog.SelectedMode == AccessoryMode.Touchpad)
+        {
+            _touchpadPreference = _touchpadPreference with
+            {
+                Added = true,
+            };
+            _touchpadSettingsStore.Save(_touchpadPreference);
+            UpdateTouchpadCard();
+            UpdateActionStates();
+            OpenTouchpadSettingsPanel();
+            return;
+        }
+
         if (existingCount >= VirtualDisplayController.MaximumMonitors)
         {
             MessageBox.Show(
@@ -1180,6 +1230,14 @@ public partial class MainWindow : Window
                         GetDeviceAssignmentKey(
                             preference.DeviceSerial)),
                 StringComparer.OrdinalIgnoreCase);
+            assignedDeviceKeys.UnionWith(
+                _streamProcesses.Values
+                    .Where(state => state.IsRunning)
+                    .Select(state => state.DeviceAssignmentKey));
+            assignedDeviceKeys.UnionWith(
+                _adbDevices
+                    .Where(device => device.IsStreaming)
+                    .Select(GetDeviceAssignmentKey));
             AdbDeviceInfo? savedDevice = saved == null
                 ? null
                 : _adbDevices.FirstOrDefault(device =>
@@ -1339,6 +1397,466 @@ public partial class MainWindow : Window
         }
     }
 
+    private void TouchpadCardButton_Click(
+        object sender,
+        RoutedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        if (_busy || !_touchpadPreference.Added)
+        {
+            return;
+        }
+        OpenTouchpadSettingsPanel();
+    }
+
+    private void OpenTouchpadSettingsPanel()
+    {
+        _settingsDisplayDeviceName = null;
+        _settingsMode = SettingsPanelMode.Touchpad;
+        SettingsPanelTitle.Text = LocalizationManager.Text(
+            "觸控板設定",
+            "Touchpad settings");
+        DisplaySettingsContent.Visibility = Visibility.Collapsed;
+        TouchpadSettingsContent.Visibility = Visibility.Visible;
+        SettingsPanel.Visibility = Visibility.Visible;
+        RemoveDisplayMenuItem.Header = LocalizationManager.Text(
+            "移除觸控板",
+            "Remove touchpad");
+        PopulateTouchpadSettingsPanel();
+        RenderDisplayTopology();
+        UpdateTouchpadCard();
+    }
+
+    private void PopulateTouchpadSettingsPanel()
+    {
+        _updatingSettings = true;
+        try
+        {
+            IReadOnlyList<TouchpadDeviceChoice> devices =
+                BuildTouchpadDeviceChoices();
+            TouchpadDeviceComboBox.ItemsSource = devices;
+            TouchpadDeviceComboBox.SelectedValue =
+                _touchpadPreference.DeviceSerial;
+            if (TouchpadDeviceComboBox.SelectedItem == null
+                && devices.Count > 0)
+            {
+                TouchpadDeviceComboBox.SelectedItem =
+                    devices.FirstOrDefault(device => device.IsSelectable)
+                    ?? devices[0];
+            }
+            PointerSpeedSlider.Value = _touchpadPreference.PointerSpeed;
+            NaturalScrollCheckBox.IsChecked =
+                _touchpadPreference.NaturalScrolling;
+            TapToClickCheckBox.IsChecked = _touchpadPreference.TapToClick;
+            TapDragCheckBox.IsChecked = _touchpadPreference.TapDrag;
+            ThreeFingerDragCheckBox.IsChecked =
+                _touchpadPreference.ThreeFingerDrag;
+            HapticsCheckBox.IsChecked = _touchpadPreference.Haptics;
+            GesturesCheckBox.IsChecked =
+                _touchpadPreference.MultiFingerGestures;
+            UpdatePointerSpeedText();
+
+            StreamProcessState? active =
+                GetActiveStream(TouchpadSessionKey);
+            if (active == null)
+            {
+                SetStreamStatus(
+                    StreamStatusKind.Idle,
+                    LocalizationManager.Text("尚未連線", "Not connected"));
+            }
+            else
+            {
+                SetStreamStatus(
+                    active.IsReady
+                        ? StreamStatusKind.Live
+                        : StreamStatusKind.Busy,
+                    active.IsReady
+                        ? LocalizationManager.Text("已就緒", "Ready")
+                        : LocalizationManager.Text("連線中", "Connecting"),
+                    active.DeviceDisplayName);
+            }
+        }
+        finally
+        {
+            _updatingSettings = false;
+        }
+        UpdateActionStates();
+    }
+
+    private TouchpadPreference ReadTouchpadSettingsPanel()
+    {
+        return _touchpadPreference with
+        {
+            Added = true,
+            DeviceSerial =
+                (TouchpadDeviceComboBox.SelectedItem
+                    as TouchpadDeviceChoice)?.Serial
+                ?? string.Empty,
+            PointerSpeed = PointerSpeedSlider.Value,
+            NaturalScrolling = NaturalScrollCheckBox.IsChecked == true,
+            TapToClick = TapToClickCheckBox.IsChecked == true,
+            TapDrag = TapDragCheckBox.IsChecked == true,
+            ThreeFingerDrag = ThreeFingerDragCheckBox.IsChecked == true,
+            Haptics = HapticsCheckBox.IsChecked == true,
+            MultiFingerGestures = GesturesCheckBox.IsChecked == true,
+        };
+    }
+
+    private void PointerSpeedSlider_ValueChanged(
+        object sender,
+        RoutedPropertyChangedEventArgs<double> eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        UpdatePointerSpeedText();
+    }
+
+    private void UpdatePointerSpeedText()
+    {
+        if (PointerSpeedText == null)
+        {
+            return;
+        }
+        PointerSpeedText.Text = PointerSpeedSlider.Value.ToString(
+            "0.00",
+            CultureInfo.InvariantCulture);
+    }
+
+    private async Task RunTouchpadActionAsync(Func<Task> action)
+    {
+        _busy = true;
+        UpdateActionStates();
+        try
+        {
+            await action();
+        }
+        catch (PairingCancelledException)
+        {
+            SetStreamStatus(
+                StreamStatusKind.Error,
+                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
+        }
+        catch (Exception error)
+        {
+            SetStreamStatus(
+                StreamStatusKind.Error,
+                error.Message);
+        }
+        finally
+        {
+            _busy = false;
+            UpdateTouchpadCard();
+            if (_settingsMode == SettingsPanelMode.Touchpad)
+            {
+                PopulateTouchpadSettingsPanel();
+            }
+            UpdateActionStates();
+        }
+    }
+
+    private async Task ApplyTouchpadSettingsAsync(bool restartSession)
+    {
+        _touchpadPreference = ReadTouchpadSettingsPanel();
+        _touchpadSettingsStore.Save(_touchpadPreference);
+        if (!restartSession)
+        {
+            return;
+        }
+        await StopStreamingAsync(TouchpadSessionKey);
+        await StartTouchpadAsync(_touchpadPreference);
+    }
+
+    private IReadOnlyList<TouchpadDeviceChoice>
+        BuildTouchpadDeviceChoices()
+    {
+        StreamProcessState? active =
+            GetActiveStream(TouchpadSessionKey);
+        return _adbDevices
+            .Select(device =>
+            {
+                string deviceKey = GetDeviceAssignmentKey(device);
+                bool isCurrentSession = active != null
+                    && active.DeviceAssignmentKey.Equals(
+                        deviceKey,
+                        StringComparison.OrdinalIgnoreCase);
+                bool usedByAnotherLocalSession =
+                    _streamProcesses.Values.Any(state =>
+                        state.IsRunning
+                        && !state.DisplayDeviceName.Equals(
+                            TouchpadSessionKey,
+                            StringComparison.OrdinalIgnoreCase)
+                        && state.DeviceAssignmentKey.Equals(
+                            deviceKey,
+                            StringComparison.OrdinalIgnoreCase));
+                bool streamingElsewhere =
+                    device.IsStreaming && !isCurrentSession;
+                bool selectable =
+                    isCurrentSession
+                    || (device.IsSelectable
+                        && !usedByAnotherLocalSession
+                        && !streamingElsewhere);
+                string streamingSuffix =
+                    device.IsStreaming
+                        ? LocalizationManager.Text(
+                            "（串流中）",
+                            " (Streaming)")
+                        : string.Empty;
+                return new TouchpadDeviceChoice(
+                    device.Serial,
+                    device.DisplayName + streamingSuffix,
+                    device.IsStreaming,
+                    selectable);
+            })
+            .OrderByDescending(device =>
+                device.Serial.Equals(
+                    _touchpadPreference.DeviceSerial,
+                    StringComparison.OrdinalIgnoreCase))
+            .ThenBy(device => device.DisplayName)
+            .ToArray();
+    }
+
+    private async Task StartTouchpadAsync(
+        TouchpadPreference preference)
+    {
+        if (HasActiveStream(TouchpadSessionKey))
+        {
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(preference.DeviceSerial))
+        {
+            throw new InvalidOperationException(
+                LocalizationManager.Text(
+                    "請先選擇 Android 裝置。",
+                    "Select an Android device first."));
+        }
+
+        AdbDeviceInfo? selectedDevice = _adbDevices.FirstOrDefault(
+            device => device.Serial.Equals(
+                preference.DeviceSerial,
+                StringComparison.OrdinalIgnoreCase));
+        if (selectedDevice == null)
+        {
+            await RefreshConnectedDevicesAsync();
+            selectedDevice = _adbDevices.FirstOrDefault(device =>
+                device.Serial.Equals(
+                    preference.DeviceSerial,
+                    StringComparison.OrdinalIgnoreCase));
+        }
+        if (selectedDevice == null)
+        {
+            throw new InvalidOperationException(
+                LocalizationManager.Text(
+                    "選擇的 Android 裝置已中斷連線。",
+                    "The selected Android device is no longer connected."));
+        }
+
+        EnsureDeviceAssignmentAvailable(
+            TouchpadSessionKey,
+            selectedDevice.Serial);
+        string selectedDeviceKey =
+            GetDeviceAssignmentKey(selectedDevice);
+        PairingCredential pairing = await EnsureAndroidReadyAsync(
+            selectedDevice,
+            1600,
+            1000);
+        selectedDeviceKey = CreatePhysicalDeviceKey(
+            pairing.DeviceId);
+        EnsureDeviceAssignmentKeyAvailable(
+            TouchpadSessionKey,
+            selectedDeviceKey);
+
+        string host = ToolLocator.FindHost();
+        int adbPort = selectedDevice.IsUsb
+            ? AllocateAdbPort()
+            : 0;
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = host,
+            WorkingDirectory = Path.GetDirectoryName(host)!,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        AddArguments(
+            startInfo,
+            "touchpad",
+            "--host-id",
+            pairing.HostId,
+            "--pairing-token",
+            pairing.PairingToken,
+            "--pointer-speed",
+                preference.PointerSpeed.ToString(
+                    "0.###",
+                    CultureInfo.InvariantCulture));
+        if (!preference.NaturalScrolling)
+        {
+            startInfo.ArgumentList.Add("--no-natural-scroll");
+        }
+        if (!preference.TapToClick)
+        {
+            startInfo.ArgumentList.Add("--no-tap-to-click");
+        }
+        if (!preference.TapDrag)
+        {
+            startInfo.ArgumentList.Add("--no-tap-drag");
+        }
+        if (preference.ThreeFingerDrag)
+        {
+            startInfo.ArgumentList.Add("--three-finger-drag");
+        }
+        if (!preference.Haptics)
+        {
+            startInfo.ArgumentList.Add("--no-haptics");
+        }
+        if (!preference.MultiFingerGestures)
+        {
+            startInfo.ArgumentList.Add(
+                "--no-multifinger-gestures");
+        }
+        if (selectedDevice.IsUsb)
+        {
+            AddArguments(
+                startInfo,
+                "--transport",
+                "usb",
+                "--adb",
+                ToolLocator.FindAdb(),
+                "--adb-serial",
+                selectedDevice.Serial,
+                "--adb-port",
+                adbPort.ToString(
+                    CultureInfo.InvariantCulture));
+        }
+        else
+        {
+            AddArguments(
+                startInfo,
+                "--transport",
+                "network",
+                "--network-address",
+                selectedDevice.NetworkAddress,
+                "--network-port",
+                selectedDevice.NetworkPort.ToString(
+                    CultureInfo.InvariantCulture));
+        }
+
+        var process = new Process
+        {
+            StartInfo = startInfo,
+        };
+        var state = new StreamProcessState(
+            TouchpadSessionKey,
+            selectedDevice.DisplayName,
+            selectedDevice.Serial,
+            selectedDeviceKey,
+            adbPort,
+            selectedDevice.Transport,
+            process);
+        process.OutputDataReceived += (_, eventArgs) =>
+            Process_OutputDataReceived(state, eventArgs);
+        process.ErrorDataReceived += (_, eventArgs) =>
+            Process_ErrorDataReceived(state, eventArgs);
+        process.Exited += (_, eventArgs) =>
+            StreamProcess_Exited(state, eventArgs);
+        if (!process.Start())
+        {
+            process.Dispose();
+            throw new InvalidOperationException(
+                LocalizationManager.Text(
+                    "無法啟動 ScreenBridge Host。",
+                    "Unable to start ScreenBridge Host."));
+        }
+        try
+        {
+            _hostProcessJob.Assign(process);
+        }
+        catch
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit();
+            }
+            process.Dispose();
+            throw;
+        }
+
+        _streamProcesses[TouchpadSessionKey] = state;
+        SetDeviceStreamingState(selectedDeviceKey, true);
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+        process.EnableRaisingEvents = true;
+        UpdateTouchpadCard();
+        UpdateActionStates();
+    }
+
+    private void UpdateTouchpadCard()
+    {
+        if (TouchpadCardButton == null)
+        {
+            return;
+        }
+        TouchpadCardButton.Visibility = _touchpadPreference.Added
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        if (!_touchpadPreference.Added)
+        {
+            return;
+        }
+
+        bool selected = _settingsMode == SettingsPanelMode.Touchpad;
+        TouchpadCardButton.Background = selected
+            ? SelectedDisplayBrush
+            : ScreenBridgeDisplayBrush;
+        TouchpadCardButton.BorderBrush = selected
+            ? AccentBorderBrush
+            : ScreenBridgeBorderBrush;
+
+        StreamProcessState? active =
+            GetActiveStream(TouchpadSessionKey);
+        if (active == null)
+        {
+            // A glow keeps the label centred; a status dot would shift it.
+            TouchpadCardButton.Effect = null;
+            TouchpadCardButton.ToolTip = LocalizationManager.Text(
+                "觸控板 · 尚未連線",
+                "Touchpad · Not connected");
+            return;
+        }
+
+        SolidColorBrush statusBrush = active.IsReady
+            ? ConnectedBrush
+            : WaitingBrush;
+        TouchpadCardButton.Effect = CreateStatusGlow(statusBrush.Color);
+        // Selection owns the border, so only tint it when unselected.
+        if (!selected)
+        {
+            TouchpadCardButton.BorderBrush = statusBrush;
+        }
+        TouchpadCardButton.ToolTip = active.IsReady
+            ? LocalizationManager.Text(
+                $"{active.DeviceDisplayName} · 已就緒",
+                $"{active.DeviceDisplayName} · Ready")
+            : LocalizationManager.Text(
+                $"{active.DeviceDisplayName} · 連線中",
+                $"{active.DeviceDisplayName} · Connecting");
+    }
+
+    private static System.Windows.Media.Effects.DropShadowEffect
+        CreateStatusGlow(Color color)
+    {
+        return new System.Windows.Media.Effects.DropShadowEffect
+        {
+            Color = color,
+            BlurRadius = 26,
+            ShadowDepth = 0,
+            Opacity = 0.95,
+        };
+    }
+
     private void OpenSettingsPanel(string deviceName)
     {
         IReadOnlyList<DisplayInfo> displays = _layout.GetActiveDisplays();
@@ -1352,10 +1870,20 @@ public partial class MainWindow : Window
             return;
         }
         _settingsDisplayDeviceName = display.DeviceName;
+        _settingsMode = SettingsPanelMode.Display;
+        SettingsPanelTitle.Text = LocalizationManager.Text(
+            "螢幕設定",
+            "Display settings");
+        DisplaySettingsContent.Visibility = Visibility.Visible;
+        TouchpadSettingsContent.Visibility = Visibility.Collapsed;
+        RemoveDisplayMenuItem.Header = LocalizationManager.Text(
+            "移除顯示器",
+            "Remove display");
         EnsurePreference(display);
         SettingsPanel.Visibility = Visibility.Visible;
         PopulateSettingsPanel();
         RenderDisplayTopology();
+        UpdateTouchpadCard();
     }
 
     private void CloseSettingsButton_Click(
@@ -1370,8 +1898,10 @@ public partial class MainWindow : Window
     private void CloseSettingsPanel()
     {
         _settingsDisplayDeviceName = null;
+        _settingsMode = SettingsPanelMode.None;
         SettingsPanel.Visibility = Visibility.Collapsed;
         RenderDisplayTopology();
+        UpdateTouchpadCard();
     }
 
     private void PopulateSettingsPanel()
@@ -2001,7 +2531,18 @@ public partial class MainWindow : Window
     {
         _ = sender;
         _ = eventArgs;
-        if (_settingsDisplayDeviceName == null || _busy)
+        if (_busy)
+        {
+            return;
+        }
+        if (_settingsMode == SettingsPanelMode.Touchpad)
+        {
+            await RunTouchpadActionAsync(() =>
+                ApplyTouchpadSettingsAsync(
+                    HasActiveStream(TouchpadSessionKey)));
+            return;
+        }
+        if (_settingsDisplayDeviceName == null)
         {
             return;
         }
@@ -2648,7 +3189,26 @@ public partial class MainWindow : Window
     {
         _ = sender;
         _ = eventArgs;
-        if (_busy || _settingsDisplayDeviceName == null)
+        if (_busy)
+        {
+            return;
+        }
+        if (_settingsMode == SettingsPanelMode.Touchpad)
+        {
+            await RunTouchpadActionAsync(async () =>
+            {
+                if (HasActiveStream(TouchpadSessionKey))
+                {
+                    await StopStreamingAsync(TouchpadSessionKey);
+                    return;
+                }
+                _touchpadPreference = ReadTouchpadSettingsPanel();
+                _touchpadSettingsStore.Save(_touchpadPreference);
+                await StartTouchpadAsync(_touchpadPreference);
+            });
+            return;
+        }
+        if (_settingsDisplayDeviceName == null)
         {
             return;
         }
@@ -2787,6 +3347,7 @@ public partial class MainWindow : Window
             WorkingDirectory = Path.GetDirectoryName(host)!,
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
         };
@@ -2865,6 +3426,20 @@ public partial class MainWindow : Window
                 LocalizationManager.Text(
                     "無法啟動 ScreenBridge Host。",
                     "Unable to start ScreenBridge Host."));
+        }
+        try
+        {
+            _hostProcessJob.Assign(process);
+        }
+        catch
+        {
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+                process.WaitForExit();
+            }
+            process.Dispose();
+            throw;
         }
 
         _streamProcesses[display.DeviceName] = state;
@@ -3012,7 +3587,7 @@ public partial class MainWindow : Window
             {
                 Owner = this,
             };
-            if (dialog.ShowDialog() != true)
+            if (ModalBlur.ShowDialog(dialog, RootLayout) != true)
             {
                 return null;
             }
@@ -3093,7 +3668,7 @@ public partial class MainWindow : Window
                 {
                     Owner = this,
                 };
-                download.ShowDialog();
+                ModalBlur.ShowDialog(download, RootLayout);
             }
             throw new AndroidUpdatePendingException();
         }
@@ -3120,7 +3695,7 @@ public partial class MainWindow : Window
             {
                 Owner = this,
             };
-            if (dialog.ShowDialog() != true)
+            if (ModalBlur.ShowDialog(dialog, RootLayout) != true)
             {
                 return null;
             }
@@ -3246,14 +3821,7 @@ public partial class MainWindow : Window
 
         try
         {
-            if (!state.Process.HasExited)
-            {
-                state.Process.Kill(entireProcessTree: true);
-                await state.Process.WaitForExitAsync();
-            }
-        }
-        catch (InvalidOperationException)
-        {
+            await StopHostProcessAsync(state.Process);
         }
         finally
         {
@@ -3266,6 +3834,12 @@ public partial class MainWindow : Window
                 state.AdbPort);
         }
         SetDeviceStreamingState(state.DeviceAssignmentKey, false);
+        if (displayDeviceName.Equals(
+                TouchpadSessionKey,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            UpdateTouchpadCard();
+        }
 
         if (string.Equals(
                 _settingsDisplayDeviceName,
@@ -3281,6 +3855,110 @@ public partial class MainWindow : Window
         }
         RenderDisplayTopology();
         UpdateActionStates();
+    }
+
+    private static async Task StopHostProcessAsync(Process process)
+    {
+        try
+        {
+            if (process.HasExited)
+            {
+                return;
+            }
+            SignalHostProcessStop(process);
+            using var timeout = new CancellationTokenSource(
+                TimeSpan.FromMilliseconds(1500));
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync();
+                }
+            }
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        catch (Win32Exception)
+        {
+        }
+    }
+
+    private static void SignalHostProcessStop(Process process)
+    {
+        try
+        {
+            if (process.HasExited)
+            {
+                return;
+            }
+            process.StandardInput.WriteLine("stop");
+            process.StandardInput.Flush();
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+        }
+        catch (ObjectDisposedException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
+        }
+    }
+
+    private static void StopOrphanedHostProcesses()
+    {
+        string hostPath;
+        try
+        {
+            hostPath = ToolLocator.FindHost();
+        }
+        catch (InvalidOperationException)
+        {
+            return;
+        }
+
+        int sessionId;
+        using (Process current = Process.GetCurrentProcess())
+        {
+            sessionId = current.SessionId;
+        }
+        foreach (Process process in
+                 Process.GetProcessesByName("ScreenBridge.Host"))
+        {
+            try
+            {
+                if (process.SessionId != sessionId
+                    || !string.Equals(
+                        process.MainModule?.FileName,
+                        hostPath,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    process.WaitForExit(1000);
+                }
+            }
+            catch (SystemException)
+            {
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
     }
 
     private static async Task RemoveAdbForwardAsync(
@@ -3336,10 +4014,26 @@ public partial class MainWindow : Window
         StreamProcessState state,
         DataReceivedEventArgs eventArgs)
     {
-        if (eventArgs.Data is not string outputData
-            || !outputData.Contains(
-                "fps",
+        if (eventArgs.Data is not string outputData)
+        {
+            return;
+        }
+        if (state.DisplayDeviceName.Equals(
+                TouchpadSessionKey,
+                StringComparison.OrdinalIgnoreCase)
+            && outputData.Contains(
+                "touchpad ready",
                 StringComparison.OrdinalIgnoreCase))
+        {
+            state.IsReady = true;
+            _ = Dispatcher.BeginInvoke(
+                DispatcherPriority.Background,
+                new Action(UpdateTouchpadCard));
+            return;
+        }
+        if (!outputData.Contains(
+                 "fps",
+                 StringComparison.OrdinalIgnoreCase))
         {
             return;
         }
@@ -3431,6 +4125,14 @@ public partial class MainWindow : Window
             DispatcherPriority.Background,
             new Action(() =>
             {
+                if (state.DisplayDeviceName.Equals(
+                        TouchpadSessionKey,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    TouchpadCardButton.Effect = CreateStatusGlow(
+                        StatusErrorBrush.Color);
+                    TouchpadCardButton.ToolTip = failureDetail;
+                }
                 if (string.Equals(
                         _settingsDisplayDeviceName,
                         state.DisplayDeviceName,
@@ -3464,6 +4166,12 @@ public partial class MainWindow : Window
                 SetDeviceStreamingState(
                     state.DeviceAssignmentKey,
                     false);
+                if (state.DisplayDeviceName.Equals(
+                        TouchpadSessionKey,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    UpdateTouchpadCard();
+                }
                 if (string.Equals(
                         _settingsDisplayDeviceName,
                         state.DisplayDeviceName,
@@ -3544,6 +4252,13 @@ public partial class MainWindow : Window
         UsbStatusDot.Fill = _deviceStatus == DeviceStatusKind.Connected
             ? ConnectedBrush
             : WaitingBrush;
+    }
+
+    private enum SettingsPanelMode
+    {
+        None,
+        Display,
+        Touchpad,
     }
 
     private enum StreamStatusKind
@@ -3813,7 +4528,26 @@ public partial class MainWindow : Window
     {
         _ = sender;
         _ = eventArgs;
-        if (_busy || _settingsDisplayDeviceName == null)
+        if (_busy)
+        {
+            return;
+        }
+        if (_settingsMode == SettingsPanelMode.Touchpad)
+        {
+            await RunTouchpadActionAsync(async () =>
+            {
+                _touchpadPreference = ReadTouchpadSettingsPanel() with
+                {
+                    Added = false,
+                };
+                _touchpadSettingsStore.Save(_touchpadPreference);
+                await StopStreamingAsync(TouchpadSessionKey);
+                CloseSettingsPanel();
+                UpdateTouchpadCard();
+            });
+            return;
+        }
+        if (_settingsDisplayDeviceName == null)
         {
             return;
         }
@@ -4138,10 +4872,29 @@ public partial class MainWindow : Window
         IReadOnlyList<NetworkDeviceInfo> devices,
         DateTime observedAt)
     {
+        var observedDeviceIds = new HashSet<string>(
+            devices.Select(device => device.DeviceId),
+            StringComparer.OrdinalIgnoreCase);
         foreach (NetworkDeviceInfo device in devices)
         {
             _networkDeviceCache[device.DeviceId] =
                 new NetworkDeviceSnapshot(device, observedAt);
+        }
+        foreach (string deviceId in _networkDeviceCache.Keys.ToArray())
+        {
+            NetworkDeviceSnapshot snapshot =
+                _networkDeviceCache[deviceId];
+            if (!observedDeviceIds.Contains(deviceId)
+                && snapshot.Device.IsStreaming)
+            {
+                _networkDeviceCache[deviceId] = snapshot with
+                {
+                    Device = snapshot.Device with
+                    {
+                        IsStreaming = false,
+                    },
+                };
+            }
         }
         foreach (string deviceId in _networkDeviceCache
                      .Where(entry =>
@@ -5332,7 +6085,7 @@ public partial class MainWindow : Window
                 .Where(state => state.IsRunning)
                 .Select(state => state.AdbPort));
         for (int offset = 0;
-             offset < VirtualDisplayController.MaximumMonitors;
+             offset <= VirtualDisplayController.MaximumMonitors;
              offset++)
         {
             int candidate = firstStreamPort + offset;
@@ -5351,17 +6104,36 @@ public partial class MainWindow : Window
             _displays.Count(display => display.IsScreenBridge);
         bool reachedLimit =
             screenBridgeCount >= VirtualDisplayController.MaximumMonitors;
-        AddDisplayButton.IsEnabled = !_busy && !reachedLimit;
-        AddDisplayButton.ToolTip = reachedLimit
+        bool allAccessorySlotsUsed =
+            reachedLimit && _touchpadPreference.Added;
+        AddDisplayButton.IsEnabled =
+            !_busy && !allAccessorySlotsUsed;
+        AddDisplayButton.ToolTip = allAccessorySlotsUsed
             ? LocalizationManager.Text(
-                $"目前最多支援 "
-                    + $"{VirtualDisplayController.MaximumMonitors} 個 "
-                    + "ScreenBridge 顯示器",
-                $"ScreenBridge supports up to "
-                    + $"{VirtualDisplayController.MaximumMonitors} displays")
+                "已新增所有可用項目",
+                "All available items have been added")
             : LocalizationManager.Text(
-                "新增 ScreenBridge Android 顯示器",
-                "Add a ScreenBridge Android display");
+                "新增螢幕或觸控板",
+                "Add a display or touchpad");
+        TouchpadCardButton.IsEnabled = !_busy;
+
+        if (_settingsMode == SettingsPanelMode.Touchpad)
+        {
+            bool touchpadActive = HasActiveStream(TouchpadSessionKey);
+            ApplySettingsButton.IsEnabled = !_busy;
+            StreamButton.IsEnabled = !_busy
+                && (TouchpadDeviceComboBox.SelectedItem
+                        is TouchpadDeviceChoice choice
+                    && choice.IsSelectable
+                    || touchpadActive);
+            RemoveDisplayMenuItem.IsEnabled = !_busy;
+            StreamButton.Content = touchpadActive
+                ? LocalizationManager.Text("停止觸控板", "Stop touchpad")
+                : LocalizationManager.Text("開始使用觸控板", "Start touchpad");
+            StreamButton.Style = (Style)FindResource(
+                touchpadActive ? "StreamingButton" : "AccentButton");
+            return;
+        }
 
         bool settingsOpen =
             _settingsDisplayDeviceName != null
@@ -5438,15 +6210,41 @@ public partial class MainWindow : Window
         DisposeTrayIcon();
         _deviceRefreshTimer.Stop();
         _networkStatusRefreshTimer.Stop();
-        foreach (StreamProcessState state in _streamProcesses.Values)
+        StreamProcessState[] activeStreams =
+            _streamProcesses.Values.ToArray();
+        foreach (StreamProcessState state in activeStreams)
         {
-            if (state.Process is { HasExited: false })
+            SignalHostProcessStop(state.Process);
+        }
+        DateTime shutdownDeadline =
+            DateTime.UtcNow.AddMilliseconds(1500);
+        foreach (StreamProcessState state in activeStreams)
+        {
+            try
             {
-                state.Process.Kill(entireProcessTree: true);
+                TimeSpan remaining = shutdownDeadline - DateTime.UtcNow;
+                if (!state.Process.HasExited
+                    && (remaining <= TimeSpan.Zero
+                        || !state.Process.WaitForExit(
+                            (int)remaining.TotalMilliseconds)))
+                {
+                    state.Process.Kill(entireProcessTree: true);
+                    state.Process.WaitForExit(500);
+                }
             }
-            state.Process.Dispose();
+            catch (InvalidOperationException)
+            {
+            }
+            catch (Win32Exception)
+            {
+            }
+            finally
+            {
+                state.Process.Dispose();
+            }
         }
         _streamProcesses.Clear();
+        _hostProcessJob.Dispose();
         StopBundledAdbServer();
         _displayController?.Dispose();
         _displayController = null;
@@ -5630,6 +6428,7 @@ public partial class MainWindow : Window
         internal Process Process { get; }
         internal string? FailureStatus { get; set; }
         internal string? FailureDetail { get; set; }
+        internal bool IsReady { get; set; }
 
         internal void RebindDisplayDeviceName(string displayDeviceName)
         {

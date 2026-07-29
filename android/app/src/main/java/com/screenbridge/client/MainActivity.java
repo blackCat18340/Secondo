@@ -49,6 +49,7 @@ public final class MainActivity extends Activity
     private static final int UID_PER_ANDROID_USER = 100_000;
 
     private SurfaceView surfaceView;
+    private TouchpadView touchpadView;
     private LinearLayout statusContainer;
     private TextView statusPrimary;
     private TextView statusSecondary;
@@ -102,6 +103,34 @@ public final class MainActivity extends Activity
             return handled;
         });
         surfaceView.setVisibility(View.INVISIBLE);
+        touchpadView = new TouchpadView(
+            this,
+            new TouchpadView.EventSink() {
+                @Override
+                public boolean send(
+                    MotionEvent event,
+                    int viewWidth,
+                    int viewHeight
+                ) {
+                    StreamSession activeSession = session;
+                    return activeSession != null
+                        && activeSession.sendTouchpadContactEvent(
+                            event,
+                            viewWidth,
+                            viewHeight
+                        );
+                }
+
+                @Override
+                public void cancel() {
+                    StreamSession activeSession = session;
+                    if (activeSession != null) {
+                        activeSession.cancelTouchpad();
+                    }
+                }
+            }
+        );
+        touchpadView.setVisibility(View.INVISIBLE);
 
         float density = getResources().getDisplayMetrics().density;
         ImageView statusIcon = new ImageView(this);
@@ -189,6 +218,13 @@ public final class MainActivity extends Activity
             );
         surfaceLayout.gravity = Gravity.CENTER;
         rootView.addView(surfaceView, surfaceLayout);
+        rootView.addView(
+            touchpadView,
+            new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        );
         rootView.addOnLayoutChangeListener(
             (view, left, top, right, bottom,
                 oldLeft, oldTop, oldRight, oldBottom) -> {
@@ -252,6 +288,7 @@ public final class MainActivity extends Activity
     protected void onPause() {
         if (session != null) {
             session.cancelTouch();
+            session.cancelTouchpad();
         }
         setGameState(false);
         super.onPause();
@@ -588,10 +625,35 @@ public final class MainActivity extends Activity
     @Override
     public void onStreamAuthorized(String hostName) {
         runOnUiThread(() -> {
+            touchpadView.disconnect();
+            touchpadView.setVisibility(View.INVISIBLE);
             showStatus("Paired with " + hostName, "Waiting for video…");
             statusContainer.setVisibility(View.VISIBLE);
             surfaceView.setVisibility(View.INVISIBLE);
         });
+    }
+
+    @Override
+    public void onTouchpadAuthorized(
+        String hostName,
+        StreamSession.TouchpadConfiguration configuration
+    ) {
+        runOnUiThread(() -> {
+            int orientation =
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+            if (getRequestedOrientation() != orientation) {
+                setRequestedOrientation(orientation);
+            }
+            surfaceView.setVisibility(View.INVISIBLE);
+            statusContainer.setVisibility(View.INVISIBLE);
+            touchpadView.connect(hostName, configuration);
+            touchpadView.setVisibility(View.VISIBLE);
+        });
+    }
+
+    @Override
+    public void onTouchpadFeedback(byte feedback) {
+        runOnUiThread(() -> touchpadView.performFeedback(feedback));
     }
 
     @Override
@@ -610,6 +672,8 @@ public final class MainActivity extends Activity
             Surface surface = surfaceView.getHolder().getSurface();
             applySurfaceFrameRate(surface);
             statusContainer.setVisibility(View.INVISIBLE);
+            touchpadView.disconnect();
+            touchpadView.setVisibility(View.INVISIBLE);
             surfaceView.setVisibility(View.VISIBLE);
             showStatus(
                 "Receiving",
@@ -649,6 +713,8 @@ public final class MainActivity extends Activity
             }
             session = null;
             surfaceView.setVisibility(View.INVISIBLE);
+            touchpadView.disconnect();
+            touchpadView.setVisibility(View.INVISIBLE);
             statusContainer.setVisibility(View.VISIBLE);
             showStatus(
                 "ScreenBridge",
@@ -667,6 +733,8 @@ public final class MainActivity extends Activity
         }
         visiblePairingRequest = request;
         surfaceView.setVisibility(View.INVISIBLE);
+        touchpadView.disconnect();
+        touchpadView.setVisibility(View.INVISIBLE);
         statusContainer.setVisibility(View.VISIBLE);
         showStatus(
             "Pairing request",
@@ -853,6 +921,7 @@ public final class MainActivity extends Activity
     @Override
     protected void onDestroy() {
         destroyed = true;
+        touchpadView.disconnect();
         if (pairingDialog != null) {
             pairingDialog.dismiss();
             pairingDialog = null;

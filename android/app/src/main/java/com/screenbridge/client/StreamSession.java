@@ -27,6 +27,11 @@ public final class StreamSession implements AutoCloseable {
         void onPairingRequested(PairingManager.PairingRequest request);
         void onPairingFinished(PairingManager.PairingRequest request);
         void onStreamAuthorized(String hostName);
+        void onTouchpadAuthorized(
+            String hostName,
+            TouchpadConfiguration configuration
+        );
+        void onTouchpadFeedback(byte feedback);
         void onVideoConfigured(int width, int height, int fps);
         String onUpdatePackage(byte[] packageData, int packageLength);
         void onSessionClosed(StreamSession closedSession);
@@ -41,7 +46,9 @@ public final class StreamSession implements AutoCloseable {
     private final PacketWriter writer;
     private final PacketReader reader;
     private final TouchSender touchSender;
-    private final NetworkVideoReceiver networkVideoReceiver;
+    private final TouchpadContactSender touchpadContactSender;
+    private final Context context;
+    private final InetAddress networkPeer;
     private final Thread readerThread;
     private final Object decoderGate = new Object();
     private final long appVsyncOffsetNanos;
@@ -54,6 +61,8 @@ public final class StreamSession implements AutoCloseable {
     private boolean windowsRememberDevice;
     private String purpose = "";
     private String hostName = "";
+    private TouchpadConfiguration touchpadConfiguration =
+        TouchpadConfiguration.defaults();
     private PairingManager.PairingRequest pairingRequest;
     private byte[] pairingTranscript;
     private NetworkSecurity.PairingKeys networkPairingKeys;
@@ -63,6 +72,7 @@ public final class StreamSession implements AutoCloseable {
     private Surface surface;
     private JSONObject pendingVideoConfig;
     private VideoDecoder decoder;
+    private NetworkVideoReceiver networkVideoReceiver;
 
     public StreamSession(
         InputStream input,
@@ -104,18 +114,13 @@ public final class StreamSession implements AutoCloseable {
         this.pairingManager = pairingManager;
         this.listener = listener;
         this.appVsyncOffsetNanos = appVsyncOffsetNanos;
+        this.context = context;
+        this.networkPeer = networkPeer;
         writer = new PacketWriter(output);
         reader = new PacketReader(input);
         touchSender = new TouchSender(writer, this::close);
-        networkVideoReceiver = networkPeer == null
-            ? null
-            : new NetworkVideoReceiver(
-                context,
-                networkPeer,
-                this::offerNetworkFrame,
-                this::writeNetworkFeedback,
-                this::close
-            );
+        touchpadContactSender =
+            new TouchpadContactSender(context, writer, this::close);
         readerThread = new Thread(this::readLoop, "ScreenBridge-Transport");
         readerThread.setPriority(Thread.MAX_PRIORITY);
         readerThread.start();
@@ -149,6 +154,25 @@ public final class StreamSession implements AutoCloseable {
     public void cancelTouch() {
         if (streamAuthorized) {
             touchSender.cancel();
+        }
+    }
+
+    public boolean sendTouchpadContactEvent(
+        MotionEvent event,
+        int viewWidth,
+        int viewHeight
+    ) {
+        return streamAuthorized
+            && purpose.equals("touchpad")
+            && touchpadContactSender.send(
+                event,
+                viewWidth,
+                viewHeight);
+    }
+
+    public void cancelTouchpad() {
+        if (streamAuthorized && purpose.equals("touchpad")) {
+            touchpadContactSender.cancel();
         }
     }
 
@@ -227,6 +251,18 @@ public final class StreamSession implements AutoCloseable {
                 handleTimeSync(packet);
                 return false;
 
+            case Protocol.TOUCHPAD_FEEDBACK:
+                handleTouchpadFeedback(packet);
+                return false;
+
+            case Protocol.SESSION_END:
+                requireStreamAuthorization();
+                if (packet.payloadLength != 0) {
+                    throw new IOException("Invalid session-end packet");
+                }
+                close();
+                return false;
+
             case Protocol.UPDATE_PACKAGE:
                 handleUpdatePackage(packet);
                 return false;
@@ -249,6 +285,9 @@ public final class StreamSession implements AutoCloseable {
         purpose = hello.optString("purpose", "stream").trim();
         String pairingToken = hello.optString("pairingToken", "");
         touchEnabled = hello.optBoolean("touchEnabled", false);
+        touchpadConfiguration = TouchpadConfiguration.from(
+            hello.optJSONObject("touchpad")
+        );
         if (hostId.isEmpty() || hostId.length() > 128) {
             throw new IOException("The host did not provide a valid pairing identity");
         }
@@ -259,11 +298,12 @@ public final class StreamSession implements AutoCloseable {
         }
         if (!purpose.equals("pair")
             && !purpose.equals("stream")
+            && !purpose.equals("touchpad")
             && !purpose.equals("update")) {
             throw new IOException("Unsupported connection purpose: " + purpose);
         }
 
-        if (networkVideoReceiver != null) {
+        if (networkPeer != null) {
             handleNetworkHello(hello, hostId);
             return;
         }
@@ -277,7 +317,7 @@ public final class StreamSession implements AutoCloseable {
             pairingManager.authenticate(
                 hostId,
                 pairingToken,
-                purpose.equals("stream")
+                isInteractivePurpose()
             );
         if (authentication.authorized) {
             if (purpose.equals("pair")) {
@@ -312,7 +352,7 @@ public final class StreamSession implements AutoCloseable {
     public boolean isStreaming() {
         return !closed
             && streamAuthorized
-            && purpose.equals("stream");
+            && isInteractivePurpose();
     }
 
     private void handleNetworkHello(
@@ -340,7 +380,7 @@ public final class StreamSession implements AutoCloseable {
                 hostId,
                 hostNonce,
                 authProof,
-                purpose.equals("stream")
+                isInteractivePurpose()
             );
         if (authentication.authorized) {
             byte[] token = NetworkSecurity.decodePairingToken(
@@ -371,7 +411,7 @@ public final class StreamSession implements AutoCloseable {
                         hostNonce,
                         deviceNonce
                     );
-                if (purpose.equals("stream")) {
+                if (isInteractivePurpose()) {
                     authorizeStream();
                 } else {
                     authorizeUpdate();
@@ -534,18 +574,36 @@ public final class StreamSession implements AutoCloseable {
                 ""
             );
         }
-        if (purpose.equals("stream")) {
+        if (isInteractivePurpose()) {
             authorizeStream();
         }
     }
 
+    private void handleTouchpadFeedback(Packet packet) throws IOException {
+        requireStreamAuthorization();
+        if (!purpose.equals("touchpad")
+            || packet.payloadLength != 1
+            || packet.payload[0] < 1
+            || packet.payload[0] > 3) {
+            throw new IOException("Invalid touchpad feedback packet");
+        }
+        listener.onTouchpadFeedback(packet.payload[0]);
+    }
+
     private void authorizeStream() throws IOException {
         streamAuthorized = true;
-        listener.onStreamAuthorized(hostName);
+        if (purpose.equals("touchpad")) {
+            listener.onTouchpadAuthorized(
+                hostName,
+                touchpadConfiguration
+            );
+        } else {
+            listener.onStreamAuthorized(hostName);
+        }
         JSONObject sessionCapabilities;
         try {
             sessionCapabilities = new JSONObject(capabilities.toString());
-            if (networkVideoReceiver != null) {
+            if (networkPeer != null) {
                 if (networkSessionKeys == null
                     || networkDeviceNonce == null
                     || networkDeviceProof == null) {
@@ -553,27 +611,6 @@ public final class StreamSession implements AutoCloseable {
                         "Secure network authorization is incomplete"
                     );
                 }
-                sessionCapabilities.put("videoTransport", "udp");
-                sessionCapabilities.put(
-                    "videoPort",
-                    networkVideoReceiver.getPort()
-                );
-                sessionCapabilities.put(
-                    "videoSession",
-                    networkVideoReceiver.getSessionId()
-                );
-                sessionCapabilities.put(
-                    "videoDatagramSize",
-                    Protocol.NETWORK_VIDEO_DATAGRAM_SIZE
-                );
-                sessionCapabilities.put(
-                    "networkVideoVersion",
-                    Protocol.NETWORK_VIDEO_VERSION
-                );
-                sessionCapabilities.put(
-                    "networkFec",
-                    "reed-solomon"
-                );
                 sessionCapabilities.put(
                     "security",
                     NetworkSecurity.SESSION_SCHEME
@@ -594,6 +631,34 @@ public final class StreamSession implements AutoCloseable {
                     "deviceProof",
                     NetworkSecurity.base64(networkDeviceProof)
                 );
+                if (purpose.equals("stream")) {
+                    NetworkVideoReceiver receiver =
+                        ensureNetworkVideoReceiver();
+                    sessionCapabilities.put(
+                        "videoTransport",
+                        "udp"
+                    );
+                    sessionCapabilities.put(
+                        "videoPort",
+                        receiver.getPort()
+                    );
+                    sessionCapabilities.put(
+                        "videoSession",
+                        receiver.getSessionId()
+                    );
+                    sessionCapabilities.put(
+                        "videoDatagramSize",
+                        Protocol.NETWORK_VIDEO_DATAGRAM_SIZE
+                    );
+                    sessionCapabilities.put(
+                        "networkVideoVersion",
+                        Protocol.NETWORK_VIDEO_VERSION
+                    );
+                    sessionCapabilities.put(
+                        "networkFec",
+                        "reed-solomon"
+                    );
+                }
             }
         } catch (Exception error) {
             throw new IOException(
@@ -608,10 +673,12 @@ public final class StreamSession implements AutoCloseable {
                 .toString()
                 .getBytes(StandardCharsets.UTF_8)
         );
-        if (networkVideoReceiver != null) {
-            networkVideoReceiver.configureSecurity(
-                networkSessionKeys.videoKey
-            );
+        if (networkPeer != null) {
+            if (networkVideoReceiver != null) {
+                networkVideoReceiver.configureSecurity(
+                    networkSessionKeys.videoKey
+                );
+            }
             writer.enableEncryption(
                 networkSessionKeys.deviceToHostControlKey
             );
@@ -619,7 +686,31 @@ public final class StreamSession implements AutoCloseable {
                 networkSessionKeys.hostToDeviceControlKey
             );
         }
-        touchSender.setEnabled(touchEnabled);
+        touchSender.setEnabled(
+            purpose.equals("stream") && touchEnabled
+        );
+        touchpadContactSender.setEnabled(
+            purpose.equals("touchpad")
+        );
+    }
+
+    private NetworkVideoReceiver ensureNetworkVideoReceiver()
+        throws IOException {
+        if (networkVideoReceiver == null) {
+            if (context == null || networkPeer == null) {
+                throw new IOException(
+                    "The network video receiver is unavailable"
+                );
+            }
+            networkVideoReceiver = new NetworkVideoReceiver(
+                context,
+                networkPeer,
+                this::offerNetworkFrame,
+                this::writeNetworkFeedback,
+                this::close
+            );
+        }
+        return networkVideoReceiver;
     }
 
     private void authorizeUpdate() throws IOException {
@@ -910,6 +1001,11 @@ public final class StreamSession implements AutoCloseable {
         }
     }
 
+    private boolean isInteractivePurpose() {
+        return purpose.equals("stream")
+            || purpose.equals("touchpad");
+    }
+
     @Override
     public synchronized void close() {
         if (closed) {
@@ -917,6 +1013,7 @@ public final class StreamSession implements AutoCloseable {
         }
         closed = true;
         touchSender.close();
+        touchpadContactSender.close();
         if (networkVideoReceiver != null) {
             networkVideoReceiver.close();
         }
@@ -948,6 +1045,36 @@ public final class StreamSession implements AutoCloseable {
         }
         clearNetworkKeys();
         listener.onSessionClosed(this);
+    }
+
+    public static final class TouchpadConfiguration {
+        public final boolean haptics;
+        public final boolean threeFingerDrag;
+
+        private TouchpadConfiguration(
+            boolean haptics,
+            boolean threeFingerDrag
+        ) {
+            this.haptics = haptics;
+            this.threeFingerDrag = threeFingerDrag;
+        }
+
+        static TouchpadConfiguration defaults() {
+            return new TouchpadConfiguration(true, false);
+        }
+
+        static TouchpadConfiguration from(JSONObject value) {
+            TouchpadConfiguration defaults = defaults();
+            if (value == null) {
+                return defaults;
+            }
+            return new TouchpadConfiguration(
+                value.optBoolean("haptics", defaults.haptics),
+                value.optBoolean(
+                    "threeFingerDrag",
+                    defaults.threeFingerDrag)
+            );
+        }
     }
 
     private void clearNetworkKeys() {

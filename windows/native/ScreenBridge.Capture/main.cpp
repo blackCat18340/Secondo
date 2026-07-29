@@ -2551,7 +2551,6 @@ private:
         _encodeDevice.Reset();
         _captureContext.Reset();
         _captureDevice.Reset();
-
         ComPtr<IDXGIFactory1> factory;
         CheckHr(
             "CreateDXGIFactory1",

@@ -39,6 +39,9 @@ each direction for every connection.
 | 10 | `TimeSync` | Bidirectional | Three 64-bit monotonic timestamps |
 | 11 | `UpdatePackage` | Windows to Android | Signed ScreenBridge APK |
 | 12 | `UpdateResult` | Android to Windows | UTF-8 JSON |
+| 14 | `TouchpadContacts` | Android to Windows | Raw touchpad contact frame |
+| 15 | `TouchpadFeedback` | Windows to Android | Confirmed touchpad action |
+| 16 | `SessionEnd` | Windows to Android | Empty payload |
 
 Flag bit 0 marks an IDR/keyframe. UDP network video additionally uses bit 31
 to mark parity shards.
@@ -181,3 +184,26 @@ little-endian 16-bit contact count.
 Each contact is eight bytes: ID, reserved, normalized X, normalized Y, and
 pressure. Coordinates use the full unsigned 16-bit range and pressure uses
 `0..1024`. At most ten contacts are sent.
+
+## Touchpad Contact Frame
+
+Touchpad capability version 4 uses `TouchpadContacts`. The six-byte header
+contains the action, changed contact ID, little-endian 16-bit scan time,
+contact count, and one reserved byte. Actions and changed-contact rules match
+`TouchFrame`. Scan time uses 100-microsecond units and wraps at 16 bits.
+
+Each contact is ten bytes: a stable ID from `0..4`, flags, physical X,
+physical Y, contact width, contact height, and pressure. Flag bit 0 is
+confidence; a cleared bit marks a probable palm. Coordinates, width, and
+height use hundredths of an inch, and pressure uses `0..1024`. Down and up
+frames include the changed contact. Historical Android samples are sent in
+order as move frames.
+
+`TouchpadFeedback` contains one byte. Values 1, 2, and 3 confirm a click,
+drag latch, or multi-finger gesture. Android produces haptic feedback only
+after this confirmation, so tactile feedback matches the action accepted by
+Windows.
+
+`SessionEnd` closes an authorized stream or touchpad session. The Android
+receiver immediately releases its input and decoder resources and returns to
+the waiting state.
