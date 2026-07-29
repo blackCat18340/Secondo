@@ -5,11 +5,12 @@ This file does not change the license of ScreenBridge's original code.
 
 ## Microsoft Windows Driver Samples
 
-Portions of the ScreenBridge indirect display driver are derived from
-Microsoft's Windows Driver Samples. Those portions retain their Microsoft
-copyright notice and are distributed under the Microsoft Public License
-(MS-PL). A complete copy is included at `windows/driver/LICENSE` in source
-distributions and as `driver/LICENSE-MS-PL.txt` in application packages.
+Portions of the ScreenBridge Windows display and virtual input drivers are
+derived from Microsoft's Windows Driver Samples. Those portions retain their
+Microsoft copyright notice and are distributed under the Microsoft Public
+License (MS-PL). A complete copy is included at `windows/driver/LICENSE` in
+source distributions and as `driver/LICENSE-MS-PL.txt` in application
+packages.
 
 Source: <https://github.com/microsoft/Windows-driver-samples>
 
