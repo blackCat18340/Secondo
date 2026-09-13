@@ -17,6 +17,7 @@ internal sealed class NetworkSessionMetrics
     private long _bestRttUs = long.MaxValue;
     private long _bestSampleTimestamp;
     private double _readyLatencyMs;
+    private double _presentLatencyMs;
     private double _assemblyP95Ms;
     private double _jitterP95Ms;
     private long _recoveredFragments;
@@ -73,34 +74,33 @@ internal sealed class NetworkSessionMetrics
         }
     }
 
-    internal string Snapshot()
+    /// <summary>
+    /// Fills the network fields of <paramref name="sample"/>. Returns it
+    /// unchanged until the receiver has sent its first feedback packet.
+    /// </summary>
+    internal HostEvent Describe(HostEvent sample)
     {
         lock (_gate)
         {
             if (!_hasFeedback)
             {
-                return string.Empty;
+                return sample;
             }
-            string ready = _hasClockOffset
-                ? $" | ready {_readyLatencyMs.ToString(
-                    "F1",
-                    CultureInfo.InvariantCulture)} ms"
-                : string.Empty;
-            string recovery = _recoveredFragments > 0
-                ? $" | recovered {_recoveredFragments}"
-                : string.Empty;
-            string dropped = _droppedFrames > 0
-                ? $" | dropped {_droppedFrames}"
-                : string.Empty;
-            return ready
-                + $" | jitter P95 {_jitterP95Ms.ToString(
-                    "F2",
-                    CultureInfo.InvariantCulture)} ms"
-                + $" | assembly P95 {_assemblyP95Ms.ToString(
-                    "F2",
-                    CultureInfo.InvariantCulture)} ms"
-                + recovery
-                + dropped;
+            return sample with
+            {
+                LatencyMs = _hasClockOffset ? _readyLatencyMs : null,
+                // Absent from receivers built before this was reported, so
+                // an older device simply leaves the row empty.
+                PresentLatencyMs = _presentLatencyMs > 0
+                    ? _presentLatencyMs
+                    : null,
+                JitterP95Ms = _jitterP95Ms,
+                AssemblyP95Ms = _assemblyP95Ms,
+                RecoveredFragments = _recoveredFragments > 0
+                    ? _recoveredFragments
+                    : null,
+                DroppedFrames = _droppedFrames > 0 ? _droppedFrames : null,
+            };
         }
     }
 
@@ -182,6 +182,14 @@ internal sealed class NetworkSessionMetrics
                 _recoveredFragments =
                     ReadInt64(root, "recoveredFragments");
                 _droppedFrames = droppedFrames;
+                long presentLatencyUs =
+                    ReadInt64(root, "presentLatencyUs");
+                // Same sanity window as the ready latency below: a decoder
+                // restart or a clock step can produce a nonsense sample.
+                if (presentLatencyUs is > 0 and < 500_000)
+                {
+                    _presentLatencyMs = presentLatencyUs / 1_000.0;
+                }
                 if (_hasClockOffset
                     && senderTimestampUs > 0
                     && readyTimestampUs > 0)

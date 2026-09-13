@@ -25,6 +25,9 @@ public final class VideoDecoder implements AutoCloseable {
 
     private final Surface surface;
     private final long appVsyncOffsetNanos;
+    // Latest decode-to-display time, written by the renderer thread and read
+    // by whoever builds transport feedback. Zero until a frame is shown.
+    private volatile long presentLatencyUs;
     private final Object gate = new Object();
     private final Deque<WorkItem> work = new ArrayDeque<>();
     private final Thread worker;
@@ -48,6 +51,14 @@ public final class VideoDecoder implements AutoCloseable {
             work.addFirst(WorkItem.config(config));
             gate.notifyAll();
         }
+    }
+
+    /**
+     * Microseconds from handing an encoded frame to MediaCodec to the refresh
+     * that displayed it. Zero when nothing has been shown yet.
+     */
+    public long presentLatencyUs() {
+        return presentLatencyUs;
     }
 
     public boolean offerFrame(
@@ -312,7 +323,7 @@ public final class VideoDecoder implements AutoCloseable {
 
         private final MediaCodec codec;
         private final int fps;
-        private final ArrayBlockingQueue<Integer> outputBuffers =
+        private final ArrayBlockingQueue<DecodedFrame> outputBuffers =
             new ArrayBlockingQueue<>(MAX_QUEUED_OUTPUT_FRAMES);
         private final Thread thread;
         private final Choreographer.FrameCallback frameCallback =
@@ -369,10 +380,10 @@ public final class VideoDecoder implements AutoCloseable {
                 }
             }
 
-            Integer outputIndex;
-            while ((outputIndex = outputBuffers.poll()) != null) {
+            DecodedFrame decoded;
+            while ((decoded = outputBuffers.poll()) != null) {
                 try {
-                    codec.releaseOutputBuffer(outputIndex, false);
+                    codec.releaseOutputBuffer(decoded.index, false);
                 } catch (IllegalStateException ignored) {
                 }
             }
@@ -393,14 +404,24 @@ public final class VideoDecoder implements AutoCloseable {
             long expectedFrameDelta = 800_000_000L / fps;
             if (lastRenderedFrameTimeNanos == 0L
                 || actualFrameDelta >= expectedFrameDelta) {
-                Integer outputIndex = outputBuffers.poll();
-                if (outputIndex != null) {
+                DecodedFrame decoded = outputBuffers.poll();
+                if (decoded != null) {
                     try {
                         codec.releaseOutputBuffer(
-                            outputIndex,
+                            decoded.index,
                             renderTimeNanos
                         );
                         lastRenderedFrameTimeNanos = renderTimeNanos;
+                        // offerFrame stamps the PTS with nanoTime at enqueue,
+                        // so this is decode + output queue + vsync wait: the
+                        // part of the pipeline the transport metrics cannot
+                        // see. Measured against the callback's own vsync
+                        // rather than renderTimeNanos, because subtracting
+                        // appVsyncOffsetNanos would report the frame as
+                        // arriving before the refresh that shows it.
+                        presentLatencyUs =
+                            frameTimeNanos / 1_000L
+                                - decoded.presentationTimeUs;
                     } catch (IllegalStateException ignored) {
                         return;
                     }
@@ -442,12 +463,16 @@ public final class VideoDecoder implements AutoCloseable {
                         // decoder jitter, while the producer drops the oldest
                         // stale output before it can build latency.
                         if (outputBuffers.remainingCapacity() == 0) {
-                            Integer stale = outputBuffers.poll();
+                            DecodedFrame stale = outputBuffers.poll();
                             if (stale != null) {
-                                codec.releaseOutputBuffer(stale, false);
+                                codec.releaseOutputBuffer(stale.index, false);
                             }
                         }
-                        if (!outputBuffers.offer(outputIndex)) {
+                        DecodedFrame decoded = new DecodedFrame(
+                            outputIndex,
+                            info.presentationTimeUs
+                        );
+                        if (!outputBuffers.offer(decoded)) {
                             codec.releaseOutputBuffer(outputIndex, false);
                         } else {
                             scheduleFrameCallback();
@@ -459,6 +484,16 @@ public final class VideoDecoder implements AutoCloseable {
                     return;
                 }
             }
+        }
+    }
+
+    private static final class DecodedFrame {
+        final int index;
+        final long presentationTimeUs;
+
+        DecodedFrame(int index, long presentationTimeUs) {
+            this.index = index;
+            this.presentationTimeUs = presentationTimeUs;
         }
     }
 

@@ -1,17 +1,13 @@
-using System.Globalization;
-using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
-using ScreenBridge.Protocol;
-using ScreenBridge.Windows.Adb;
 
 namespace ScreenBridge.App;
 
 internal sealed class AndroidPairingService
 {
-    internal const int PackagedVersionCode = 23;
-    internal const string PackagedVersionName = "0.6.0";
+    internal const int PackagedVersionCode = 25;
+    internal const string PackagedVersionName = "0.7.1";
 
     private const int PairingPort = 28184;
 
@@ -145,6 +141,34 @@ internal sealed class AndroidPairingService
         return null;
     }
 
+    internal async Task RestartApplicationAsync(
+        CancellationToken cancellationToken)
+    {
+        int userId = await GetCurrentUserIdAsync(cancellationToken);
+        string user = UserArgument(userId);
+        await RunAdbAsync(
+            TimeSpan.FromSeconds(15),
+            cancellationToken,
+            "shell",
+            "am",
+            "force-stop",
+            "--user",
+            user,
+            AdbBridgeEndpoint.PackageName);
+        AdbCommandResult launch = await RunAdbAsync(
+            TimeSpan.FromSeconds(25),
+            cancellationToken,
+            "shell",
+            "am",
+            "start",
+            "--user",
+            user,
+            "-W",
+            "-n",
+            AdbBridgeEndpoint.ActivityName);
+        EnsureActivityStarted(launch);
+    }
+
     internal async Task<PairingCredential> PairAsync(
         string hostId,
         string existingToken,
@@ -222,9 +246,10 @@ internal sealed class AndroidPairingService
                 PacketFlags.None,
                 cancellationToken);
 
-            Packet response = await ReadWithTimeoutAsync(
+            Packet response = await DeviceJson.ReadWithTimeoutAsync(
                 reader,
                 TimeSpan.FromSeconds(15),
+                "等待 Android ScreenBridge 回應配對要求逾時。",
                 cancellationToken);
             if (response.Type == PacketType.PairingResult)
             {
@@ -258,9 +283,10 @@ internal sealed class AndroidPairingService
                 PacketFlags.None,
                 cancellationToken);
 
-            Packet result = await ReadWithTimeoutAsync(
+            Packet result = await DeviceJson.ReadWithTimeoutAsync(
                 reader,
                 TimeSpan.FromSeconds(challenge.ExpiresInSeconds + 10),
+                "等待 Android ScreenBridge 回應配對要求逾時。",
                 cancellationToken);
             if (result.Type != PacketType.PairingResult)
             {
@@ -389,19 +415,7 @@ internal sealed class AndroidPairingService
 
     private static void EnsureActivityStarted(AdbCommandResult result)
     {
-        string response = result.Output + Environment.NewLine + result.Error;
-        if (response.Contains(
-                "Error:",
-                StringComparison.OrdinalIgnoreCase)
-            || response.Contains(
-                "Error type",
-                StringComparison.OrdinalIgnoreCase)
-            || response.Contains(
-                "Status: timeout",
-                StringComparison.OrdinalIgnoreCase)
-            || response.Contains(
-                "Status: canceled",
-                StringComparison.OrdinalIgnoreCase))
+        if (result.ActivityFailed)
         {
             throw new IOException(
                 "Android ScreenBridge 無法在目前的手機使用者中啟動："
@@ -444,26 +458,6 @@ internal sealed class AndroidPairingService
         }
     }
 
-    private static async Task<Packet> ReadWithTimeoutAsync(
-        PacketReader reader,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        using var timeoutSource =
-            CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutSource.CancelAfter(timeout);
-        try
-        {
-            return await reader.ReadAsync(timeoutSource.Token);
-        }
-        catch (OperationCanceledException)
-            when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException(
-                "等待 Android ScreenBridge 回應配對要求逾時。");
-        }
-    }
-
     private static PairingChallenge ParseChallenge(byte[] payload)
     {
         using JsonDocument document = JsonDocument.Parse(payload);
@@ -474,10 +468,10 @@ internal sealed class AndroidPairingService
             ? Math.Clamp(expiry.GetInt32(), 30, 180)
             : 120;
         return new PairingChallenge(
-            RequiredString(root, "requestId"),
-            RequiredString(root, "code"),
-            RequiredString(root, "deviceId"),
-            RequiredString(root, "deviceName"),
+            DeviceJson.RequiredString(root, "requestId"),
+            DeviceJson.RequiredString(root, "code"),
+            DeviceJson.RequiredString(root, "deviceId"),
+            DeviceJson.RequiredString(root, "deviceName"),
             expiresInSeconds);
     }
 
@@ -494,14 +488,14 @@ internal sealed class AndroidPairingService
             && approval.GetBoolean();
         if (!approved)
         {
-            string reason = OptionalString(root, "reason");
+            string reason = DeviceJson.OptionalString(root, "reason");
             throw new UnauthorizedAccessException(
                 string.IsNullOrWhiteSpace(reason)
                     ? "Android 裝置拒絕了 ScreenBridge 配對。"
                     : reason);
         }
 
-        string token = OptionalString(root, "pairingToken");
+        string token = DeviceJson.OptionalString(root, "pairingToken");
         if (string.IsNullOrWhiteSpace(token))
         {
             token = existingToken;
@@ -518,26 +512,10 @@ internal sealed class AndroidPairingService
         return new PairingCredential(
             hostId,
             token,
-            RequiredString(root, "deviceId"),
-            RequiredString(root, "deviceName"),
+            DeviceJson.RequiredString(root, "deviceId"),
+            DeviceJson.RequiredString(root, "deviceName"),
             rememberedHost,
             false);
-    }
-
-    private static string RequiredString(JsonElement root, string name)
-    {
-        string value = OptionalString(root, name);
-        return string.IsNullOrWhiteSpace(value)
-            ? throw new InvalidDataException(
-                $"Android 配對回應缺少 {name}。")
-            : value;
-    }
-
-    private static string OptionalString(JsonElement root, string name)
-    {
-        return root.TryGetProperty(name, out JsonElement property)
-            ? property.GetString() ?? string.Empty
-            : string.Empty;
     }
 
     private static string CombinedOutput(AdbCommandResult result)

@@ -9,6 +9,7 @@ using ScreenBridge.Host.Usb;
 using ScreenBridge.Host.Video;
 using ScreenBridge.Protocol;
 using ScreenBridge.Windows.Display;
+using ScreenBridge.Windows.Diagnostics;
 
 namespace ScreenBridge.Host;
 
@@ -18,6 +19,16 @@ internal static class ScreenBridgeSession
         HostOptions options,
         CancellationToken cancellationToken)
     {
+        var context = new DiagnosticLogContext
+        {
+            Transport = options.Transport == HostTransport.Usb
+                ? "USB"
+                : "Wi-Fi",
+        };
+        DiagnosticLog.Info(
+            "TransportConnecting",
+            $"Connecting through {context.Transport}.",
+            context);
         if (options.Transport == HostTransport.Network)
         {
             await RunNetworkAsync(options, cancellationToken)
@@ -32,6 +43,10 @@ internal static class ScreenBridgeSession
         UsbConnection connection = await transport
             .ConnectAsync(cancellationToken)
             .ConfigureAwait(false);
+        DiagnosticLog.Info(
+            "TransportConnected",
+            $"USB transport connected ({connection.UsbSpeed}).",
+            context);
         await using Stream stream = connection.Stream;
         await RunConnectedAsync(
                 options,
@@ -57,6 +72,13 @@ internal static class ScreenBridgeSession
                     options.NetworkPort,
                     cancellationToken)
                 .ConfigureAwait(false);
+        DiagnosticLog.Info(
+            "TransportConnected",
+            "Wi-Fi control transport connected.",
+            new DiagnosticLogContext
+            {
+                Transport = "Wi-Fi",
+            });
         await RunConnectedAsync(
                 options,
                 connection.Stream,
@@ -93,6 +115,9 @@ internal static class ScreenBridgeSession
             options.Mode == HostMode.Touchpad
                 ? new TouchpadInjector(options)
                 : null;
+        MediaLayoutFile? layout = options.Mode == HostMode.MediaPanel
+            ? MediaLayoutFile.Load(options.MediaLayoutPath)
+            : null;
 
         try
         {
@@ -103,10 +128,13 @@ internal static class ScreenBridgeSession
                 pairingToken = networkRemoteAddress == null
                     ? options.PairingToken
                     : string.Empty,
-                purpose = options.Mode == HostMode.Touchpad
-                    ? "touchpad"
-                    : "stream",
-                version = "0.6.0",
+                purpose = options.Mode switch
+                {
+                    HostMode.Touchpad => "touchpad",
+                    HostMode.MediaPanel => "media",
+                    _ => "stream",
+                },
+                version = ScreenBridgeVersion.Current,
                 requestedWidth = options.Width,
                 requestedHeight = options.Height,
                 requestedFps = options.Fps,
@@ -123,6 +151,28 @@ internal static class ScreenBridgeSession
                         threeFingerDrag = options.ThreeFingerDrag,
                     }
                     : null,
+                media = layout == null
+                    ? null
+                    : new
+                    {
+                        name = MediaPanelName(options),
+                        orientation = layout.Orientation,
+                        width = options.Width,
+                        height = options.Height,
+                        layers = layout.Layers.Select(layer => new
+                        {
+                            mime = layer.Mime,
+                            length = layer.Length,
+                            sha256 = layer.Sha256,
+                            centerX = layer.CenterX,
+                            centerY = layer.CenterY,
+                            width = layer.Width,
+                            cover = layer.Cover,
+                            fit = layer.Fit,
+                            opacity = layer.Opacity,
+                            rotation = layer.Rotation,
+                        }).ToArray(),
+                    },
                 security = networkRemoteAddress == null
                     ? string.Empty
                     : NetworkSecurity.SessionScheme,
@@ -179,9 +229,13 @@ internal static class ScreenBridgeSession
             {
                 CapabilitySelector.Validate(capabilities, options);
             }
-            else
+            else if (options.Mode == HostMode.Touchpad)
             {
                 ValidateTouchpadCapabilities(capabilities.RootElement);
+            }
+            else
+            {
+                ValidateMediaCapabilities(capabilities.RootElement);
             }
             networkSessionKeys = networkRemoteAddress == null
                 ? null
@@ -197,11 +251,24 @@ internal static class ScreenBridgeSession
                 reader.EnableEncryption(
                     networkSessionKeys.DeviceToHostControlKey);
             }
+            DiagnosticLog.Info(
+                "HandshakeCompleted",
+                "The Android receiver handshake completed.",
+                new DiagnosticLogContext
+                {
+                    Transport = networkRemoteAddress == null
+                        ? "USB"
+                        : "Wi-Fi",
+                });
             if (options.Mode == HostMode.Touchpad)
             {
                 // The UI watches stdout for this line to move the touchpad
                 // from "connecting" to "ready".
-                Console.WriteLine("touchpad ready");
+                Console.WriteLine(
+                    new HostEvent { Event = HostEvent.ReadyEvent }.ToLine());
+                DiagnosticLog.Info(
+                    "TouchpadReady",
+                    "Touchpad input is ready.");
                 try
                 {
                     await ReceiveTouchpadInputAsync(
@@ -219,6 +286,18 @@ internal static class ScreenBridgeSession
                             .ConfigureAwait(false);
                     }
                 }
+                return;
+            }
+            if (options.Mode == HostMode.MediaPanel)
+            {
+                await RunMediaPanelAsync(
+                        writer,
+                        reader,
+                        layout!,
+                        options,
+                        capabilities.RootElement,
+                        cancellationToken)
+                    .ConfigureAwait(false);
                 return;
             }
 
@@ -255,6 +334,17 @@ internal static class ScreenBridgeSession
                     PacketFlags.None,
                     cancellationToken)
                 .ConfigureAwait(false);
+            DiagnosticLog.Info(
+                "VideoConfigured",
+                $"Video configured for {options.Width}x{options.Height} "
+                    + $"@ {options.Fps} FPS using {options.Codec} at "
+                    + $"{captureOptions.BitrateMbps} Mbps.",
+                new DiagnosticLogContext
+                {
+                    Transport = networkRemoteAddress == null
+                        ? "USB"
+                        : "Wi-Fi",
+                });
 
             using var sessionCancellation =
                 CancellationTokenSource.CreateLinkedTokenSource(
@@ -404,6 +494,187 @@ internal static class ScreenBridgeSession
                 "The Android receiver does not support touchpad mode. "
                 + "Update the ScreenBridge Android app.");
         }
+    }
+
+    private static void ValidateMediaCapabilities(JsonElement capabilities)
+    {
+        if (!capabilities.TryGetProperty(
+                "mediaProtocol",
+                out JsonElement protocol)
+            || !protocol.TryGetInt32(out int version)
+            || version < MediaLayerProtocolVersion)
+        {
+            throw new InvalidOperationException(
+                "The Android receiver does not support layered media "
+                + "panels. Update the ScreenBridge Android app.");
+        }
+    }
+
+    /// <summary>
+    /// Receivers below this version only understand a single media file.
+    /// </summary>
+    private const int MediaLayerProtocolVersion = 2;
+
+    private static string MediaPanelName(HostOptions options)
+    {
+        string name = string.IsNullOrWhiteSpace(options.MediaName)
+            ? "Media Panel"
+            : options.MediaName.Trim();
+        return name.Length <= 80 ? name : name[..80];
+    }
+
+    private static async Task RunMediaPanelAsync(
+        PacketWriter writer,
+        PacketReader reader,
+        MediaLayoutFile layout,
+        HostOptions options,
+        JsonElement capabilities,
+        CancellationToken cancellationToken)
+    {
+        // The receiver reports the hashes it already holds, so a layout that
+        // reuses a sticker across panels only ever transfers it once.
+        HashSet<string> cachedHashes = ReadCachedHashes(capabilities);
+        byte[] config = JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            name = MediaPanelName(options),
+            orientation = layout.Orientation,
+            layers = layout.Layers.Select(layer => new
+            {
+                mime = layer.Mime,
+                length = layer.Length,
+                sha256 = layer.Sha256,
+                centerX = layer.CenterX,
+                centerY = layer.CenterY,
+                width = layer.Width,
+                cover = layer.Cover,
+                fit = layer.Fit,
+                opacity = layer.Opacity,
+                rotation = layer.Rotation,
+                cached = cachedHashes.Contains(layer.Sha256),
+            }).ToArray(),
+        });
+        await writer.WriteAsync(
+                PacketType.MediaConfig,
+                config,
+                PacketFlags.None,
+                cancellationToken)
+            .ConfigureAwait(false);
+
+        // Assets follow in declared order, each terminated by its own
+        // commit. Cached layers are skipped entirely, so the receiver counts
+        // commits against the uncached layers in the same order.
+        const int chunkSize = 512 * 1024;
+        byte[] buffer = new byte[chunkSize];
+        foreach (MediaLayerDescriptor layer in layout.Layers)
+        {
+            if (cachedHashes.Contains(layer.Sha256))
+            {
+                continue;
+            }
+            await using (FileStream input = File.OpenRead(layer.Path))
+            {
+                while (true)
+                {
+                    int read = await input.ReadAsync(
+                            buffer.AsMemory(),
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                    if (read == 0)
+                    {
+                        break;
+                    }
+                    await writer.WriteAsync(
+                            PacketType.MediaChunk,
+                            buffer.AsMemory(0, read),
+                            PacketFlags.None,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+            }
+            await writer.WriteAsync(
+                    PacketType.MediaCommit,
+                    ReadOnlyMemory<byte>.Empty,
+                    PacketFlags.None,
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+
+        using var resultTimeout =
+            CancellationTokenSource.CreateLinkedTokenSource(
+                cancellationToken);
+        resultTimeout.CancelAfter(TimeSpan.FromMinutes(2));
+        Packet resultPacket = await reader
+            .ReadAsync(resultTimeout.Token)
+            .ConfigureAwait(false);
+        if (resultPacket.Type != PacketType.MediaResult)
+        {
+            throw new InvalidDataException(
+                $"Expected MediaResult, received {resultPacket.Type}.");
+        }
+        using JsonDocument result = JsonDocument.Parse(resultPacket.Payload);
+        bool accepted = result.RootElement.TryGetProperty(
+                "accepted",
+                out JsonElement acceptedElement)
+            && acceptedElement.ValueKind == JsonValueKind.True;
+        if (!accepted)
+        {
+            string reason = result.RootElement.TryGetProperty(
+                    "reason",
+                    out JsonElement reasonElement)
+                ? reasonElement.GetString() ?? string.Empty
+                : string.Empty;
+            throw new InvalidOperationException(
+                string.IsNullOrWhiteSpace(reason)
+                    ? "The Android device could not activate the media panel."
+                    : reason);
+        }
+
+        Console.WriteLine(
+            new HostEvent { Event = HostEvent.ReadyEvent }.ToLine());
+        DiagnosticLog.Info(
+            "MediaPanelReady",
+            $"Media panel '{MediaPanelName(options)}' is ready with "
+                + $"{layout.Layers.Count} layer(s).");
+        try
+        {
+            while (true)
+            {
+                Packet packet = await reader
+                    .ReadAsync(cancellationToken)
+                    .ConfigureAwait(false);
+                throw new InvalidDataException(
+                    $"Unexpected Android packet: {packet.Type}.");
+            }
+        }
+        finally
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                await TrySendSessionEndAsync(writer).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static HashSet<string> ReadCachedHashes(
+        JsonElement capabilities)
+    {
+        var hashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (capabilities.TryGetProperty(
+                "mediaCachedHashes",
+                out JsonElement cached)
+            && cached.ValueKind == JsonValueKind.Array)
+        {
+            foreach (JsonElement entry in cached.EnumerateArray())
+            {
+                if (entry.ValueKind == JsonValueKind.String
+                    && entry.GetString() is string hash
+                    && hash.Length == 64)
+                {
+                    hashes.Add(hash);
+                }
+            }
+        }
+        return hashes;
     }
 
     private static string RequiredCapabilityString(
@@ -687,10 +958,18 @@ internal static class ScreenBridgeSession
             double seconds = interval.Elapsed.TotalSeconds;
             long measuredBytes = networkVideoSender?.ConsumeWireBytes()
                 ?? bytes;
-            Console.WriteLine(
-                $"{frames / seconds:F1}/{targetFps} fps, "
-                + $"{measuredBytes * 8 / seconds / 1_000_000:F1} Mbps"
-                + (networkMetrics?.Snapshot() ?? string.Empty));
+            var sample = new HostEvent
+            {
+                Event = HostEvent.MetricsEvent,
+                ActualFps = frames / seconds,
+                TargetFps = targetFps,
+                BitrateMbps = measuredBytes * 8 / seconds / 1_000_000,
+            };
+            sample = networkMetrics?.Describe(sample) ?? sample;
+            Console.WriteLine(sample.ToLine());
+            // Log the payload, not the stdout framing: the "@sb " prefix is
+            // transport, and it only made the message harder to read.
+            DiagnosticLog.Debug("StreamMetrics", sample.ToSummary());
             frames = 0;
             bytes = 0;
             interval.Restart();

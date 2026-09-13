@@ -4,7 +4,9 @@ ScreenBridge presents Android devices to Windows as independent IddCx
 displays. Each active display has an isolated capture, encode, transport,
 decode, and input session. A stream can use either a direct ADB USB tunnel or
 the authenticated local Wi-Fi transport. Touchpad sessions carry raw
-multi-contact input over the same pairing and transports.
+multi-contact input over the same pairing and transports. USB media panel
+sessions transfer managed image or video assets without creating a Windows
+display.
 
 ## System Overview
 
@@ -33,21 +35,22 @@ flowchart LR
     HOST --> VHID["ScreenBridge virtual HID pointer"]
     VHID --> HIDCLASS["Windows HID input stack"]
     HOST --> MOUSE["Windows wheel and shortcut input"]
+    ADB --> MEDIA["Android media cache and panel view"]
 ```
 
 ## Components
 
 | Component | Responsibility |
 | --- | --- |
-| `ScreenBridge.App` | WPF user interface, device discovery, display layout, pairing, settings, and stream lifecycle |
+| `ScreenBridge.App` | WPF user interface, device discovery, display layout, pairing, settings, media library, and session lifecycle |
 | `ScreenBridge.DisplayAgent` | Elevated creation and probing of the software display adapter |
 | `ScreenBridge.Native` | Native bridge for software-device and driver control operations |
 | `ScreenBridgeIdd` | IddCx adapter, monitor connectors, EDID generation, and display mode publication |
 | `ScreenBridgeInput` | UMDF virtual HID mouse reports for touchpad pointer movement and buttons |
 | `ScreenBridge.Capture` | DDA capture, cursor composition, D3D11 conversion, and hardware H.264 or HEVC encoding |
-| `ScreenBridge.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video forwarding, transport feedback, display-touch injection, and touchpad input injection |
+| `ScreenBridge.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video and media transfer, transport feedback, display-touch injection, and touchpad input injection |
 | `ScreenBridge.Protocol` | Packet framing, network security, UDP video framing, Reed-Solomon recovery, display-touch definitions, and raw touchpad contact frames |
-| Android receiver | Discovery, pairing, transport authentication, packet recovery, MediaCodec decoding, presentation, display-touch transmission, and raw touchpad contact sampling |
+| Android receiver | Discovery, pairing, transport authentication, packet recovery, MediaCodec decoding, media presentation, display-touch transmission, and raw touchpad contact sampling |
 
 ## Display Lifecycle
 
@@ -101,6 +104,11 @@ reconnected.
 Application preferences are stored in
 `%LOCALAPPDATA%\ScreenBridge\application-settings.json`. Windows pairing data
 is stored in `%LOCALAPPDATA%\ScreenBridge\pairing.json`.
+
+Media panel definitions are stored in
+`%LOCALAPPDATA%\ScreenBridge\media-panel-settings.json`. Imported content is
+kept in `%LOCALAPPDATA%\ScreenBridge\media-library` so moving the source file
+does not break an assigned panel.
 
 ## Stream Lifecycle
 
@@ -226,7 +234,8 @@ an ADB forward from a dedicated loopback TCP port to that socket.
 
 The connection carries ScreenBridge packet framing in both directions:
 
-- Windows to Android: handshake, video configuration, and encoded access units
+- Windows to Android: handshake, video configuration, encoded access units,
+  and media panel content
 - Android to Windows: capabilities, pairing responses, and touch frames
 
 The packet format is defined in
@@ -355,3 +364,39 @@ view, app switching, virtual-desktop switching, and optional three-finger drag
 through the Windows input path. Confirmed clicks, drag latches, and
 multi-finger gestures are returned to Android before haptic feedback is
 produced.
+
+## Media Panel Mode
+
+The Windows UI can store multiple named media panels. Each panel has its own
+USB Android assignment, media asset, orientation, scaling mode, focal offset,
+and automatic-start setting. A physical Android device can belong to only one
+panel and cannot be shared with an active display or touchpad session.
+
+Imported JPG, PNG, GIF, WebP, MP4, and WebM files are copied into the local
+media library and limited to 512 MiB. The Host sends the asset descriptor and
+SHA-256 hash during the handshake. Android reuses a matching cached asset or
+accepts the file in bounded protocol packets, verifies its length and hash,
+and then presents it in a dedicated full-screen media view. Media transfer
+does not start desktop capture, D3D11 conversion, hardware encoding, or the
+ScreenBridge low-latency video decoder.
+
+An assigned panel can start when its USB device appears. Startup is retried a
+bounded number of times, while stopping a panel manually suppresses automatic
+restart for the current application run.
+
+## Diagnostics
+
+`ScreenBridge.App`, `ScreenBridge.Host`, and `ScreenBridge.DisplayAgent` write
+JSON Lines files under `%LOCALAPPDATA%\ScreenBridge\Logs`. Each process writes
+through a bounded queue on a background task. Capture and input threads never
+wait for the log file.
+
+Entries carry a run ID and, where applicable, the stream session ID, display
+slot, hashed device ID, and transport. Host output, native capture failures,
+driver probes, session changes, and aggregated stream metrics use the same
+format. The settings dialog can filter entries by severity, component,
+session, transport, time, or text and export the filtered result.
+
+Log files rotate at 5 MiB. Files older than seven days are removed, and the
+directory is capped at 50 MiB. Pairing tokens, device serials, touch
+coordinates, key presses, and frame contents are never recorded.

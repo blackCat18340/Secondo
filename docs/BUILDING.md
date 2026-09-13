@@ -153,7 +153,7 @@ can copy `ScreenBridge.Native.dll` into its output.
 Create the application package and installer:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.6.0
+.\scripts\build-installer.ps1 -Version 0.7.1
 ```
 
 The installer build:
@@ -168,7 +168,7 @@ The installer build:
 The output is:
 
 ```text
-artifacts\installer\ScreenBridge-0.6.0-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.7.1-win-x64-setup.exe
 ```
 
 The installer version argument controls the setup filename and installer
@@ -208,14 +208,11 @@ Update every product version before producing a release:
 | `scripts/build-installer.ps1` | Default installer version |
 | `installer/ScreenBridge.iss` | Default `MyAppVersion` |
 | `windows/src/ScreenBridge.App/AndroidPairingService.cs` | Packaged receiver and pairing protocol version |
-| `windows/src/ScreenBridge.App/NetworkPairingService.cs` | Network discovery version |
-| `windows/src/ScreenBridge.App/UpdateService.cs` | Update client product version |
-| `windows/src/ScreenBridge.Host/ScreenBridgeSession.cs` | Stream handshake version |
 
 Then build the installer with the same version:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.6.0
+.\scripts\build-installer.ps1 -Version 0.7.1
 ```
 
 ## Release Signing

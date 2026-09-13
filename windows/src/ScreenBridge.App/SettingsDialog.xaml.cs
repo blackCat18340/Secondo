@@ -1,10 +1,4 @@
-using System.Diagnostics;
-using System.IO;
 using System.Net.Http;
-using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Interop;
-using System.Windows.Media;
 
 namespace ScreenBridge.App;
 
@@ -40,6 +34,7 @@ public partial class SettingsDialog : Window
             LocalizationManager.Normalize(preferences.Language);
         LanguageComboBox.SelectionChanged +=
             LanguageComboBox_SelectionChanged;
+        StartWithWindowsCheckBox.IsChecked = StartupTaskService.IsEnabled();
         VersionText.Text = versionLabel;
         UpdateStatusText.Text = LocalizationManager.Text(
             $"目前版本 {versionLabel}",
@@ -57,44 +52,10 @@ public partial class SettingsDialog : Window
                 LanguageComboBox.SelectedValue as string),
         };
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(
-        IntPtr hwnd,
-        int attribute,
-        ref int value,
-        int size);
-
     protected override void OnSourceInitialized(EventArgs eventArgs)
     {
         base.OnSourceInitialized(eventArgs);
-        IntPtr handle = new WindowInteropHelper(this).Handle;
-        const int useImmersiveDarkMode = 20;
-        const int windowCornerPreference = 33;
-        const int systemBackdropType = 38;
-        const int roundCorners = 2;
-        const int acrylicBackdrop = 3;
-
-        int darkMode = 1;
-        _ = DwmSetWindowAttribute(
-            handle,
-            useImmersiveDarkMode,
-            ref darkMode,
-            sizeof(int));
-        int corners = roundCorners;
-        _ = DwmSetWindowAttribute(
-            handle,
-            windowCornerPreference,
-            ref corners,
-            sizeof(int));
-        int backdrop = acrylicBackdrop;
-        if (DwmSetWindowAttribute(
-                handle,
-                systemBackdropType,
-                ref backdrop,
-                sizeof(int)) == 0)
-        {
-            Background = Brushes.Transparent;
-        }
+        DarkWindowChrome.Apply(this);
     }
 
     private void LanguageComboBox_SelectionChanged(
@@ -121,13 +82,56 @@ public partial class SettingsDialog : Window
 
     internal event Action<string>? LanguageChanged;
 
+    private void ViewLogsButton_Click(
+        object sender,
+        RoutedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        var viewer = new LogViewerWindow
+        {
+            Owner = this,
+        };
+        ModalBlur.ShowDialog(viewer, DialogRoot);
+    }
+
     private void SaveButton_Click(
         object sender,
         RoutedEventArgs eventArgs)
     {
         _ = sender;
         _ = eventArgs;
+        if (!ApplyStartWithWindows())
+        {
+            return;
+        }
         DialogResult = true;
+    }
+
+    private bool ApplyStartWithWindows()
+    {
+        bool wanted = StartWithWindowsCheckBox.IsChecked == true;
+        if (wanted == StartupTaskService.IsEnabled())
+        {
+            return true;
+        }
+
+        bool changed = wanted
+            ? StartupTaskService.TryEnable(out string error)
+            : StartupTaskService.TryDisable(out error);
+        if (changed)
+        {
+            return true;
+        }
+
+        StartWithWindowsCheckBox.IsChecked = !wanted;
+        MessageBox.Show(
+            this,
+            error,
+            (string)FindResource("Settings.StartWithWindows"),
+            MessageBoxButton.OK,
+            MessageBoxImage.Warning);
+        return false;
     }
 
     private void CancelButton_Click(

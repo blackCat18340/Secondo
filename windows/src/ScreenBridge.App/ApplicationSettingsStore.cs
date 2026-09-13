@@ -1,81 +1,40 @@
-using System.IO;
-using System.Text.Json;
-
 namespace ScreenBridge.App;
 
 internal sealed class ApplicationSettingsStore
 {
     private const int CurrentFormatVersion = 1;
-    private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(
-            Environment.SpecialFolder.LocalApplicationData),
-        "ScreenBridge",
-        "application-settings.json");
+    private static readonly string StorePath =
+        JsonStore.PathFor("application-settings.json");
 
     internal ApplicationPreferences Load()
     {
-        try
+        ApplicationSettingsData? data =
+            JsonStore.Read<ApplicationSettingsData>(StorePath);
+        if (data == null || data.FormatVersion != CurrentFormatVersion)
         {
-            if (!File.Exists(StorePath))
-            {
-                return new ApplicationPreferences();
-            }
-
-            string json = File.ReadAllText(StorePath);
-            ApplicationSettingsData? data =
-                JsonSerializer.Deserialize<ApplicationSettingsData>(json);
-            if (data == null
-                || data.FormatVersion != CurrentFormatVersion)
-            {
-                return new ApplicationPreferences();
-            }
-
-            return new ApplicationPreferences
-            {
-                RunInBackground = data.RunInBackground,
-                AutoDetectDevices = data.AutoDetectDevices,
-                Language = LocalizationManager.Normalize(data.Language),
-            };
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-        catch (JsonException)
-        {
+            return new ApplicationPreferences();
         }
 
-        return new ApplicationPreferences();
+        return new ApplicationPreferences
+        {
+            RunInBackground = data.RunInBackground,
+            AutoDetectDevices = data.AutoDetectDevices,
+            Language = LocalizationManager.Normalize(data.Language),
+        };
     }
 
     internal void Save(ApplicationPreferences preferences)
     {
-        string? directory = Path.GetDirectoryName(StorePath);
-        if (directory == null)
-        {
-            throw new InvalidOperationException(
-                "The ScreenBridge settings directory is unavailable.");
-        }
-
-        Directory.CreateDirectory(directory);
-        var data = new ApplicationSettingsData
-        {
-            FormatVersion = CurrentFormatVersion,
-            RunInBackground = preferences.RunInBackground,
-            AutoDetectDevices = preferences.AutoDetectDevices,
-            Language = LocalizationManager.Normalize(preferences.Language),
-        };
-        string json = JsonSerializer.Serialize(
-            data,
-            new JsonSerializerOptions
+        JsonStore.Write(
+            StorePath,
+            new ApplicationSettingsData
             {
-                WriteIndented = true,
+                FormatVersion = CurrentFormatVersion,
+                RunInBackground = preferences.RunInBackground,
+                AutoDetectDevices = preferences.AutoDetectDevices,
+                Language =
+                    LocalizationManager.Normalize(preferences.Language),
             });
-        string temporaryPath = StorePath + ".tmp";
-        File.WriteAllText(temporaryPath, json);
-        File.Move(temporaryPath, StorePath, overwrite: true);
     }
 
     private sealed class ApplicationSettingsData

@@ -13,8 +13,6 @@ public static class NetworkVideoProtocol
     public const int MaximumFragmentPayload =
         EncodedShardSize;
     public const int MaximumFrameSize = ProtocolConstants.MaxPayloadSize;
-    public const int MaximumEncryptedFrameSize =
-        MaximumFrameSize + NetworkSecurity.GcmTagSize;
     public const int DataShardsPerBlock = 16;
     public const int MaximumParityShards = 4;
     public const uint ParityFlag = 0x8000_0000;

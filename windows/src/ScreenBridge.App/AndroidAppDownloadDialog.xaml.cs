@@ -1,9 +1,3 @@
-using System;
-using System.IO;
-using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Interop;
-using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using QRCoder;
 
@@ -30,44 +24,10 @@ public partial class AndroidAppDownloadDialog : Window
         NetworkAddressComboBox.SelectedIndex = 0;
     }
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(
-        IntPtr hwnd,
-        int attribute,
-        ref int value,
-        int size);
-
     protected override void OnSourceInitialized(EventArgs eventArgs)
     {
         base.OnSourceInitialized(eventArgs);
-        IntPtr handle = new WindowInteropHelper(this).Handle;
-        const int useImmersiveDarkMode = 20;
-        const int windowCornerPreference = 33;
-        const int systemBackdropType = 38;
-        const int roundCorners = 2;
-        const int acrylicBackdrop = 3;
-
-        int darkMode = 1;
-        _ = DwmSetWindowAttribute(
-            handle,
-            useImmersiveDarkMode,
-            ref darkMode,
-            sizeof(int));
-        int corners = roundCorners;
-        _ = DwmSetWindowAttribute(
-            handle,
-            windowCornerPreference,
-            ref corners,
-            sizeof(int));
-        int backdrop = acrylicBackdrop;
-        if (DwmSetWindowAttribute(
-                handle,
-                systemBackdropType,
-                ref backdrop,
-                sizeof(int)) == 0)
-        {
-            Background = Brushes.Transparent;
-        }
+        DarkWindowChrome.Apply(this);
     }
 
     private void NetworkAddressComboBox_SelectionChanged(

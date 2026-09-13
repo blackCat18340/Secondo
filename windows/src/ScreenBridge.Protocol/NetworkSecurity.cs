@@ -197,29 +197,7 @@ public static class NetworkSecurity
                 encryptedToken.ToArray()));
     }
 
-    public static byte[] EncryptPairingToken(
-        ReadOnlySpan<byte> tokenKey,
-        ReadOnlySpan<byte> nonce,
-        ReadOnlySpan<byte> transcript,
-        ReadOnlySpan<byte> pairingToken)
-    {
-        if (nonce.Length != GcmNonceSize)
-        {
-            throw new ArgumentException(
-                "AES-GCM requires a 12-byte nonce.",
-                nameof(nonce));
-        }
-        byte[] result = new byte[pairingToken.Length + GcmTagSize];
-        using var cipher = new AesGcm(tokenKey, GcmTagSize);
-        cipher.Encrypt(
-            nonce,
-            pairingToken,
-            result.AsSpan(0, pairingToken.Length),
-            result.AsSpan(pairingToken.Length, GcmTagSize),
-            transcript);
-        return result;
-    }
-
+    // ponytail: decrypt only. The device encrypts (NetworkSecurity.java).
     public static byte[] DecryptPairingToken(
         ReadOnlySpan<byte> tokenKey,
         ReadOnlySpan<byte> nonce,

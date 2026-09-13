@@ -1,4 +1,3 @@
-using System.Windows;
 
 namespace ScreenBridge.App;
 
@@ -9,6 +8,12 @@ public partial class PairingDialog : Window
         InitializeComponent();
         DescriptionText.Text = deviceName;
         PairingCodeText.Text = pairingCode;
+    }
+
+    protected override void OnSourceInitialized(EventArgs eventArgs)
+    {
+        base.OnSourceInitialized(eventArgs);
+        DarkWindowChrome.Apply(this);
     }
 
     internal bool RememberDevice =>

@@ -29,7 +29,17 @@ $env:ANDROID_USER_HOME = $androidUserHome
 $env:GRADLE_USER_HOME = $gradleUserHome
 
 $task = if ($Release) { 'assembleRelease' } else { 'assembleDebug' }
-& $gradle --no-daemon --stacktrace -p (Join-Path $projectRoot 'android') $task
+# Gradle writes warnings to stderr, and the Android SDK tools emit one about
+# XML versions on every run. Under 'Stop' that turns a successful build into
+# a terminating error, so the exit code is the only thing trusted here.
+$previousPreference = $ErrorActionPreference
+$ErrorActionPreference = 'Continue'
+try {
+    & $gradle --no-daemon --stacktrace -p (Join-Path $projectRoot 'android') $task
+}
+finally {
+    $ErrorActionPreference = $previousPreference
+}
 if ($LASTEXITCODE -ne 0) {
     throw "Android Gradle build failed with exit code $LASTEXITCODE."
 }

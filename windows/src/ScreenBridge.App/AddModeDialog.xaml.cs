@@ -1,4 +1,3 @@
-using System.Windows;
 
 namespace ScreenBridge.App;
 
@@ -6,17 +5,26 @@ internal enum AccessoryMode
 {
     Display,
     Touchpad,
+    MediaPanel,
 }
 
 public partial class AddModeDialog : Window
 {
     internal AddModeDialog(
         bool canAddDisplay,
-        bool canAddTouchpad)
+        bool canAddTouchpad,
+        bool canAddMediaPanel)
     {
         InitializeComponent();
         DisplayModeButton.IsEnabled = canAddDisplay;
         TouchpadModeButton.IsEnabled = canAddTouchpad;
+        MediaPanelModeButton.IsEnabled = canAddMediaPanel;
+    }
+
+    protected override void OnSourceInitialized(EventArgs eventArgs)
+    {
+        base.OnSourceInitialized(eventArgs);
+        DarkWindowChrome.Apply(this);
     }
 
     internal AccessoryMode SelectedMode { get; private set; }
@@ -38,6 +46,16 @@ public partial class AddModeDialog : Window
         _ = sender;
         _ = eventArgs;
         SelectedMode = AccessoryMode.Touchpad;
+        DialogResult = true;
+    }
+
+    private void MediaPanelModeButton_Click(
+        object sender,
+        RoutedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        SelectedMode = AccessoryMode.MediaPanel;
         DialogResult = true;
     }
 

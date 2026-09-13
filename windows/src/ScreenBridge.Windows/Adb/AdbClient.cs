@@ -27,6 +27,30 @@ public sealed record AdbCommandResult(
                 : value.Trim();
         }
     }
+
+    /// <summary>
+    /// True when "am start" reported a failure. It exits 0 even when the
+    /// activity never came up, so the text is the only signal.
+    /// </summary>
+    public bool ActivityFailed
+    {
+        get
+        {
+            string response = Output + Environment.NewLine + Error;
+            return response.Contains(
+                    "Error:",
+                    StringComparison.OrdinalIgnoreCase)
+                || response.Contains(
+                    "Error type",
+                    StringComparison.OrdinalIgnoreCase)
+                || response.Contains(
+                    "Status: timeout",
+                    StringComparison.OrdinalIgnoreCase)
+                || response.Contains(
+                    "Status: canceled",
+                    StringComparison.OrdinalIgnoreCase);
+        }
+    }
 }
 
 /// <summary>

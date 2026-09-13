@@ -14,6 +14,24 @@ import java.io.FileOutputStream;
 import java.io.OutputStream;
 
 final class AndroidUpdateInstaller {
+    /**
+     * Machine-readable marker for "this device already has this build or
+     * newer", so the sender can tell it apart from a real rejection.
+     */
+    static final String ALREADY_CURRENT = "screenbridge:up-to-date";
+
+    /**
+     * The offered APK is the same version or older. Kept separate from a
+     * real rejection so the sender can carry on rather than treating a
+     * device that is already current as a failure.
+     */
+    static final class AlreadyCurrentException
+        extends IllegalArgumentException {
+        AlreadyCurrentException(String message) {
+            super(message);
+        }
+    }
+
     static final String ACTION_INSTALL_STATUS =
         "com.screenbridge.client.UPDATE_INSTALL_STATUS";
 
@@ -173,7 +191,9 @@ final class AndroidUpdateInstaller {
         );
         if (updateInfo.getLongVersionCode()
             <= currentInfo.getLongVersionCode()) {
-            throw new IllegalArgumentException(
+            // Not a failure: the sender was working from a stale idea of
+            // what this device has. Say so in a way the sender can act on.
+            throw new AlreadyCurrentException(
                 "The received APK is not newer than the installed app."
             );
         }

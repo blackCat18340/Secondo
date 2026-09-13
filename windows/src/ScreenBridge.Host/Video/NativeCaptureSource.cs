@@ -1,20 +1,42 @@
 using System.Diagnostics;
 using System.IO.Pipes;
 using ScreenBridge.Windows.Display;
+using ScreenBridge.Windows.Diagnostics;
 
 namespace ScreenBridge.Host.Video;
 
 internal sealed class NativeCaptureSource : IAsyncDisposable
 {
+    private static readonly DiagnosticLogContext CaptureLogContext = new()
+    {
+        Component = "Capture",
+    };
     private const int CapturePipeBufferSize = 64 * 1024;
 
-    private readonly Process _process;
-    private readonly NamedPipeServerStream _pipe;
-    private readonly EventWaitHandle _keyFrameEvent;
+    /// <summary>
+    /// How many times a dead capture is relaunched before the session gives
+    /// up. A driver reset costs one; a loop of them means something is
+    /// actually broken and hiding it would be worse than stopping.
+    /// </summary>
+    private const int MaximumRestarts = 5;
+
+    /// <summary>
+    /// Streaming for this long without trouble clears the restart budget,
+    /// so a machine that hiccups once an hour never exhausts it.
+    /// </summary>
+    private static readonly TimeSpan HealthyRun = TimeSpan.FromMinutes(2);
+
+    private readonly HostOptions _options;
+    private readonly string _monitorDevicePath;
     private readonly object _errorGate = new();
     private readonly object _controlGate = new();
     private readonly Queue<string> _errorTail = new();
+
+    private Process _process = null!;
+    private NamedPipeServerStream _pipe = null!;
+    private EventWaitHandle _keyFrameEvent = null!;
     private int _bitrateMbps;
+    private int _restarts;
 
     internal NativeCaptureSource(HostOptions options)
     {
@@ -28,6 +50,20 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
                 "The selected ScreenBridge monitor is not active.");
         }
 
+        _options = options;
+        _monitorDevicePath = display.MonitorDevicePath;
+        _bitrateMbps = options.BitrateMbps;
+        Launch();
+    }
+
+    /// <summary>
+    /// Starts a capture process with its own pipe and key-frame event. Each
+    /// attempt gets fresh names, because the old ones may still be held by
+    /// the process that just died.
+    /// </summary>
+    private void Launch()
+    {
+        HostOptions options = _options;
         var startInfo = new ProcessStartInfo
         {
             FileName = options.CapturePath,
@@ -56,7 +92,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
         Add(
             startInfo,
             "--monitor-path",
-            display.MonitorDevicePath,
+            _monitorDevicePath,
             "--width",
             options.Width.ToString(),
             "--height",
@@ -64,7 +100,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             "--fps",
             options.Fps.ToString(),
             "--bitrate",
-            options.BitrateMbps.ToString(),
+            _bitrateMbps.ToString(),
             "--codec",
             options.Codec == VideoCodec.Hevc
                 ? "hevc"
@@ -79,7 +115,6 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             StartInfo = startInfo,
             EnableRaisingEvents = true,
         };
-        _bitrateMbps = options.BitrateMbps;
         _process.ErrorDataReceived += (_, eventArgs) =>
         {
             if (string.IsNullOrWhiteSpace(eventArgs.Data))
@@ -98,6 +133,12 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
 
         try
         {
+            DiagnosticLog.Info(
+                "CaptureStarting",
+                $"Starting native capture for {options.Width}x"
+                    + $"{options.Height} @ {options.Fps} FPS using "
+                    + $"{options.Codec} at {options.BitrateMbps} Mbps.",
+                CaptureLogContext);
             if (!_process.Start())
             {
                 throw new InvalidOperationException(
@@ -105,12 +146,21 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             }
             _process.BeginErrorReadLine();
             _process.StandardInput.AutoFlush = true;
+            DiagnosticLog.Info(
+                "CaptureStarted",
+                $"Native capture started with process ID {_process.Id}.",
+                CaptureLogContext);
         }
         catch (Exception error)
         {
             _keyFrameEvent.Dispose();
             _pipe.Dispose();
             _process.Dispose();
+            DiagnosticLog.Error(
+                "CaptureStartFailed",
+                "The native capture process could not be started.",
+                error,
+                CaptureLogContext);
             throw new InvalidOperationException(
                 $"Unable to start native capture at '{options.CapturePath}'.",
                 error);
@@ -140,6 +190,10 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
                     $"bitrate {bitrateMbps}");
                 _process.StandardInput.Flush();
                 _bitrateMbps = bitrateMbps;
+                DiagnosticLog.Debug(
+                    "CaptureBitrateChanged",
+                    $"Native encoder bitrate changed to {bitrateMbps} Mbps.",
+                    CaptureLogContext);
             }
             catch (IOException)
             {
@@ -154,24 +208,70 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
         [System.Runtime.CompilerServices.EnumeratorCancellation]
         CancellationToken cancellationToken)
     {
+        while (true)
+        {
+            DateTime started = DateTime.UtcNow;
+            bool ended = false;
+            await foreach (EncodedAccessUnit accessUnit in ReadAttemptAsync(
+                    result => ended = result,
+                    cancellationToken)
+                .ConfigureAwait(false))
+            {
+                yield return accessUnit;
+            }
+            if (ended)
+            {
+                yield break;
+            }
+
+            // A capture that ran for a while before dying is a hiccup, not
+            // a broken configuration, so it does not count against the
+            // budget.
+            if (DateTime.UtcNow - started >= HealthyRun)
+            {
+                _restarts = 0;
+            }
+            if (++_restarts > MaximumRestarts)
+            {
+                throw CreateProcessFailure();
+            }
+            DiagnosticLog.Warning(
+                "CaptureRestarting",
+                $"Native capture exited with code {_process.ExitCode}; "
+                    + $"restarting (attempt {_restarts} of "
+                    + $"{MaximumRestarts}).",
+                CaptureLogContext);
+            await DisposeAttemptAsync().ConfigureAwait(false);
+            await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+            Launch();
+        }
+    }
+
+    /// <summary>
+    /// One capture process, from connection to exit. Sets
+    /// <paramref name="reportEnded"/> when the process finished on purpose,
+    /// which is the only case the caller must not restart.
+    /// </summary>
+    private async IAsyncEnumerable<EncodedAccessUnit> ReadAttemptAsync(
+        Action<bool> reportEnded,
+        [System.Runtime.CompilerServices.EnumeratorCancellation]
+        CancellationToken cancellationToken)
+    {
         Task connection = _pipe.WaitForConnectionAsync(cancellationToken);
         Task processExit = _process.WaitForExitAsync(cancellationToken);
         Task completed = await Task
             .WhenAny(connection, processExit)
             .ConfigureAwait(false);
-        if (completed == processExit)
+        if (completed != processExit)
         {
-            await processExit.ConfigureAwait(false);
-            throw CreateProcessFailure();
-        }
-        await connection.ConfigureAwait(false);
-
-        var reader = new NativeAccessUnitReader(_pipe);
-        await foreach (EncodedAccessUnit accessUnit in reader
-            .ReadAllAsync(cancellationToken)
-            .ConfigureAwait(false))
-        {
-            yield return accessUnit;
+            await connection.ConfigureAwait(false);
+            var reader = new NativeAccessUnitReader(_pipe);
+            await foreach (EncodedAccessUnit accessUnit in reader
+                .ReadAllAsync(cancellationToken)
+                .ConfigureAwait(false))
+            {
+                yield return accessUnit;
+            }
         }
 
         if (!_process.HasExited)
@@ -179,12 +279,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             await _process.WaitForExitAsync(cancellationToken)
                 .ConfigureAwait(false);
         }
-        if (_process.ExitCode == 0)
-        {
-            yield break;
-        }
-
-        throw CreateProcessFailure();
+        reportEnded(_process.ExitCode == 0);
     }
 
     private static void Add(
@@ -204,14 +299,20 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
         {
             details = string.Join(Environment.NewLine, _errorTail);
         }
-        return new InvalidOperationException(
+        var error = new InvalidOperationException(
             $"Native capture exited with code {_process.ExitCode}."
             + (details.Length == 0
                 ? string.Empty
                 : $"{Environment.NewLine}{details}"));
+        DiagnosticLog.Error(
+            "CaptureExited",
+            $"Native capture exited with code {_process.ExitCode}.",
+            error,
+            CaptureLogContext);
+        return error;
     }
 
-    public async ValueTask DisposeAsync()
+    private async ValueTask DisposeAttemptAsync()
     {
         lock (_controlGate)
         {
@@ -234,5 +335,14 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
         await _pipe.DisposeAsync().ConfigureAwait(false);
         _keyFrameEvent.Dispose();
         _process.Dispose();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await DisposeAttemptAsync().ConfigureAwait(false);
+        DiagnosticLog.Info(
+            "CaptureStopped",
+            "Native capture stopped.",
+            CaptureLogContext);
     }
 }

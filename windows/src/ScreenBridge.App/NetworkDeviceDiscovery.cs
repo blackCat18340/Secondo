@@ -130,15 +130,15 @@ internal static class NetworkDeviceDiscovery
         {
             using JsonDocument document = JsonDocument.Parse(payload);
             JsonElement root = document.RootElement;
-            if (OptionalString(root, "nonce") != nonce
-                || OptionalInt(root, "protocol") != 2)
+            if (DeviceJson.OptionalString(root, "nonce") != nonce
+                || DeviceJson.OptionalInt(root, "protocol") != 2)
             {
                 return null;
             }
-            string deviceId = OptionalString(root, "deviceId").Trim();
-            string deviceName = OptionalString(root, "deviceName").Trim();
-            string model = OptionalString(root, "model").Trim();
-            int controlPort = OptionalInt(root, "controlPort");
+            string deviceId = DeviceJson.OptionalString(root, "deviceId").Trim();
+            string deviceName = DeviceJson.OptionalString(root, "deviceName").Trim();
+            string model = DeviceJson.OptionalString(root, "model").Trim();
+            int controlPort = DeviceJson.OptionalInt(root, "controlPort");
             if (deviceId.Length is < 8 or > 128
                 || controlPort is < 1 or > 65535)
             {
@@ -161,9 +161,9 @@ internal static class NetworkDeviceDiscovery
                 PositiveInt(root, "physicalHeightMm"),
                 PositiveInt(root, "maximumRefreshRate"),
                 PositiveInt(root, "versionCode"),
-                OptionalString(root, "versionName"),
+                DeviceJson.OptionalString(root, "versionName"),
                 PositiveInt(root, "networkUpdateVersion"),
-                OptionalBoolean(root, "streaming"));
+                DeviceJson.OptionalBoolean(root, "streaming"));
         }
         catch (JsonException)
         {
@@ -210,34 +210,11 @@ internal static class NetworkDeviceDiscovery
         }
     }
 
-    private static string OptionalString(
-        JsonElement root,
-        string name)
-    {
-        return root.TryGetProperty(name, out JsonElement value)
-            && value.ValueKind == JsonValueKind.String
-                ? value.GetString() ?? string.Empty
-                : string.Empty;
-    }
-
-    private static int OptionalInt(JsonElement root, string name)
-    {
-        return root.TryGetProperty(name, out JsonElement value)
-            && value.TryGetInt32(out int result)
-                ? result
-                : 0;
-    }
-
     private static int PositiveInt(JsonElement root, string name)
     {
-        return Math.Max(0, OptionalInt(root, name));
+        return Math.Max(0, DeviceJson.OptionalInt(root, name));
     }
 
-    private static bool OptionalBoolean(JsonElement root, string name)
-    {
-        return root.TryGetProperty(name, out JsonElement value)
-            && value.ValueKind is JsonValueKind.True;
-    }
 }
 
 internal sealed record NetworkDeviceInfo(

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using ScreenBridge.Windows.Display;
+using ScreenBridge.Windows.Diagnostics;
 using ScreenBridge.Windows.Input;
 
 namespace ScreenBridge.DisplayAgent;
@@ -12,6 +13,19 @@ internal static class Program
 
     [STAThread]
     private static async Task<int> Main(string[] args)
+    {
+        DiagnosticLog.Initialize("DisplayAgent");
+        try
+        {
+            return await RunAsync(args).ConfigureAwait(false);
+        }
+        finally
+        {
+            await DiagnosticLog.ShutdownAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static async Task<int> RunAsync(string[] args)
     {
         string mode = args.Length > 0 ? args[0] : string.Empty;
         if (args.Length is not (1 or 3)
@@ -29,6 +43,9 @@ internal static class Program
             return UsageExitCode;
         }
         string? statusPath = args.Length == 3 ? args[2] : null;
+        DiagnosticLog.Info(
+            "AgentCommand",
+            $"Display Agent is running {mode}.");
 
         try
         {
@@ -39,6 +56,9 @@ internal static class Program
                 WriteStatus(
                     statusPath,
                     "ScreenBridge virtual input is active.");
+                DiagnosticLog.Info(
+                    "VirtualInputReady",
+                    "The ScreenBridge virtual input interface is active.");
                 return 0;
             }
 
@@ -52,6 +72,9 @@ internal static class Program
                 WriteStatus(
                     statusPath,
                     "ScreenBridge display adapter removed.");
+                DiagnosticLog.Info(
+                    "DisplayAdapterRemoved",
+                    "The ScreenBridge display adapter was removed.");
                 return 0;
             }
 
@@ -93,10 +116,17 @@ internal static class Program
             WriteStatus(
                 statusPath,
                 $"ScreenBridge driver {version} is active.");
+            DiagnosticLog.Info(
+                "DisplayDriverReady",
+                $"ScreenBridge display driver {version} is active.");
             return 0;
         }
         catch (Exception error)
         {
+            DiagnosticLog.Error(
+                "AgentCommandFailed",
+                $"Display Agent command {mode} failed.",
+                error);
             WriteStatus(
                 statusPath,
                 $"{error.GetType().Name}: {error.Message} "

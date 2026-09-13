@@ -37,7 +37,10 @@ import android.widget.TextView;
 
 import org.json.JSONObject;
 
+import java.io.Closeable;
 import java.io.IOException;
+import java.io.File;
+import java.net.InetAddress;
 import java.net.Socket;
 
 public final class MainActivity extends Activity
@@ -50,6 +53,7 @@ public final class MainActivity extends Activity
 
     private SurfaceView surfaceView;
     private TouchpadView touchpadView;
+    private MediaPanelView mediaPanelView;
     private LinearLayout statusContainer;
     private TextView statusPrimary;
     private TextView statusSecondary;
@@ -131,6 +135,7 @@ public final class MainActivity extends Activity
             }
         );
         touchpadView.setVisibility(View.INVISIBLE);
+        mediaPanelView = new MediaPanelView(this);
 
         float density = getResources().getDisplayMetrics().density;
         ImageView statusIcon = new ImageView(this);
@@ -218,6 +223,13 @@ public final class MainActivity extends Activity
             );
         surfaceLayout.gravity = Gravity.CENTER;
         rootView.addView(surfaceView, surfaceLayout);
+        rootView.addView(
+            mediaPanelView,
+            new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        );
         rootView.addView(
             touchpadView,
             new FrameLayout.LayoutParams(
@@ -475,34 +487,59 @@ public final class MainActivity extends Activity
     }
 
     private void openNetworkSocket(Socket socket) {
+        openSession(
+            socket,
+            socket.getInetAddress(),
+            "Unable to open the ScreenBridge network connection"
+        );
+    }
+
+    /**
+     * Hands one accepted transport to a new session. Socket and LocalSocket
+     * share no interface, so the streams are pulled here rather than by the
+     * caller.
+     */
+    private void openSession(
+        Closeable transport,
+        InetAddress networkPeer,
+        String failureDetail
+    ) {
         StreamSession activeSession = session;
         if (activeSession != null && !activeSession.isClosed()) {
-            closeSocket(socket);
+            closeTransport(transport);
             return;
         }
         closeSession();
         try {
             session = new StreamSession(
-                socket.getInputStream(),
-                socket.getOutputStream(),
-                socket,
+                transport instanceof Socket
+                    ? ((Socket) transport).getInputStream()
+                    : ((LocalSocket) transport).getInputStream(),
+                transport instanceof Socket
+                    ? ((Socket) transport).getOutputStream()
+                    : ((LocalSocket) transport).getOutputStream(),
+                transport,
                 capabilities,
                 pairingManager,
                 this,
                 getAppVsyncOffsetNanos(),
                 getApplicationContext(),
-                socket.getInetAddress()
+                networkPeer
             );
             Surface surface = surfaceView.getHolder().getSurface();
             if (surface != null && surface.isValid()) {
                 session.setSurface(surface);
             }
         } catch (IOException ignored) {
-            closeSocket(socket);
-            showStatus(
-                "Connection failed",
-                "Unable to open the ScreenBridge network connection"
-            );
+            closeTransport(transport);
+            showStatus("Connection failed", failureDetail);
+        }
+    }
+
+    private static void closeTransport(Closeable transport) {
+        try {
+            transport.close();
+        } catch (IOException ignored) {
         }
     }
 
@@ -528,36 +565,11 @@ public final class MainActivity extends Activity
     }
 
     private void openAdbSocket(LocalSocket socket) {
-        StreamSession activeSession = session;
-        if (activeSession != null && !activeSession.isClosed()) {
-            closeSocket(socket);
-            return;
-        }
-        closeSession();
-        try {
-            session = new StreamSession(
-                socket.getInputStream(),
-                socket.getOutputStream(),
-                socket,
-                capabilities,
-                pairingManager,
-                this,
-                getAppVsyncOffsetNanos()
-            );
-            Surface surface = surfaceView.getHolder().getSurface();
-            if (surface != null && surface.isValid()) {
-                session.setSurface(surface);
-            }
-        } catch (IOException ignored) {
-            try {
-                socket.close();
-            } catch (IOException closeError) {
-            }
-            showStatus(
-                "Connection failed",
-                "Unable to open the ScreenBridge USB connection"
-            );
-        }
+        openSession(
+            socket,
+            null,
+            "Unable to open the ScreenBridge USB connection"
+        );
     }
 
     @Override
@@ -602,6 +614,8 @@ public final class MainActivity extends Activity
         ) {
             runOnUiThread(this::requestInstallPermission);
             return permissionRequired.getMessage();
+        } catch (AndroidUpdateInstaller.AlreadyCurrentException current) {
+            return AndroidUpdateInstaller.ALREADY_CURRENT;
         } catch (Exception error) {
             String detail = error.getMessage();
             return detail == null || detail.trim().isEmpty()
@@ -625,6 +639,7 @@ public final class MainActivity extends Activity
     @Override
     public void onStreamAuthorized(String hostName) {
         runOnUiThread(() -> {
+            mediaPanelView.hideMedia();
             touchpadView.disconnect();
             touchpadView.setVisibility(View.INVISIBLE);
             showStatus("Paired with " + hostName, "Waiting for video…");
@@ -645,6 +660,7 @@ public final class MainActivity extends Activity
                 setRequestedOrientation(orientation);
             }
             surfaceView.setVisibility(View.INVISIBLE);
+            mediaPanelView.hideMedia();
             statusContainer.setVisibility(View.INVISIBLE);
             touchpadView.connect(hostName, configuration);
             touchpadView.setVisibility(View.VISIBLE);
@@ -657,8 +673,48 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onMediaPanelAuthorized(String hostName, String panelName) {
+        runOnUiThread(() -> {
+            surfaceView.setVisibility(View.INVISIBLE);
+            touchpadView.disconnect();
+            touchpadView.setVisibility(View.INVISIBLE);
+            mediaPanelView.hideMedia();
+            statusContainer.setVisibility(View.VISIBLE);
+            showStatus(
+                panelName,
+                "Receiving media from " + hostName + "…"
+            );
+        });
+    }
+
+    @Override
+    public void onMediaReady(
+        MediaPanelStore.Layout layout,
+        java.util.List<String> paths
+    ) {
+        runOnUiThread(() -> {
+            try {
+                // The panel stays locked to the chosen orientation so a
+                // wall-mounted device does not rotate with the sensor. The
+                // reverse variants cover a device mounted upside down.
+                int requested = mediaPanelOrientation(layout.orientation);
+                if (getRequestedOrientation() != requested) {
+                    setRequestedOrientation(requested);
+                }
+                mediaPanelView.showLayout(layout, paths);
+                statusContainer.setVisibility(View.INVISIBLE);
+            } catch (IOException error) {
+                mediaPanelView.hideMedia();
+                statusContainer.setVisibility(View.VISIBLE);
+                showStatus(layout.name, "Unable to display the selected media");
+            }
+        });
+    }
+
+    @Override
     public void onVideoConfigured(int width, int height, int fps) {
         runOnUiThread(() -> {
+            mediaPanelView.hideMedia();
             preferredStreamFps = Math.max(1f, fps);
             int orientation =
                 getStreamOrientation(width, height);
@@ -695,6 +751,24 @@ public final class MainActivity extends Activity
         }
     }
 
+    /**
+     * Maps a media panel orientation onto a locked activity orientation.
+     * The reverse variants rotate the panel 180 degrees so a device mounted
+     * upside down still shows the media the right way up to the viewer.
+     */
+    private static int mediaPanelOrientation(String orientation) {
+        if ("landscape".equals(orientation)) {
+            return ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+        }
+        if ("reverse-landscape".equals(orientation)) {
+            return ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
+        }
+        if ("reverse-portrait".equals(orientation)) {
+            return ActivityInfo.SCREEN_ORIENTATION_REVERSE_PORTRAIT;
+        }
+        return ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+    }
+
     private static int getStreamOrientation(int width, int height) {
         if (width > height) {
             return ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
@@ -715,6 +789,10 @@ public final class MainActivity extends Activity
             surfaceView.setVisibility(View.INVISIBLE);
             touchpadView.disconnect();
             touchpadView.setVisibility(View.INVISIBLE);
+            if (mediaPanelView.isActive()) {
+                statusContainer.setVisibility(View.INVISIBLE);
+                return;
+            }
             statusContainer.setVisibility(View.VISIBLE);
             showStatus(
                 "ScreenBridge",

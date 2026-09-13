@@ -1,6 +1,4 @@
-using System.Windows;
 using System.Windows.Interop;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace ScreenBridge.App;
@@ -19,6 +17,10 @@ public partial class App : System.Windows.Application
     {
         ApplicationPreferences preferences =
             new ApplicationSettingsStore().Load();
+        DiagnosticLog.Initialize("App", DiagnosticLogLevel.Debug);
+        DiagnosticLog.Info(
+            "ApplicationStarting",
+            $"ScreenBridge is starting on {Environment.OSVersion.VersionString}.");
         LocalizationManager.Apply(preferences.Language);
         // WPF's D3D9 composition thread can crash while tearing down a
         // hardware render target immediately after Windows changes the
@@ -34,6 +36,9 @@ public partial class App : System.Windows.Application
             out bool isPrimaryInstance);
         if (!isPrimaryInstance)
         {
+            DiagnosticLog.Info(
+                "SecondaryLaunch",
+                "An existing ScreenBridge instance was activated.");
             SignalPrimaryInstance();
             Shutdown();
             return;
@@ -60,6 +65,10 @@ public partial class App : System.Windows.Application
         }
         catch (Exception error)
         {
+            DiagnosticLog.Error(
+                "ApplicationStartupFailed",
+                "ScreenBridge failed to start.",
+                error);
             MessageBox.Show(
                 error.ToString(),
                 LocalizationManager.Text(
@@ -73,12 +82,16 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs eventArgs)
     {
+        DiagnosticLog.Info(
+            "ApplicationExiting",
+            $"ScreenBridge is exiting with code {eventArgs.ApplicationExitCode}.");
         _activationRegistration?.Unregister(null);
         _activationRegistration = null;
         _activationEvent?.Dispose();
         _activationEvent = null;
         _singleInstanceMutex?.Dispose();
         _singleInstanceMutex = null;
+        DiagnosticLog.ShutdownAsync().GetAwaiter().GetResult();
         base.OnExit(eventArgs);
     }
 
@@ -129,6 +142,10 @@ public partial class App : System.Windows.Application
         DispatcherUnhandledExceptionEventArgs eventArgs)
     {
         _ = sender;
+        DiagnosticLog.Error(
+            "UnhandledUiException",
+            "An unhandled UI exception was caught.",
+            eventArgs.Exception);
         MessageBox.Show(
             eventArgs.Exception.ToString(),
             LocalizationManager.Text(

@@ -329,45 +329,6 @@ public sealed class DisplayLayoutService
                 + "但沒有在期限內完成顯示模式更新。");
     }
 
-    public async Task<DisplayInfo> ConfigureScreenBridgeAsync(
-        int width,
-        int height,
-        int refreshRate,
-        DisplayPlacement placement,
-        CancellationToken cancellationToken,
-        IReadOnlyCollection<string>?
-            monitorDevicePathsBeforeCreate = null)
-    {
-        DisplayInfo display = await WaitForScreenBridgeDisplayAsync(
-            cancellationToken,
-            monitorDevicePathsBeforeCreate).ConfigureAwait(false);
-        EnsureModeSupported(display.DeviceName, width, height, refreshRate);
-        ApplyModeAndPlacement(
-            display.DeviceName,
-            width,
-            height,
-            refreshRate,
-            placement);
-        await Task.Delay(350, cancellationToken).ConfigureAwait(false);
-        return FindDisplayByMonitorDevicePath(display.MonitorDevicePath)
-            ?? throw new InvalidOperationException(
-                "套用顯示模式後找不到 ScreenBridge 螢幕。");
-    }
-
-    public DisplayInfo SetScreenBridgePlacement(DisplayPlacement placement)
-    {
-        DisplayInfo target = FindScreenBridgeDisplay()
-            ?? throw new InvalidOperationException("請先新增 ScreenBridge 螢幕。");
-        ApplyModeAndPlacement(
-            target.DeviceName,
-            target.Width,
-            target.Height,
-            target.RefreshRate,
-            placement);
-        return FindDisplayByMonitorDevicePath(target.MonitorDevicePath)
-            ?? throw new InvalidOperationException("變更位置後找不到 ScreenBridge 螢幕。");
-    }
-
     public DisplayInfo SetDisplayPosition(
         string deviceName,
         int x,

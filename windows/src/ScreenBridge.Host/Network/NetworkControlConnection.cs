@@ -44,7 +44,7 @@ internal sealed class NetworkControlConnection : IAsyncDisposable
                 SocketOptionLevel.Socket,
                 SocketOptionName.KeepAlive,
                 true);
-            TrySetTrafficClass(client.Client, 0xB8);
+            SocketOptions.TrySetTrafficClass(client.Client, 0xB8);
             return new NetworkControlConnection(
                 client,
                 remoteAddress);
@@ -72,20 +72,6 @@ internal sealed class NetworkControlConnection : IAsyncDisposable
                 candidate.AddressFamily == AddressFamily.InterNetwork)
             ?? throw new IOException(
                 $"ScreenBridge could not resolve an IPv4 address for {address}.");
-    }
-
-    private static void TrySetTrafficClass(Socket socket, int value)
-    {
-        try
-        {
-            socket.SetSocketOption(
-                SocketOptionLevel.IP,
-                SocketOptionName.TypeOfService,
-                value);
-        }
-        catch (SocketException)
-        {
-        }
     }
 
     public async ValueTask DisposeAsync()

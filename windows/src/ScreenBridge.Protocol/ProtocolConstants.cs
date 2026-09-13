@@ -25,6 +25,10 @@ public enum PacketType : ushort
     TouchpadContacts = 14,
     TouchpadFeedback = 15,
     SessionEnd = 16,
+    MediaConfig = 17,
+    MediaChunk = 18,
+    MediaCommit = 19,
+    MediaResult = 20,
 }
 
 [Flags]

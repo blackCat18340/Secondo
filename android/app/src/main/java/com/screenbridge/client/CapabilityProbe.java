@@ -26,6 +26,7 @@ public final class CapabilityProbe {
             root.put("model", Build.MODEL);
             root.put("android", Build.VERSION.RELEASE);
             root.put("touchpadProtocol", 4);
+            root.put("mediaProtocol", MediaPanelStore.PROTOCOL_VERSION);
             root.put("decoders", collectDecoders());
         } catch (JSONException impossible) {
             throw new IllegalStateException(impossible);

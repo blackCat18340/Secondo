@@ -1,4 +1,3 @@
-using System.IO;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text.Json;
@@ -63,7 +62,9 @@ internal static class UpdateService
             Timeout = TimeSpan.FromSeconds(12),
         };
         client.DefaultRequestHeaders.UserAgent.Add(
-            new ProductInfoHeaderValue("ScreenBridge", "0.6.0"));
+            new ProductInfoHeaderValue(
+                "ScreenBridge",
+                ScreenBridgeVersion.Current));
         client.DefaultRequestHeaders.Accept.Add(
             new MediaTypeWithQualityHeaderValue(
                 "application/vnd.github+json"));

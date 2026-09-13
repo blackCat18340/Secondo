@@ -5,12 +5,10 @@ import android.view.MotionEvent;
 import com.screenbridge.client.protocol.PacketWriter;
 import com.screenbridge.client.protocol.Protocol;
 
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.ArrayDeque;
 
-final class TouchSender implements AutoCloseable {
+final class TouchSender extends FrameQueueWriter {
     private static final byte ACTION_DOWN = 0;
     private static final byte ACTION_MOVE = 1;
     private static final byte ACTION_UP = 2;
@@ -20,21 +18,16 @@ final class TouchSender implements AutoCloseable {
     private static final int HEADER_SIZE = 4;
     private static final int CONTACT_SIZE = 8;
 
-    private final PacketWriter writer;
-    private final Runnable transportFailure;
-    private final Object queueGate = new Object();
-    private final ArrayDeque<PendingFrame> queue = new ArrayDeque<>();
-    private final Thread writerThread;
-
     private volatile boolean enabled;
-    private volatile boolean closed;
 
     TouchSender(PacketWriter writer, Runnable transportFailure) {
-        this.writer = writer;
-        this.transportFailure = transportFailure;
-        writerThread = new Thread(this::writeLoop, "ScreenBridge-Touch");
-        writerThread.setPriority(Thread.NORM_PRIORITY);
-        writerThread.start();
+        super(
+            writer,
+            Protocol.TOUCH_FRAME,
+            transportFailure,
+            "ScreenBridge-Touch",
+            Thread.NORM_PRIORITY
+        );
     }
 
     void setEnabled(boolean value) {
@@ -122,41 +115,11 @@ final class TouchSender implements AutoCloseable {
         enqueue(new PendingFrame(payload.array(), false));
     }
 
-    private void enqueue(PendingFrame frame) {
-        synchronized (queueGate) {
-            if (closed) {
-                return;
-            }
-            PendingFrame last = queue.peekLast();
-            if (frame.move && last != null && last.move) {
-                queue.removeLast();
-            }
-            queue.addLast(frame);
-            queueGate.notifyAll();
-        }
-    }
-
-    private void writeLoop() {
-        try {
-            while (true) {
-                PendingFrame frame;
-                synchronized (queueGate) {
-                    while (queue.isEmpty() && !closed) {
-                        queueGate.wait();
-                    }
-                    if (closed) {
-                        return;
-                    }
-                    frame = queue.removeFirst();
-                }
-                writer.write(Protocol.TOUCH_FRAME, 0, frame.payload);
-            }
-        } catch (InterruptedException ignored) {
-            Thread.currentThread().interrupt();
-        } catch (IOException error) {
-            if (!closed) {
-                transportFailure.run();
-            }
+    @Override
+    protected void trimQueue(PendingFrame incoming) {
+        PendingFrame last = queue.peekLast();
+        if (incoming.motion && last != null && last.motion) {
+            queue.removeLast();
         }
     }
 
@@ -185,19 +148,7 @@ final class TouchSender implements AutoCloseable {
             }
             closed = true;
             enabled = false;
-            queue.clear();
-            queueGate.notifyAll();
         }
-        writerThread.interrupt();
-    }
-
-    private static final class PendingFrame {
-        final byte[] payload;
-        final boolean move;
-
-        PendingFrame(byte[] payload, boolean move) {
-            this.payload = payload;
-            this.move = move;
-        }
+        super.close();
     }
 }

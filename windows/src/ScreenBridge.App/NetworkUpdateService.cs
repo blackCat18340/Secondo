@@ -1,9 +1,7 @@
-using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
-using ScreenBridge.Protocol;
 
 namespace ScreenBridge.App;
 
@@ -81,9 +79,10 @@ internal sealed class NetworkUpdateService
                     cancellationToken)
                 .ConfigureAwait(false);
 
-            Packet capabilities = await ReadWithTimeoutAsync(
+            Packet capabilities = await DeviceJson.ReadWithTimeoutAsync(
                     reader,
                     TimeSpan.FromSeconds(10),
+                    "Android did not complete the Wi-Fi update in time.",
                     cancellationToken)
                 .ConfigureAwait(false);
             if (capabilities.Type == PacketType.PairingRequired)
@@ -129,9 +128,10 @@ internal sealed class NetworkUpdateService
                 CryptographicOperations.ZeroMemory(packageData);
             }
 
-            Packet result = await ReadWithTimeoutAsync(
+            Packet result = await DeviceJson.ReadWithTimeoutAsync(
                     reader,
                     TimeSpan.FromSeconds(30),
+                    "Android did not complete the Wi-Fi update in time.",
                     cancellationToken)
                 .ConfigureAwait(false);
             if (result.Type != PacketType.UpdateResult)
@@ -193,36 +193,13 @@ internal sealed class NetworkUpdateService
         }
     }
 
-    private static async Task<Packet> ReadWithTimeoutAsync(
-        PacketReader reader,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        using var timeoutSource =
-            CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken);
-        timeoutSource.CancelAfter(timeout);
-        try
-        {
-            return await reader
-                .ReadAsync(timeoutSource.Token)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-            when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException(
-                "Android did not complete the Wi-Fi update in time.");
-        }
-    }
-
     private static NetworkSessionKeys AuthenticateCapabilities(
         JsonElement root,
         string hostId,
         ReadOnlySpan<byte> pairingToken,
         ReadOnlySpan<byte> hostNonce)
     {
-        string security = RequiredString(root, "security");
+        string security = DeviceJson.RequiredString(root, "security");
         if (!security.Equals(
                 NetworkSecurity.SessionScheme,
                 StringComparison.Ordinal))
@@ -230,12 +207,12 @@ internal sealed class NetworkUpdateService
             throw new InvalidDataException(
                 "Android did not authorize a secure update session.");
         }
-        string deviceId = RequiredString(root, "deviceId");
-        byte[] deviceNonce = RequiredBase64(
+        string deviceId = DeviceJson.RequiredString(root, "deviceId");
+        byte[] deviceNonce = DeviceJson.RequiredBase64(
             root,
             "deviceNonce",
             NetworkSecurity.NonceSize);
-        byte[] deviceProof = RequiredBase64(
+        byte[] deviceProof = DeviceJson.RequiredBase64(
             root,
             "deviceProof",
             32);
@@ -288,49 +265,38 @@ internal sealed class NetworkUpdateService
             && reasonValue.ValueKind == JsonValueKind.String
                 ? reasonValue.GetString() ?? string.Empty
                 : string.Empty;
+        // The device is the authority on what it has installed. Being told
+        // it is already current means this side was working from stale
+        // discovery data, not that anything went wrong.
+        //
+        // Builds from before this was given a code still say it in prose,
+        // and those are exactly the devices that hit it, so the old wording
+        // is matched too. It is this project's own string, not a third
+        // party's, so it only changes when we change it.
+        if (DeviceJson.OptionalString(root, "code") == "up-to-date"
+            || reason.Contains(
+                "not newer than the installed app",
+                StringComparison.OrdinalIgnoreCase))
+        {
+            throw new AndroidAlreadyCurrentException(reason);
+        }
         throw new InvalidOperationException(
             string.IsNullOrWhiteSpace(reason)
                 ? "Android rejected the Wi-Fi update."
                 : reason);
     }
+}
 
-    private static string RequiredString(
-        JsonElement root,
-        string name)
+/// <summary>
+/// The device declined the update because it already has this build or a
+/// newer one. Nothing failed; the caller should carry on.
+/// </summary>
+internal sealed class AndroidAlreadyCurrentException : Exception
+{
+    internal AndroidAlreadyCurrentException(string reason)
+        : base(string.IsNullOrWhiteSpace(reason)
+            ? "The Android app is already up to date."
+            : reason)
     {
-        if (!root.TryGetProperty(name, out JsonElement value)
-            || value.ValueKind != JsonValueKind.String
-            || string.IsNullOrWhiteSpace(value.GetString()))
-        {
-            throw new InvalidDataException(
-                $"Android did not provide {name}.");
-        }
-        return value.GetString()!;
-    }
-
-    private static byte[] RequiredBase64(
-        JsonElement root,
-        string name,
-        int expectedLength)
-    {
-        string encoded = RequiredString(root, name);
-        byte[] decoded;
-        try
-        {
-            decoded = Convert.FromBase64String(encoded);
-        }
-        catch (FormatException error)
-        {
-            throw new InvalidDataException(
-                $"Android returned invalid Base64 for {name}.",
-                error);
-        }
-        if (decoded.Length != expectedLength)
-        {
-            CryptographicOperations.ZeroMemory(decoded);
-            throw new InvalidDataException(
-                $"Android returned an invalid {name} length.");
-        }
-        return decoded;
     }
 }

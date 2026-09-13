@@ -95,8 +95,79 @@
                BasedOn="{StaticResource StreamMetricLabel}">
             <Setter Property="TextAlignment" Value="Right"/>
         </Style>
+        <!-- Looks like the status card it replaced, and only lights up on
+             hover while it has something to do. -->
+        <Style x:Key="StatusPill" TargetType="Button">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Pill"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="8"
+                                Background="{StaticResource CardBrush}"
+                                BorderBrush="{StaticResource BorderBrush}"
+                                BorderThickness="1">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver"
+                                               Value="True"/>
+                                    <Condition Property="IsHitTestVisible"
+                                               Value="True"/>
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Pill"
+                                        Property="Background"
+                                        Value="#22282C"/>
+                                <Setter TargetName="Pill"
+                                        Property="BorderBrush"
+                                        Value="#3A4348"/>
+                            </MultiTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PanelListItem" TargetType="Button">
+            <Setter Property="Padding" Value="9,8"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="ItemBorder"
+                                Padding="{TemplateBinding Padding}"
+                                CornerRadius="6"
+                                Background="Transparent">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="ItemBorder"
+                                        Property="Background"
+                                        Value="#22282C"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="ItemBorder"
+                                        Property="Background"
+                                        Value="#2B3338"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="ItemBorder"
+                                        Property="Opacity"
+                                        Value="0.4"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
-    <Grid x:Name="RootLayout">
+    <Grid x:Name="RootLayout"
+          TextElement.Foreground="{StaticResource TextBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="52"/>
             <RowDefinition Height="*"/>
@@ -125,6 +196,7 @@
                        RenderOptions.BitmapScalingMode="HighQuality"
                        Source="Assets/ScreenBridge-Windows.png"/>
                 <TextBlock VerticalAlignment="Center"
+                           Foreground="{StaticResource TextBrush}"
                            FontSize="15"
                            FontWeight="SemiBold"
                            Text="ScreenBridge"/>
@@ -138,13 +210,18 @@
                        FontSize="12"
                        TextTrimming="CharacterEllipsis"/>
 
-            <Border Grid.Column="2"
+            <!-- Clickable only when it is reporting something you can act
+                 on, which today means an update waiting to be sent. -->
+            <!-- Sits inside the 52px caption band, which WindowChrome hands
+                 to window dragging unless an element opts out. -->
+            <Button x:Name="DeviceStatusButton"
+                    Grid.Column="2"
                     Padding="11,6"
                     VerticalAlignment="Center"
-                    CornerRadius="8"
-                    Background="{StaticResource CardBrush}"
-                    BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="1">
+                    IsHitTestVisible="False"
+                    WindowChrome.IsHitTestVisibleInChrome="True"
+                    Style="{StaticResource StatusPill}"
+                    Click="DeviceStatus_Click">
                 <StackPanel Orientation="Horizontal">
                     <Ellipse x:Name="UsbStatusDot"
                              Width="8"
@@ -154,10 +231,19 @@
                              Fill="{StaticResource WarningBrush}"/>
                     <TextBlock x:Name="UsbStatusText"
                                VerticalAlignment="Center"
+                               Foreground="{StaticResource TextBrush}"
                                FontSize="12"
                                Text="{DynamicResource Main.DetectingDevices}"/>
+                    <TextBlock x:Name="UsbStatusActionGlyph"
+                               Margin="8,0,0,0"
+                               VerticalAlignment="Center"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               FontFamily="Segoe Fluent Icons"
+                               FontSize="11"
+                               Visibility="Collapsed"
+                               Text="&#xE896;"/>
                 </StackPanel>
-            </Border>
+            </Button>
 
             <Button Grid.Column="3"
                     Margin="8,0,4,0"
@@ -254,39 +340,98 @@
                                 Text="v0.0.0"/>
                 </StackPanel>
 
-                <Button x:Name="TouchpadCardButton"
-                        Width="112"
-                        Height="78"
-                        Margin="20,0,0,16"
-                        Padding="8"
-                        HorizontalAlignment="Left"
-                        VerticalAlignment="Bottom"
-                        HorizontalContentAlignment="Stretch"
-                        VerticalContentAlignment="Stretch"
-                        Panel.ZIndex="50"
-                        Visibility="Collapsed"
-                        ToolTip="{DynamicResource Touchpad.Title}"
-                        Style="{StaticResource RoundedButton}"
-                        Click="TouchpadCardButton_Click">
+                <StackPanel Margin="20,0,0,16"
+                            HorizontalAlignment="Left"
+                            VerticalAlignment="Bottom"
+                            Panel.ZIndex="50"
+                            Orientation="Horizontal">
+                    <Button x:Name="TouchpadCardButton"
+                            Width="112"
+                            Height="78"
+                            Margin="0,0,12,0"
+                            Padding="8"
+                            HorizontalContentAlignment="Stretch"
+                            VerticalContentAlignment="Stretch"
+                            Visibility="Collapsed"
+                            ToolTip="{DynamicResource Touchpad.Title}"
+                            Style="{StaticResource RoundedButton}"
+                            Click="TouchpadCardButton_Click">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontFamily="Segoe Fluent Icons"
+                                       FontSize="24"
+                                       Text="&#xE7C9;"/>
+                            <TextBlock                                       Grid.Row="1"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{StaticResource MutedTextBrush}"
+                                       FontSize="10.5"
+                                       TextTrimming="CharacterEllipsis"
+                                       Text="{DynamicResource AddMode.Touchpad}"/>
+                        </Grid>
+                    </Button>
+
                     <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
-                        </Grid.RowDefinitions>
-                        <TextBlock HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   FontFamily="Segoe Fluent Icons"
-                                   FontSize="24"
-                                   Text="&#xE7C9;"/>
-                        <TextBlock x:Name="TouchpadDeviceText"
-                                   Grid.Row="1"
-                                   HorizontalAlignment="Center"
-                                   Foreground="{StaticResource MutedTextBrush}"
-                                   FontSize="10.5"
-                                   TextTrimming="CharacterEllipsis"
-                                   Text="{DynamicResource AddMode.Touchpad}"/>
+                        <Button x:Name="MediaPanelCardButton"
+                                Width="112"
+                                Height="78"
+                                Padding="8"
+                                HorizontalContentAlignment="Stretch"
+                                VerticalContentAlignment="Stretch"
+                                Visibility="Collapsed"
+                                Style="{StaticResource RoundedButton}"
+                                Click="MediaPanelCardButton_Click">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBlock HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"
+                                           FontFamily="Segoe Fluent Icons"
+                                           FontSize="24"
+                                           Text="&#xE91B;"/>
+                                <TextBlock x:Name="MediaPanelCardText"
+                                           Grid.Row="1"
+                                           HorizontalAlignment="Center"
+                                           Foreground="{StaticResource MutedTextBrush}"
+                                           FontSize="10.5"
+                                           TextTrimming="CharacterEllipsis"
+                                           Text="{DynamicResource AddMode.MediaPanel}"/>
+                            </Grid>
+                        </Button>
+
+                        <Popup x:Name="MediaPanelListPopup"
+                               PlacementTarget="{Binding ElementName=MediaPanelCardButton}"
+                               Placement="Top"
+                               VerticalOffset="-8"
+                               StaysOpen="False"
+                               AllowsTransparency="True"
+                               PopupAnimation="Slide">
+                            <Border Width="198"
+                                    Padding="6"
+                                    CornerRadius="10"
+                                    Background="{StaticResource CardBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1">
+                                <Border.Effect>
+                                    <DropShadowEffect BlurRadius="26"
+                                                      Opacity="0.55"
+                                                      ShadowDepth="8"
+                                                      Color="#000000"/>
+                                </Border.Effect>
+                                <ScrollViewer MaxHeight="300"
+                                              VerticalScrollBarVisibility="Auto">
+                                    <StackPanel x:Name="MediaPanelListPanel"/>
+                                </ScrollViewer>
+                            </Border>
+                        </Popup>
                     </Grid>
-                </Button>
+                </StackPanel>
             </Grid>
 
             <Border x:Name="SettingsPanel"
@@ -307,13 +452,13 @@
                     <Grid Grid.Row="0" Margin="2,0,0,10">
                         <TextBlock x:Name="SettingsPanelTitle"
                                    VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextBrush}"
                                    FontSize="18"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource Main.DisplaySettings}"/>
                         <StackPanel HorizontalAlignment="Right"
                                     Orientation="Horizontal">
-                            <Button x:Name="DisplayMenuButton"
-                                    Width="30"
+                            <Button                                    Width="30"
                                     Height="30"
                                     Margin="0,0,8,0"
                                     Padding="0"
@@ -729,6 +874,154 @@
                                                    Style="{StaticResource SettingsLabel}"
                                                    Text="{DynamicResource Touchpad.Haptics}"/>
                                         <CheckBox x:Name="HapticsCheckBox"
+                                                  Grid.Column="1"
+                                                  VerticalAlignment="Center"
+                                                  Style="{StaticResource ToggleSwitch}"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="MediaPanelSettingsContent"
+                                    Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsSection}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsSectionTitle}"
+                                                   Margin="0"
+                                                   Text="{DynamicResource Touchpad.Connection}"/>
+                                        <Button Grid.Column="1"
+                                                Width="26"
+                                                Height="26"
+                                                Padding="0"
+                                                ToolTip="{DynamicResource Main.RefreshDevices}"
+                                                Style="{StaticResource IconButton}"
+                                                Click="RefreshDevicesButton_Click">
+                                            <TextBlock FontFamily="Segoe Fluent Icons"
+                                                       FontSize="11"
+                                                       Text="&#xE72C;"/>
+                                        </Button>
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource SettingsLabel}"
+                                               Text="{DynamicResource Main.AndroidDevice}"/>
+                                    <ComboBox x:Name="MediaPanelDeviceComboBox"
+                                              Margin="0,7,0,0"
+                                              SelectedValuePath="Serial">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding DisplayName}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground"
+                                                                    Value="{StaticResource TextBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsStreaming}"
+                                                                             Value="True">
+                                                                    <Setter Property="Foreground"
+                                                                            Value="#EF8C96"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsSelectable}"
+                                                                             Value="False">
+                                                                    <Setter Property="Opacity"
+                                                                            Value="0.62"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsSection}"
+                                    BorderThickness="0">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingsSectionTitle}"
+                                               Text="{DynamicResource MediaPanel.Content}"/>
+                                    <TextBlock Style="{StaticResource SettingsLabel}"
+                                               Text="{DynamicResource MediaPanel.Name}"/>
+                                    <TextBox x:Name="MediaPanelNameTextBox"
+                                             Margin="0,7,0,14"
+                                             MaxLength="80"/>
+                                    <TextBlock Margin="0,0,0,7"
+                                               Style="{StaticResource SettingsLabel}"
+                                               Text="{DynamicResource MediaPanel.MediaFile}"/>
+                                    <Border x:Name="MediaDropZone"
+                                            Padding="10"
+                                            CornerRadius="8"
+                                            AllowDrop="True"
+                                            Cursor="Hand"
+                                            Background="#14FFFFFF"
+                                            BorderBrush="{StaticResource BorderBrush}"
+                                            BorderThickness="1"
+                                            ToolTip="{DynamicResource MediaPanel.OpenLibraryHint}"
+                                            DragOver="MediaDropZone_DragOver"
+                                            DragLeave="MediaDropZone_DragLeave"
+                                            Drop="MediaDropZone_Drop"
+                                            MouseLeftButtonUp="OpenMediaLibrary_Click">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <Border Width="52"
+                                                    Height="52"
+                                                    CornerRadius="6"
+                                                    Background="#18000000"
+                                                    ClipToBounds="True">
+                                                <Grid>
+                                                    <TextBlock x:Name="MediaPreviewGlyph"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"
+                                                               FontFamily="Segoe Fluent Icons"
+                                                               FontSize="18"
+                                                               Foreground="{StaticResource MutedTextBrush}"
+                                                               Text="&#xE91B;"/>
+                                                    <Image x:Name="MediaPreviewImage"
+                                                           Stretch="UniformToFill"
+                                                           RenderOptions.BitmapScalingMode="HighQuality"/>
+                                                </Grid>
+                                            </Border>
+                                            <StackPanel Grid.Column="1"
+                                                        Margin="12,0,8,0"
+                                                        VerticalAlignment="Center">
+                                                <TextBlock x:Name="MediaFileNameText"
+                                                           Foreground="{StaticResource TextBrush}"
+                                                           FontSize="12.5"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock x:Name="MediaFileInfoText"
+                                                           Margin="0,4,0,0"
+                                                           Foreground="{StaticResource MutedTextBrush}"
+                                                           FontSize="11"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="2"
+                                                       VerticalAlignment="Center"
+                                                       FontFamily="Segoe Fluent Icons"
+                                                       FontSize="12"
+                                                       Foreground="{StaticResource MutedTextBrush}"
+                                                       Text="&#xE76C;"/>
+                                        </Grid>
+                                    </Border>
+
+                                    <Grid Margin="0,20,0,0"
+                                          ToolTip="{DynamicResource MediaPanel.AutoStartHint}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource MediaPanel.AutoStart}"/>
+                                        <CheckBox x:Name="MediaPanelAutoStartCheckBox"
                                                   Grid.Column="1"
                                                   VerticalAlignment="Center"
                                                   Style="{StaticResource ToggleSwitch}"/>

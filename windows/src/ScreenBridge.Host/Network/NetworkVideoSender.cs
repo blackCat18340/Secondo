@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using ScreenBridge.Host.Video;
+using ScreenBridge.Windows.Diagnostics;
 using ScreenBridge.Protocol;
 
 namespace ScreenBridge.Host.Network;
@@ -36,6 +37,9 @@ internal sealed class NetworkVideoSender : IDisposable
     private double _jitterEwmaUs;
     private bool _receiverQueuePressure;
     private long _wireBytesSinceReport;
+    private long _droppedDatagramsSinceReport;
+    private long _droppedDatagramsTotal;
+    private long _lastDropWarningTimestamp;
     private int _encoderBitrateMbps;
 
     internal int EncoderBitrateMbps =>
@@ -67,7 +71,7 @@ internal sealed class NetworkVideoSender : IDisposable
             SendBufferSize = 1024 * 1024,
             DontFragment = true,
         };
-        TrySetTrafficClass(_socket, 0x88);
+        SocketOptions.TrySetTrafficClass(_socket, 0x88);
         _socket.Connect(new IPEndPoint(remoteAddress, remotePort));
     }
 
@@ -222,13 +226,18 @@ internal sealed class NetworkVideoSender : IDisposable
                     ? Math.Max(1, _targetParityShards - 1)
                     : _targetParityShards;
             }
+            // A full send queue on this machine needs the same backoff as a
+            // full queue on the receiver, so both feed one pressure signal.
+            bool localSendPressure = Interlocked.Exchange(
+                ref _droppedDatagramsSinceReport,
+                0) > 0;
             _receiverQueuePressure = queueDrops > 0;
             Volatile.Write(ref _targetParityShards, requestedParity);
             Volatile.Write(
                 ref _encoderBitrateMbps,
                 CalculateEncoderBitrateMbps(
                     requestedParity,
-                    _receiverQueuePressure));
+                    _receiverQueuePressure || localSendPressure));
         }
     }
 
@@ -379,7 +388,21 @@ internal sealed class NetworkVideoSender : IDisposable
             0,
             payloadLength));
         int expected = NetworkVideoProtocol.HeaderSize + payloadLength;
-        int sent = _socket.Send(_segments, SocketFlags.None);
+        int sent;
+        try
+        {
+            sent = _socket.Send(_segments, SocketFlags.None);
+        }
+        catch (SocketException error) when (IsTransientSendFailure(error))
+        {
+            // Back pressure from the local stack or the peer, not a broken
+            // session. Video is lossy by design and the block carries FEC
+            // parity, so the receiver absorbs a missing datagram. Dropping
+            // one frame beats tearing the display down mid-game.
+            RecordDroppedDatagram(error);
+            SchedulePacing(expected);
+            return;
+        }
         if (sent != expected)
         {
             throw new IOException(
@@ -387,6 +410,47 @@ internal sealed class NetworkVideoSender : IDisposable
         }
         Interlocked.Add(ref _wireBytesSinceReport, sent);
         SchedulePacing(sent);
+    }
+
+    /// <summary>
+    /// True for the send failures a UDP sender is expected to ride out:
+    /// the NDIS queue being full (WSAENOBUFS, common when a game saturates
+    /// the adapter), the socket briefly refusing to block (WSAEWOULDBLOCK),
+    /// and an ICMP port-unreachable from a receiver that has not finished
+    /// binding (WSAECONNRESET).
+    /// </summary>
+    private static bool IsTransientSendFailure(SocketException error)
+    {
+        return error.SocketErrorCode
+            is SocketError.NoBufferSpaceAvailable
+                or SocketError.WouldBlock
+                or SocketError.ConnectionReset;
+    }
+
+    private void RecordDroppedDatagram(SocketException error)
+    {
+        Interlocked.Increment(ref _droppedDatagramsSinceReport);
+        long total = Interlocked.Increment(ref _droppedDatagramsTotal);
+
+        // One line every five seconds: enough to see it in the log viewer,
+        // not enough to drown the log when the adapter is saturated.
+        long now = Stopwatch.GetTimestamp();
+        long previous = Volatile.Read(ref _lastDropWarningTimestamp);
+        if (now - previous < Stopwatch.Frequency * 5)
+        {
+            return;
+        }
+        if (Interlocked.CompareExchange(
+                ref _lastDropWarningTimestamp,
+                now,
+                previous) != previous)
+        {
+            return;
+        }
+        DiagnosticLog.Warning(
+            "VideoDatagramDropped",
+            $"Dropped a video datagram ({error.SocketErrorCode}); "
+                + $"{total} dropped so far. Lowering the encoder bitrate.");
     }
 
     private void FillHeader(
@@ -578,20 +642,6 @@ internal sealed class NetworkVideoSender : IDisposable
             {
                 Thread.SpinWait(32);
             }
-        }
-    }
-
-    private static void TrySetTrafficClass(Socket socket, int value)
-    {
-        try
-        {
-            socket.SetSocketOption(
-                SocketOptionLevel.IP,
-                SocketOptionName.TypeOfService,
-                value);
-        }
-        catch (SocketException)
-        {
         }
     }
 

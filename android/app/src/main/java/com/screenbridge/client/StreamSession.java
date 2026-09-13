@@ -12,6 +12,7 @@ import com.screenbridge.client.protocol.Protocol;
 import org.json.JSONObject;
 
 import java.io.Closeable;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -32,6 +33,15 @@ public final class StreamSession implements AutoCloseable {
             TouchpadConfiguration configuration
         );
         void onTouchpadFeedback(byte feedback);
+        void onMediaPanelAuthorized(String hostName, String panelName);
+        /**
+         * The whole composition, bottom layer first. Paths line up with
+         * layout.layers by index.
+         */
+        void onMediaReady(
+            MediaPanelStore.Layout layout,
+            java.util.List<String> paths
+        );
         void onVideoConfigured(int width, int height, int fps);
         String onUpdatePackage(byte[] packageData, int packageLength);
         void onSessionClosed(StreamSession closedSession);
@@ -48,6 +58,7 @@ public final class StreamSession implements AutoCloseable {
     private final TouchSender touchSender;
     private final TouchpadContactSender touchpadContactSender;
     private final Context context;
+    private final MediaPanelStore mediaPanelStore;
     private final InetAddress networkPeer;
     private final Thread readerThread;
     private final Object decoderGate = new Object();
@@ -63,6 +74,9 @@ public final class StreamSession implements AutoCloseable {
     private String hostName = "";
     private TouchpadConfiguration touchpadConfiguration =
         TouchpadConfiguration.defaults();
+    private MediaPanelStore.Layout requestedMedia;
+    private MediaPanelStore.Layout configuredMedia;
+    private int pendingLayerIndex;
     private PairingManager.PairingRequest pairingRequest;
     private byte[] pairingTranscript;
     private NetworkSecurity.PairingKeys networkPairingKeys;
@@ -73,28 +87,6 @@ public final class StreamSession implements AutoCloseable {
     private JSONObject pendingVideoConfig;
     private VideoDecoder decoder;
     private NetworkVideoReceiver networkVideoReceiver;
-
-    public StreamSession(
-        InputStream input,
-        OutputStream output,
-        Closeable transport,
-        JSONObject capabilities,
-        PairingManager pairingManager,
-        Listener listener,
-        long appVsyncOffsetNanos
-    ) throws IOException {
-        this(
-            input,
-            output,
-            transport,
-            capabilities,
-            pairingManager,
-            listener,
-            appVsyncOffsetNanos,
-            null,
-            null
-        );
-    }
 
     public StreamSession(
         InputStream input,
@@ -121,6 +113,9 @@ public final class StreamSession implements AutoCloseable {
         touchSender = new TouchSender(writer, this::close);
         touchpadContactSender =
             new TouchpadContactSender(context, writer, this::close);
+        mediaPanelStore = context == null
+            ? null
+            : new MediaPanelStore(context);
         readerThread = new Thread(this::readLoop, "ScreenBridge-Transport");
         readerThread.setPriority(Thread.MAX_PRIORITY);
         readerThread.start();
@@ -263,6 +258,18 @@ public final class StreamSession implements AutoCloseable {
                 close();
                 return false;
 
+            case Protocol.MEDIA_CONFIG:
+                handleMediaConfig(jsonPayload(packet));
+                return false;
+
+            case Protocol.MEDIA_CHUNK:
+                handleMediaChunk(packet);
+                return false;
+
+            case Protocol.MEDIA_COMMIT:
+                handleMediaCommit(packet);
+                return false;
+
             case Protocol.UPDATE_PACKAGE:
                 handleUpdatePackage(packet);
                 return false;
@@ -288,6 +295,9 @@ public final class StreamSession implements AutoCloseable {
         touchpadConfiguration = TouchpadConfiguration.from(
             hello.optJSONObject("touchpad")
         );
+        requestedMedia = purpose.equals("media")
+            ? MediaPanelStore.Layout.from(hello.optJSONObject("media"))
+            : null;
         if (hostId.isEmpty() || hostId.length() > 128) {
             throw new IOException("The host did not provide a valid pairing identity");
         }
@@ -299,6 +309,7 @@ public final class StreamSession implements AutoCloseable {
         if (!purpose.equals("pair")
             && !purpose.equals("stream")
             && !purpose.equals("touchpad")
+            && !purpose.equals("media")
             && !purpose.equals("update")) {
             throw new IOException("Unsupported connection purpose: " + purpose);
         }
@@ -597,12 +608,32 @@ public final class StreamSession implements AutoCloseable {
                 hostName,
                 touchpadConfiguration
             );
+        } else if (purpose.equals("media")) {
+            if (mediaPanelStore == null || requestedMedia == null) {
+                throw new IOException(
+                    "Media panel storage is unavailable"
+                );
+            }
+            listener.onMediaPanelAuthorized(
+                hostName,
+                requestedMedia.name
+            );
         } else {
             listener.onStreamAuthorized(hostName);
         }
         JSONObject sessionCapabilities;
         try {
             sessionCapabilities = new JSONObject(capabilities.toString());
+            if (purpose.equals("media")) {
+                sessionCapabilities.put(
+                    "mediaProtocol",
+                    MediaPanelStore.PROTOCOL_VERSION
+                );
+                sessionCapabilities.put(
+                    "mediaCachedHashes",
+                    new org.json.JSONArray(mediaPanelStore.cachedHashes())
+                );
+            }
             if (networkPeer != null) {
                 if (networkSessionKeys == null
                     || networkDeviceNonce == null
@@ -767,12 +798,22 @@ public final class StreamSession implements AutoCloseable {
         );
         boolean accepted =
             reason == null || reason.trim().isEmpty();
+        boolean alreadyCurrent =
+            AndroidUpdateInstaller.ALREADY_CURRENT.equals(reason);
         try {
             writeJson(
                 Protocol.UPDATE_RESULT,
                 new JSONObject()
                     .put("accepted", accepted)
-                    .put("reason", accepted ? "" : reason)
+                    .put("code", alreadyCurrent ? "up-to-date" : "")
+                    .put(
+                        "reason",
+                        accepted
+                            ? ""
+                            : alreadyCurrent
+                                ? "This device already has this build."
+                                : reason
+                    )
             );
         } catch (Exception error) {
             throw new IOException(
@@ -800,6 +841,12 @@ public final class StreamSession implements AutoCloseable {
                 flags,
                 releaseBuffer
             );
+        }
+    }
+
+    private long decoderPresentLatencyUs() {
+        synchronized (decoderGate) {
+            return decoder == null ? 0L : decoder.presentLatencyUs();
         }
     }
 
@@ -831,6 +878,10 @@ public final class StreamSession implements AutoCloseable {
                     "readyTimestampUs",
                     feedback.readyTimestampUs
                 )
+                // Everything past reassembly - decode, the output queue, and
+                // the wait for a refresh - is invisible to the receiver, so
+                // the decoder reports it separately.
+                .put("presentLatencyUs", decoderPresentLatencyUs())
                 .put("requestKeyFrame", feedback.requestKeyFrame);
             writeJson(Protocol.STREAM_FEEDBACK, value);
         } catch (Exception error) {
@@ -1003,7 +1054,96 @@ public final class StreamSession implements AutoCloseable {
 
     private boolean isInteractivePurpose() {
         return purpose.equals("stream")
-            || purpose.equals("touchpad");
+            || purpose.equals("touchpad")
+            || purpose.equals("media");
+    }
+
+    private void handleMediaConfig(JSONObject value) throws IOException {
+        requireMediaAuthorization();
+        MediaPanelStore.Layout layout = MediaPanelStore.Layout.from(value);
+        if (!layout.sameAssets(requestedMedia)) {
+            sendMediaResult(false, "Media configuration changed during transfer");
+            throw new IOException(
+                "Media configuration changed during transfer"
+            );
+        }
+        configuredMedia = layout;
+        pendingLayerIndex = 0;
+        beginNextLayer();
+    }
+
+    /**
+     * Walks to the next layer the host still has to send. Everything the
+     * cache already holds is skipped, in the same order the host skips it.
+     */
+    private void beginNextLayer() throws IOException {
+        while (pendingLayerIndex < configuredMedia.layers.size()) {
+            MediaPanelStore.Layer layer =
+                configuredMedia.layers.get(pendingLayerIndex);
+            if (!mediaPanelStore.isCached(layer)) {
+                mediaPanelStore.begin(layer);
+                return;
+            }
+            pendingLayerIndex++;
+        }
+        activateMedia();
+    }
+
+    private void handleMediaChunk(Packet packet) throws IOException {
+        requireMediaAuthorization();
+        if (configuredMedia == null) {
+            throw new IOException("Media data arrived before its configuration");
+        }
+        mediaPanelStore.append(packet.payload, packet.payloadLength);
+    }
+
+    private void handleMediaCommit(Packet packet) throws IOException {
+        requireMediaAuthorization();
+        if (packet.payloadLength != 0 || configuredMedia == null) {
+            throw new IOException("Invalid media commit packet");
+        }
+        try {
+            mediaPanelStore.commit();
+            pendingLayerIndex++;
+            beginNextLayer();
+        } catch (IOException error) {
+            sendMediaResult(false, error.getMessage());
+            throw error;
+        }
+    }
+
+    private void activateMedia() throws IOException {
+        java.util.List<String> paths =
+            new java.util.ArrayList<>(configuredMedia.layers.size());
+        for (MediaPanelStore.Layer layer : configuredMedia.layers) {
+            paths.add(mediaPanelStore.cachedFile(layer).getAbsolutePath());
+        }
+        mediaPanelStore.prune(configuredMedia);
+        listener.onMediaReady(configuredMedia, paths);
+        sendMediaResult(true, "");
+    }
+
+    private void sendMediaResult(boolean accepted, String reason)
+        throws IOException {
+        try {
+            writeJson(
+                Protocol.MEDIA_RESULT,
+                new JSONObject()
+                    .put("accepted", accepted)
+                    .put("reason", reason == null ? "" : reason)
+            );
+        } catch (IOException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new IOException("Unable to send the media result", error);
+        }
+    }
+
+    private void requireMediaAuthorization() throws IOException {
+        requireStreamAuthorization();
+        if (!purpose.equals("media") || mediaPanelStore == null) {
+            throw new IOException("Media panel mode is not active");
+        }
     }
 
     @Override
@@ -1014,6 +1154,9 @@ public final class StreamSession implements AutoCloseable {
         closed = true;
         touchSender.close();
         touchpadContactSender.close();
+        if (mediaPanelStore != null) {
+            mediaPanelStore.close();
+        }
         if (networkVideoReceiver != null) {
             networkVideoReceiver.close();
         }

@@ -1,14 +1,9 @@
-using System.IO;
-using System.Text.Json;
-
 namespace ScreenBridge.App;
 
 internal sealed class PairingStore
 {
-    private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ScreenBridge",
-        "pairing.json");
+    private static readonly string StorePath =
+        JsonStore.PathFor("pairing.json");
 
     private readonly object _gate = new();
     private PairingData _data;
@@ -86,59 +81,25 @@ internal sealed class PairingStore
 
     private static PairingData Load()
     {
-        try
+        PairingData? loaded = JsonStore.Read<PairingData>(StorePath);
+        if (loaded == null)
         {
-            if (File.Exists(StorePath))
+            return new PairingData
             {
-                string json = File.ReadAllText(StorePath);
-                PairingData? loaded =
-                    JsonSerializer.Deserialize<PairingData>(json);
-                if (loaded != null)
-                {
-                    loaded.Devices ??=
-                        new Dictionary<string, TrustedAndroidDevice>();
-                    loaded.Devices = new Dictionary<
-                        string,
-                        TrustedAndroidDevice>(
-                        loaded.Devices,
-                        StringComparer.OrdinalIgnoreCase);
-                    return loaded;
-                }
-            }
+                HostId = Guid.NewGuid().ToString("D"),
+            };
         }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-        catch (JsonException)
-        {
-        }
-        return new PairingData
-        {
-            HostId = Guid.NewGuid().ToString("D"),
-        };
+        // Serials arrive with inconsistent casing, so the lookup is rebuilt
+        // case-insensitively on every load.
+        loaded.Devices = new Dictionary<string, TrustedAndroidDevice>(
+            loaded.Devices ?? new Dictionary<string, TrustedAndroidDevice>(),
+            StringComparer.OrdinalIgnoreCase);
+        return loaded;
     }
 
     private void Save()
     {
-        string? directory = Path.GetDirectoryName(StorePath);
-        if (directory == null)
-        {
-            throw new InvalidOperationException(
-                "無法建立 ScreenBridge 配對資料路徑。");
-        }
-        Directory.CreateDirectory(directory);
-        string temporaryPath = StorePath + ".tmp";
-        string json = JsonSerializer.Serialize(
-            _data,
-            new JsonSerializerOptions
-            {
-                WriteIndented = true,
-            });
-        File.WriteAllText(temporaryPath, json);
-        File.Move(temporaryPath, StorePath, overwrite: true);
+        JsonStore.Write(StorePath, _data);
     }
 
     private sealed class PairingData

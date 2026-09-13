@@ -1,9 +1,7 @@
-using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
-using ScreenBridge.Protocol;
 
 namespace ScreenBridge.App;
 
@@ -49,7 +47,7 @@ internal sealed class NetworkPairingService
                 host = Environment.MachineName,
                 hostId,
                 purpose = "pair",
-                version = "0.6.0",
+                version = ScreenBridgeVersion.Current,
                 transport = "network",
                 security = NetworkSecurity.PairingScheme,
                 hostNonce = Convert.ToBase64String(hostNonce),
@@ -64,9 +62,10 @@ internal sealed class NetworkPairingService
                 PacketFlags.None,
                 cancellationToken);
 
-            Packet response = await ReadWithTimeoutAsync(
+            Packet response = await DeviceJson.ReadWithTimeoutAsync(
                 reader,
                 TimeSpan.FromSeconds(10),
+                "Android ScreenBridge did not complete pairing in time.",
                 cancellationToken);
             if (response.Type == PacketType.PairingResult)
             {
@@ -117,10 +116,11 @@ internal sealed class NetworkPairingService
                     PacketFlags.None,
                     cancellationToken);
 
-                Packet result = await ReadWithTimeoutAsync(
+                Packet result = await DeviceJson.ReadWithTimeoutAsync(
                     reader,
                     TimeSpan.FromSeconds(
                         handshake.Challenge.ExpiresInSeconds + 10),
+                    "Android ScreenBridge did not complete pairing in time.",
                     cancellationToken);
                 if (result.Type != PacketType.PairingResult)
                 {
@@ -182,27 +182,6 @@ internal sealed class NetworkPairingService
         }
     }
 
-    private static async Task<Packet> ReadWithTimeoutAsync(
-        PacketReader reader,
-        TimeSpan timeout,
-        CancellationToken cancellationToken)
-    {
-        using var timeoutSource =
-            CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken);
-        timeoutSource.CancelAfter(timeout);
-        try
-        {
-            return await reader.ReadAsync(timeoutSource.Token);
-        }
-        catch (OperationCanceledException)
-            when (!cancellationToken.IsCancellationRequested)
-        {
-            throw new TimeoutException(
-                "Android ScreenBridge did not complete pairing in time.");
-        }
-    }
-
     private static PairingHandshake ParseHandshake(
         byte[] payload,
         string hostId,
@@ -213,13 +192,13 @@ internal sealed class NetworkPairingService
         using JsonDocument document = JsonDocument.Parse(payload);
         JsonElement root = document.RootElement;
         RequireSecurity(root);
-        string deviceId = RequiredString(root, "deviceId");
-        string deviceName = RequiredString(root, "deviceName");
-        byte[] deviceNonce = RequiredBase64(
+        string deviceId = DeviceJson.RequiredString(root, "deviceId");
+        string deviceName = DeviceJson.RequiredString(root, "deviceName");
+        byte[] deviceNonce = DeviceJson.RequiredBase64(
             root,
             "deviceNonce",
             NetworkSecurity.NonceSize);
-        byte[] devicePublicKey = RequiredBase64(
+        byte[] devicePublicKey = DeviceJson.RequiredBase64(
             root,
             "devicePublicKey",
             expectedLength: 0);
@@ -259,7 +238,7 @@ internal sealed class NetworkPairingService
         string code = NetworkSecurity.ComputePairingCode(
             keys.CodeKey,
             transcript);
-        string androidCode = RequiredString(root, "code");
+        string androidCode = DeviceJson.RequiredString(root, "code");
         if (!NetworkSecurity.FixedTimeEquals(
                 System.Text.Encoding.ASCII.GetBytes(code),
                 System.Text.Encoding.ASCII.GetBytes(androidCode)))
@@ -274,7 +253,7 @@ internal sealed class NetworkPairingService
             : 120;
         return new PairingHandshake(
             new PairingChallenge(
-                RequiredString(root, "requestId"),
+                DeviceJson.RequiredString(root, "requestId"),
                 code,
                 deviceId,
                 deviceName,
@@ -301,12 +280,12 @@ internal sealed class NetworkPairingService
         JsonElement root = document.RootElement;
         RequireApproval(root);
         RequireSecurity(root);
-        string deviceId = RequiredString(root, "deviceId");
-        byte[] deviceNonce = RequiredBase64(
+        string deviceId = DeviceJson.RequiredString(root, "deviceId");
+        byte[] deviceNonce = DeviceJson.RequiredBase64(
             root,
             "deviceNonce",
             NetworkSecurity.NonceSize);
-        byte[] proof = RequiredBase64(
+        byte[] proof = DeviceJson.RequiredBase64(
             root,
             "deviceProof",
             32);
@@ -325,8 +304,8 @@ internal sealed class NetworkPairingService
             hostId,
             existingToken,
             deviceId,
-            RequiredString(root, "deviceName"),
-            OptionalBoolean(root, "rememberedHost"),
+            DeviceJson.RequiredString(root, "deviceName"),
+            DeviceJson.OptionalBoolean(root, "rememberedHost"),
             true);
     }
 
@@ -340,7 +319,7 @@ internal sealed class NetworkPairingService
         JsonElement root = document.RootElement;
         RequireApproval(root);
         RequireSecurity(root);
-        string deviceId = RequiredString(root, "deviceId");
+        string deviceId = DeviceJson.RequiredString(root, "deviceId");
         if (!deviceId.Equals(
                 handshake.Challenge.DeviceId,
                 StringComparison.Ordinal))
@@ -349,15 +328,15 @@ internal sealed class NetworkPairingService
                 "The Android identity changed during pairing.");
         }
 
-        byte[] nonce = RequiredBase64(
+        byte[] nonce = DeviceJson.RequiredBase64(
             root,
             "tokenNonce",
             NetworkSecurity.GcmNonceSize);
-        byte[] encryptedToken = RequiredBase64(
+        byte[] encryptedToken = DeviceJson.RequiredBase64(
             root,
             "encryptedPairingToken",
             expectedLength: 0);
-        byte[] proof = RequiredBase64(
+        byte[] proof = DeviceJson.RequiredBase64(
             root,
             "resultProof",
             32);
@@ -388,8 +367,8 @@ internal sealed class NetworkPairingService
                 hostId,
                 Convert.ToBase64String(token),
                 deviceId,
-                RequiredString(root, "deviceName"),
-                OptionalBoolean(root, "rememberedHost"),
+                DeviceJson.RequiredString(root, "deviceName"),
+                DeviceJson.OptionalBoolean(root, "rememberedHost"),
                 rememberDevice);
         }
         finally
@@ -410,7 +389,7 @@ internal sealed class NetworkPairingService
         {
             return;
         }
-        string reason = OptionalString(root, "reason");
+        string reason = DeviceJson.OptionalString(root, "reason");
         throw new UnauthorizedAccessException(
             string.IsNullOrWhiteSpace(reason)
                 ? "The Android device declined ScreenBridge pairing."
@@ -419,69 +398,13 @@ internal sealed class NetworkPairingService
 
     private static void RequireSecurity(JsonElement root)
     {
-        if (!OptionalString(root, "security").Equals(
+        if (!DeviceJson.OptionalString(root, "security").Equals(
                 NetworkSecurity.PairingScheme,
                 StringComparison.Ordinal))
         {
             throw new InvalidDataException(
                 "Android does not support secure ScreenBridge pairing.");
         }
-    }
-
-    private static byte[] RequiredBase64(
-        JsonElement root,
-        string name,
-        int expectedLength)
-    {
-        string value = RequiredString(root, name);
-        byte[] decoded;
-        try
-        {
-            decoded = Convert.FromBase64String(value);
-        }
-        catch (FormatException error)
-        {
-            throw new InvalidDataException(
-                $"Android returned invalid Base64 for {name}.",
-                error);
-        }
-        if ((expectedLength > 0 && decoded.Length != expectedLength)
-            || (expectedLength == 0
-                && decoded.Length is < 16 or > 1_024))
-        {
-            throw new InvalidDataException(
-                $"Android returned an invalid {name} length.");
-        }
-        return decoded;
-    }
-
-    private static string RequiredString(
-        JsonElement root,
-        string name)
-    {
-        string value = OptionalString(root, name);
-        return string.IsNullOrWhiteSpace(value)
-            ? throw new InvalidDataException(
-                $"Android did not provide {name}.")
-            : value;
-    }
-
-    private static string OptionalString(
-        JsonElement root,
-        string name)
-    {
-        return root.TryGetProperty(name, out JsonElement property)
-            && property.ValueKind == JsonValueKind.String
-                ? property.GetString() ?? string.Empty
-                : string.Empty;
-    }
-
-    private static bool OptionalBoolean(
-        JsonElement root,
-        string name)
-    {
-        return root.TryGetProperty(name, out JsonElement property)
-            && property.ValueKind == JsonValueKind.True;
     }
 
     private sealed record PairingHandshake(

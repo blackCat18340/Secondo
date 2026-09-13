@@ -1,5 +1,3 @@
-using System.Globalization;
-using System.Windows;
 
 namespace ScreenBridge.App;
 

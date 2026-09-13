@@ -18,6 +18,7 @@
     </shell:WindowChrome.WindowChrome>
 
     <Border x:Name="DialogRoot"
+            TextElement.Foreground="{StaticResource TextBrush}"
             Background="{StaticResource PanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="1"
@@ -40,6 +41,7 @@
                                    Text="&#xE713;"/>
                         <TextBlock Margin="10,0,0,0"
                                    VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextBrush}"
                                    FontSize="16"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource Common.Settings}"/>
@@ -102,6 +104,26 @@
                                        Text="{DynamicResource Settings.AutoDetectHint}"/>
                         </StackPanel>
                         <CheckBox x:Name="AutoDetectDevicesCheckBox"
+                                  Grid.Column="1"
+                                  VerticalAlignment="Center"
+                                  Style="{StaticResource ToggleSwitch}"/>
+                    </Grid>
+                    </Border>
+
+                    <Border Style="{StaticResource SettingsRow}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,24,0"
+                                    VerticalAlignment="Center">
+                            <TextBlock Style="{StaticResource SettingsRowTitle}"
+                                       Text="{DynamicResource Settings.StartWithWindows}"/>
+                            <TextBlock                                       Style="{StaticResource SettingsRowHint}"
+                                       Text="{DynamicResource Settings.StartWithWindowsHint}"/>
+                        </StackPanel>
+                        <CheckBox x:Name="StartWithWindowsCheckBox"
                                   Grid.Column="1"
                                   VerticalAlignment="Center"
                                   Style="{StaticResource ToggleSwitch}"/>
@@ -203,6 +225,31 @@
                                 Style="{StaticResource DangerTextButton}"
                                 Click="UninstallButton_Click"
                                 Content="{DynamicResource Settings.Uninstall}"/>
+                    </Grid>
+                    </Border>
+
+                    <TextBlock Style="{StaticResource SettingsGroupTitle}"
+                               Text="{DynamicResource Settings.Diagnostics}"/>
+
+                    <Border Style="{StaticResource SettingsRowLast}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"
+                                              SharedSizeGroup="SettingsAction"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Margin="0,0,24,0"
+                                   VerticalAlignment="Center"
+                                   Style="{StaticResource SettingsRowTitle}"
+                                   Text="{DynamicResource Settings.Logs}"/>
+                        <Button Grid.Column="1"
+                                MinWidth="96"
+                                Padding="14,8"
+                                VerticalAlignment="Center"
+                                FontSize="13"
+                                Style="{StaticResource RoundedButton}"
+                                Click="ViewLogsButton_Click"
+                                Content="{DynamicResource Settings.ViewLogs}"/>
                     </Grid>
                     </Border>
 

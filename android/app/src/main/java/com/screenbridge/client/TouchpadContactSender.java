@@ -9,13 +9,11 @@ import android.view.MotionEvent;
 import com.screenbridge.client.protocol.PacketWriter;
 import com.screenbridge.client.protocol.Protocol;
 
-import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
-import java.util.ArrayDeque;
 import java.util.Iterator;
 
-final class TouchpadContactSender implements AutoCloseable {
+final class TouchpadContactSender extends FrameQueueWriter {
     private static final byte ACTION_DOWN = 0;
     private static final byte ACTION_MOVE = 1;
     private static final byte ACTION_UP = 2;
@@ -28,41 +26,39 @@ final class TouchpadContactSender implements AutoCloseable {
     private static final float VIRTUAL_WIDTH = 630f;
     private static final float VIRTUAL_HEIGHT = 450f;
 
-    private final PacketWriter writer;
-    private final Runnable transportFailure;
-    private final Object queueGate = new Object();
     private final Object contactGate = new Object();
-    private final ArrayDeque<PendingFrame> queue = new ArrayDeque<>();
     private final SparseIntArray pointerSlots = new SparseIntArray();
     private final boolean[] usedSlots = new boolean[MAXIMUM_CONTACTS];
-    private final Thread writerThread;
     private final float displayHorizontalPpi;
     private final float displayVerticalPpi;
 
     private volatile boolean enabled;
-    private volatile boolean closed;
 
     TouchpadContactSender(
         Context context,
         PacketWriter writer,
         Runnable transportFailure
     ) {
-        this.writer = writer;
-        this.transportFailure = transportFailure;
-        DisplayMetrics metrics =
-            context.getResources().getDisplayMetrics();
-        displayHorizontalPpi = usablePixelsPerInch(metrics.xdpi)
+        super(
+            writer,
+            Protocol.TOUCHPAD_CONTACTS,
+            transportFailure,
+            "ScreenBridge-TouchpadContacts",
+            Thread.MAX_PRIORITY
+        );
+        // Physical DPI only refines pointer scaling, so a missing context
+        // must degrade rather than take the whole session down.
+        DisplayMetrics metrics = context == null
+            ? null
+            : context.getResources().getDisplayMetrics();
+        displayHorizontalPpi = metrics != null
+            && usablePixelsPerInch(metrics.xdpi)
             ? metrics.xdpi
             : 0f;
-        displayVerticalPpi = usablePixelsPerInch(metrics.ydpi)
+        displayVerticalPpi = metrics != null
+            && usablePixelsPerInch(metrics.ydpi)
             ? metrics.ydpi
             : 0f;
-        writerThread = new Thread(
-            this::writeLoop,
-            "ScreenBridge-TouchpadContacts"
-        );
-        writerThread.setPriority(Thread.MAX_PRIORITY);
-        writerThread.start();
     }
 
     void setEnabled(boolean value) {
@@ -273,27 +269,21 @@ final class TouchpadContactSender implements AutoCloseable {
         enqueue(new PendingFrame(payload, false));
     }
 
-    private void enqueue(PendingFrame frame) {
-        synchronized (queueGate) {
-            if (closed) {
-                return;
-            }
-            while (queue.size() >= MAXIMUM_QUEUED_FRAMES) {
-                boolean removed = false;
-                Iterator<PendingFrame> iterator = queue.iterator();
-                while (iterator.hasNext()) {
-                    if (iterator.next().motion) {
-                        iterator.remove();
-                        removed = true;
-                        break;
-                    }
-                }
-                if (!removed) {
+    @Override
+    protected void trimQueue(PendingFrame incoming) {
+        while (queue.size() >= MAXIMUM_QUEUED_FRAMES) {
+            boolean removed = false;
+            Iterator<PendingFrame> iterator = queue.iterator();
+            while (iterator.hasNext()) {
+                if (iterator.next().motion) {
+                    iterator.remove();
+                    removed = true;
                     break;
                 }
             }
-            queue.addLast(frame);
-            queueGate.notifyAll();
+            if (!removed) {
+                break;
+            }
         }
     }
 
@@ -324,33 +314,6 @@ final class TouchpadContactSender implements AutoCloseable {
         pointerSlots.clear();
         for (int index = 0; index < usedSlots.length; index++) {
             usedSlots[index] = false;
-        }
-    }
-
-    private void writeLoop() {
-        try {
-            while (true) {
-                PendingFrame frame;
-                synchronized (queueGate) {
-                    while (queue.isEmpty() && !closed) {
-                        queueGate.wait();
-                    }
-                    if (closed) {
-                        return;
-                    }
-                    frame = queue.removeFirst();
-                }
-                writer.write(
-                    Protocol.TOUCHPAD_CONTACTS,
-                    0,
-                    frame.payload);
-            }
-        } catch (InterruptedException ignored) {
-            Thread.currentThread().interrupt();
-        } catch (IOException error) {
-            if (!closed) {
-                transportFailure.run();
-            }
         }
     }
 
@@ -438,20 +401,6 @@ final class TouchpadContactSender implements AutoCloseable {
             enabled = false;
             clearSlots();
         }
-        synchronized (queueGate) {
-            queue.clear();
-            queueGate.notifyAll();
-        }
-        writerThread.interrupt();
-    }
-
-    private static final class PendingFrame {
-        final byte[] payload;
-        final boolean motion;
-
-        PendingFrame(byte[] payload, boolean motion) {
-            this.payload = payload;
-            this.motion = motion;
-        }
+        super.close();
     }
 }

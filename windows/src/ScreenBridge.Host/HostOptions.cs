@@ -1,3 +1,4 @@
+using System.Globalization;
 namespace ScreenBridge.Host;
 
 internal enum HostTransport
@@ -10,6 +11,7 @@ internal enum HostMode
 {
     Display,
     Touchpad,
+    MediaPanel,
 }
 
 internal enum VideoCodec
@@ -36,6 +38,8 @@ internal sealed record HostOptions(
     bool TouchEnabled,
     string HostId,
     string PairingToken,
+    string MediaLayoutPath,
+    string MediaName,
     double PointerSpeed,
     bool NaturalScrolling,
     bool TapToClick,
@@ -56,6 +60,7 @@ internal sealed record HostOptions(
         {
             "stream" => HostMode.Display,
             "touchpad" => HostMode.Touchpad,
+            "media" => HostMode.MediaPanel,
             _ => throw new ArgumentException(
                 "ScreenBridge.Host must be started by ScreenBridge.App."),
         };
@@ -164,6 +169,14 @@ internal sealed record HostOptions(
                 {
                     PairingToken = Read(args, ref index),
                 },
+                "--media-layout" => options with
+                {
+                    MediaLayoutPath = Read(args, ref index),
+                },
+                "--media-name" => options with
+                {
+                    MediaName = Read(args, ref index),
+                },
                 _ => throw new ArgumentException($"Unknown option: {option}"),
             };
         }
@@ -185,6 +198,13 @@ internal sealed record HostOptions(
         {
             throw new ArgumentException(
                 "--monitor-path must identify an active display.");
+        }
+        if (options.Mode == HostMode.MediaPanel
+            && (string.IsNullOrWhiteSpace(options.MediaLayoutPath)
+                || !File.Exists(options.MediaLayoutPath)))
+        {
+            throw new ArgumentException(
+                "--media-layout must identify an existing layout file.");
         }
         if (options.PointerSpeed is < 0.35 or > 3.0)
         {
@@ -237,6 +257,8 @@ internal sealed record HostOptions(
             false,
             string.Empty,
             string.Empty,
+            string.Empty,
+            "Media Panel",
             1.0,
             true,
             true,

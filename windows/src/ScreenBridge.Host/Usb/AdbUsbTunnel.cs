@@ -146,19 +146,7 @@ internal sealed class AdbUsbTunnel : IAsyncDisposable
 
     private static void EnsureActivityStarted(AdbCommandResult result)
     {
-        string response = result.Output + Environment.NewLine + result.Error;
-        if (response.Contains(
-                "Error:",
-                StringComparison.OrdinalIgnoreCase)
-            || response.Contains(
-                "Error type",
-                StringComparison.OrdinalIgnoreCase)
-            || response.Contains(
-                "Status: timeout",
-                StringComparison.OrdinalIgnoreCase)
-            || response.Contains(
-                "Status: canceled",
-                StringComparison.OrdinalIgnoreCase))
+        if (result.ActivityFailed)
         {
             throw new IOException(
                 "Android ScreenBridge could not start for the current "

@@ -1,5 +1,5 @@
-#ifndef MyAppVersion
-  #define MyAppVersion "0.6.0"
+﻿#ifndef MyAppVersion
+  #define MyAppVersion "0.7.1"
 #endif
 
 #ifndef PayloadDir
@@ -75,15 +75,16 @@ Source: "{#PayloadDir}\scripts\install-driver.ps1"; DestDir: "{app}\scripts"; Fl
 [Icons]
 Name: "{autoprograms}\ScreenBridge"; Filename: "{app}\app\{#MyAppExeName}"; WorkingDir: "{app}\app"
 Name: "{autodesktop}\ScreenBridge"; Filename: "{app}\app\{#MyAppExeName}"; WorkingDir: "{app}\app"; Tasks: desktopicon
-Name: "{commonstartup}\ScreenBridge"; Filename: "{app}\app\{#MyAppExeName}"; WorkingDir: "{app}\app"; Tasks: startup
 
 [Run]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""ScreenBridge APK Transfer"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""ScreenBridge APK Transfer"" dir=in action=allow protocol=TCP localport=28185 program=""{app}\app\{#MyAppExeName}"" profile=any remoteip=localsubnet enable=yes"; Flags: runhidden waituntilterminated
+Filename: "{sys}\schtasks.exe"; Parameters: "/create /f /tn ""ScreenBridge Autostart"" /sc onlogon /rl LIMITED /tr ""{app}\app\{#MyAppExeName}"""; Flags: runhidden waituntilterminated; Tasks: startup
 Filename: "{app}\app\{#MyAppExeName}"; Description: "{cm:LaunchProgram,ScreenBridge}"; WorkingDir: "{app}\app"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""ScreenBridge APK Transfer"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveScreenBridgeApkTransferFirewallRule"
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /f /tn ""ScreenBridge Autostart"""; Flags: runhidden waituntilterminated; RunOnceId: "RemoveScreenBridgeAutostartTask"
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\scripts\uninstall-driver.ps1"""; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "RemoveScreenBridgeDriver"
 
 [Code]

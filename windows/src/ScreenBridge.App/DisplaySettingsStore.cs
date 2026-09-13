@@ -1,17 +1,11 @@
-using System.IO;
-using System.Text.Json;
-using ScreenBridge.Windows.Display;
 
 namespace ScreenBridge.App;
 
 internal sealed class DisplaySettingsStore
 {
     private const int CurrentFormatVersion = 1;
-    private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(
-            Environment.SpecialFolder.LocalApplicationData),
-        "ScreenBridge",
-        "display-settings.json");
+    private static readonly string StorePath =
+        JsonStore.PathFor("display-settings.json");
 
     private readonly object _gate = new();
     private readonly Dictionary<int, SavedDisplaySettings> _slots;
@@ -114,72 +108,47 @@ internal sealed class DisplaySettingsStore
         Dictionary<int, SavedDisplaySettings> Slots,
         Dictionary<string, int> DeviceRefreshRates) Load()
     {
-        try
+        DisplaySettingsData? data =
+            JsonStore.Read<DisplaySettingsData>(StorePath);
+        if (data == null || data.FormatVersion != CurrentFormatVersion)
         {
-            if (!File.Exists(StorePath))
-            {
-                return CreateEmptyData();
-            }
+            return CreateEmptyData();
+        }
 
-            string json = File.ReadAllText(StorePath);
-            DisplaySettingsData? data =
-                JsonSerializer.Deserialize<DisplaySettingsData>(json);
-            if (data == null
-                || data.FormatVersion != CurrentFormatVersion)
+        var slots = new Dictionary<int, SavedDisplaySettings>();
+        var deviceRefreshRates = new Dictionary<string, int>(
+            StringComparer.OrdinalIgnoreCase);
+        foreach (KeyValuePair<string, int> entry in
+                 data.DeviceRefreshRates
+                     ?? new Dictionary<string, int>())
+        {
+            if (!string.IsNullOrWhiteSpace(entry.Key)
+                && entry.Key.Length <= 512
+                && entry.Value is >= 1 and <= 1000)
             {
-                return CreateEmptyData();
+                deviceRefreshRates[entry.Key] = entry.Value;
             }
-
-            data.Displays ??= new List<SavedDisplaySettings>();
-            var slots = new Dictionary<int, SavedDisplaySettings>();
-            var deviceRefreshRates =
-                new Dictionary<string, int>(
-                    StringComparer.OrdinalIgnoreCase);
-            if (data.DeviceRefreshRates != null)
+        }
+        foreach (SavedDisplaySettings settings in
+                 data.Displays ?? new List<SavedDisplaySettings>())
+        {
+            settings.DeviceSerial ??= string.Empty;
+            settings.Codec = NormalizeCodec(settings.Codec);
+            if (settings.IsValid())
             {
-                foreach (KeyValuePair<string, int> entry in
-                         data.DeviceRefreshRates)
+                slots[settings.MonitorIndex] = settings.Clone();
+                if (!string.IsNullOrWhiteSpace(settings.DeviceSerial))
                 {
-                    if (!string.IsNullOrWhiteSpace(entry.Key)
-                        && entry.Key.Length <= 512
-                        && entry.Value is >= 1 and <= 1000)
-                    {
-                        deviceRefreshRates[entry.Key] = entry.Value;
-                    }
+                    deviceRefreshRates.TryAdd(
+                        settings.DeviceSerial,
+                        settings.RefreshRate);
                 }
             }
-            foreach (SavedDisplaySettings settings in data.Displays)
-            {
-                settings.DeviceSerial ??= string.Empty;
-                settings.Codec = NormalizeCodec(settings.Codec);
-                if (settings.IsValid())
-                {
-                    slots[settings.MonitorIndex] = settings.Clone();
-                    if (!string.IsNullOrWhiteSpace(
-                            settings.DeviceSerial))
-                    {
-                        deviceRefreshRates.TryAdd(
-                            settings.DeviceSerial,
-                            settings.RefreshRate);
-                    }
-                }
-            }
-            return (slots, deviceRefreshRates);
         }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-        catch (JsonException)
-        {
-        }
-
-        return CreateEmptyData();
+        return (slots, deviceRefreshRates);
     }
 
-    private static string NormalizeCodec(string? codec)
+    internal static string NormalizeCodec(string? codec)
     {
         return codec?.Equals(
                 "hevc",
@@ -200,35 +169,19 @@ internal sealed class DisplaySettingsStore
 
     private void Save()
     {
-        string? directory = Path.GetDirectoryName(StorePath);
-        if (directory == null)
-        {
-            throw new InvalidOperationException(
-                "The ScreenBridge settings directory is unavailable.");
-        }
-
-        Directory.CreateDirectory(directory);
-        var data = new DisplaySettingsData
-        {
-            FormatVersion = CurrentFormatVersion,
-            Displays = _slots.Values
-                .OrderBy(settings => settings.MonitorIndex)
-                .Select(settings => settings.Clone())
-                .ToList(),
-            DeviceRefreshRates =
-                new Dictionary<string, int>(
+        JsonStore.Write(
+            StorePath,
+            new DisplaySettingsData
+            {
+                FormatVersion = CurrentFormatVersion,
+                Displays = _slots.Values
+                    .OrderBy(settings => settings.MonitorIndex)
+                    .Select(settings => settings.Clone())
+                    .ToList(),
+                DeviceRefreshRates = new Dictionary<string, int>(
                     _deviceRefreshRates,
                     StringComparer.OrdinalIgnoreCase),
-        };
-        string json = JsonSerializer.Serialize(
-            data,
-            new JsonSerializerOptions
-            {
-                WriteIndented = true,
             });
-        string temporaryPath = StorePath + ".tmp";
-        File.WriteAllText(temporaryPath, json);
-        File.Move(temporaryPath, StorePath, overwrite: true);
     }
 
     private sealed class DisplaySettingsData

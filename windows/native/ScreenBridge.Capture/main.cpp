@@ -26,6 +26,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -93,6 +94,20 @@ struct Options
     std::wstring KeyFrameEventName;
 };
 
+/// Carries the HRESULT alongside the message so a caller can tell a
+/// recoverable device loss from a genuine failure. Without it every error
+/// looked the same and the only response was to end the session.
+struct HrError : std::runtime_error
+{
+    HrError(const char* message, HRESULT result)
+        : std::runtime_error(message)
+        , Code(result)
+    {
+    }
+
+    HRESULT Code;
+};
+
 [[noreturn]] void ThrowHr(const char* operation, HRESULT result)
 {
     char message[256]{};
@@ -102,7 +117,7 @@ struct Options
         "%s failed (HRESULT 0x%08lx)",
         operation,
         static_cast<unsigned long>(result));
-    throw std::runtime_error(message);
+    throw HrError(message, result);
 }
 
 void CheckHr(const char* operation, HRESULT result)
@@ -2099,12 +2114,30 @@ public:
                 ReleaseCaptureSurface(*surfaceIndex);
 
                 ApplyRequestedBitrate();
-                EncodedPacket packet = _encoder->Encode(
-                    totalFrames,
-                    _encoderNeedsKeyFrame
-                        || ConsumeKeyFrameRequest()
-                        || totalFrames == 0
-                        || totalFrames % (_options.Fps * 2ULL) == 0);
+                EncodedPacket packet;
+                try
+                {
+                    packet = _encoder->Encode(
+                        totalFrames,
+                        _encoderNeedsKeyFrame
+                            || ConsumeKeyFrameRequest()
+                            || totalFrames == 0
+                            || totalFrames % (_options.Fps * 2ULL) == 0);
+                }
+                catch (const std::exception& error)
+                {
+                    // Drop this encoder for the rest of the session and
+                    // rebuild on the next one. Losing hardware encoding is
+                    // worth far less than losing the display.
+                    std::fprintf(
+                        stderr,
+                        "encoder %s failed, falling back: %s\n",
+                        EncoderName(_activeEncoder),
+                        error.what());
+                    _failedEncoders.insert(_activeEncoder);
+                    CreateEncoder();
+                    continue;
+                }
                 _encoderNeedsKeyFrame = false;
                 if (!packet.Data.empty())
                 {
@@ -2153,12 +2186,43 @@ private:
         ComPtr<IDXGIKeyedMutex> EncodeMutex;
     };
 
+    enum class EncoderKind
+    {
+        Nvenc,
+        Vpl,
+        MediaFoundation,
+    };
+
     enum class CaptureAcquireResult
     {
         NoFrame,
         Frame,
         Reinitialize,
     };
+
+    /// True for the failures a capture is expected to ride out by rebuilding
+    /// its device. A game that hangs the GPU long enough to trigger a driver
+    /// reset produces DEVICE_REMOVED, and a busy GPU produces the memory and
+    /// availability errors; none of them mean the session is over.
+    static bool IsRecoverableCaptureError(HRESULT result) noexcept
+    {
+        switch (result)
+        {
+        case DXGI_ERROR_ACCESS_LOST:
+        case DXGI_ERROR_ACCESS_DENIED:
+        case DXGI_ERROR_INVALID_CALL:
+        case DXGI_ERROR_DEVICE_REMOVED:
+        case DXGI_ERROR_DEVICE_RESET:
+        case DXGI_ERROR_DEVICE_HUNG:
+        case DXGI_ERROR_NOT_CURRENTLY_AVAILABLE:
+        case DXGI_ERROR_SESSION_DISCONNECTED:
+        case E_OUTOFMEMORY:
+        case static_cast<HRESULT>(WAIT_ABANDONED):
+            return true;
+        default:
+            return false;
+        }
+    }
 
     void StartCaptureWorker()
     {
@@ -2396,6 +2460,22 @@ private:
                 }
             }
         }
+        catch (const HrError& error)
+        {
+            ReleaseDesktopDuplicationFrame();
+            if (IsRecoverableCaptureError(error.Code))
+            {
+                // The device went away under us. Rebuild it and carry on;
+                // the session only sees a stutter.
+                std::fprintf(
+                    stderr,
+                    "capture recovering: %s\n",
+                    error.what());
+                SignalCaptureReinitialize();
+                return;
+            }
+            SignalCaptureFailure(std::current_exception());
+        }
         catch (...)
         {
             ReleaseDesktopDuplicationFrame();
@@ -2428,18 +2508,44 @@ private:
         return true;
     }
 
-    void CreateEncoder()
+    /// The vendor's own encoder first, then the rest. Media Foundation is
+    /// always last because it is the one that works everywhere.
+    std::vector<EncoderKind> EncoderPreference() const
     {
         if (_captureAdapterVendorId == 0x10de)
         {
-            _encoder = std::make_unique<NvEncoder>(
+            return {
+                EncoderKind::Nvenc,
+                EncoderKind::Vpl,
+                EncoderKind::MediaFoundation,
+            };
+        }
+        if (_captureAdapterVendorId == 0x8086)
+        {
+            return {
+                EncoderKind::Vpl,
+                EncoderKind::Nvenc,
+                EncoderKind::MediaFoundation,
+            };
+        }
+        return {
+            EncoderKind::MediaFoundation,
+            EncoderKind::Nvenc,
+            EncoderKind::Vpl,
+        };
+    }
+
+    std::unique_ptr<IVideoEncoder> MakeEncoder(EncoderKind kind)
+    {
+        switch (kind)
+        {
+        case EncoderKind::Nvenc:
+            return std::make_unique<NvEncoder>(
                 _encodeDevice.Get(),
                 _nv12Texture.Get(),
                 _options);
-        }
-        else if (_captureAdapterVendorId == 0x8086)
-        {
-            _encoder = CreateVplVideoEncoder(
+        case EncoderKind::Vpl:
+            return CreateVplVideoEncoder(
                 _encodeDevice.Get(),
                 _nv12Texture.Get(),
                 _options.Width,
@@ -2447,10 +2553,8 @@ private:
                 _options.Fps,
                 _options.BitrateMbps,
                 _options.Codec == VideoCodec::Hevc);
-        }
-        else
-        {
-            _encoder = CreateMfVideoEncoder(
+        default:
+            return CreateMfVideoEncoder(
                 _encodeDevice.Get(),
                 _nv12Texture.Get(),
                 _captureAdapterLuid,
@@ -2460,7 +2564,55 @@ private:
                 _options.BitrateMbps,
                 _options.Codec == VideoCodec::Hevc);
         }
-        _encoderNeedsKeyFrame = true;
+    }
+
+    /// Walks the preference list, skipping anything that has already failed
+    /// this session, so a rebuild never retries a known-dead encoder.
+    void CreateEncoder()
+    {
+        _encoder.reset();
+        std::string failures;
+        for (EncoderKind kind : EncoderPreference())
+        {
+            if (_failedEncoders.count(kind) != 0)
+            {
+                continue;
+            }
+            try
+            {
+                _encoder = MakeEncoder(kind);
+                _activeEncoder = kind;
+                _encoderNeedsKeyFrame = true;
+                std::fprintf(
+                    stderr,
+                    "encoder: using %s\n",
+                    EncoderName(kind));
+                return;
+            }
+            catch (const std::exception& error)
+            {
+                _failedEncoders.insert(kind);
+                failures += EncoderName(kind);
+                failures += ": ";
+                failures += error.what();
+                failures += "; ";
+            }
+        }
+        throw std::runtime_error(
+            "No video encoder could be created. " + failures);
+    }
+
+    static const char* EncoderName(EncoderKind kind) noexcept
+    {
+        switch (kind)
+        {
+        case EncoderKind::Nvenc:
+            return "NVENC";
+        case EncoderKind::Vpl:
+            return "oneVPL";
+        default:
+            return "Media Foundation";
+        }
     }
 
     static HRESULT CreateD3D11Device(
@@ -2551,10 +2703,12 @@ private:
         _encodeDevice.Reset();
         _captureContext.Reset();
         _captureDevice.Reset();
+        _factory.Reset();
         ComPtr<IDXGIFactory1> factory;
         CheckHr(
             "CreateDXGIFactory1",
             CreateDXGIFactory1(IID_PPV_ARGS(&factory)));
+        _factory = factory;
 
         HRESULT lastResult = DXGI_ERROR_NOT_FOUND;
         for (UINT adapterIndex = 0; ; ++adapterIndex)
@@ -2767,6 +2921,14 @@ private:
     {
         ReleaseDesktopDuplicationFrame();
 
+        // A stale factory means the display subsystem changed: an adapter
+        // came or went, the driver restarted, HDR was toggled. Rebuilding
+        // now beats waiting for the next call to fail.
+        if (_factory && !_factory->IsCurrent())
+        {
+            return CaptureAcquireResult::Reinitialize;
+        }
+
         DXGI_OUTDUPL_FRAME_INFO frameInfo{};
         ComPtr<IDXGIResource> resource;
         HRESULT result = _duplication->AcquireNextFrame(
@@ -2777,8 +2939,7 @@ private:
         {
             return CaptureAcquireResult::NoFrame;
         }
-        if (result == DXGI_ERROR_ACCESS_LOST
-            || result == DXGI_ERROR_INVALID_CALL)
+        if (IsRecoverableCaptureError(result))
         {
             return CaptureAcquireResult::Reinitialize;
         }
@@ -3091,6 +3252,9 @@ private:
     std::shared_ptr<std::atomic<uint32_t>> _requestedBitrate;
     HANDLE _keyFrameEvent = nullptr;
     HMONITOR _monitor = nullptr;
+    // Kept so the capture loop can ask whether the display subsystem has
+    // changed under it, rather than waiting to be told by a failure.
+    ComPtr<IDXGIFactory1> _factory;
     ComPtr<IDXGIOutput> _output;
     ComPtr<IDXGIOutputDuplication> _duplication;
     bool _desktopDuplicationFrameHeld = false;
@@ -3109,6 +3273,8 @@ private:
     ComPtr<ID3D11Texture2D> _nv12Texture;
     ComPtr<ID3D11VideoProcessorOutputView> _outputView;
     std::unique_ptr<IVideoEncoder> _encoder;
+    EncoderKind _activeEncoder = EncoderKind::MediaFoundation;
+    std::set<EncoderKind> _failedEncoders;
     bool _encoderNeedsKeyFrame = true;
 
     std::vector<CaptureSurface> _captureSurfaces;

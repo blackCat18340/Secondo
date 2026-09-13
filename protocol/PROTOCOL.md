@@ -42,6 +42,10 @@ each direction for every connection.
 | 14 | `TouchpadContacts` | Android to Windows | Raw touchpad contact frame |
 | 15 | `TouchpadFeedback` | Windows to Android | Confirmed touchpad action |
 | 16 | `SessionEnd` | Windows to Android | Empty payload |
+| 17 | `MediaConfig` | Windows to Android | UTF-8 JSON |
+| 18 | `MediaChunk` | Windows to Android | Raw media bytes |
+| 19 | `MediaCommit` | Windows to Android | Empty payload |
+| 20 | `MediaResult` | Android to Windows | UTF-8 JSON |
 
 Flag bit 0 marks an IDR/keyframe. UDP network video additionally uses bit 31
 to mark parity shards.
@@ -204,6 +208,33 @@ drag latch, or multi-finger gesture. Android produces haptic feedback only
 after this confirmation, so tactile feedback matches the action accepted by
 Windows.
 
-`SessionEnd` closes an authorized stream or touchpad session. The Android
-receiver immediately releases its input and decoder resources and returns to
+`SessionEnd` closes an authorized display, touchpad, or media panel session.
+The Android receiver immediately releases its active resources and returns to
 the waiting state.
+
+## Media Panel Transfer
+
+A media panel uses the USB control stream with `Hello.purpose` set to
+`media`. The hello descriptor contains the panel name, the canvas
+orientation, the target size, and a `layers` array. Each layer carries its
+MIME type, byte length, SHA-256 hash, and its geometry: `centerX`/`centerY`
+place the layer centre as a share of the canvas, `width` is a share of the
+canvas **width** only, and `cover` fills the canvas and crops instead. A
+layer's height is derived from the decoded asset's own proportions, so
+turning the panel never stretches anything. A layout holds at most 12
+layers, drawn bottom first.
+
+Android reports media protocol version `2` and, in `Capabilities`, a
+`mediaCachedHashes` array naming the assets it already holds. Version `1`
+receivers understand only a single file and are refused with a message
+asking the user to update the Android app.
+
+`MediaConfig` repeats the layout with a per-layer `cached` flag. Windows then
+sends each uncached layer in declared order as ordered `MediaChunk` packets
+followed by an empty `MediaCommit`; the receiver counts commits against the
+uncached layers in that same order. Android accepts JPG, PNG, GIF, WebP, MP4,
+and WebM files up to 512 MiB each, verifies every layer's length and SHA-256
+hash, activates the whole composition at once, and returns a single
+`MediaResult`. Assets are cached by content hash, so a sticker shared between
+layouts transfers only once. `SessionEnd` closes the media panel session and
+returns the receiver to its waiting state.
