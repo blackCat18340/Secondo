@@ -43,6 +43,13 @@ public sealed record HostEvent
     /// </summary>
     public double? PresentLatencyMs { get; init; }
 
+    /// <summary>
+    /// The MediaCodec share of <see cref="PresentLatencyMs"/>. Subtracting
+    /// the two leaves the output queue and the wait for a refresh, which is
+    /// the part a shallower queue would shorten.
+    /// </summary>
+    public double? DecodeLatencyMs { get; init; }
+
     public double? JitterP95Ms { get; init; }
 
     public double? AssemblyP95Ms { get; init; }
@@ -79,6 +86,10 @@ public sealed record HostEvent
         if (LatencyMs != null)
         {
             parts.Add("ready " + Format(LatencyMs, "F1") + " ms");
+        }
+        if (DecodeLatencyMs != null)
+        {
+            parts.Add("decode " + Format(DecodeLatencyMs, "F1") + " ms");
         }
         if (PresentLatencyMs != null)
         {

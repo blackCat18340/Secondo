@@ -850,6 +850,12 @@ public final class StreamSession implements AutoCloseable {
         }
     }
 
+    private long decoderDecodeLatencyUs() {
+        synchronized (decoderGate) {
+            return decoder == null ? 0L : decoder.decodeLatencyUs();
+        }
+    }
+
     private void writeNetworkFeedback(
         NetworkVideoReceiver.Feedback feedback
     ) {
@@ -882,6 +888,7 @@ public final class StreamSession implements AutoCloseable {
                 // the wait for a refresh - is invisible to the receiver, so
                 // the decoder reports it separately.
                 .put("presentLatencyUs", decoderPresentLatencyUs())
+                .put("decodeLatencyUs", decoderDecodeLatencyUs())
                 .put("requestKeyFrame", feedback.requestKeyFrame);
             writeJson(Protocol.STREAM_FEEDBACK, value);
         } catch (Exception error) {

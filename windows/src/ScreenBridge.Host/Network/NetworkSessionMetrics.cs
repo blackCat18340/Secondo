@@ -18,6 +18,7 @@ internal sealed class NetworkSessionMetrics
     private long _bestSampleTimestamp;
     private double _readyLatencyMs;
     private double _presentLatencyMs;
+    private double _decodeLatencyMs;
     private double _assemblyP95Ms;
     private double _jitterP95Ms;
     private long _recoveredFragments;
@@ -93,6 +94,9 @@ internal sealed class NetworkSessionMetrics
                 // an older device simply leaves the row empty.
                 PresentLatencyMs = _presentLatencyMs > 0
                     ? _presentLatencyMs
+                    : null,
+                DecodeLatencyMs = _decodeLatencyMs > 0
+                    ? _decodeLatencyMs
                     : null,
                 JitterP95Ms = _jitterP95Ms,
                 AssemblyP95Ms = _assemblyP95Ms,
@@ -189,6 +193,11 @@ internal sealed class NetworkSessionMetrics
                 if (presentLatencyUs is > 0 and < 500_000)
                 {
                     _presentLatencyMs = presentLatencyUs / 1_000.0;
+                }
+                long decodeLatencyUs = ReadInt64(root, "decodeLatencyUs");
+                if (decodeLatencyUs is > 0 and < 500_000)
+                {
+                    _decodeLatencyMs = decodeLatencyUs / 1_000.0;
                 }
                 if (_hasClockOffset
                     && senderTimestampUs > 0
