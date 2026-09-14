@@ -1,0 +1,251 @@
+# 建置 ScreenBridge
+
+[English](BUILDING.md) | **繁體中文**
+
+本指南涵蓋 Windows x64 應用程式套件、Android 接收端、IddCx 顯示驅動程式、
+UMDF 虛擬輸入驅動程式，以及單一檔案 Windows 安裝程式。
+
+## 建置環境
+
+請使用具備下列項目的 Windows 11 x64 開發電腦：
+
+- .NET SDK `10.0.302`，或 `global.json` 選取的相容 SDK
+- Visual Studio 2022 與 MSVC v143 x64 C++ 工具組
+- MSVC Spectre 緩解程式庫
+- Windows 11 SDK `10.0.26100`
+- 對應 Windows 11 SDK 的 Windows Driver Kit
+- JDK 17
+- 用於產生安裝程式的 Inno Setup 6 或 7
+
+原生擷取專案使用 C++20。Android 專案以 API 35 為目標，並需要 Java 17。
+
+## 準備 Android 工具鏈
+
+在專案根目錄執行：
+
+```powershell
+.\scripts\setup-android.ps1
+```
+
+腳本會在 `.tools` 下準備：
+
+- Android command-line tools
+- Android SDK Platform 35
+- Android Build Tools 35.0.0
+- Android Platform-Tools
+- Gradle 8.9
+
+它也會建立 `android/local.properties`，指向專案內的 SDK 路徑。
+
+## 建置完整應用程式套件
+
+標準 Release 建置命令：
+
+```powershell
+.\scripts\build-package.ps1 -Configuration Release
+```
+
+腳本會依序建置：
+
+1. `ScreenBridge.Native`
+2. `ScreenBridge.Capture`
+3. `ScreenBridgeIdd` 與 `ScreenBridgeInput`
+4. 受控 Windows solution
+5. Android 接收端
+6. 可散佈的應用程式目錄
+
+輸出位置：
+
+```text
+artifacts\ScreenBridge
+```
+
+套件目錄：
+
+| 路徑 | 內容 |
+| --- | --- |
+| `app\` | Windows UI 與原生顯示控制 bridge |
+| `app\display-agent\` | 提權的顯示介面卡代理程式 |
+| `app\host\` | Host、原生擷取程序與 oneVPL dispatcher |
+| `app\tools\adb\` | 隨附的 Android Platform-Tools runtime |
+| `android\` | ScreenBridge Android APK |
+| `driver\` | IddCx、UMDF 虛擬輸入驅動程式套件與測試憑證 |
+| `scripts\` | 驅動程式安裝與移除腳本 |
+| `licenses\` | 隨附的第三方授權文件 |
+
+應用程式套件會將已簽署的
+`android\app\build\outputs\apk\release\app-release.apk` 內嵌為
+`android\ScreenBridge-Android.apk`。
+
+## 個別建置元件
+
+### Android 接收端
+
+建置 Debug APK：
+
+```powershell
+.\scripts\build-android.ps1
+```
+
+建置 Release APK：
+
+```powershell
+.\scripts\build-android.ps1 -Release
+```
+
+Release 建置會讀取 `android\signing.properties`：
+
+```properties
+storeFile=../secrets/android/screenbridge-release.jks
+storePassword=<keystore password>
+keyAlias=screenbridge
+keyPassword=<key password>
+```
+
+請將引用的 keystore 與 `signing.properties` 排除在版本控制之外。每個公開 APK
+都必須使用相同的簽署金鑰。
+
+輸出位置：
+
+```text
+android\app\build\outputs\apk\debug\app-debug.apk
+android\app\build\outputs\apk\release\app-release.apk
+```
+
+### Windows 原生元件
+
+在 Visual Studio Developer PowerShell 執行：
+
+```powershell
+msbuild .\windows\native\ScreenBridge.Native\ScreenBridge.Native.vcxproj `
+  /p:Configuration=Release `
+  /p:Platform=x64 `
+  /m:1
+
+msbuild .\windows\native\ScreenBridge.Capture\ScreenBridge.Capture.vcxproj `
+  /p:Configuration=Release `
+  /p:Platform=x64 `
+  /m:1
+
+msbuild .\windows\driver\ScreenBridgeIdd.sln `
+  /p:Configuration=Release `
+  /p:Platform=x64 `
+  /p:Inf2CatUseLocalTime=true `
+  /m:1
+```
+
+### Windows 受控元件
+
+```powershell
+dotnet msbuild .\windows\ScreenBridge.sln `
+  -restore `
+  -p:Configuration=Release `
+  -m:1 `
+  -nr:false `
+  -p:BuildInParallel=false
+```
+
+請先建置原生專案，再建置受控 solution，讓 WPF 應用程式能將
+`ScreenBridge.Native.dll` 複製到輸出目錄。
+
+## 建置 Windows 安裝程式
+
+建立應用程式套件與安裝程式：
+
+```powershell
+.\scripts\build-installer.ps1 -Version 0.7.2
+```
+
+安裝程式建置會：
+
+1. 建立 Release 應用程式套件。
+2. 建置已簽署的 Android Release APK。
+3. 將受控應用程式發佈為自包含 `win-x64` 檔案。
+4. 加入隨附 runtime 與第三方授權文件。
+5. 驗證必要檔案。
+6. 編譯 Inno Setup 定義。
+
+輸出位置：
+
+```text
+artifacts\installer\ScreenBridge-0.7.2-win-x64-setup.exe
+```
+
+版本參數會控制安裝程式檔名與中繼資料。請讓它與下方列出的 Windows 與 Android
+版本欄位保持一致。
+
+## 安裝已封裝的驅動程式
+
+安裝程式會自動安裝驅動程式。若要安裝本機建置的應用程式套件，請開啟提權的
+PowerShell 並執行：
+
+```powershell
+powershell -ExecutionPolicy Bypass `
+  -File .\artifacts\ScreenBridge\scripts\install-driver.ps1
+```
+
+移除本機套件中的驅動程式：
+
+```powershell
+powershell -ExecutionPolicy Bypass `
+  -File .\artifacts\ScreenBridge\scripts\uninstall-driver.ps1
+```
+
+安裝腳本會暫存兩個驅動程式套件、信任目前的測試憑證、在升級期間保留既有
+ScreenBridge software-device 身分，並確認顯示與虛擬輸入介面已啟用。
+
+## 版本更新檢查表
+
+建立 Release 前更新所有產品版本：
+
+| 檔案 | 欄位 |
+| --- | --- |
+| `windows/Directory.Build.props` | 受控應用程式版本 |
+| `android/app/build.gradle.kts` | `versionName` 與遞增的 `versionCode` |
+| `scripts/build-installer.ps1` | 預設安裝程式版本 |
+| `installer/ScreenBridge.iss` | 預設 `MyAppVersion` |
+| `windows/src/ScreenBridge.App/AndroidPairingService.cs` | 隨附接收端與配對協定版本 |
+
+接著使用相同版本建置安裝程式：
+
+```powershell
+.\scripts\build-installer.ps1 -Version 0.7.2
+```
+
+## Release 簽署
+
+已簽署的公開 Release 需要：
+
+1. 用於 Release APK 的固定 Android 發行 keystore
+2. IddCx 與虛擬輸入驅動程式套件的 Microsoft 簽署
+3. Windows 安裝程式的 Authenticode 簽署
+4. 在全新 Windows 11 x64 系統驗證安裝與升級
+
+請將私密金鑰、憑證密碼與簽署屬性存放在專案之外，並透過受保護的 secret 提供給
+自動建置流程。
+
+## Release 驗證
+
+發佈安裝程式前：
+
+1. 在全新 Windows 11 x64 系統安裝。
+2. 確認 ScreenBridge 顯示介面卡成功啟動。
+3. 透過套件內的 USB 接收端流程連接並配對 Android 裝置。
+4. 測試一種預設模式，以及裝置原生橫向與直向模式。
+5. 在支援的硬體上驗證 H.264、HEVC、所選 FPS、觸控、游標顯示與 USB 重新連線。
+6. 在相同區域網路保持接收端 Activity 開啟，確認裝置能被探索、跨 Host 串流占用狀態
+   能即時更新，並在 Activity 關閉後消失。
+7. 在輕微封包遺失下測試 Wi-Fi，確認修復後的影格乾淨、影格組合時間受限、關鍵影格
+   能恢復畫面，且編碼碼率能隨 FEC 等級調整而不重新啟動擷取。
+8. 測試多個獨立 ScreenBridge 顯示器，確認同一實體裝置的 USB 與 Wi-Fi 項目不能被
+   重複指派。
+9. 安裝較舊且支援更新的接收端，確認 Wi-Fi 探索會回報版本，並使用隨附 APK 完成
+   已驗證的應用程式內更新。
+10. 確認桌面未變更時編碼器會保持閒置。
+11. 在高更新率串流旁執行高 GPU 負載應用程式，確認前景畫面更新率與實體鍵盤滑鼠輸入。
+12. 新增觸控板，驗證 USB 與 Wi-Fi 游標移動、點擊、拖曳、慣性捲動、雙指上一頁與
+    下一頁、縮放、手掌排除，以及三指與四指手勢。確認一般游標移動不會變成點擊或
+    拖曳。啟用三指拖曳，確認它會取代三指應用程式手勢，並確認裝置不能同時指派給
+    執行中的顯示器。開啟 UAC 確認畫面，確認游標移動與點擊仍可使用。
+13. 將新版本直接安裝在上一個 Release 上。
+14. 執行解除安裝，確認應用程式與驅動程式皆已移除。

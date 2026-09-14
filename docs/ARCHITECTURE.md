@@ -1,5 +1,7 @@
 # ScreenBridge Architecture
 
+**English** | [繁體中文](ARCHITECTURE.zh-TW.md)
+
 ScreenBridge presents Android devices to Windows as independent IddCx
 displays. Each active display has an isolated capture, encode, transport,
 decode, and input session. A stream can use either a direct ADB USB tunnel or
@@ -12,30 +14,38 @@ display.
 
 ```mermaid
 flowchart LR
-    DWM["Windows DWM"] --> IDD["ScreenBridge IddCx monitor"]
-    IDD --> DDA["DXGI Desktop Duplication"]
-    DDA --> CURSOR["D3D11 desktop and cursor composition"]
-    CURSOR --> NV12["D3D11 BGRA to NV12 conversion"]
-    NV12 --> ENCODER["Display-GPU H.264 or HEVC encoder"]
-    ENCODER --> PIPE["Named pipe"]
-    PIPE --> HOST["ScreenBridge Host"]
-    HOST <--> ADB["ADB-forwarded USB socket"]
-    HOST <--> CONTROL["Encrypted TCP control and input"]
-    HOST --> VIDEO["Encrypted paced UDP video"]
-    ADB --> CODEC["Android MediaCodec"]
-    VIDEO --> FEC["Short reorder and Reed-Solomon recovery"]
-    FEC --> CODEC
-    CODEC --> SURFACE["SurfaceView"]
-    SURFACE --> INPUT["Touch frames"]
-    INPUT --> ADB
-    INPUT --> CONTROL
-    HOST --> WININPUT["Windows synthetic touch input"]
-    PAD["Android raw touchpad contacts"] --> CONTROL
-    PAD --> ADB
-    HOST --> VHID["ScreenBridge virtual HID pointer"]
-    VHID --> HIDCLASS["Windows HID input stack"]
-    HOST --> MOUSE["Windows wheel and shortcut input"]
-    ADB --> MEDIA["Android media cache and panel view"]
+    subgraph WINDOWS["Windows"]
+        DWM["DWM"] --> IDD["ScreenBridge IddCx monitor"]
+        IDD --> DDA["DXGI Desktop Duplication"]
+        DDA --> CURSOR["D3D11 desktop and cursor composition"]
+        CURSOR --> NV12["D3D11 BGRA to NV12 conversion"]
+        NV12 --> ENCODER["Display-GPU H.264 or HEVC encoder"]
+        ENCODER --> PIPE["Named pipe"]
+        PIPE --> HOST["ScreenBridge Host"]
+        LIBRARY["Managed media library"] --> HOST
+        HOST --> WINTOUCH["Windows synthetic touch input"]
+        HOST --> VHID["ScreenBridge virtual HID pointer"]
+        VHID --> HIDCLASS["Windows HID input stack"]
+        HOST --> WINGESTURE["Windows wheel and gesture input"]
+    end
+
+    subgraph TRANSPORT["Transport"]
+        HOST <--> USB["ADB-forwarded USB socket"]
+        HOST <--> CONTROL["Authenticated encrypted TCP control and input"]
+        HOST --> VIDEO["Authenticated encrypted paced UDP video"]
+        VIDEO --> FEC["Bounded reorder and Reed-Solomon recovery"]
+    end
+
+    subgraph ANDROID["Android receiver"]
+        USB --> CODEC["MediaCodec"]
+        FEC --> CODEC
+        CODEC --> SURFACE["SurfaceView"]
+        DISPLAYTOUCH["Display touch contacts"] --> USB
+        DISPLAYTOUCH --> CONTROL
+        PAD["Raw touchpad contacts"] --> USB
+        PAD --> CONTROL
+        USB --> MEDIA["Media cache and panel view"]
+    end
 ```
 
 ## Components

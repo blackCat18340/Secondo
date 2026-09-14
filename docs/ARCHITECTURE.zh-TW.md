@@ -1,0 +1,331 @@
+# ScreenBridge 系統架構
+
+[English](ARCHITECTURE.md) | **繁體中文**
+
+ScreenBridge 將 Android 裝置呈現為獨立的 Windows IddCx 顯示器。每個執行中的
+顯示器都有隔離的擷取、編碼、傳輸、解碼與輸入工作階段。串流可使用 ADB USB
+直接通道或已驗證的區域 Wi-Fi 傳輸。觸控板工作階段透過相同的配對與傳輸機制傳送
+原始多點接觸資料。USB 媒體面板則傳送受管理的圖片或影片素材，不建立 Windows
+顯示器。
+
+## 系統概觀
+
+```mermaid
+flowchart LR
+    subgraph WINDOWS["Windows"]
+        DWM["DWM"] --> IDD["ScreenBridge IddCx 顯示器"]
+        IDD --> DDA["DXGI Desktop Duplication"]
+        DDA --> CURSOR["D3D11 桌面與游標合成"]
+        CURSOR --> NV12["D3D11 BGRA 轉 NV12"]
+        NV12 --> ENCODER["顯示 GPU 的 H.264 或 HEVC 編碼器"]
+        ENCODER --> PIPE["Named pipe"]
+        PIPE --> HOST["ScreenBridge Host"]
+        LIBRARY["受管理的媒體庫"] --> HOST
+        HOST --> WINTOUCH["Windows 合成觸控輸入"]
+        HOST --> VHID["ScreenBridge 虛擬 HID 游標"]
+        VHID --> HIDCLASS["Windows HID 輸入堆疊"]
+        HOST --> WINGESTURE["Windows 滾輪與手勢輸入"]
+    end
+
+    subgraph TRANSPORT["傳輸"]
+        HOST <--> USB["ADB forwarding USB socket"]
+        HOST <--> CONTROL["已驗證加密 TCP 控制與輸入"]
+        HOST --> VIDEO["已驗證加密且具節奏控制的 UDP 影像"]
+        VIDEO --> FEC["有界重排與 Reed-Solomon 修復"]
+    end
+
+    subgraph ANDROID["Android 接收端"]
+        USB --> CODEC["MediaCodec"]
+        FEC --> CODEC
+        CODEC --> SURFACE["SurfaceView"]
+        DISPLAYTOUCH["顯示器觸控接觸資料"] --> USB
+        DISPLAYTOUCH --> CONTROL
+        PAD["原始觸控板接觸資料"] --> USB
+        PAD --> CONTROL
+        USB --> MEDIA["媒體快取與面板畫面"]
+    end
+```
+
+## 元件
+
+| 元件 | 職責 |
+| --- | --- |
+| `ScreenBridge.App` | WPF 使用者介面、裝置探索、顯示配置、配對、設定、媒體庫與工作階段生命週期 |
+| `ScreenBridge.DisplayAgent` | 以提高權限建立及探測 software display adapter |
+| `ScreenBridge.Native` | software-device 與驅動程式控制操作的原生 bridge |
+| `ScreenBridgeIdd` | IddCx 介面卡、顯示器 connector、EDID 產生與顯示模式發佈 |
+| `ScreenBridgeInput` | 提供觸控板游標移動與按鍵報告的 UMDF 虛擬 HID 驅動程式 |
+| `ScreenBridge.Capture` | DDA 擷取、游標合成、D3D11 轉換，以及 H.264 或 HEVC 硬體編碼 |
+| `ScreenBridge.Host` | USB／Wi-Fi 工作階段、已驗證握手、影像與媒體傳輸、傳輸回饋、顯示器觸控與觸控板輸入注入 |
+| `ScreenBridge.Protocol` | 封包 framing、網路安全、UDP 影像 framing、Reed-Solomon 修復、顯示器觸控與原始觸控板 frame 定義 |
+| Android 接收端 | 探索、配對、傳輸驗證、封包修復、MediaCodec 解碼、媒體呈現、顯示器觸控傳送與原始觸控板取樣 |
+
+## 顯示器生命週期
+
+顯示介面卡使用一個固定的 software-device 身分。Display Agent 會在安裝或應用程式
+第一次啟動時建立介面卡；一般操作則由 Windows UI 開啟驅動程式控制介面。
+
+UI 管理最多四個顯示器插槽。新增顯示器時，會指派可用的 connector index，並將下列
+身分資料送給驅動程式：
+
+- 原生寬度與高度
+- 實體寬度與高度（毫米）
+- 固定 connector index
+- 固定 monitor container 身分
+
+驅動程式依資料建立 EDID，並發佈原生模式及內建的橫向與直向模式。Windows 接著透過
+DisplayConfig 將該顯示器連接到延伸桌面。
+
+替換 Android 指派時，ScreenBridge 插槽會保持不變。若新裝置的原生尺寸或實體尺寸
+不同，UI 會替換該插槽的顯示器身分、等待顯示拓撲穩定，再還原已儲存的顯示狀態。
+其他執行中的 ScreenBridge 插槽會保留自己的顯示器物件與串流工作階段。
+
+## 顯示器狀態
+
+ScreenBridge 會為每個 connector 在下列檔案儲存一筆記錄：
+
+```text
+%LOCALAPPDATA%\ScreenBridge\display-settings.json
+```
+
+每筆記錄包含：
+
+- 桌面位置
+- 解析度與更新率
+- 方向與 fixed-output mode
+- 原生解析度與實體尺寸
+- 編碼器碼率
+- 影像編碼格式
+- Android 裝置指派
+- 觸控設定
+
+儲存區也會記錄每個 Android serial 最後選取的更新率。插槽恢復時，ScreenBridge 會
+還原 Windows 配置與串流設定。改指派其他裝置時，會先調整原生尺寸及該裝置的更新率
+偏好，再重新連接顯示器。
+
+應用程式偏好儲存在 `%LOCALAPPDATA%\ScreenBridge\application-settings.json`；
+Windows 配對資料儲存在 `%LOCALAPPDATA%\ScreenBridge\pairing.json`。
+
+媒體面板定義儲存在 `%LOCALAPPDATA%\ScreenBridge\media-panel-settings.json`。
+匯入內容會複製到 `%LOCALAPPDATA%\ScreenBridge\media-library`，因此移動原始檔案
+不會破壞已指派的面板。
+
+## 串流生命週期
+
+每個執行中的串流都會建立一個 `ScreenBridge.Host` 程序。
+
+1. UI 驗證所選顯示器與 Android 裝置。
+2. 接收端能力提供原生像素尺寸、實體尺寸與最高更新率。
+3. UI 驗證配對並取得已授權的配對 token。
+4. USB 會為 Android 使用者目前的 profile 啟動接收端並建立專用 ADB forwarding；
+   Wi-Fi 則直接連接接收端的區域 TCP listener。
+5. Windows 傳送 `Hello`；Android 驗證關係並回傳 `Capabilities`。
+6. Wi-Fi 工作階段以已記住的配對 secret 與全新 nonce 推導雙向控制金鑰及獨立影像
+   金鑰；USB 沿用直接封包串流。
+7. Windows 傳送 `VideoConfig` 並啟動原生擷取程序。
+8. USB 將所選編碼格式的每個 access unit 包成 `VideoFrame` 封包；Wi-Fi 對 access
+   unit 加密一次、切成 UDP shard，並加入自適應 Reed-Solomon parity。
+9. Android 在有界期限內重排並修復網路 shard，驗證完整影格後送入 MediaCodec。
+   觸控封包則沿控制通道反向傳送。
+10. 接收端回饋遺失、修復、jitter、組合時間、queue drop 與關鍵影格需求。網路傳送端
+    依 queue 與 jitter 壓力平滑控制節奏，parity 則跟隨實際傳輸遺失率。
+11. FEC 等級改變時，傳送端重新計算編碼器碼率，並在不重啟擷取的情況下重新設定
+    硬體編碼器。
+12. 工作階段結束時取消擷取，並只關閉該串流使用的傳輸資源。
+
+每個同時執行的串流都使用自己的 Host 程序、顯示器路徑、接收端指派與傳輸工作階段。
+USB 串流另擁有自己的 ADB forwarding port 與 Android serial；Wi-Fi 串流則擁有自己的
+TCP 連線、UDP port、隨機 session ID 與 session keys。
+
+## 擷取與編碼
+
+### GPU 選擇
+
+Host 會解析所選虛擬顯示器所屬的 DXGI adapter。`ScreenBridge.Capture` 會在該 adapter
+分別建立擷取與編碼 D3D11 裝置，使桌面擷取、色彩轉換與編碼都留在顯示器所屬 GPU。
+這對混合 GPU 筆電尤其重要。
+
+編碼器依顯示 adapter 選擇：
+
+| 顯示 GPU | 編碼器 |
+| --- | --- |
+| NVIDIA | NVENC |
+| Intel | oneVPL Quick Sync |
+| 其他支援的 adapter | Media Foundation 硬體影像編碼器 |
+
+### 執行緒與 texture 所有權
+
+擷取與編碼使用不同的 worker thread 與 D3D11 裝置。有界的共用 BGRA texture pool
+連接兩者。每個 texture 會在兩個裝置上開啟，並以 `IDXGIKeyedMutex` 同步，讓擷取與
+轉換命令能各自排入佇列，同時讓每個裝置保有自己的 immediate context。
+
+擷取 worker：
+
+1. 阻塞等待 `IDXGIOutputDuplication::AcquireNextFrame`。
+2. 依 DDA pointer metadata 更新游標位置與形狀。
+3. 不需要合成游標時，將桌面直接複製到 pool texture。
+4. 只有需要合成游標時才使用乾淨桌面快取。
+5. 將 texture 所有權交給編碼裝置，並只發佈最新完成的影格。
+
+編碼 worker：
+
+1. 等待新的擷取 surface。
+2. 取得共用 BGRA texture 所有權。
+3. 使用編碼裝置的 D3D11 video processor 轉為 NV12。
+4. 將 BGRA texture 歸還擷取 pool。
+5. 將 NV12 texture 送入所選硬體編碼器。
+6. 透過 named pipe 將每個 Annex-B access unit 寫給 Host。
+
+擷取 worker 會把更新率限制在設定 FPS。畫面不變時會等待 DDA 回報桌面或游標更新。
+condition-variable handoff 會在新內容抵達時立即喚醒編碼器，避免累積過時 surface。
+DDA timeout 會在短暫等待前釋放裝置，避免閒置輸出長時間占用 D3D11 device lock。
+
+Intel GPU 的 NV12 texture 會建立成共用 D3D11 encoder surface，再匯入 oneVPL；
+NVENC 則直接註冊 D3D11 input resource。texture pool 讓資源配置不出現在逐影格路徑。
+
+### 影格與延遲策略
+
+- 新連線從 IDR 影格開始。
+- 每個 IDR 前都會重送 H.264 SPS/PPS 或 HEVC VPS/SPS/PPS。
+- 設定 FPS 是上限；輸出沒有變化時編碼器保持閒置。
+- 已編碼的參考影格在 Host 與 Android decoder 中維持順序。
+- Socket 與 decoder queue 刻意保持小容量，使背壓靠近來源。
+- 只有在已解碼輸出等待呈現時，Android 才安排 Choreographer callback。
+- 完成的輸出依 Android 顯示器 VSYNC 時序呈現。
+
+### 與前景工作負載共存
+
+擷取 worker 使用 `THREAD_PRIORITY_HIGHEST`，編碼 worker 使用
+`THREAD_PRIORITY_ABOVE_NORMAL`。DDA 等待實際顯示更新，共用 surface queue 只保留
+最新完成的影格，閒置時也不排入硬體編碼工作。這些策略避免串流在前景遊戲後方累積
+GPU 工作。
+
+## 傳輸
+
+### USB
+
+Host 的每個 ADB 操作都會指定所選 Android serial。它會啟動目前 Android 使用者的
+receiver Activity、等待該使用者的 bridge socket，再建立從專用 loopback TCP port
+到該 socket 的 ADB forwarding。
+
+連線會雙向承載 ScreenBridge packet framing：
+
+- Windows 到 Android：握手、影像設定、已編碼 access unit 與媒體面板內容
+- Android 到 Windows：能力、配對回應與觸控 frame
+
+封包格式定義於 [`protocol/PROTOCOL.md`](../protocol/PROTOCOL.md)。
+
+### 區域 Wi-Fi
+
+Android 接收端會以綁定 nonce 的 UDP 探索回應，在區域 IPv4 網路宣告固定裝置身分。
+USB 與 Wi-Fi 同時可用時，Windows UI 會將相同身分合併。選擇與占用依實體裝置身分，
+而非傳輸標籤判斷。探索回應也會回報接收端版本與支援的網路更新協定。
+
+Android Activity 擁有 UDP discovery socket、TCP control listener、畫面呈現、配對提示、
+解碼 surface 與觸控輸入。只有 receiver Activity 執行時才能進行區域 Wi-Fi 探索。
+
+執行中的接收端會依已授權串流工作階段直接回傳 streaming flag。Windows 會獨立於 ADB
+列舉更新占用狀態、在每個選擇器中保留裝置並標示忙碌，且只有擁有本機工作階段的顯示器
+能繼續選擇它。Android 接收端會拒絕執行期間額外的 USB 或網路工作階段，因此其他 Host
+無法取代目前串流。
+
+安裝接收端前，Windows 設定對話框可在 TCP 28185 啟動具 token 的區域 HTTP endpoint，
+並產生 APK URL 的 QR Code。endpoint 只提供 Windows 安裝中內嵌的 APK，且只在下載對話框
+開啟時存在。安裝程式只允許區域子網路連到此 port，並在解除安裝時移除規則。
+
+較舊且支援更新的接收端，可透過專用且已驗證的工作階段取得 Windows 安裝內嵌的 APK。
+連線會重用已記住的配對 secret，以全新雙向 AES-256-GCM 金鑰加密，並且只接受與已安裝
+接收端使用相同憑證簽署的 ScreenBridge 套件。Android 原生 package installer 會暫存 APK，
+並要求裝置使用者核准安裝。
+
+網路資料平面會分開處理延遲敏感流量：
+
+| 通道 | 內容 | 可靠性策略 |
+| --- | --- | --- |
+| 加密 TCP 控制 | 握手、能力、影像設定、時間同步、回饋與觸控 | 有序且可靠 |
+| 加密 UDP 影像 | 切成 1,156-byte shard 的 H.264 或 HEVC access unit | 有界重排、Reed-Solomon 修復，之後捨棄並要求 IDR |
+
+UDP datagram 上限為 1,200 bytes，避免一般區域網路上的 IP fragmentation。每組最多包含
+16 個 data shard。傳送端從兩個 parity shard 開始，並依接收端遺失回饋在一至四個之間
+調整。Datagram pacing 會將一個影格分散到大部分 frame interval；設定碼率則限制包含
+parity 與 header 在內的完整加密 UDP 流量。扣除目前 parity 比例與 datagram header 後，
+剩餘預算才交給編碼器。接收端回饋會在遺失發生時立即提高 parity，連線健康一段時間後
+再逐步把容量還給編碼器。Windows 的網路工作階段也會讓連接的 WLAN 介面維持
+media-streaming mode，直到工作階段結束。
+
+接收端最多保留四個 frame assembly，deadline 依目標 FPS 計算並限制在 2 至 8 毫秒。
+延遲或無法修復的參考影格會被丟棄，相關影格則等到新 IDR 抵達。這些限制優先保留最新
+畫面，而不是等待過時影格最終送達。
+
+## 配對
+
+Windows 擁有固定 `hostId`。新關係以配對連線開始，兩端會顯示相同的六位數字。
+Windows 與 Android 可分別決定是否保留回傳的 256-bit token。
+
+USB 配對使用直接 ADB tunnel。網路配對會在兩端建立暫時性 P-256 ECDH key，並依完整
+握手 transcript 推導顯示的六位數 short-authentication string。配對 token 在網路傳遞
+期間持續使用該交換推導的 AES-256-GCM 金鑰加密。
+
+已記住的 Wi-Fi 串流會將 token 作為 pre-shared secret。HMAC proof 驗證兩端，
+HKDF-SHA256 則以每次連線全新的 256-bit nonce 推導 host-to-device、device-to-host 與
+video key。控制封包 header 作為 associated data 驗證，payload 使用 AES-256-GCM。
+影像 frame 在 fragmentation 與 FEC 前使用獨立 AES-256-GCM 驗證與加密。驗證失敗會
+終止受影響的工作階段。
+
+## 觸控輸入
+
+Android 接收端將 MotionEvent contact 轉成正規化 `TouchFrame` 封包。每個 frame 最多
+包含十個 contact，以及 contact ID、座標、壓力和 down、move、up 或 cancel 狀態。
+
+Host 將正規化座標映射到所選虛擬顯示器目前的桌面範圍，再透過 Windows synthetic
+pointer API 提交。單點輸入也會更新 Windows 滑鼠位置，使硬體游標持續顯示在擷取畫面。
+
+影像傳送與觸控接收由獨立非同步工作執行。USB 共用全雙工 forwarding socket；Wi-Fi
+使用 TCP 控制通道傳送觸控、獨立 UDP 通道傳送影像。觸控封包很小，不會等待影像編碼
+或 frame write。實體 Windows 鍵盤與滑鼠仍完全使用原生輸入路徑。
+
+## 觸控板模式
+
+Windows UI 會在四個虛擬顯示器插槽之外建立一個持久化觸控板配件。即使同一實體
+Android 身分同時透過 USB 與 Wi-Fi 出現，也不能同時用於顯示器與觸控板工作階段。
+
+Android 將最多五個 pointer 映射成固定 contact ID，並傳送有序 `TouchpadContacts`
+frame，內容包含實體座標、壓力、接觸幾何、可信度及 100-microsecond scan time。
+歷史 MotionEvent sample 會保留在有界非同步 queue，讓 Host 在不阻塞 UI thread 的
+情況下取得裝置可用觸控取樣率。
+
+Host 以百分之一英吋進行手勢辨識，並在可用時採用觸控硬體回報的解析度。它會排除手掌、
+套用依速度調整且不合併 mouse event 的游標濾波，並以實體距離門檻區分移動、輕觸與雙擊
+拖曳。游標與按鍵事件透過 `ScreenBridgeInput` UMDF HID minidriver 及 Windows HID
+輸入堆疊送出，因此在提權與安全 Windows 畫面仍能使用。Host 也會透過 Windows 輸入
+路徑產生具衰減慣性的高解析度雙指捲動、方向鎖定的上一頁與下一頁、縮放、工作檢視、
+應用程式切換、虛擬桌面切換及選用三指拖曳。確認點擊、拖曳鎖定與多指手勢後，會先將
+結果回傳 Android，再產生震動回饋。
+
+## 媒體面板模式
+
+Windows UI 可儲存多個具名稱的媒體面板。每個面板都有自己的 USB Android 指派、
+媒體素材、方向、縮放模式、焦點偏移與自動啟動設定。一台實體 Android 裝置只能屬於
+一個面板，也不能與執行中的顯示器或觸控板共用。
+
+匯入的 JPG、PNG、GIF、WebP、MP4 與 WebM 檔案會複製到本機媒體庫，單檔上限
+512 MiB。Host 會在握手時傳送素材描述與 SHA-256 hash。Android 會重用 hash 相符的
+快取素材，或以有界協定封包接收檔案，驗證長度與 hash 後在專用全螢幕媒體畫面呈現。
+媒體傳輸不會啟動桌面擷取、D3D11 轉換、硬體編碼或 ScreenBridge 低延遲影像解碼器。
+
+已指派面板可在 USB 裝置出現時啟動。啟動只會在有界次數內重試；手動停止面板後，
+目前應用程式執行期間不會再自動重新啟動。
+
+## 診斷
+
+`ScreenBridge.App`、`ScreenBridge.Host` 與 `ScreenBridge.DisplayAgent` 會在
+`%LOCALAPPDATA%\ScreenBridge\Logs` 寫入 JSON Lines。每個程序都透過背景工作的
+有界 queue 寫入，擷取與輸入 thread 不會等待日誌檔案。
+
+每筆記錄包含 run ID，並在適用時包含串流 session ID、顯示器插槽、雜湊後裝置 ID
+與傳輸方式。Host 輸出、原生擷取錯誤、驅動程式探測、工作階段變更及彙總串流指標使用
+相同格式。設定對話框可依層級、元件、工作階段、傳輸方式、時間或文字篩選，並匯出
+篩選結果。
+
+日誌檔達到 5 MiB 時輪替，超過七天的檔案會被移除，整個目錄上限為 50 MiB。日誌不會
+記錄配對 token、裝置 serial、觸控座標、按鍵內容或影格內容。

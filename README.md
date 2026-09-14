@@ -12,11 +12,12 @@
 </p>
 
 <p align="center">
+  <strong>English</strong> |
+  <a href="README.zh-TW.md">繁體中文</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest">Download</a>
-  |
-  <a href="docs/BUILDING.md">Build Guide</a>
-  |
-  <a href="docs/ARCHITECTURE.md">Architecture</a>
 </p>
 
 ScreenBridge creates independent virtual displays in Windows, sends the
@@ -27,39 +28,89 @@ Each session has its own device assignment and pairing state.
 
 ## Features
 
-- Up to four independent virtual displays streaming to four Android devices
-- Native device resolution plus landscape and portrait variants of
-  `2560 x 1600`, `2560 x 1440`, `1920 x 1200`, and `1920 x 1080`
-- `50`, `60`, `90`, `120`, `144`, and `165 FPS` options capped by the
-  selected device's native refresh rate
-- Low-latency DXGI Desktop Duplication, D3D11 processing, and selectable
-  H.264 or HEVC hardware encoding
-- Event-driven capture and a bounded shared GPU texture pool that avoid
-  encoding duplicate idle frames or building a stale-frame backlog
-- Android MediaCodec hardware decoding with automatic orientation and
-  aspect-preserving presentation
+### Virtual Displays
+
+Create up to four independent Windows displays and assign each one to a
+different Android device. Every display has its own resolution, refresh rate,
+codec, bitrate, transport, orientation, and touch configuration.
+
+- Native device resolution and landscape or portrait display modes
+- `50`, `60`, `90`, `120`, `144`, and `165 FPS` options, capped by the
+  receiver's native refresh rate
+- DXGI Desktop Duplication and D3D11 processing with H.264 or HEVC hardware
+  encoding
+- Android MediaCodec hardware decoding with aspect-preserving presentation
+- Direct touch input with Windows cursor feedback
+- Independent USB or local Wi-Fi sessions
+
+ScreenBridge has been tested on NVIDIA GeForce RTX 3070 Ti, NVIDIA GeForce
+RTX 5080, and Intel Iris Xe Graphics. Achievable resolution and refresh rate
+still depend on the hardware encoder, Android decoder, power mode, and link
+quality.
+
+<p align="center">
+  <a href="vid/sd.mp4">
+    <img src="vid/sd-cover.jpg" alt="ScreenBridge virtual display demo" height="520">
+  </a>
+  <br>
+  <a href="vid/sd.mp4">Watch the virtual display demo</a>
+</p>
+
+### Touchpad
+
+Use an Android touchscreen as a dedicated Windows touchpad without creating a
+virtual display.
+
+- Pointer acceleration, tap-to-click, tap-and-drag, and optional three-finger
+  drag
+- High-resolution two-finger scrolling, pinch zoom, and haptic feedback
+- Browser back and forward navigation
+- Three- and four-finger Windows gestures
+- Palm rejection, physical-size calibration, and adaptive pointer filtering
+- Virtual HID input on elevated Windows surfaces and secure confirmation
+  prompts
+
+### Media Panels
+
+Turn one or more USB-connected Android devices into persistent media panels
+for a PC case, desk, or other fixed installation. Media panels do not create a
+Windows display or run the desktop video encoder.
+
+- Multiple saved panels with persistent device assignments
+- Managed image, animation, and video library
+- Layered layouts with position, size, rotation, opacity, crop, and fit controls
+- Automatic startup and USB reconnect
+- Independent content and layout for every panel
+
+<p align="center">
+  <a href="vid/mp.mp4">
+    <img src="vid/mp-cover.jpg" alt="ScreenBridge media panel demo" width="900">
+  </a>
+  <br>
+  <a href="vid/mp.mp4">Watch the media panel demo</a>
+</p>
+
+### Connections and Android Receiver Management
+
 - Direct USB transport and low-latency local Wi-Fi transport
-- Authenticated Wi-Fi pairing, encrypted control and video traffic, short
-  packet reordering, and adaptive Reed-Solomon packet-loss recovery
-- Android touch input with Windows cursor feedback
-- Dedicated touchpad mode with pointer acceleration, tap-to-click,
-  tap-and-drag, two-finger scrolling, browser back and forward navigation,
-  pinch zoom, haptic feedback, three- or four-finger Windows gestures, and
-  optional three-finger drag
-- Multiple saved media panels with a managed content library, crop and fit
-  controls, USB reconnect, and automatic startup
-- Virtual HID pointer and button reports that remain available on elevated
-  Windows surfaces and secure confirmation prompts
-- Six-digit first-connection pairing with independent remember choices on
+- Six-digit first-connection pairing with separate remember choices on
   Windows and Android
+- Authenticated Wi-Fi pairing with encrypted control and video traffic
 - Receiver discovery and user-confirmed installation over USB
-- Local QR transfer for installing the Android receiver without a USB cable
-- Receiver version discovery and authenticated in-app APK transfer over Wi-Fi
+- Local QR download for installing the Android receiver without a USB cable
+- Receiver version discovery and authenticated in-app updates over Wi-Fi
 - Persistent display, touchpad, media panel, and device assignments
-- Structured diagnostic logs with severity, component, session, transport,
-  time, and text filters in the Windows settings dialog
+
+### Performance and Diagnostics
+
+- Event-driven capture and a bounded shared GPU texture pool that avoid
+  duplicate idle frames and stale-frame backlogs
+- Paced Wi-Fi video transport with packet reordering and adaptive Reed-Solomon
+  packet-loss recovery
 - End-to-end Wi-Fi metrics that separate transport, MediaCodec decode, and
   Android presentation latency
+- Structured logs with severity, component, session, transport, time, and text
+  filters in the Windows settings dialog
 
 ## Requirements
 
@@ -84,9 +135,9 @@ available frame rate.
 3. For Wi-Fi, open the Android receiver and keep it open while Windows
    discovers or streams to it. Connect both endpoints to the same local
    network. For USB, enable Developer options and USB debugging, then connect
-   the device to Windows with a data-capable cable.
-   To install the receiver without USB, open **Settings > Android app > Get
-   app** on Windows and scan the local QR code.
+   the device to Windows with a data-capable cable. To install the receiver
+   without USB, open **Settings > Android app > Get app** on Windows and scan
+   the local QR code.
 4. Open ScreenBridge and select `+`, then choose **Display**, **Touchpad**, or
    **Media Panel**.
 5. For a display, choose the Android device and transport, resolution, frame
@@ -101,13 +152,13 @@ requiring an update. An updater-capable receiver can accept the packaged APK
 through its authenticated encrypted connection; Android then presents the
 required installation confirmation.
 
-Closing the main window keeps ScreenBridge and active streams in the Windows
+Closing the main window keeps ScreenBridge and active sessions in the Windows
 notification area. Use the notification-area menu to reopen the window or
 exit the application.
 
 > [!NOTE]
-> The current `0.x` line is an alpha release and installs a test-signed
-> ScreenBridge display and virtual input drivers.
+> The installer uses test-signed ScreenBridge display and virtual input
+> drivers.
 
 ## Performance and Input Behavior
 
@@ -137,67 +188,16 @@ direct item and window movement in place of three-finger app gestures.
 The Wi-Fi path keeps control and input on an authenticated AES-256-GCM TCP
 channel. H.264 or HEVC frames use a separate paced UDP channel, are
 authenticated and encrypted once per frame, and are divided into small
-shards. A bounded
-reordering window and adaptive Reed-Solomon parity recover short bursts of
-packet loss while expired frame assemblies are discarded. Receiver feedback
-smooths pacing and adjusts loss-driven parity while keyframe requests restore
-decoding after an unrecoverable loss. The selected network bitrate is the
-complete transport budget. The encoder budget is recalculated from the active
-FEC level and protocol overhead, so a clean link gives more bandwidth back to
-the video encoder while a lossy link reserves additional recovery capacity.
-The receiver reports frame-ready, MediaCodec decode, and presentation timing
-separately, so decoder work can be distinguished from Android output-queue and
-display-refresh waiting.
-
-## Streaming Pipeline
-
-```mermaid
-flowchart LR
-    Desktop["Windows desktop"] --> Display["ScreenBridge IddCx<br>virtual display"]
-    Display --> Capture["DXGI Desktop Duplication"]
-    Capture --> Convert["D3D11 BGRA to NV12"]
-    Convert --> Encode["GPU H.264 or HEVC encoder"]
-    Encode --> Host["ScreenBridge Host"]
-    Host --> USB["ADB USB tunnel"]
-    Host --> WiFi["Encrypted TCP control<br>and paced UDP video"]
-    USB --> Decode["Android MediaCodec"]
-    WiFi --> Decode
-    Decode --> Surface["Fullscreen SurfaceView"]
-    Surface --> Touch["Windows touch injection"]
-    Touch --> Desktop
-    Pad["Android touchpad mode"] --> PadInput["Raw multi-contact input"]
-    PadInput --> Host
-    Host --> Desktop
-    Media["Media panel library"] --> Host
-    Host --> Panel["Android media panel"]
-```
-
-The Windows capture process selects an encoder for the GPU that owns the
-virtual display:
-
-- NVIDIA: NVENC
-- Intel: oneVPL Quick Sync
-- Other supported GPUs: a Media Foundation hardware video encoder
-
-Every display stream binds one virtual display to one Android device and owns
-an independent capture, encode, transport, and decode session. USB and Wi-Fi
-identities for the same physical device are deduplicated so one receiver
-cannot be assigned to multiple active sessions. Media panels use USB file
-transfer and the Android media renderer without creating a Windows display or
-running the video encoder.
-
-## Repository Layout
-
-| Path | Purpose |
-| --- | --- |
-| `android/` | Android receiver, MediaCodec decoder, media panel, display touch sender, and raw touchpad contact sender |
-| `windows/driver/` | IddCx virtual display and UMDF virtual input drivers |
-| `windows/native/` | Display control, D3D11 capture, and hardware encoding |
-| `windows/src/` | Windows UI, Display Agent, Host, protocol, and shared code |
-| `protocol/` | ScreenBridge wire protocol |
-| `installer/` | Windows installer definition |
-| `scripts/` | Environment setup, build, packaging, and driver scripts |
-| `docs/` | Build and architecture documentation |
+shards. A bounded reordering window and adaptive Reed-Solomon parity recover
+short bursts of packet loss while expired frame assemblies are discarded.
+Receiver feedback smooths pacing and adjusts loss-driven parity while
+keyframe requests restore decoding after an unrecoverable loss. The selected
+network bitrate is the complete transport budget. The encoder budget is
+recalculated from the active FEC level and protocol overhead, so a clean link
+gives more bandwidth back to the video encoder while a lossy link reserves
+additional recovery capacity. The receiver reports frame-ready, MediaCodec
+decode, and presentation timing separately, distinguishing decoder work from
+Android output-queue and display-refresh waiting.
 
 ## Build from Source
 
@@ -229,9 +229,10 @@ Build outputs:
 IddCx driver, and Android receiver. `build-installer.ps1` produces the Windows
 x64 setup executable.
 
-See [docs/BUILDING.md](docs/BUILDING.md) for the complete build and signing
-workflow and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for component
-ownership and data flow.
+## Developer Documentation
+
+- [Build and signing workflow](docs/BUILDING.md)
+- [Component ownership and data flow](docs/ARCHITECTURE.md)
 
 ## License
 

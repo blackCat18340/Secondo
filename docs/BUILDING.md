@@ -1,5 +1,7 @@
 # Building ScreenBridge
 
+**English** | [繁體中文](BUILDING.zh-TW.md)
+
 This guide covers the Windows x64 application package, Android receiver,
 IddCx display driver, UMDF virtual input driver, and single-file Windows
 installer.
