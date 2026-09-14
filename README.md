@@ -12,7 +12,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/danielChinPai/ScreenBridge-Releases/releases/latest">Download</a>
+  <a href="https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest">Download</a>
   |
   <a href="docs/BUILDING.md">Build Guide</a>
   |
@@ -58,6 +58,8 @@ Each session has its own device assignment and pairing state.
 - Persistent display, touchpad, media panel, and device assignments
 - Structured diagnostic logs with severity, component, session, transport,
   time, and text filters in the Windows settings dialog
+- End-to-end Wi-Fi metrics that separate transport, MediaCodec decode, and
+  Android presentation latency
 
 ## Requirements
 
@@ -76,7 +78,7 @@ available frame rate.
 ## Install and Start
 
 1. Download the latest `ScreenBridge-<version>-win-x64-setup.exe` from
-   [ScreenBridge Releases](https://github.com/danielChinPai/ScreenBridge-Releases/releases/latest).
+   [ScreenBridge Releases](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest).
 2. Run the installer. Setup installs the ScreenBridge display and virtual
    input drivers, then offers desktop and Start menu shortcuts.
 3. For Wi-Fi, open the Android receiver and keep it open while Windows
@@ -143,6 +145,9 @@ decoding after an unrecoverable loss. The selected network bitrate is the
 complete transport budget. The encoder budget is recalculated from the active
 FEC level and protocol overhead, so a clean link gives more bandwidth back to
 the video encoder while a lossy link reserves additional recovery capacity.
+The receiver reports frame-ready, MediaCodec decode, and presentation timing
+separately, so decoder work can be distinguished from Android output-queue and
+display-refresh waiting.
 
 ## Streaming Pipeline
 
@@ -206,7 +211,7 @@ The build requires:
 - Inno Setup 6 or 7 for the Windows installer
 
 ```powershell
-git clone https://github.com/danielChinPai/ScreenBridge.git
+git clone https://github.com/blackCat18340/ScreenBridge.git
 cd ScreenBridge
 
 .\scripts\setup-android.ps1
