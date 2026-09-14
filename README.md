@@ -48,13 +48,9 @@ RTX 5080, and Intel Iris Xe Graphics. Achievable resolution and refresh rate
 still depend on the hardware encoder, Android decoder, power mode, and link
 quality.
 
-<p align="center">
-  <a href="vid/sd.mp4">
-    <img src="vid/sd-cover.jpg" alt="ScreenBridge virtual display demo" height="520">
-  </a>
-  <br>
-  <a href="vid/sd.mp4">Watch the virtual display demo</a>
-</p>
+**Virtual display demo**
+
+https://github.com/user-attachments/assets/a8c16f68-1d61-40cc-97c3-aa55971791f8
 
 ### Touchpad
 
@@ -82,13 +78,9 @@ Windows display or run the desktop video encoder.
 - Automatic startup and USB reconnect
 - Independent content and layout for every panel
 
-<p align="center">
-  <a href="vid/mp.mp4">
-    <img src="vid/mp-cover.jpg" alt="ScreenBridge media panel demo" width="900">
-  </a>
-  <br>
-  <a href="vid/mp.mp4">Watch the media panel demo</a>
-</p>
+**Media panel demo**
+
+https://github.com/user-attachments/assets/e3a7b35f-6b84-472d-9483-05761e4b38f4
 
 ### Connections and Android Receiver Management
 

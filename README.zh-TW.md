@@ -43,13 +43,9 @@ ScreenBridge 會在 Windows 建立獨立的虛擬顯示器，透過 USB 或區�
 與 Intel Iris Xe Graphics。實際可達解析度與更新率仍會受到硬體編碼器、Android
 裝置解碼能力、電源模式及連線品質影響。
 
-<p align="center">
-  <a href="vid/sd.mp4">
-    <img src="vid/sd-cover.jpg" alt="ScreenBridge 虛擬顯示器示範" height="520">
-  </a>
-  <br>
-  <a href="vid/sd.mp4">觀看虛擬顯示器示範影片</a>
-</p>
+**虛擬顯示器示範**
+
+https://github.com/user-attachments/assets/a8c16f68-1d61-40cc-97c3-aa55971791f8
 
 ### 觸控板
 
@@ -73,13 +69,9 @@ ScreenBridge 會在 Windows 建立獨立的虛擬顯示器，透過 USB 或區�
 - 開機自動啟動與 USB 重新連線
 - 每個面板使用獨立內容與版面
 
-<p align="center">
-  <a href="vid/mp.mp4">
-    <img src="vid/mp-cover.jpg" alt="ScreenBridge 媒體面板示範" width="900">
-  </a>
-  <br>
-  <a href="vid/mp.mp4">觀看媒體面板示範影片</a>
-</p>
+**媒體面板示範**
+
+https://github.com/user-attachments/assets/e3a7b35f-6b84-472d-9483-05761e4b38f4
 
 ### 連線與 Android 接收端管理
 
