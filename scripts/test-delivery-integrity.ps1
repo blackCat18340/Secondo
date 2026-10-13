@@ -1,0 +1,65 @@
+[CmdletBinding()]
+param()
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'delivery-integrity.ps1')
+$projectRoot = Split-Path $PSScriptRoot -Parent
+$artifactsRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot 'artifacts'))
+$fixture = [IO.Path]::GetFullPath((Join-Path $artifactsRoot ('acceptance/integrity-' + [Guid]::NewGuid().ToString('N'))))
+if (-not $fixture.StartsWith($artifactsRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe fixture path.' }
+$checks = 0
+function Expect-Rejected([string]$Name, [scriptblock]$Work) {
+    $rejected = $false
+    try { & $Work | Out-Null } catch { $rejected = $true }
+    if (-not $rejected) { throw "FAIL: $Name was accepted" }
+    $script:checks++
+    Write-Host "PASS: $Name"
+}
+try {
+    foreach ($program in @(
+        @{ Directory='app'; Name='ScreenBridge.App' },
+        @{ Directory='app/host'; Name='ScreenBridge.Host' },
+        @{ Directory='app/display-agent'; Name='ScreenBridge.DisplayAgent' },
+        @{ Directory='app/monitor-agent'; Name='ScreenBridge.MonitorAgent' }
+    )) {
+        $dir = Join-Path $fixture $program.Directory
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        foreach ($name in @(($program.Name + '.exe'), 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll')) {
+            [IO.File]::WriteAllBytes((Join-Path $dir $name), [byte[]]@(1,2,3))
+        }
+        [IO.File]::WriteAllText((Join-Path $dir ($program.Name + '.runtimeconfig.json')),
+            '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.10"}]}}')
+    }
+    $manifest = New-ScreenBridgePackageManifest $fixture '0.8.1' ('A' * 64) 48
+    $manifestPath = Join-Path $fixture 'package-manifest.json'
+    Test-ScreenBridgePackageManifest $fixture $manifestPath | Out-Null
+    $checks++
+    Write-Host 'PASS: complete fixture accepted (hash/format only; not a runtime test)'
+    $hostRuntime = Join-Path $fixture 'app/host/coreclr.dll'
+    $timestamp = (Get-Item -LiteralPath $hostRuntime).LastWriteTimeUtc
+    [IO.File]::WriteAllBytes($hostRuntime, [byte[]]@(4,5,6))
+    (Get-Item -LiteralPath $hostRuntime).LastWriteTimeUtc = $timestamp
+    Expect-Rejected 'changed bytes with identical size and timestamp' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
+    [IO.File]::WriteAllBytes($hostRuntime, [byte[]]@(1,2,3))
+    $missing = Join-Path $fixture 'app/host/hostpolicy.dll'
+    Remove-Item -LiteralPath $missing
+    Expect-Rejected 'missing Host runtime' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
+    [IO.File]::WriteAllBytes($missing, [byte[]]@(1,2,3))
+    $extra = Join-Path $fixture 'app/old.dll'
+    [IO.File]::WriteAllBytes($extra, [byte[]]@(1))
+    Expect-Rejected 'unlisted package dependency' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
+    Expect-Rejected 'unlisted installed dependency' { Test-ScreenBridgePackageManifest $fixture $manifestPath -Installed }
+    Remove-Item -LiteralPath $extra
+    $config = Join-Path $fixture 'app/host/ScreenBridge.Host.runtimeconfig.json'
+    [IO.File]::WriteAllText($config, '{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}')
+    Expect-Rejected 'framework-dependent Host' { Assert-ScreenBridgeRuntimes $fixture }
+    [IO.File]::WriteAllText($config, '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.10"}]}}')
+    $manifest.Files[0].Path = '../outside.exe'
+    $manifest.BuildId = Get-ScreenBridgeBuildId $manifest.Version $manifest.SourceFingerprint $manifest.Files
+    $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8
+    Expect-Rejected 'manifest path traversal' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
+    Write-Output "$checks delivery-integrity assertions passed."
+}
+finally {
+    # Only the exact fixture created above is removed. Production artifacts stay intact.
+    if (Test-Path -LiteralPath $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force }
+}

@@ -29,6 +29,11 @@ public enum PacketType : ushort
     MediaChunk = 18,
     MediaCommit = 19,
     MediaResult = 20,
+    MediaMetrics = 21,
+    VirtualDeckConfig = 22,
+    VirtualDeckEvent = 23,
+    VirtualDeckResult = 24,
+    VirtualDeckState = 25,
 }
 
 [Flags]

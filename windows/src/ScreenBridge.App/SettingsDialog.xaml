@@ -22,7 +22,7 @@
             Background="{StaticResource PanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="1"
-            CornerRadius="12">
+            CornerRadius="{StaticResource RadiusCard}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="52"/>
@@ -42,7 +42,7 @@
                         <TextBlock Margin="10,0,0,0"
                                    VerticalAlignment="Center"
                                    Foreground="{StaticResource TextBrush}"
-                                   FontSize="16"
+                                   FontSize="{StaticResource TextSubhead}"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource Common.Settings}"/>
                     </StackPanel>
@@ -100,8 +100,6 @@
                                     VerticalAlignment="Center">
                             <TextBlock Style="{StaticResource SettingsRowTitle}"
                                        Text="{DynamicResource Settings.AutoDetect}"/>
-                            <TextBlock Style="{StaticResource SettingsRowHint}"
-                                       Text="{DynamicResource Settings.AutoDetectHint}"/>
                         </StackPanel>
                         <CheckBox x:Name="AutoDetectDevicesCheckBox"
                                   Grid.Column="1"
@@ -140,8 +138,6 @@
                                     VerticalAlignment="Center">
                             <TextBlock Style="{StaticResource SettingsRowTitle}"
                                        Text="{DynamicResource Settings.Language}"/>
-                            <TextBlock Style="{StaticResource SettingsRowHint}"
-                                       Text="{DynamicResource Settings.LanguageHint}"/>
                         </StackPanel>
                         <ComboBox x:Name="LanguageComboBox"
                                   Grid.Column="1"
@@ -166,14 +162,12 @@
                                     VerticalAlignment="Center">
                             <TextBlock Style="{StaticResource SettingsRowTitle}"
                                        Text="{DynamicResource Settings.AndroidApp}"/>
-                            <TextBlock Style="{StaticResource SettingsRowHint}"
-                                       Text="{DynamicResource Settings.AndroidAppHint}"/>
                         </StackPanel>
                         <Button Grid.Column="1"
                                 MinWidth="96"
                                 Padding="14,8"
                                 VerticalAlignment="Center"
-                                FontSize="13"
+                                FontSize="{StaticResource TextBody}"
                                 Style="{StaticResource RoundedButton}"
                                 Click="GetAndroidAppButton_Click"
                                 Content="{DynamicResource Settings.GetAndroidApp}"/>
@@ -199,7 +193,7 @@
                                 MinWidth="96"
                                 Padding="14,8"
                                 VerticalAlignment="Center"
-                                FontSize="13"
+                                FontSize="{StaticResource TextBody}"
                                 Style="{StaticResource RoundedButton}"
                                 Click="CheckUpdateButton_Click"
                                 Content="{DynamicResource Settings.CheckUpdates}"/>
@@ -246,7 +240,7 @@
                                 MinWidth="96"
                                 Padding="14,8"
                                 VerticalAlignment="Center"
-                                FontSize="13"
+                                FontSize="{StaticResource TextBody}"
                                 Style="{StaticResource RoundedButton}"
                                 Click="ViewLogsButton_Click"
                                 Content="{DynamicResource Settings.ViewLogs}"/>
@@ -269,18 +263,18 @@
                         <StackPanel Grid.Column="1"
                                     Margin="14,0,0,0">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock FontSize="14"
+                                <TextBlock FontSize="{StaticResource TextBody}"
                                            FontWeight="SemiBold"
                                            Text="ScreenBridge"/>
                                 <TextBlock x:Name="VersionText"
                                            Margin="8,0,0,0"
                                            VerticalAlignment="Center"
                                            Foreground="{StaticResource MutedTextBrush}"
-                                           FontSize="12"/>
+                                           FontSize="{StaticResource TextBody}"/>
                             </StackPanel>
                             <TextBlock Margin="0,5,0,0"
                                        Foreground="{StaticResource MutedTextBrush}"
-                                       FontSize="12"
+                                       FontSize="{StaticResource TextBody}"
                                        TextWrapping="Wrap"
                                        Text="{DynamicResource Settings.Description}"/>
                         </StackPanel>

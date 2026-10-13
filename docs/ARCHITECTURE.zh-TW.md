@@ -51,10 +51,15 @@ flowchart LR
 | 元件 | 職責 |
 | --- | --- |
 | `ScreenBridge.App` | WPF 使用者介面、裝置探索、顯示配置、配對、設定、媒體庫與工作階段生命週期 |
+| `ScreenBridge.Audio` | 音效版解碼、混音、音訊端點選擇、麥克風混音與輸出限制 |
+| `ScreenBridge.DeckPluginSdk` | 受控 Virtual Deck 外掛使用的公開介面 |
 | `ScreenBridge.DisplayAgent` | 以提高權限建立及探測 software display adapter |
+| `ScreenBridge.Monitoring` | 硬體感測器收集，以及與提權代理程式溝通的 named-pipe 介面 |
+| `ScreenBridge.MonitorAgent` | 以提高權限讀取需要 ring-0 存取的硬體感測器 |
 | `ScreenBridge.Native` | software-device 與驅動程式控制操作的原生 bridge |
 | `ScreenBridgeIdd` | IddCx 介面卡、顯示器 connector、EDID 產生與顯示模式發佈 |
 | `ScreenBridgeInput` | 提供觸控板游標移動與按鍵報告的 UMDF 虛擬 HID 驅動程式 |
+| `ScreenBridgeAudio` | 開發中的虛擬音訊核心層驅動程式；取得正式簽署前不會放入標準套件 |
 | `ScreenBridge.Capture` | DDA 擷取、游標合成、D3D11 轉換，以及 H.264 或 HEVC 硬體編碼 |
 | `ScreenBridge.Host` | USB／Wi-Fi 工作階段、已驗證握手、影像與媒體傳輸、傳輸回饋、顯示器觸控與觸控板輸入注入 |
 | `ScreenBridge.Protocol` | 封包 framing、網路安全、UDP 影像 framing、Reed-Solomon 修復、顯示器觸控與原始觸控板 frame 定義 |
@@ -315,6 +320,36 @@ Windows UI 可儲存多個具名稱的媒體面板。每個面板都有自己的
 
 已指派面板可在 USB 裝置出現時啟動。啟動只會在有界次數內重試；手動停止面板後，
 目前應用程式執行期間不會再自動重新啟動。
+
+## Spotify 歌曲清單
+
+Virtual Deck 透過 Windows 的 Spotify 帳號連線，自動跟隨 Windows 播放器回報的播放來源，
+讀取正在播放的清單或目前佇列。
+Host 在本機保留歌曲 URI 與播放清單位置，只傳送不透明的列 ID、顯示資訊及封面網址。
+點選歌曲時，Host 會核對快取與播放清單位置，再指定本機 Windows Spotify 播放。
+桌面清單使用虛擬化列；Android 只繪製可見列並提供原生觸控捲動。兩端皆快取封面，
+播放狀態更新時保留捲動位置，並以背景標示正在播放的歌曲。捲動接近底部時請求下一頁；
+重繪或刷新同一批歌曲不會重複發出分頁請求。
+切換清單時，不透明的 context ID 會讓捲動位置重設；點選歌曲前會核對目前播放來源，
+避免舊清單的點擊重新啟動已切換的播放來源。
+
+## Deck 狀態契約
+
+Deck 回報包含 `stateSession`、`sequence`、`source`、`quality` 與 `observedAt`。
+接收端拒絕重複、過期及舊連線的狀態。OBS／監控的非同步讀取在開始前取得讀取版本；
+操作會使之前與操作期間開始的舊讀取失效。Android 套用排入 UI 佇列的回呼時，也會
+核對來源連線。接收端須宣告 `virtualDeckStateVersion: 1`，舊版需要更新。
+
+已確認開／關、處理中（`…`）、未知／過期（`—`）分開顯示。讀取失敗可保留快取內容，
+但不能將它當成目前已確認的播放狀態。拖曳預覽與正式觀測值分開保存。
+
+Spotify 由每位使用者的 broker 共用播放快取與控制。Windows 本機讀值提供播放狀態；
+雲端提供播放來源、Tracks 與收藏資訊。`ScreenBridge.Host --spotify-capabilities`
+不呼叫 Web API，回報前置條件、本機已確認能力、冷卻或不可用原因；可設定的路徑
+不等同實測成功。只有來源改變、歌曲不變的情境仍靠輪詢，不宣告即時保證。
+目前推薦佇列的直接選曲仍不可用：公開播放器 API 沒有直接選取既有佇列項目的操作。
+可查閱 [Spotify 播放請求](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback)
+與 [佇列讀取](https://developer.spotify.com/documentation/web-api/reference/get-queue)。
 
 ## 診斷
 

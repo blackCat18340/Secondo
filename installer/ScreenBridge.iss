@@ -1,5 +1,5 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "0.7.2"
+  #define MyAppVersion "0.8.1"
 #endif
 
 #ifndef PayloadDir
@@ -50,12 +50,20 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 DesktopIcon=Create a &desktop shortcut
 StartWithWindows=Start ScreenBridge automatically with &Windows
-InstallingDriver=Installing the ScreenBridge display driver...
-DriverInstallFailed=The ScreenBridge display driver could not be installed or started. Setup cannot continue.
+#ifdef IncludeDevelopmentAudioDriver
+InstallingDriver=Installing the ScreenBridge display, input, and development audio drivers...
+#else
+InstallingDriver=Installing the ScreenBridge display and input drivers...
+#endif
+DriverInstallFailed=A ScreenBridge driver could not be installed or started. Setup cannot continue.
+VirtualAudio=Soundboard
+InstallVbCable=Install VB-CABLE by VB-Audio, so voice apps can hear the soundboard (donationware; needs a restart)
+InstallingVbCable=Installing VB-CABLE (VB-Audio)...
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "startup"; Description: "{cm:StartWithWindows}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "vbcable"; Description: "{cm:InstallVbCable}"; GroupDescription: "{cm:VirtualAudio}"
 
 [InstallDelete]
 Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.exe"
@@ -64,6 +72,7 @@ Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.deps.json"
 Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.runtimeconfig.json"
 
 [Files]
+Source: "{#PayloadDir}\package-manifest.json"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\app\*"; DestDir: "{app}\app"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\android\*"; DestDir: "{app}\android"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#PayloadDir}\driver\*"; DestDir: "{app}\driver"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -71,6 +80,11 @@ Source: "{#PayloadDir}\licenses\*"; DestDir: "{app}\licenses"; Flags: ignorevers
 Source: "{#PayloadDir}\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#PayloadDir}\scripts\uninstall-driver.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
 Source: "{#PayloadDir}\scripts\install-driver.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "{#PayloadDir}\vb-cable\*"; DestDir: "{app}\vb-cable"; Flags: ignoreversion recursesubdirs createallsubdirs; Tasks: vbcable
+
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ScreenBridge"; ValueData: """{app}\app\{#MyAppExeName}"""; Flags: uninsdeletevalue; Tasks: startup
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "ScreenBridge"; Flags: deletevalue uninsdeletevalue; Check: not WantsStartup
 
 [Icons]
 Name: "{autoprograms}\ScreenBridge"; Filename: "{app}\app\{#MyAppExeName}"; WorkingDir: "{app}\app"
@@ -79,7 +93,8 @@ Name: "{autodesktop}\ScreenBridge"; Filename: "{app}\app\{#MyAppExeName}"; Worki
 [Run]
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""ScreenBridge APK Transfer"""; Flags: runhidden waituntilterminated
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""ScreenBridge APK Transfer"" dir=in action=allow protocol=TCP localport=28185 program=""{app}\app\{#MyAppExeName}"" profile=any remoteip=localsubnet enable=yes"; Flags: runhidden waituntilterminated
-Filename: "{sys}\schtasks.exe"; Parameters: "/create /f /tn ""ScreenBridge Autostart"" /sc onlogon /rl LIMITED /tr ""{app}\app\{#MyAppExeName}"""; Flags: runhidden waituntilterminated; Tasks: startup
+Filename: "{sys}\schtasks.exe"; Parameters: "/delete /f /tn ""ScreenBridge Autostart"""; Flags: runhidden waituntilterminated skipifdoesntexist
+Filename: "{app}\vb-cable\VBCABLE_Setup_x64.exe"; WorkingDir: "{app}\vb-cable"; StatusMsg: "{cm:InstallingVbCable}"; Flags: waituntilterminated; Tasks: vbcable; Check: VbCableMissing
 Filename: "{app}\app\{#MyAppExeName}"; Description: "{cm:LaunchProgram,ScreenBridge}"; WorkingDir: "{app}\app"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
@@ -88,6 +103,20 @@ Filename: "{sys}\schtasks.exe"; Parameters: "/delete /f /tn ""ScreenBridge Autos
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\scripts\uninstall-driver.ps1"""; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "RemoveScreenBridgeDriver"
 
 [Code]
+// VB-CABLE registers itself here. Re-running its setup over an existing
+// install adds a second device node, and the duplicates leave the
+// endpoint unusable, so the setup runs only when it is truly absent.
+function WantsStartup: Boolean;
+begin
+  Result := WizardIsTaskSelected('startup');
+end;
+
+function VbCableMissing: Boolean;
+begin
+  Result := not RegKeyExists(HKLM, 'SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\VB:VBCABLE {87459874-1236-4469}')
+    and not DirExists(ExpandConstant('{commonpf}\VB\CABLE'));
+end;
+
 procedure StopScreenBridgeProcess(const ImageName: String);
 var
   ResultCode: Integer;
@@ -128,6 +157,7 @@ begin
   StopScreenBridgeProcess('ScreenBridge.Host.exe');
   StopScreenBridgeProcess('ScreenBridge.Capture.exe');
   StopScreenBridgeProcess('ScreenBridge.DisplayAgent.exe');
+  StopScreenBridgeProcess('ScreenBridge.MonitorAgent.exe');
 
   { The ADB server forks away from the app and keeps adb.exe mapped after
     its parent exits, so ask it to stop separately. }
@@ -168,7 +198,9 @@ begin
   Parameters :=
     '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
     ScriptPath + '" -StatusPath "' + StatusPath + '"';
-
+#ifdef IncludeDevelopmentAudioDriver
+  Parameters := Parameters + ' -InstallDevelopmentAudioDriver';
+#endif
   if (not Exec(
       PowerShellPath,
       Parameters,

@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
@@ -13,11 +13,45 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="ScreenBridge.DeckPreview" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.8.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
     <Resource Include="Assets\ScreenBridge-Windows.ico" />
     <Resource Include="Assets\ScreenBridge-Windows.png" />
+    <Resource Include="Assets\Brands\xiaomi.png" />
+    <Resource Include="Assets\Brands\switchbot.png" />
+    <ProjectReference Include="..\ScreenBridge.Audio\ScreenBridge.Audio.csproj" />
     <ProjectReference Include="..\ScreenBridge.Protocol\ScreenBridge.Protocol.csproj" />
     <ProjectReference Include="..\ScreenBridge.Windows\ScreenBridge.Windows.csproj" />
+    <ProjectReference Include="..\ScreenBridge.Monitoring\ScreenBridge.Monitoring.csproj" />
+    <ProjectReference Include="..\ScreenBridge.MonitorAgent\ScreenBridge.MonitorAgent.csproj" ReferenceOutputAssembly="false" />
+    <Compile Include="..\ScreenBridge.Host\Input\VirtualDeckActionExecutor.cs"
+             Link="Shared\VirtualDeckActionExecutor.cs" />
+    <Compile Include="..\ScreenBridge.Host\Input\WindowActions.cs"
+             Link="Shared\WindowActions.cs" />
+    <Compile Include="..\ScreenBridge.Host\Input\ScriptAction.cs"
+             Link="Shared\ScriptAction.cs" />
+    <Compile Include="..\ScreenBridge.Host\Input\Spotify*.cs"
+             Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\ScreenBridge.Host\Input\MidiOutput.cs"
+             Link="Shared\MidiOutput.cs" />
+    <!-- The editor lists the devices a scan found, so it needs the same
+         discovery code the host drives them with. -->
+    <Compile Include="..\ScreenBridge.Host\SmartHome\*.cs"
+             Link="Shared\SmartHome\%(Filename)%(Extension)" />
+    <Compile Include="..\ScreenBridge.Host\Input\VirtualDeckPluginRunner.cs"
+             Link="Shared\VirtualDeckPluginRunner.cs" />
+    <Compile Include="..\ScreenBridge.Host\Input\StreamDeckPluginRuntime.cs"
+             Link="Shared\StreamDeckPluginRuntime.cs" />
+    <Compile Include="..\ScreenBridge.Host\Input\VirtualDeckForegroundApplication.cs"
+             Link="Shared\VirtualDeckForegroundApplication.cs" />
+    <Compile Include="..\ScreenBridge.Host\Input\VirtualDeckNetworkActions.cs"
+             Link="Shared\VirtualDeckNetworkActions.cs" />
+    <Compile Include="..\ScreenBridge.Host\Input\SystemAudioState.cs"
+             Link="Shared\SystemAudioState.cs" />
     <None Include="..\..\native\ScreenBridge.Native\x64\$(Configuration)\ScreenBridge.Native.dll"
           Link="ScreenBridge.Native.dll"
           CopyToOutputDirectory="PreserveNewest"

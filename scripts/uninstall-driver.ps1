@@ -11,6 +11,11 @@ $certificate = Join-Path $driverRoot 'ScreenBridgeIdd.cer'
 $deviceInstanceId = 'SWD\ScreenBridgeIdd\ScreenBridgeIdd'
 $inputDeviceInstanceId =
     'SWD\ScreenBridgeInput\ScreenBridgeInput'
+$audioDeviceInstanceId =
+    'SWD\ScreenBridgeAudio\ScreenBridgeAudio'
+$audioCertificate = Join-Path `
+    $driverRoot `
+    'audio\ScreenBridgeAudio.cer'
 $displayAgent = Join-Path `
     $projectRoot `
     'app\display-agent\ScreenBridge.DisplayAgent.exe'
@@ -19,11 +24,27 @@ Get-Process `
     -Name 'ScreenBridge.App', `
           'ScreenBridge.Host', `
           'ScreenBridge.Capture', `
-          'ScreenBridge.DisplayAgent' `
+          'ScreenBridge.DisplayAgent', `
+          'ScreenBridge.MonitorAgent' `
     -ErrorAction SilentlyContinue |
     Stop-Process -Force -ErrorAction SilentlyContinue
 
 if (Test-Path -LiteralPath $displayAgent) {
+    try {
+        $audioRemoval = Start-Process `
+            -FilePath $displayAgent `
+            -ArgumentList @('--remove-audio') `
+            -WindowStyle Hidden `
+            -Wait `
+            -PassThru
+    }
+    catch {
+        $audioRemoval = $null
+    }
+    if ($null -ne $audioRemoval) {
+        $audioRemoval.Dispose()
+    }
+
     try {
         $adapterRemoval = Start-Process `
             -FilePath $displayAgent `
@@ -51,11 +72,16 @@ if ($LASTEXITCODE -notin 0, 259, 1167) {
     throw "Unable to remove the ScreenBridge virtual input device."
 }
 
+& pnputil.exe /remove-device $audioDeviceInstanceId
+if ($LASTEXITCODE -notin 0, 259, 1167) {
+    throw "Unable to remove the ScreenBridge virtual audio device."
+}
+
 $screenBridgeDrivers = Get-WindowsDriver -Online |
     Where-Object {
         $_.ProviderName -eq 'ScreenBridge' -and
         $_.OriginalFileName -match
-            '\\ScreenBridge(?:Idd|Input)\.inf$'
+            '\\ScreenBridge(?:Idd|Input|Audio)\.inf$'
     }
 foreach ($driver in $screenBridgeDrivers) {
     & pnputil.exe /delete-driver $driver.Driver /uninstall /force
@@ -64,10 +90,13 @@ foreach ($driver in $screenBridgeDrivers) {
     }
 }
 
-if (Test-Path -LiteralPath $certificate) {
+foreach ($certificatePath in @($certificate, $audioCertificate)) {
+    if (-not (Test-Path -LiteralPath $certificatePath)) {
+        continue
+    }
     $driverCertificate =
         [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
-            $certificate)
+            $certificatePath)
     foreach ($store in 'Root', 'TrustedPublisher') {
         & certutil.exe -delstore $store $driverCertificate.Thumbprint
         if ($LASTEXITCODE -notin 0, -2146885628) {
@@ -76,4 +105,4 @@ if (Test-Path -LiteralPath $certificate) {
     }
 }
 
-Write-Host 'ScreenBridge display driver removed successfully.'
+Write-Host 'ScreenBridge drivers removed successfully.'

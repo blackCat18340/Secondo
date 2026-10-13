@@ -235,14 +235,21 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             {
                 throw CreateProcessFailure();
             }
+            // Backing off rather than retrying at a fixed interval: a display
+            // that has just been created or had its mode changed reports
+            // E_ACCESSDENIED to Desktop Duplication until it settles, and a
+            // flat 200 ms burned the whole budget inside a fifth of a second.
+            // Doubling spreads the same five attempts over about six seconds.
+            TimeSpan backoff = TimeSpan.FromMilliseconds(
+                200 * Math.Pow(2, _restarts - 1));
             DiagnosticLog.Warning(
                 "CaptureRestarting",
                 $"Native capture exited with code {_process.ExitCode}; "
-                    + $"restarting (attempt {_restarts} of "
-                    + $"{MaximumRestarts}).",
+                    + $"restarting in {backoff.TotalMilliseconds:F0} ms "
+                    + $"(attempt {_restarts} of {MaximumRestarts}).",
                 CaptureLogContext);
             await DisposeAttemptAsync().ConfigureAwait(false);
-            await Task.Delay(200, cancellationToken).ConfigureAwait(false);
+            await Task.Delay(backoff, cancellationToken).ConfigureAwait(false);
             Launch();
         }
     }

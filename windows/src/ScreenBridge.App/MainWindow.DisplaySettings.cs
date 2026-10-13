@@ -9,7 +9,7 @@ public partial class MainWindow
 {
     private void OpenSettingsPanel(string deviceName)
     {
-        IReadOnlyList<DisplayInfo> displays = _layout.GetActiveDisplays();
+        IReadOnlyList<DisplayInfo> displays = CurrentDisplays();
         RebindOwnedDisplays(displays);
         DisplayInfo? display = displays.FirstOrDefault(candidate =>
             candidate.DeviceName.Equals(
@@ -28,6 +28,7 @@ public partial class MainWindow
         DisplaySettingsContent.Visibility = Visibility.Visible;
         TouchpadSettingsContent.Visibility = Visibility.Collapsed;
         MediaPanelSettingsContent.Visibility = Visibility.Collapsed;
+        VirtualDeckSettingsContent.Visibility = Visibility.Collapsed;
         RemoveDisplayMenuItem.Header = LocalizationManager.Text(
             "移除顯示器",
             "Remove display");
@@ -37,6 +38,7 @@ public partial class MainWindow
         RenderDisplayTopology();
         UpdateTouchpadCard();
         UpdateMediaPanelCards();
+        UpdateVirtualDeckCard();
     }
 
     private void CloseSettingsButton_Click(
@@ -57,6 +59,7 @@ public partial class MainWindow
         RenderDisplayTopology();
         UpdateTouchpadCard();
         UpdateMediaPanelCards();
+        UpdateVirtualDeckCard();
     }
 
     private void PopulateSettingsPanel()
@@ -65,7 +68,7 @@ public partial class MainWindow
         {
             return;
         }
-        IReadOnlyList<DisplayInfo> displays = _layout.GetActiveDisplays();
+        IReadOnlyList<DisplayInfo> displays = CurrentDisplays();
         RebindOwnedDisplays(displays);
         DisplayInfo? display = displays.FirstOrDefault(candidate =>
             candidate.DeviceName.Equals(
@@ -677,6 +680,13 @@ public partial class MainWindow
             await RunMediaPanelActionAsync(() =>
                 ApplyMediaPanelSettingsAsync(
                     sessionKey != null && HasActiveStream(sessionKey)));
+            return;
+        }
+        if (_settingsMode == SettingsPanelMode.VirtualDeck)
+        {
+            await RunVirtualDeckActionAsync(() =>
+                ApplyVirtualDeckSettingsAsync(
+                    HasActiveStream(VirtualDeckSessionKey)));
             return;
         }
         if (_settingsDisplayDeviceName == null)
@@ -1326,7 +1336,7 @@ public partial class MainWindow
     /// </summary>
     private DisplayInfo? GetSettingsDisplay()
     {
-        IReadOnlyList<DisplayInfo> displays = _layout.GetActiveDisplays();
+        IReadOnlyList<DisplayInfo> displays = CurrentDisplays();
         RebindOwnedDisplays(displays);
         return _settingsDisplayDeviceName != null
             && _ownedMonitorIndices.TryGetValue(

@@ -10,7 +10,7 @@ namespace ScreenBridge.App;
 /// </remarks>
 internal sealed class MediaLayoutStore
 {
-    private const int CurrentFormatVersion = 1;
+    private const int CurrentFormatVersion = 2;
     private static readonly string StorePath =
         JsonStore.PathFor("media-layouts.json");
 
@@ -19,7 +19,7 @@ internal sealed class MediaLayoutStore
     internal MediaLayoutStore()
     {
         CollectionData? data = JsonStore.Read<CollectionData>(StorePath);
-        _layouts = data?.FormatVersion == CurrentFormatVersion
+        _layouts = data?.FormatVersion is 1 or CurrentFormatVersion
             ? (data.Layouts ?? [])
                 .Select(entry => entry.ToSaved())
                 .Where(layout => layout.Name.Length > 0)
@@ -136,6 +136,7 @@ internal sealed class MediaLayoutStore
         public string Name { get; set; } = string.Empty;
         public string Orientation { get; set; } = "portrait";
         public List<MediaLayerData>? Layers { get; set; }
+        public List<MediaWidgetData>? Widgets { get; set; }
 
         internal static LayoutData From(SavedMediaLayout saved)
         {
@@ -146,6 +147,9 @@ internal sealed class MediaLayoutStore
                 Orientation = saved.Layout.Orientation,
                 Layers = saved.Layout.Layers
                     .Select(MediaLayerData.From)
+                    .ToList(),
+                Widgets = saved.Layout.Widgets
+                    .Select(MediaWidgetData.From)
                     .ToList(),
             };
         }
@@ -162,6 +166,9 @@ internal sealed class MediaLayoutStore
                     Orientation = Orientation,
                     Layers = (Layers ?? [])
                         .Select(layer => layer.ToLayer())
+                        .ToArray(),
+                    Widgets = (Widgets ?? [])
+                        .Select(widget => widget.ToWidget())
                         .ToArray(),
                 }.Normalized());
         }

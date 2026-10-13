@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using ScreenBridge.Windows.Display;
 using ScreenBridge.Windows.Diagnostics;
 using ScreenBridge.Windows.Input;
+using ScreenBridge.Windows.Audio;
 
 namespace ScreenBridge.DisplayAgent;
 
@@ -34,7 +35,9 @@ internal static class Program
                 or "--ensure-adapter"
                 or "--remove-adapter"
                 or "--probe-input"
-                or "--ensure-input")
+                or "--ensure-input"
+                or "--ensure-audio"
+                or "--remove-audio")
             || args.Length == 3
                 && !args[1].Equals(
                     "--status-file",
@@ -49,6 +52,28 @@ internal static class Program
 
         try
         {
+            if (mode is "--ensure-audio" or "--remove-audio")
+            {
+                using PersistentAudioDevice audio =
+                    await PersistentAudioDevice.CreateAsync()
+                        .ConfigureAwait(false);
+                if (mode == "--remove-audio")
+                {
+                    audio.RemoveOnClose();
+                    WriteStatus(
+                        statusPath,
+                        "ScreenBridge virtual audio device removed.");
+                    return 0;
+                }
+                WriteStatus(
+                    statusPath,
+                    "ScreenBridge virtual audio device is active.");
+                DiagnosticLog.Info(
+                    "VirtualAudioReady",
+                    "The ScreenBridge virtual audio device is active.");
+                return 0;
+            }
+
             if (mode is "--probe-input" or "--ensure-input")
             {
                 using var input = new VirtualHidMouse(

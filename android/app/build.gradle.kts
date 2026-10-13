@@ -40,8 +40,9 @@ android {
         applicationId = "com.screenbridge.client"
         minSdk = 30
         targetSdk = 35
-        versionCode = 26
-        versionName = "0.7.2"
+        versionCode = 50
+        versionName = "0.8.1"
+        testInstrumentationRunner = "com.screenbridge.client.TrackListRenderInstrumentation"
     }
 
     val releaseSigningConfig = if (signingPropertiesFile.isFile) {
@@ -72,4 +73,18 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // The device carries a release-signed build, and an instrumentation can
+    // only attach to an app its own signature matches. Building the test
+    // against release lets the deck be rendered on the phone that is actually
+    // paired, without replacing it with a debug build and losing that pairing.
+    testBuildType = "release"
+
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+}
+
+dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

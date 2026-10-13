@@ -29,7 +29,8 @@ public partial class MediaLayoutEditor
     private const double PreviewWidth = 244;
 
     /// <summary>True when the layout is already what simple mode shows.</summary>
-    private bool IsSimpleLayout => _layers.Count == 0 || SimpleLayer != null;
+    private bool IsSimpleLayout => _widgets.Count == 0
+        && (_layers.Count == 0 || SimpleLayer != null);
 
     private void ApplyMode()
     {
@@ -42,14 +43,15 @@ public partial class MediaLayoutEditor
         // Simple mode gives the whole window to the library and the preview,
         // the way choosing one image used to work.
         RailColumn.Width = _advanced
-            ? new GridLength(280)
+            ? new GridLength(320)
             : new GridLength(0);
         // Simple mode is the library with a preview beside it, the way
         // choosing one image used to work. Advanced makes the canvas the
         // hero instead, because that is what you are arranging.
         LibraryColumn.Width = _advanced
-            ? new GridLength(474)
+            ? new GridLength(320)
             : new GridLength(1, GridUnitType.Star);
+        UpdateTrayTileWidths();
         StageColumn.Width = _advanced
             ? new GridLength(1, GridUnitType.Star)
             : new GridLength(PreviewWidth);
@@ -94,6 +96,16 @@ public partial class MediaLayoutEditor
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Question) != MessageBoxResult.Yes)
             {
+                return;
+            }
+            _widgets.Clear();
+            if (_layers.Count == 0)
+            {
+                _advanced = false;
+                SelectOnly(null);
+                Touch();
+                ApplyMode();
+                Render();
                 return;
             }
             EditorLayer kept = _layers[0];

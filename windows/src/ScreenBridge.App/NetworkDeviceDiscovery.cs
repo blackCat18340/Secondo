@@ -163,6 +163,7 @@ internal static class NetworkDeviceDiscovery
                 PositiveInt(root, "versionCode"),
                 DeviceJson.OptionalString(root, "versionName"),
                 PositiveInt(root, "networkUpdateVersion"),
+                PositiveInt(root, "virtualDeckProtocol"),
                 DeviceJson.OptionalBoolean(root, "streaming"));
         }
         catch (JsonException)
@@ -230,4 +231,5 @@ internal sealed record NetworkDeviceInfo(
     int AppVersionCode,
     string AppVersionName,
     int NetworkUpdateVersion,
+    int VirtualDeckProtocolVersion,
     bool IsStreaming);

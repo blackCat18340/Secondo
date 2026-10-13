@@ -1,5 +1,4 @@
-using System.Globalization;
-namespace ScreenBridge.Host;
+﻿namespace ScreenBridge.Host;
 
 internal enum HostTransport
 {
@@ -12,6 +11,7 @@ internal enum HostMode
     Display,
     Touchpad,
     MediaPanel,
+    VirtualDeck,
 }
 
 internal enum VideoCodec
@@ -40,6 +40,8 @@ internal sealed record HostOptions(
     string PairingToken,
     string MediaLayoutPath,
     string MediaName,
+    string VirtualDeckLayoutPath,
+    string VirtualDeckName,
     double PointerSpeed,
     bool NaturalScrolling,
     bool TapToClick,
@@ -61,6 +63,7 @@ internal sealed record HostOptions(
             "stream" => HostMode.Display,
             "touchpad" => HostMode.Touchpad,
             "media" => HostMode.MediaPanel,
+            "deck" => HostMode.VirtualDeck,
             _ => throw new ArgumentException(
                 "ScreenBridge.Host must be started by ScreenBridge.App."),
         };
@@ -177,6 +180,14 @@ internal sealed record HostOptions(
                 {
                     MediaName = Read(args, ref index),
                 },
+                "--deck-layout" => options with
+                {
+                    VirtualDeckLayoutPath = Read(args, ref index),
+                },
+                "--deck-name" => options with
+                {
+                    VirtualDeckName = Read(args, ref index),
+                },
                 _ => throw new ArgumentException($"Unknown option: {option}"),
             };
         }
@@ -205,6 +216,13 @@ internal sealed record HostOptions(
         {
             throw new ArgumentException(
                 "--media-layout must identify an existing layout file.");
+        }
+        if (options.Mode == HostMode.VirtualDeck
+            && (string.IsNullOrWhiteSpace(options.VirtualDeckLayoutPath)
+                || !File.Exists(options.VirtualDeckLayoutPath)))
+        {
+            throw new ArgumentException(
+                "--deck-layout must identify an existing layout file.");
         }
         if (options.PointerSpeed is < 0.35 or > 3.0)
         {
@@ -259,6 +277,8 @@ internal sealed record HostOptions(
             string.Empty,
             string.Empty,
             "Media Panel",
+            string.Empty,
+            "Virtual Deck",
             1.0,
             true,
             true,

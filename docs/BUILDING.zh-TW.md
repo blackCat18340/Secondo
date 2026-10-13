@@ -5,6 +5,30 @@
 本指南涵蓋 Windows x64 應用程式套件、Android 接收端、IddCx 顯示驅動程式、
 UMDF 虛擬輸入驅動程式，以及單一檔案 Windows 安裝程式。
 
+## 交付驗證
+
+`build-installer.ps1` 只發佈一次自包含套件，再以同一份內容編譯安裝程式。
+`package-manifest.json` 記錄逐檔 SHA-256、原始碼指紋、Build ID 與 Android
+版本碼；安裝程式另有對應的 `.exe.json` 紀錄。打包途中修改原始碼會使建置失敗。
+
+安裝程式建置會執行 `verify-acceptance.ps1`，分別記錄建置、離線契約、WPF
+渲染／處理函式、實際游標、Android 單元測試、套件內容、已安裝檔案與實機／
+帳號驗收。`Pass`、`Fail`、`Blocked`、`NotRun` 不會混用；模擬資料測試不能算成
+Spotify 實際帳號或 Android 實機通過。
+
+```powershell
+.\scripts\verify-acceptance.ps1 -Package artifacts\ScreenBridge `
+  -Installer artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe
+.\scripts\install-local.ps1
+.\scripts\install-local.ps1 -VerifyOnly
+```
+
+`install-local.ps1` 會執行正式安裝程式，安裝後比對清單與所有 App 檔案；
+檔案時間不能當成替換完成的證據。正式驗收使用 `-RequireComplete`，必要證據缺少
+或受阻時回傳代碼 2。實機紀錄須對應此次 Build ID 與原始碼指紋、宣告
+`RunType: "live"`，包含案例 ID、結果與 `artifacts` 內證據檔的雜湊，
+以 `-LiveEvidence` 傳入。
+
 ## 建置環境
 
 請使用具備下列項目的 Windows 11 x64 開發電腦：
@@ -44,6 +68,10 @@ UMDF 虛擬輸入驅動程式，以及單一檔案 Windows 安裝程式。
 ```powershell
 .\scripts\build-package.ps1 -Configuration Release
 ```
+
+標準套件不包含開發中的 `ScreenBridgeAudio` 核心層驅動程式。若要在驅動程式開發
+電腦上進行本機建置，請加上 `-IncludeDevelopmentAudioDriver`。在該驅動程式套件
+取得可用於 Secure Boot 系統的 Microsoft 正式簽署前，不應發佈這種建置。
 
 腳本會依序建置：
 
@@ -153,7 +181,7 @@ dotnet msbuild .\windows\ScreenBridge.sln `
 建立應用程式套件與安裝程式：
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.7.2
+.\scripts\build-installer.ps1 -Version 0.8.1
 ```
 
 安裝程式建置會：
@@ -168,7 +196,7 @@ dotnet msbuild .\windows\ScreenBridge.sln `
 輸出位置：
 
 ```text
-artifacts\installer\ScreenBridge-0.7.2-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe
 ```
 
 版本參數會控制安裝程式檔名與中繼資料。請讓它與下方列出的 Windows 與 Android
@@ -209,7 +237,7 @@ ScreenBridge software-device 身分，並確認顯示與虛擬輸入介面已啟
 接著使用相同版本建置安裝程式：
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.7.2
+.\scripts\build-installer.ps1 -Version 0.8.1
 ```
 
 ## Release 簽署
@@ -217,7 +245,7 @@ ScreenBridge software-device 身分，並確認顯示與虛擬輸入介面已啟
 已簽署的公開 Release 需要：
 
 1. 用於 Release APK 的固定 Android 發行 keystore
-2. IddCx 與虛擬輸入驅動程式套件的 Microsoft 簽署
+2. 所有隨附 Windows 驅動程式套件的 Microsoft 簽署
 3. Windows 安裝程式的 Authenticode 簽署
 4. 在全新 Windows 11 x64 系統驗證安裝與升級
 

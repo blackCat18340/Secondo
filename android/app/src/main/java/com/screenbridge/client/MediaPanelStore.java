@@ -18,10 +18,13 @@ import java.util.Locale;
 import java.util.Set;
 
 final class MediaPanelStore implements AutoCloseable {
-    static final int PROTOCOL_VERSION = 2;
+    static final int PROTOCOL_VERSION = 5;
     static final int MAXIMUM_LAYERS = 12;
+    static final int MAXIMUM_WIDGETS = 24;
 
     private static final long MAXIMUM_FILE_SIZE = 512L * 1024 * 1024;
+    /** Shared with Virtual Deck key images, which use the same cache. */
+    static final long MAXIMUM_ASSET_SIZE = MAXIMUM_FILE_SIZE;
 
     /**
      * Assets outside the active layout are kept so switching back to a
@@ -41,8 +44,58 @@ final class MediaPanelStore implements AutoCloseable {
     }
 
     boolean isCached(Layer layer) {
-        File file = fileFor(layer);
-        return file.isFile() && file.length() == layer.length;
+        return isCachedAsset(layer.sha256, layer.length);
+    }
+
+    /**
+     * The cache is keyed on content hash alone, so a Virtual Deck key image
+     * and a media layer holding the same picture share one copy.
+     */
+    boolean isCachedAsset(String sha256, long length) {
+        File file = assetFile(sha256, "");
+        if (file.isFile() && file.length() == length) {
+            return true;
+        }
+        File[] files = root.listFiles();
+        if (files == null) {
+            return false;
+        }
+        String prefix = "asset-" + sha256;
+        for (File candidate : files) {
+            if (candidate.getName().startsWith(prefix)
+                && candidate.length() == length) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    File cachedAssetFile(String sha256, String mime, long length)
+        throws IOException {
+        File file = assetFile(sha256, extensionFor(mime));
+        if (file.isFile() && file.length() == length) {
+            return file;
+        }
+        File[] files = root.listFiles();
+        if (files != null) {
+            String prefix = "asset-" + sha256;
+            for (File candidate : files) {
+                if (candidate.getName().startsWith(prefix)
+                    && candidate.length() == length) {
+                    return candidate;
+                }
+            }
+        }
+        throw new IOException("The requested key image is not cached");
+    }
+
+    void beginAsset(String mime, long length, String sha256)
+        throws IOException {
+        begin(Layer.asset(mime, length, sha256));
+    }
+
+    private File assetFile(String sha256, String extension) {
+        return new File(root, "asset-" + sha256 + extension);
     }
 
     /** Hashes already held, so the host can skip sending them again. */
@@ -275,6 +328,17 @@ final class MediaPanelStore implements AutoCloseable {
                 && mime.equals(other.mime);
         }
 
+        /**
+         * A bare asset for the shared cache: Virtual Deck key images need the
+         * transfer machinery but none of a layer's placement.
+         */
+        static Layer asset(String mime, long length, String sha256) {
+            return new Layer(
+                mime, length, sha256,
+                0.5f, 0.5f, 1f, false, "fit", 1f, 0f
+            );
+        }
+
         static Layer from(JSONObject value) throws IOException {
             if (value == null) {
                 throw new IOException("Missing media panel layer");
@@ -358,19 +422,30 @@ final class MediaPanelStore implements AutoCloseable {
         final String name;
         final String orientation;
         final List<Layer> layers;
+        final List<MediaWidget> widgets;
 
-        private Layout(String name, String orientation, List<Layer> layers) {
+        private Layout(
+            String name, String orientation, List<Layer> layers,
+            List<MediaWidget> widgets
+        ) {
             this.name = name;
             this.orientation = orientation;
             this.layers = layers;
+            this.widgets = widgets;
         }
 
         boolean sameAssets(Layout other) {
-            if (other == null || other.layers.size() != layers.size()) {
+            if (other == null || other.layers.size() != layers.size()
+                || other.widgets.size() != widgets.size()) {
                 return false;
             }
             for (int index = 0; index < layers.size(); index++) {
                 if (!layers.get(index).sameAsset(other.layers.get(index))) {
+                    return false;
+                }
+            }
+            for (int index = 0; index < widgets.size(); index++) {
+                if (!widgets.get(index).sameSource(other.widgets.get(index))) {
                     return false;
                 }
             }
@@ -395,9 +470,7 @@ final class MediaPanelStore implements AutoCloseable {
                 throw new IOException("Invalid media panel orientation");
             }
             JSONArray array = value.optJSONArray("layers");
-            if (array == null || array.length() == 0) {
-                throw new IOException("The media panel has no layers");
-            }
+            array = array == null ? new JSONArray() : array;
             if (array.length() > MAXIMUM_LAYERS) {
                 throw new IOException("Too many media panel layers");
             }
@@ -405,7 +478,24 @@ final class MediaPanelStore implements AutoCloseable {
             for (int index = 0; index < array.length(); index++) {
                 layers.add(Layer.from(array.optJSONObject(index)));
             }
-            return new Layout(name, orientation, layers);
+            JSONArray widgetArray = value.optJSONArray("widgets");
+            widgetArray = widgetArray == null ? new JSONArray() : widgetArray;
+            if (widgetArray.length() > MAXIMUM_WIDGETS) {
+                throw new IOException("Too many media panel widgets");
+            }
+            List<MediaWidget> widgets = new ArrayList<>(widgetArray.length());
+            Set<String> ids = new HashSet<>();
+            for (int index = 0; index < widgetArray.length(); index++) {
+                MediaWidget widget = MediaWidget.from(widgetArray.optJSONObject(index));
+                if (!ids.add(widget.id)) {
+                    throw new IOException("Duplicate media panel widget identity");
+                }
+                widgets.add(widget);
+            }
+            if (layers.isEmpty() && widgets.isEmpty()) {
+                throw new IOException("The media panel has no layers or widgets");
+            }
+            return new Layout(name, orientation, layers, widgets);
         }
     }
 

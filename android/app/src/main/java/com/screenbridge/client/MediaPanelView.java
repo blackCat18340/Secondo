@@ -12,6 +12,8 @@ import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.VideoView;
 
+import org.json.JSONObject;
+
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -29,6 +31,7 @@ import java.util.List;
 final class MediaPanelView extends FrameLayout {
     private final List<Placed> placed = new ArrayList<>();
     private boolean active;
+    private MediaWidgetView widgetView;
 
     MediaPanelView(Context context) {
         super(context);
@@ -50,6 +53,11 @@ final class MediaPanelView extends FrameLayout {
             MediaPanelStore.Layer layer = layout.layers.get(index);
             placed.add(addLayer(layer, new File(paths.get(index))));
         }
+        if (!layout.widgets.isEmpty()) {
+            widgetView = new MediaWidgetView(getContext());
+            widgetView.setWidgets(layout.widgets);
+            addView(widgetView, new LayoutParams(1, 1));
+        }
         active = true;
         setVisibility(View.VISIBLE);
         requestLayout();
@@ -57,6 +65,12 @@ final class MediaPanelView extends FrameLayout {
 
     boolean isActive() {
         return active;
+    }
+
+    void updateMetrics(JSONObject values) {
+        if (active && widgetView != null) {
+            widgetView.updateMetrics(values);
+        }
     }
 
     void hideMedia() {
@@ -135,6 +149,7 @@ final class MediaPanelView extends FrameLayout {
             }
         }
         placed.clear();
+        widgetView = null;
         removeAllViews();
     }
 
@@ -171,6 +186,9 @@ final class MediaPanelView extends FrameLayout {
             int x = centerX - layerWidth / 2;
             int y = centerY - layerHeight / 2;
             entry.view.layout(x, y, x + layerWidth, y + layerHeight);
+        }
+        if (widgetView != null) {
+            widgetView.layout(0, 0, width, height);
         }
     }
 

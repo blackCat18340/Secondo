@@ -27,7 +27,15 @@ public final class CapabilityProbe {
             root.put("android", Build.VERSION.RELEASE);
             root.put("touchpadProtocol", 4);
             root.put("mediaProtocol", MediaPanelStore.PROTOCOL_VERSION);
+            root.put(
+                "virtualDeckProtocol",
+                VirtualDeckLayout.PROTOCOL_VERSION
+            );
             root.put("decoders", collectDecoders());
+            root.put("virtualDeckColorPicker", true);
+            root.put("virtualDeckTrackList", true);
+            root.put("virtualDeckVisibility", true);
+            root.put("virtualDeckStateVersion", 1);
         } catch (JSONException impossible) {
             throw new IllegalStateException(impossible);
         }

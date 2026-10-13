@@ -52,6 +52,21 @@ public partial class MainWindow
             });
             return;
         }
+        if (_settingsMode == SettingsPanelMode.VirtualDeck)
+        {
+            await RunVirtualDeckActionAsync(async () =>
+            {
+                if (HasActiveStream(VirtualDeckSessionKey))
+                {
+                    await StopStreamingAsync(VirtualDeckSessionKey);
+                    return;
+                }
+                _virtualDeckPreference = ReadVirtualDeckSettingsPanel();
+                _virtualDeckSettingsStore.Save(_virtualDeckPreference);
+                await StartVirtualDeckAsync(_virtualDeckPreference);
+            });
+            return;
+        }
         if (_settingsDisplayDeviceName == null)
         {
             return;
@@ -244,11 +259,14 @@ public partial class MainWindow
     private async Task<PairingCredential> EnsureAndroidReadyAsync(
         AdbDeviceInfo device,
         int streamWidth,
-        int streamHeight)
+        int streamHeight,
+        bool requireVirtualDeck = false)
     {
         if (!device.IsUsb)
         {
-            return await EnsureNetworkReadyAsync(device);
+            return await EnsureNetworkReadyAsync(
+                device,
+                requireVirtualDeck);
         }
         string adb = ToolLocator.FindAdb();
         bool allowDaemonRestart = !_streamProcesses.Values.Any(
@@ -386,9 +404,12 @@ public partial class MainWindow
     }
 
     private async Task<PairingCredential> EnsureNetworkReadyAsync(
-        AdbDeviceInfo device)
+        AdbDeviceInfo device,
+        bool requireVirtualDeck)
     {
-        if (device.RequiresUpdate
+        bool requiresUpdate = device.RequiresUpdate
+            || (requireVirtualDeck && !device.SupportsVirtualDeck);
+        if (requiresUpdate
             && !device.SupportsNetworkUpdate)
         {
             MessageBoxResult openDownload = MessageBox.Show(
@@ -418,9 +439,10 @@ public partial class MainWindow
                 };
                 ModalBlur.ShowDialog(download, RootLayout);
             }
-            // Offering the download is the whole point here. Whether the
-            // user takes it or not, the handshake is what decides if this
-            // build can actually stream.
+            if (requireVirtualDeck)
+            {
+                throw new AndroidUpdatePendingException();
+            }
         }
 
         TrustedAndroidDevice? remembered =
@@ -492,7 +514,7 @@ public partial class MainWindow
             _pairingStore.Forget(device.Serial);
         }
 
-        if (device.RequiresUpdate)
+        if (requiresUpdate)
         {
             string installedVersion =
                 string.IsNullOrWhiteSpace(device.AppVersionName)
@@ -526,9 +548,10 @@ public partial class MainWindow
                 MessageBoxImage.Question);
             if (update != MessageBoxResult.Yes)
             {
-                // Declining an optional update is not a reason to refuse to
-                // stream. If the app really is too old, the handshake says
-                // so with a message about the actual problem.
+                if (requireVirtualDeck)
+                {
+                    throw new AndroidUpdatePendingException();
+                }
                 return credential;
             }
 
@@ -567,6 +590,13 @@ public partial class MainWindow
                         + $"({error.Message}); continuing to stream.",
                     CreateNetworkUpdateLogContext(device));
                 InvalidateNetworkDevice(device);
+                if (requireVirtualDeck)
+                {
+                    throw new InvalidOperationException(
+                        "Virtual Deck requires the current ScreenBridge "
+                            + "Android app.",
+                        error);
+                }
                 return credential;
             }
             MessageBox.Show(
@@ -630,6 +660,20 @@ public partial class MainWindow
                     SelectedMediaPanelSessionKey,
                     displayDeviceName,
                     StringComparison.OrdinalIgnoreCase))
+            {
+                SetStreamStatus(
+                    StreamStatusKind.Idle,
+                    LocalizationManager.Text(
+                        "尚未連線",
+                        "Not connected"));
+            }
+        }
+        if (displayDeviceName.Equals(
+                VirtualDeckSessionKey,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            UpdateVirtualDeckCard();
+            if (_settingsMode == SettingsPanelMode.VirtualDeck)
             {
                 SetStreamStatus(
                     StreamStatusKind.Idle,

@@ -12,6 +12,14 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScreenBridge.App", "src\Scr
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScreenBridge.DisplayAgent", "src\ScreenBridge.DisplayAgent\ScreenBridge.DisplayAgent.csproj", "{1354596A-B504-4BD7-B01B-4D7023C66D9A}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScreenBridge.Monitoring", "src\ScreenBridge.Monitoring\ScreenBridge.Monitoring.csproj", "{2AA86CF2-0C33-4B74-AFEF-281E4C410F62}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScreenBridge.MonitorAgent", "src\ScreenBridge.MonitorAgent\ScreenBridge.MonitorAgent.csproj", "{532AA9CF-5A98-47D0-A9A0-558C0787574A}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScreenBridge.DeckPluginSdk", "src\ScreenBridge.DeckPluginSdk\ScreenBridge.DeckPluginSdk.csproj", "{ED37A771-DA75-48BD-B03C-F6DAD74115EF}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScreenBridge.Audio", "src\ScreenBridge.Audio\ScreenBridge.Audio.csproj", "{B66C365B-3E50-4CE2-85D8-4D8A25D310F4}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -21,6 +29,22 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{B66C365B-3E50-4CE2-85D8-4D8A25D310F4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B66C365B-3E50-4CE2-85D8-4D8A25D310F4}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B66C365B-3E50-4CE2-85D8-4D8A25D310F4}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B66C365B-3E50-4CE2-85D8-4D8A25D310F4}.Release|Any CPU.Build.0 = Release|Any CPU
+		{ED37A771-DA75-48BD-B03C-F6DAD74115EF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{ED37A771-DA75-48BD-B03C-F6DAD74115EF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{ED37A771-DA75-48BD-B03C-F6DAD74115EF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{ED37A771-DA75-48BD-B03C-F6DAD74115EF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{532AA9CF-5A98-47D0-A9A0-558C0787574A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{532AA9CF-5A98-47D0-A9A0-558C0787574A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{532AA9CF-5A98-47D0-A9A0-558C0787574A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{532AA9CF-5A98-47D0-A9A0-558C0787574A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2AA86CF2-0C33-4B74-AFEF-281E4C410F62}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2AA86CF2-0C33-4B74-AFEF-281E4C410F62}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2AA86CF2-0C33-4B74-AFEF-281E4C410F62}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2AA86CF2-0C33-4B74-AFEF-281E4C410F62}.Release|Any CPU.Build.0 = Release|Any CPU
 		{F5ED80DD-DF69-48B7-8F0F-A7CFD68774B4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{F5ED80DD-DF69-48B7-8F0F-A7CFD68774B4}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{F5ED80DD-DF69-48B7-8F0F-A7CFD68774B4}.Release|Any CPU.ActiveCfg = Release|Any CPU

@@ -1,12 +1,17 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
+    [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
+    [string]$Version = '0.8.1',
     [string]$Configuration = "Release",
-    [string]$OutputDirectory = ""
+    [string]$OutputDirectory = "",
+    [switch]$IncludeDevelopmentAudioDriver
 )
 
 $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'delivery-integrity.ps1')
+$sourceFingerprint = Get-ScreenBridgeSourceFingerprint $projectRoot
 $androidBuildFile = Join-Path $projectRoot "android\app\build.gradle.kts"
 $pairingServiceFile = Join-Path $projectRoot `
     "windows\src\ScreenBridge.App\AndroidPairingService.cs"
@@ -87,15 +92,23 @@ if ($LASTEXITCODE -ne 0) {
     throw "Display driver build failed."
 }
 
-& dotnet msbuild (Join-Path $projectRoot "windows\ScreenBridge.sln") `
-    -restore `
-    "-p:Configuration=$Configuration" `
-    -p:NuGetAudit=false `
-    -m:1 `
-    -nr:false `
-    -p:BuildInParallel=false
+if ($IncludeDevelopmentAudioDriver) {
+    & $nativeMsbuild `
+        (Join-Path $projectRoot `
+            "windows\driver\ScreenBridgeAudio\ScreenBridgeAudio.vcxproj") `
+        "/p:Configuration=$Configuration" `
+        "/p:Platform=x64" `
+        "/p:Inf2CatUseLocalTime=true" `
+        "/m:1" `
+        "/nr:false"
+    if ($LASTEXITCODE -ne 0) {
+        throw "Development audio driver build failed."
+    }
+}
+
+& (Join-Path $PSScriptRoot "check-deck-icons.ps1")
 if ($LASTEXITCODE -ne 0) {
-    throw "Windows build failed."
+    throw "Deck icon check failed."
 }
 
 & (Join-Path $PSScriptRoot "build-android.ps1") -Release
@@ -110,62 +123,54 @@ $hostApplicationOutput = Join-Path $applicationOutput "host"
 New-Item -ItemType Directory `
     -Path $displayAgentOutput, $hostApplicationOutput `
     -Force | Out-Null
-$appOutput = Join-Path $projectRoot `
-    "windows\src\ScreenBridge.App\bin\$Configuration\net10.0-windows"
-$agentOutput = Join-Path $projectRoot `
-    "windows\src\ScreenBridge.DisplayAgent\bin\$Configuration\net10.0-windows"
-$hostOutput = Join-Path $projectRoot `
-    "windows\src\ScreenBridge.Host\bin\$Configuration\net10.0"
 $runtimeGroups = @(
     @{
-        Source = $appOutput
+        Project = "windows\src\ScreenBridge.App\ScreenBridge.App.csproj"
         Destination = $applicationOutput
-        Files = @(
-            "ScreenBridge.App.exe",
-            "ScreenBridge.App.dll",
-            "ScreenBridge.App.deps.json",
-            "ScreenBridge.App.runtimeconfig.json",
-            "ScreenBridge.Native.dll",
-            "ScreenBridge.Protocol.dll",
-            "ScreenBridge.Windows.dll",
-            "QRCoder.dll"
-        )
     },
     @{
-        Source = $agentOutput
+        Project = "windows\src\ScreenBridge.DisplayAgent\ScreenBridge.DisplayAgent.csproj"
         Destination = $displayAgentOutput
-        Files = @(
-            "ScreenBridge.DisplayAgent.exe",
-            "ScreenBridge.DisplayAgent.dll",
-            "ScreenBridge.DisplayAgent.deps.json",
-            "ScreenBridge.DisplayAgent.runtimeconfig.json",
-            "ScreenBridge.Native.dll",
-            "ScreenBridge.Windows.dll"
-        )
     },
     @{
-        Source = $hostOutput
+        Project = "windows\src\ScreenBridge.Host\ScreenBridge.Host.csproj"
         Destination = $hostApplicationOutput
-        Files = @(
-            "ScreenBridge.Host.exe",
-            "ScreenBridge.Host.dll",
-            "ScreenBridge.Host.deps.json",
-            "ScreenBridge.Host.runtimeconfig.json",
-            "ScreenBridge.Native.dll",
-            "ScreenBridge.Protocol.dll",
-            "ScreenBridge.Windows.dll"
-        )
+    },
+    @{
+        Project = "windows\src\ScreenBridge.MonitorAgent\ScreenBridge.MonitorAgent.csproj"
+        Destination = Join-Path $applicationOutput "monitor-agent"
     }
 )
 foreach ($runtimeGroup in $runtimeGroups) {
-    foreach ($runtimeFileName in $runtimeGroup.Files) {
-        $runtimeFile = Join-Path $runtimeGroup.Source $runtimeFileName
-        if (-not (Test-Path -LiteralPath $runtimeFile)) {
-            throw "Missing runtime file: $runtimeFile"
-        }
-        Copy-Item -LiteralPath $runtimeFile `
-            -Destination $runtimeGroup.Destination `
-            -Force
+    & dotnet publish (Join-Path $projectRoot $runtimeGroup.Project) `
+        -c $Configuration `
+        -r win-x64 `
+        --self-contained true `
+        "-p:Version=$Version" `
+        -o $runtimeGroup.Destination `
+        -p:PublishSingleFile=false `
+        -p:PublishReadyToRun=false `
+        -p:SatelliteResourceLanguages=zh-Hant `
+        -p:DebugSymbols=false `
+        -p:DebugType=None `
+        -p:NuGetAudit=false `
+        -m:1 `
+        -nr:false `
+        -p:BuildInParallel=false
+    if ($LASTEXITCODE -ne 0) {
+        throw "Windows publish failed: $($runtimeGroup.Project)"
+    }
+    $programName = [System.IO.Path]::GetFileNameWithoutExtension(
+        $runtimeGroup.Project)
+    $runtimeConfigPath = Join-Path $runtimeGroup.Destination (
+        "$programName.runtimeconfig.json")
+    $runtimeConfigText = Get-Content `
+        -LiteralPath $runtimeConfigPath `
+        -Raw
+    if (-not $runtimeConfigText.Contains('"includedFrameworks"') `
+        -or -not (Test-Path -LiteralPath (
+            Join-Path $runtimeGroup.Destination 'coreclr.dll'))) {
+        throw "$programName was not published as self-contained."
     }
 }
 Copy-Item -LiteralPath (
@@ -206,6 +211,62 @@ Copy-Item -LiteralPath (
     -Destination $qrCoderLicenseDestination `
     -Force
 
+$monitorLicenseDestination = Join-Path $outputPath "licenses\monitoring"
+New-Item -ItemType Directory -Path $monitorLicenseDestination -Force | Out-Null
+Get-ChildItem -LiteralPath (
+    Join-Path $projectRoot "windows\src\ScreenBridge.Monitoring\third_party") `
+    -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName `
+            -Destination $monitorLicenseDestination -Force
+    }
+
+$webViewLicenseDestination = Join-Path $outputPath "licenses\webview2"
+New-Item -ItemType Directory -Path $webViewLicenseDestination -Force | Out-Null
+Copy-Item -LiteralPath (
+    Join-Path $projectRoot `
+        "windows\src\ScreenBridge.App\third_party\webview2\LICENSE.txt") `
+    -Destination $webViewLicenseDestination `
+    -Force
+
+# VB-CABLE ships as VB-Audio's own signed driver package: it is unzipped as
+# published, never repackaged, so the user installs the same thing they would
+# get from vb-audio.com.
+$vbCableArchive = Join-Path $projectRoot `
+    "third_party\vb-cable\VBCABLE_Driver_Pack45.zip"
+if (-not (Test-Path -LiteralPath $vbCableArchive)) {
+    throw "VB-CABLE package is missing: $vbCableArchive"
+}
+$vbCableDestination = Join-Path $outputPath "vb-cable"
+New-Item -ItemType Directory -Path $vbCableDestination -Force | Out-Null
+Expand-Archive -LiteralPath $vbCableArchive `
+    -DestinationPath $vbCableDestination `
+    -Force
+$vbCableSetup = Join-Path $vbCableDestination "VBCABLE_Setup_x64.exe"
+if (-not (Test-Path -LiteralPath $vbCableSetup)) {
+    throw "VB-CABLE setup is missing from the package: $vbCableSetup"
+}
+$vbCableLicenseDestination = Join-Path $outputPath "licenses\vb-cable"
+New-Item -ItemType Directory -Path $vbCableLicenseDestination -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $vbCableDestination "readme.txt") `
+    -Destination (Join-Path $vbCableLicenseDestination "LICENSE.txt") `
+    -Force
+
+$naudioLicenseDestination = Join-Path $outputPath "licenses\naudio"
+$xiaomiLicenseDestination = Join-Path $outputPath "licenses\xiaomi-tokens"
+New-Item -ItemType Directory -Path $xiaomiLicenseDestination -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $projectRoot `
+    "windows\src\ScreenBridge.Host\third_party\xiaomi-tokens\LICENSE.txt") `
+    -Destination $xiaomiLicenseDestination -Force
+Copy-Item -LiteralPath (Join-Path $projectRoot `
+    "windows\src\ScreenBridge.Host\third_party\xiaomi-tokens\NOTICE.txt") `
+    -Destination $xiaomiLicenseDestination -Force
+New-Item -ItemType Directory -Path $naudioLicenseDestination -Force | Out-Null
+Copy-Item -LiteralPath (
+    Join-Path $projectRoot `
+        "windows\src\ScreenBridge.Host\third_party\naudio\LICENSE.txt") `
+    -Destination $naudioLicenseDestination `
+    -Force
+
 $adbSource = Join-Path $projectRoot ".tools\android-sdk\platform-tools"
 $adbDestination = Join-Path $applicationOutput "tools\adb"
 New-Item -ItemType Directory -Path $adbDestination -Force | Out-Null
@@ -222,7 +283,7 @@ foreach ($adbRuntimeFile in $adbRuntimeFiles) {
         -Force
 }
 
-$driverBuild = Join-Path $projectRoot "windows\driver\x64\Release"
+$driverBuild = Join-Path $projectRoot "windows\driver\x64\$Configuration"
 $driverPackage = Join-Path $outputPath "driver"
 New-Item -ItemType Directory -Path $driverPackage -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $driverBuild "ScreenBridgeIdd.cer") `
@@ -240,6 +301,23 @@ New-Item -ItemType Directory `
 Copy-Item -Path (Join-Path $inputDriverBuild "*") `
     -Destination $inputDriverPackage `
     -Force
+if ($IncludeDevelopmentAudioDriver) {
+    $audioDriverBuild = Join-Path `
+        $projectRoot `
+        "windows\driver\ScreenBridgeAudio\x64\$Configuration\ScreenBridgeAudio"
+    $audioDriverPackage = Join-Path $driverPackage "audio"
+    New-Item -ItemType Directory `
+        -Path $audioDriverPackage `
+        -Force | Out-Null
+    Copy-Item -Path (Join-Path $audioDriverBuild "*") `
+        -Destination $audioDriverPackage `
+        -Force
+    Copy-Item -LiteralPath (Join-Path `
+            $projectRoot `
+            "windows\driver\ScreenBridgeAudio\x64\$Configuration\ScreenBridgeAudio.cer") `
+        -Destination $audioDriverPackage `
+        -Force
+}
 Copy-Item -LiteralPath (Join-Path $projectRoot "windows\driver\LICENSE") `
     -Destination (Join-Path $driverPackage "LICENSE-MS-PL.txt")
 
@@ -259,4 +337,16 @@ Copy-Item -LiteralPath (
 Copy-Item -LiteralPath (Join-Path $projectRoot "THIRD_PARTY_NOTICES.md") `
     -Destination (Join-Path $outputPath "THIRD_PARTY_NOTICES.md")
 
+$dotnetRoot = Split-Path (Get-Command dotnet).Source -Parent
+$dotnetLicenseDestination = Join-Path $outputPath 'licenses/dotnet'
+New-Item -ItemType Directory -Path $dotnetLicenseDestination -Force | Out-Null
+foreach ($name in @('LICENSE.txt', 'ThirdPartyNotices.txt')) {
+    Copy-Item -LiteralPath (Join-Path $dotnetRoot $name) -Destination $dotnetLicenseDestination -Force
+}
+Get-ChildItem -LiteralPath $outputPath -Recurse -File -Filter '*.pdb' | Remove-Item -Force
+if ((Get-ScreenBridgeSourceFingerprint $projectRoot) -ne $sourceFingerprint) {
+    throw 'Source changed during packaging. Build again from a stable source tree.'
+}
+$manifest = New-ScreenBridgePackageManifest $outputPath $Version $sourceFingerprint ([int]$androidVersionCodeMatch.Groups[1].Value)
+Write-Host "Build ID: $($manifest.BuildId)"
 Write-Host "ScreenBridge package created at $outputPath"

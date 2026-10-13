@@ -1,14 +1,16 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.7.2',
-    [string]$OutputDirectory = ''
+    [string]$Version = '0.8.1',
+    [string]$OutputDirectory = '',
+    [switch]$IncludeDevelopmentAudioDriver
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $projectRoot = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'delivery-integrity.ps1')
 $artifactsRoot = [System.IO.Path]::GetFullPath(
     (Join-Path $projectRoot 'artifacts'))
 $packagePath = [System.IO.Path]::GetFullPath(
@@ -33,8 +35,10 @@ foreach ($path in $packagePath, $payloadPath, $outputPath) {
 }
 
 & (Join-Path $PSScriptRoot 'build-package.ps1') `
+    -Version $Version `
     -Configuration Release `
-    -OutputDirectory $packagePath
+    -OutputDirectory $packagePath `
+    -IncludeDevelopmentAudioDriver:$IncludeDevelopmentAudioDriver
 if ($LASTEXITCODE -ne 0) {
     throw 'ScreenBridge package build failed.'
 }
@@ -76,107 +80,8 @@ try {
         -Recurse `
         -Force
 
-    $dotnetRoot = Split-Path (Get-Command dotnet).Source -Parent
-    $dotnetLicenseFiles = @(
-        (Join-Path $dotnetRoot 'LICENSE.txt'),
-        (Join-Path $dotnetRoot 'ThirdPartyNotices.txt')
-    )
-    $dotnetLicenseDestination =
-        Join-Path $payloadPath 'licenses\dotnet'
-    New-Item -ItemType Directory `
-        -Path $dotnetLicenseDestination `
-        -Force | Out-Null
-    foreach ($dotnetLicenseFile in $dotnetLicenseFiles) {
-        if (-not (Test-Path -LiteralPath $dotnetLicenseFile)) {
-            throw "Missing .NET license file: $dotnetLicenseFile"
-        }
-        Copy-Item -LiteralPath $dotnetLicenseFile `
-            -Destination $dotnetLicenseDestination `
-            -Force
-    }
-
-    $applicationOutput = Join-Path $payloadPath 'app'
-    $programs = @(
-        @{
-            Project = Join-Path $projectRoot `
-                'windows\src\ScreenBridge.DisplayAgent\ScreenBridge.DisplayAgent.csproj'
-            Destination = Join-Path $applicationOutput 'display-agent'
-        },
-        @{
-            Project = Join-Path $projectRoot `
-                'windows\src\ScreenBridge.Host\ScreenBridge.Host.csproj'
-            Destination = Join-Path $applicationOutput 'host'
-        },
-        @{
-            Project = Join-Path $projectRoot `
-                'windows\src\ScreenBridge.App\ScreenBridge.App.csproj'
-            Destination = $applicationOutput
-        }
-    )
-    $selfContainedPublishRoot =
-        Join-Path $payloadPath '.self-contained-publish'
-    New-Item -ItemType Directory `
-        -Path $selfContainedPublishRoot `
-        -Force | Out-Null
-    foreach ($program in $programs) {
-        $project = $program.Project
-        $programName =
-            [System.IO.Path]::GetFileNameWithoutExtension($project)
-        $programPublishPath =
-            Join-Path $selfContainedPublishRoot $programName
-        & dotnet publish $project `
-            -c Release `
-            -r win-x64 `
-            --self-contained true `
-            -o $programPublishPath `
-            "-p:Version=$Version" `
-            -p:PublishSingleFile=false `
-            -p:PublishReadyToRun=false `
-            -p:SatelliteResourceLanguages=zh-Hant `
-            -p:DebugSymbols=false `
-            -p:DebugType=None `
-            -p:NuGetAudit=false `
-            -m:1 `
-            -nr:false `
-            -p:BuildInParallel=false
-        if ($LASTEXITCODE -ne 0) {
-            throw "Self-contained publish failed: $project"
-        }
-        $runtimeConfigPath = Join-Path $programPublishPath (
-            "$programName.runtimeconfig.json")
-        $runtimeConfig = Get-Content `
-            -LiteralPath $runtimeConfigPath `
-            -Raw |
-            ConvertFrom-Json
-        $includedFrameworksProperty =
-            $runtimeConfig.runtimeOptions.PSObject.Properties[
-                'includedFrameworks']
-        if (($null -eq $includedFrameworksProperty) -or
-            (@($includedFrameworksProperty.Value).Count -eq 0)) {
-            throw (
-                "$programName was not published as self-contained. " +
-                'The installer must never require a system .NET runtime.')
-        }
-        New-Item -ItemType Directory `
-            -Path $program.Destination `
-            -Force | Out-Null
-        Copy-Item `
-            -Path (Join-Path $programPublishPath '*') `
-            -Destination $program.Destination `
-            -Recurse `
-            -Force
-    }
-    Remove-Item `
-        -LiteralPath $selfContainedPublishRoot `
-        -Recurse `
-        -Force
-
-    Get-ChildItem `
-        -LiteralPath $payloadPath `
-        -Recurse `
-        -File `
-        -Filter '*.pdb' |
-        Remove-Item -Force
+    # Compile precisely the package that was verified; never publish it again.
+    $verified = Test-ScreenBridgePackageManifest $payloadPath (Join-Path $packagePath 'package-manifest.json')
 
     $requiredPayloadFiles = @(
         'app\ScreenBridge.App.exe',
@@ -185,6 +90,14 @@ try {
         'app\display-agent\ScreenBridge.DisplayAgent.exe',
         'app\host\ScreenBridge.Capture.exe',
         'app\host\libvpl.dll',
+        'app\ScreenBridge.Monitoring.dll',
+        'app\LibreHardwareMonitorLib.dll',
+        'app\host\ScreenBridge.Monitoring.dll',
+        'app\host\LibreHardwareMonitorLib.dll',
+        'app\monitor-agent\ScreenBridge.MonitorAgent.exe',
+        'app\monitor-agent\ScreenBridge.Monitoring.dll',
+        'app\monitor-agent\LibreHardwareMonitorLib.dll',
+        'app\monitor-agent\coreclr.dll',
         'app\ScreenBridge.Native.dll',
         'app\coreclr.dll',
         'app\hostfxr.dll',
@@ -202,10 +115,24 @@ try {
         'licenses\onevpl\LICENSE.txt',
         'licenses\onevpl\THIRD-PARTY-PROGRAMS.txt',
         'licenses\qrcoder\LICENSE.txt',
+        'licenses\webview2\LICENSE.txt',
+        'licenses\monitoring\LICENSE-MPL-2.0.txt',
+        'licenses\monitoring\LICENSE-HidSharp.txt',
+        'licenses\monitoring\NOTICE.txt',
+        'vb-cable\VBCABLE_Setup_x64.exe',
+        'licenses\vb-cable\LICENSE.txt',
         'scripts\install-driver.ps1',
         'scripts\uninstall-driver.ps1',
         'THIRD_PARTY_NOTICES.md'
     )
+    if ($IncludeDevelopmentAudioDriver) {
+        $requiredPayloadFiles += @(
+            'driver\audio\ScreenBridgeAudio.inf',
+            'driver\audio\ScreenBridgeAudio.cat',
+            'driver\audio\ScreenBridgeAudio.sys',
+            'driver\audio\ScreenBridgeAudio.cer'
+        )
+    }
     $missingPayloadFiles = @(
         $requiredPayloadFiles | Where-Object {
             -not (Test-Path -LiteralPath (
@@ -219,11 +146,16 @@ try {
 
     $installerScript =
         Join-Path $projectRoot 'installer\ScreenBridge.iss'
-    & $innoCompiler `
-        "/DMyAppVersion=$Version" `
-        "/DPayloadDir=$payloadPath" `
-        "/DInstallerOutputDir=$outputPath" `
-        $installerScript
+    $innoArguments = @(
+        "/DMyAppVersion=$Version",
+        "/DPayloadDir=$payloadPath",
+        "/DInstallerOutputDir=$outputPath"
+    )
+    if ($IncludeDevelopmentAudioDriver) {
+        $innoArguments += '/DIncludeDevelopmentAudioDriver=1'
+    }
+    $innoArguments += $installerScript
+    & $innoCompiler @innoArguments
     if ($LASTEXITCODE -ne 0) {
         throw 'Inno Setup compilation failed.'
     }
@@ -234,7 +166,26 @@ try {
         throw "Installer was not created: $installerPath"
     }
 
+    if ((Get-ScreenBridgeSourceFingerprint $projectRoot) -ne $verified.SourceFingerprint) {
+        throw 'Source changed during installer compilation. This installer is not verified.'
+    }
+    $receipt = [ordered]@{ Schema=1; BuildId=$verified.BuildId; Version=$Version;
+        SourceFingerprint=$verified.SourceFingerprint; Installer=(Split-Path $installerPath -Leaf);
+        Sha256=(Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash;
+        PackageManifestSha256=(Get-FileHash -LiteralPath (Join-Path $packagePath 'package-manifest.json') -Algorithm SHA256).Hash;
+        ContractGate='Pending'; AcceptanceComplete=$false;
+        BuiltAt=[DateTimeOffset]::UtcNow.ToString('o') }
+    $receipt | ConvertTo-Json | Set-Content -LiteralPath ($installerPath + '.json') -Encoding utf8
+    $acceptancePath = Join-Path $artifactsRoot ('acceptance/' + $verified.BuildId)
+    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify-acceptance.ps1') `
+        -Package $packagePath -Installer $installerPath -OutputDirectory $acceptancePath
+    if ($LASTEXITCODE -ne 0) { throw 'Installer contract acceptance failed. See artifacts/acceptance.' }
+    $acceptance = Get-Content -LiteralPath (Join-Path $acceptancePath 'report.json') -Raw -Encoding utf8 | ConvertFrom-Json
+    $receipt.ContractGate = 'Pass'
+    $receipt.AcceptanceComplete = $acceptance.AcceptanceComplete
+    $receipt | ConvertTo-Json | Set-Content -LiteralPath ($installerPath + '.json') -Encoding utf8
     Write-Host "Installer: $installerPath"
+    Write-Host "Build ID: $($verified.BuildId)"
 }
 finally {
     if (Test-Path -LiteralPath $payloadPath) {

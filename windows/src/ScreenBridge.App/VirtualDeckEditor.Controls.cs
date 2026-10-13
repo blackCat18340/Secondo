@@ -1,0 +1,80 @@
+﻿using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using ScreenBridge.Protocol;
+
+namespace ScreenBridge.App;
+
+public partial class VirtualDeckEditor
+{
+    private static bool HasControlOperations(VirtualDeckAction action) => action.Type.ToLowerInvariant() switch
+    {
+        "appvolume" or "brightness" => true,
+        "spotify" => action.Value == "volume",
+        "midi" => action.Value == "cc",
+        _ => false,
+    };
+
+    private void UpdateControlOperationEditor(VirtualDeckAction? action)
+    {
+        ControlOperationPanel.Visibility = Visibility.Collapsed;
+        if (_selected == null || action == null || !HasControlOperations(action)) return;
+        bool updating = _updatingInspector;
+        _updatingInspector = true;
+        try
+        {
+            var choices = new List<ActionChoice>();
+            if (_selected.Actions.Count == 1 || _selected.Control is VirtualDeckButton.FaderControl or VirtualDeckButton.DialControl)
+            {
+                choices.Add(Choice("fader", "滑桿", "Slider"));
+                choices.Add(Choice("dial", "旋鈕", "Knob"));
+            }
+            choices.Add(Choice("set", "指定數值", "Set value"));
+            if (action.Type is "appvolume" or "brightness")
+            {
+                choices.Add(Choice("up", "增加", "Increase"));
+                choices.Add(Choice("down", "減少", "Decrease"));
+            }
+            if (action.Type == "appvolume")
+            {
+                choices.Add(Choice("toggleMute", "切換靜音", "Toggle mute"));
+                choices.Add(Choice("mute", "靜音", "Mute"));
+                choices.Add(Choice("unmute", "取消靜音", "Unmute"));
+            }
+            ControlOperationLabel.Text = LocalizationManager.Text("操作方式", "Control");
+            if (ControlOperationComboBox.ItemsSource is not IEnumerable<ActionChoice> previous
+                || !previous.Select(choice => (choice.Value, choice.Name)).SequenceEqual(choices.Select(choice => (choice.Value, choice.Name))))
+                ControlOperationComboBox.ItemsSource = choices;
+            ControlOperationComboBox.SelectedValue = _selected.Control is VirtualDeckButton.FaderControl or VirtualDeckButton.DialControl
+                ? _selected.Control : action.Type is "spotify" or "midi" ? "set" : action.Value;
+            ControlOperationPanel.Visibility = Visibility.Visible;
+            ActionValueLabel.Visibility = ActionValueTextBox.Visibility = ActionChoiceComboBox.Visibility = Visibility.Collapsed;
+            ActionsInspectorExpander.Visibility = Visibility.Visible;
+        }
+        finally { _updatingInspector = updating; }
+    }
+
+    private void ControlOperation_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_updatingInspector || _selected == null || SelectedAction() is not VirtualDeckAction action
+            || !HasControlOperations(action) || ControlOperationComboBox.SelectedValue is not string operation) return;
+        string[] supported = ((IEnumerable<ActionChoice>)ControlOperationComboBox.ItemsSource).Select(choice => choice.Value).ToArray();
+        if (!supported.Contains(operation)) return;
+        bool continuous = operation is VirtualDeckButton.FaderControl or VirtualDeckButton.DialControl;
+        _selected.Control = continuous ? operation : VirtualDeckButton.KeyControl;
+        action.Value = action.Type switch
+        {
+            "spotify" => "volume",
+            "midi" => "cc",
+            _ => continuous ? "set" : operation,
+        };
+        action.Settings.Remove("operation");
+        if (continuous) action.Press = VirtualDeckAction.SinglePress;
+        _selected.Toggle = false;
+        _selected.Toggle = !continuous && VirtualDeckButtonSemantics.HasToggleState(_selected);
+        SyncLegacyAction();
+        RenderDeck();
+        UpdateInspector();
+    }
+}

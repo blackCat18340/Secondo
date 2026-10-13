@@ -34,6 +34,10 @@ final class DeviceDiscoveryInfo {
                     : packageInfo.versionName
             );
             info.put("networkUpdateVersion", 1);
+            info.put(
+                "virtualDeckProtocol",
+                VirtualDeckLayout.PROTOCOL_VERSION
+            );
 
             DisplayManager displayManager =
                 context.getSystemService(DisplayManager.class);

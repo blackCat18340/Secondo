@@ -29,6 +29,7 @@ public partial class MainWindow
         DisplaySettingsContent.Visibility = Visibility.Collapsed;
         TouchpadSettingsContent.Visibility = Visibility.Visible;
         MediaPanelSettingsContent.Visibility = Visibility.Collapsed;
+        VirtualDeckSettingsContent.Visibility = Visibility.Collapsed;
         SettingsPanel.Visibility = Visibility.Visible;
         RemoveDisplayMenuItem.Header = LocalizationManager.Text(
             "移除觸控板",
@@ -36,6 +37,7 @@ public partial class MainWindow
         PopulateTouchpadSettingsPanel();
         RenderDisplayTopology();
         UpdateTouchpadCard();
+        UpdateVirtualDeckCard();
     }
 
     private void PopulateTouchpadSettingsPanel()

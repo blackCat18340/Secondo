@@ -6,6 +6,7 @@ internal enum AccessoryMode
     Display,
     Touchpad,
     MediaPanel,
+    VirtualDeck,
 }
 
 public partial class AddModeDialog : Window
@@ -13,12 +14,14 @@ public partial class AddModeDialog : Window
     internal AddModeDialog(
         bool canAddDisplay,
         bool canAddTouchpad,
-        bool canAddMediaPanel)
+        bool canAddMediaPanel,
+        bool canAddVirtualDeck)
     {
         InitializeComponent();
         DisplayModeButton.IsEnabled = canAddDisplay;
         TouchpadModeButton.IsEnabled = canAddTouchpad;
         MediaPanelModeButton.IsEnabled = canAddMediaPanel;
+        VirtualDeckModeButton.IsEnabled = canAddVirtualDeck;
     }
 
     protected override void OnSourceInitialized(EventArgs eventArgs)
@@ -56,6 +59,16 @@ public partial class AddModeDialog : Window
         _ = sender;
         _ = eventArgs;
         SelectedMode = AccessoryMode.MediaPanel;
+        DialogResult = true;
+    }
+
+    private void VirtualDeckModeButton_Click(
+        object sender,
+        RoutedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        SelectedMode = AccessoryMode.VirtualDeck;
         DialogResult = true;
     }
 

@@ -50,6 +50,7 @@ public partial class MainWindow : Window
     private const int DefaultDeviceMaximumRefreshRate = 60;
     private const string TouchpadSessionKey = "screenbridge:touchpad";
     private const string MediaPanelSessionPrefix = "screenbridge:media-panel:";
+    private const string VirtualDeckSessionKey = "screenbridge:virtual-deck";
     private static readonly TimeSpan UsbUpdateRetryInterval =
         TimeSpan.FromMinutes(5);
 
@@ -60,11 +61,13 @@ public partial class MainWindow : Window
     private readonly DisplaySettingsStore _displaySettingsStore = new();
     private readonly TouchpadSettingsStore _touchpadSettingsStore = new();
     private readonly MediaPanelSettingsStore _mediaPanelSettingsStore = new();
+    private readonly VirtualDeckSettingsStore _virtualDeckSettingsStore = new();
     private readonly ApplicationSettingsStore _applicationSettingsStore =
         new();
     private readonly HostProcessJob _hostProcessJob = new();
     private ApplicationPreferences _applicationPreferences;
     private TouchpadPreference _touchpadPreference;
+    private VirtualDeckPreference _virtualDeckPreference;
     private readonly List<MediaPanelPreference> _mediaPanelPreferences;
     private readonly Dictionary<string, DisplayPreference> _preferences =
         new(StringComparer.OrdinalIgnoreCase);
@@ -136,22 +139,40 @@ public partial class MainWindow : Window
     private double _canvasScale = 1;
     private double _canvasOriginX;
     private double _canvasOriginY;
+    private readonly bool _previewOnly;
 
     public MainWindow()
+        : this(false)
     {
-        StopOrphanedHostProcesses();
+    }
+
+    internal MainWindow(bool previewOnly)
+    {
+        _previewOnly = previewOnly;
+        if (!previewOnly)
+        {
+            StopOrphanedHostProcesses();
+        }
         _applicationPreferences = _applicationSettingsStore.Load();
         _touchpadPreference = _touchpadSettingsStore.Load();
+        _virtualDeckPreference = _virtualDeckSettingsStore.Load();
         _mediaPanelPreferences = _mediaPanelSettingsStore.LoadAll().ToList();
         InitializeComponent();
         AppVersionText.Text = GetApplicationVersionLabel();
         UpdateTouchpadCard();
         UpdateMediaPanelCards();
-        InitializeTrayIcon();
+        UpdateVirtualDeckCard();
+        if (!previewOnly)
+        {
+            InitializeTrayIcon();
+        }
         _deviceRefreshTimer.Tick += DeviceRefreshTimer_Tick;
         _networkStatusRefreshTimer.Tick +=
             NetworkStatusRefreshTimer_Tick;
     }
+
+    private IReadOnlyList<DisplayInfo> CurrentDisplays() =>
+        _previewOnly ? _displays : _layout.GetActiveDisplays();
 
     private static string GetApplicationVersionLabel()
     {
@@ -209,6 +230,7 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(eventArgs);
         DarkWindowChrome.Apply(this, roundCorners: false);
+        InitializeVirtualDeckHotKey();
     }
 
     private void Window_StateChanged(
@@ -666,20 +688,77 @@ public partial class MainWindow : Window
         DisplayCanvas.Children.Clear();
         if (_displays.Count == 0)
         {
-            var empty = new TextBlock
+            double emptyCanvasWidth =
+                Math.Max(620, DisplayCanvas.ActualWidth);
+            double emptyCanvasHeight =
+                Math.Max(330, DisplayCanvas.ActualHeight);
+            var icon = new TextBlock
+            {
+                Text = "\uE7F4",
+                FontFamily = new FontFamily("Segoe Fluent Icons"),
+                FontSize = TextScale.Title,
+                Foreground = (Brush)FindResource("AccentBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            var title = new TextBlock
             {
                 Text = LocalizationManager.Text(
-                    "Windows 目前沒有啟用的顯示器",
-                    "Windows has no active displays"),
-                Foreground = (Brush)FindResource("MutedTextBrush"),
-                FontSize = 14,
+                    "還沒有可用的 Windows 顯示器",
+                    "No Windows display is available"),
+                Margin = new Thickness(0, 14, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = (Brush)FindResource("TextBrush"),
+                FontSize = TextScale.Subhead,
+                FontWeight = FontWeights.SemiBold,
             };
-            Canvas.SetLeft(empty, 28);
-            Canvas.SetTop(empty, 28);
+            var description = new TextBlock
+            {
+                Text = LocalizationManager.Text(
+                    "重新偵測，或新增一個 ScreenBridge 螢幕。",
+                    "Detect again or add a ScreenBridge display."),
+                Margin = new Thickness(0, 7, 0, 0),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Foreground = (Brush)FindResource("MutedTextBrush"),
+                FontSize = TextScale.Body,
+                TextAlignment = TextAlignment.Center,
+            };
+            var add = new Button
+            {
+                Content = LocalizationManager.Text(
+                    "新增螢幕",
+                    "Add display"),
+                Margin = new Thickness(0, 18, 0, 0),
+                Padding = new Thickness(18, 9, 18, 9),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Style = (Style)FindResource("AccentButton"),
+            };
+            add.Click += AddDisplayButton_Click;
+            var content = new StackPanel();
+            content.Children.Add(icon);
+            content.Children.Add(title);
+            content.Children.Add(description);
+            content.Children.Add(add);
+            var empty = new Border
+            {
+                Width = Math.Min(430, emptyCanvasWidth - 48),
+                Padding = new Thickness(28, 26, 28, 24),
+                Background = (Brush)FindResource("CardBrush"),
+                BorderBrush = (Brush)FindResource("BorderBrush"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = (CornerRadius)FindResource("RadiusWindow"),
+                Child = content,
+            };
+            empty.Measure(new Size(empty.Width, double.PositiveInfinity));
+            Canvas.SetLeft(
+                empty,
+                (emptyCanvasWidth - empty.Width) / 2);
+            Canvas.SetTop(
+                empty,
+                Math.Max(
+                    36,
+                    (emptyCanvasHeight - empty.DesiredSize.Height) / 2 - 20));
             DisplayCanvas.Children.Add(empty);
-            TopologyStatusText.Text = LocalizationManager.Text(
-                "找不到有效的 Windows 顯示配置",
-                "No valid Windows display layout was found");
+            TopologyStatusText.Text = string.Empty;
             return;
         }
 
@@ -697,7 +776,13 @@ public partial class MainWindow : Window
         _canvasScale = Math.Min(
             (canvasWidth - padding * 2) / topologyWidth,
             (canvasHeight - padding * 2) / topologyHeight);
-        _canvasScale = Math.Clamp(_canvasScale, 0.035, 0.165);
+
+        // The upper bound stops one small display from being blown up to fill
+        // the window, but 0.165 was far below that: a single 1920-wide monitor
+        // fits at 0.55 and was drawn at a third of it, leaving the arrangement
+        // — the whole point of this screen — as two small rectangles in a
+        // mostly empty canvas.
+        _canvasScale = Math.Clamp(_canvasScale, 0.035, 0.32);
 
         double renderedWidth = topologyWidth * _canvasScale;
         double renderedHeight = topologyHeight * _canvasScale;
@@ -730,7 +815,7 @@ public partial class MainWindow : Window
                     "按 ＋ 新增螢幕",
                     "Select + to add a display"),
                 Foreground = (Brush)FindResource("MutedTextBrush"),
-                FontSize = 13,
+                FontSize = TextScale.Body,
                 Width = canvasWidth,
                 TextAlignment = TextAlignment.Center,
             };
@@ -819,7 +904,7 @@ public partial class MainWindow : Window
                     Text = LocalizationManager.Text(
                         "主要",
                         "Primary"),
-                    FontSize = 9.5,
+                    FontSize = TextScale.Caption,
                     Foreground = (Brush)FindResource("MutedTextBrush"),
                 },
             };
@@ -873,7 +958,7 @@ public partial class MainWindow : Window
         footer.Children.Add(new TextBlock
         {
             Text = displayName,
-            FontSize = 10.5,
+            FontSize = TextScale.Caption,
             Foreground = (Brush)FindResource("MutedTextBrush"),
             MaxWidth = Math.Max(80, width - 30),
             TextTrimming = TextTrimming.CharacterEllipsis,
@@ -1148,7 +1233,11 @@ public partial class MainWindow : Window
             existingCount < VirtualDisplayController.MaximumMonitors;
         bool canAddTouchpad = !_touchpadPreference.Added;
         const bool canAddMediaPanel = true;
-        if (!canAddDisplay && !canAddTouchpad && !canAddMediaPanel)
+        bool canAddVirtualDeck = !_virtualDeckPreference.Added;
+        if (!canAddDisplay
+            && !canAddTouchpad
+            && !canAddMediaPanel
+            && !canAddVirtualDeck)
         {
             return;
         }
@@ -1156,7 +1245,8 @@ public partial class MainWindow : Window
         var modeDialog = new AddModeDialog(
             canAddDisplay,
             canAddTouchpad,
-            canAddMediaPanel)
+            canAddMediaPanel,
+            canAddVirtualDeck)
         {
             Owner = this,
         };
@@ -1194,6 +1284,18 @@ public partial class MainWindow : Window
             OpenTouchpadSettingsPanel();
             return;
         }
+        if (modeDialog.SelectedMode == AccessoryMode.VirtualDeck)
+        {
+            _virtualDeckPreference = _virtualDeckPreference with
+            {
+                Added = true,
+            };
+            _virtualDeckSettingsStore.Save(_virtualDeckPreference);
+            UpdateVirtualDeckCard();
+            UpdateActionStates();
+            OpenVirtualDeckSettingsPanel();
+            return;
+        }
 
         if (existingCount >= VirtualDisplayController.MaximumMonitors)
         {
@@ -1212,6 +1314,7 @@ public partial class MainWindow : Window
         int? addedMonitorIndex = null;
         IReadOnlyList<OwnedDisplaySnapshot> existingDisplaySnapshots =
             Array.Empty<OwnedDisplaySnapshot>();
+        DisplayTopologySnapshot? existingTopology = null;
         UpdateActionStates();
         TopologyStatusText.Text = LocalizationManager.Text(
             "正在建立 ScreenBridge 顯示器…",
@@ -1220,7 +1323,10 @@ public partial class MainWindow : Window
         {
             existingDisplaySnapshots =
                 CaptureOwnedDisplaySnapshots();
-            string[] monitorDevicePathsBeforeCreate = _displays
+            // Capture physical displays and all other virtual outputs before
+            // monitor arrival, which can itself make Windows rearrange them.
+            existingTopology = _layout.CaptureTopology();
+            string[] monitorDevicePathsBeforeCreate = _layout.GetActiveDisplays()
                 .Where(display =>
                     !string.IsNullOrWhiteSpace(
                         display.MonitorDevicePath))
@@ -1324,7 +1430,8 @@ public partial class MainWindow : Window
             DisplayInfo info =
                 await _layout.WaitForScreenBridgeDisplayAsync(
                     CancellationToken.None,
-                    monitorDevicePathsBeforeCreate);
+                    monitorDevicePathsBeforeCreate,
+                    topologyBeforeCreate: existingTopology);
             _ownedMonitorIndices[info.DeviceName] =
                 addedMonitorIndex.Value;
             _ownedMonitorDevicePaths[addedMonitorIndex.Value] =
@@ -1356,12 +1463,19 @@ public partial class MainWindow : Window
                     info.DeviceName,
                     effectiveSaved);
             }
+            _layout.RestoreExistingTopology(existingTopology);
+            await Task.Delay(250);
+            _layout.RestoreExistingTopology(existingTopology);
+            info = _layout.FindDisplayByMonitorDevicePath(info.MonitorDevicePath)
+                ?? throw new InvalidOperationException(
+                    "Windows did not retain the new ScreenBridge display.");
             RefreshDisplayTopology();
             CaptureDisplaySettings(info.DeviceName);
             OpenSettingsPanel(info.DeviceName);
         }
         catch (Exception error)
         {
+            string? rollbackError = null;
             if (addedMonitorIndex is int monitorIndex)
             {
                 string? ownedDeviceName = _ownedMonitorIndices
@@ -1381,10 +1495,10 @@ public partial class MainWindow : Window
                 catch
                 {
                 }
+                await Task.Delay(500);
             }
             if (existingDisplaySnapshots.Count > 0)
             {
-                await Task.Delay(500);
                 try
                 {
                     await RestoreOwnedDisplaySnapshotsAsync(
@@ -1394,11 +1508,26 @@ public partial class MainWindow : Window
                 {
                 }
             }
+            if (existingTopology != null)
+            {
+                try
+                {
+                    _layout.RestoreExistingTopology(existingTopology);
+                    await Task.Delay(250);
+                    _layout.RestoreExistingTopology(existingTopology);
+                }
+                catch (Exception restoreError)
+                {
+                    rollbackError = restoreError.Message;
+                }
+            }
             RefreshDisplayTopology();
             MessageBox.Show(
                 this,
                 "無法啟用新的 ScreenBridge 顯示器。\n\n"
-                    + error.Message,
+                    + error.Message
+                    + (rollbackError == null ? string.Empty
+                        : "\n\nDisplay configuration recovery: " + rollbackError),
                 "無法新增顯示器",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
@@ -1521,6 +1650,7 @@ public partial class MainWindow : Window
         Display,
         Touchpad,
         MediaPanel,
+        VirtualDeck,
     }
 
     private enum StreamStatusKind
@@ -1664,6 +1794,21 @@ public partial class MainWindow : Window
                 _mediaPanelSettingsStore.SaveAll(_mediaPanelPreferences);
                 CloseSettingsPanel();
                 UpdateMediaPanelCards();
+            });
+            return;
+        }
+        if (_settingsMode == SettingsPanelMode.VirtualDeck)
+        {
+            await RunVirtualDeckActionAsync(async () =>
+            {
+                _virtualDeckPreference = ReadVirtualDeckSettingsPanel() with
+                {
+                    Added = false,
+                };
+                _virtualDeckSettingsStore.Save(_virtualDeckPreference);
+                await StopStreamingAsync(VirtualDeckSessionKey);
+                CloseSettingsPanel();
+                UpdateVirtualDeckCard();
             });
             return;
         }
@@ -2229,8 +2374,9 @@ public partial class MainWindow : Window
         AddDisplayButton.IsEnabled = !_busy;
         AddDisplayButton.ToolTip = LocalizationManager.Text(
             "新增螢幕、觸控板或媒體面板",
-            "Add a display, touchpad, or media panel");
+            "Add a display, touchpad, media panel, or Virtual Deck");
         TouchpadCardButton.IsEnabled = !_busy;
+        VirtualDeckCardButton.IsEnabled = !_busy;
         foreach (Button button in _mediaPanelCardButtons.Values)
         {
             button.IsEnabled = !_busy;
@@ -2272,6 +2418,24 @@ public partial class MainWindow : Window
                 : LocalizationManager.Text("開始使用觸控板", "Start touchpad");
             StreamButton.Style = (Style)FindResource(
                 touchpadActive ? "StreamingButton" : "AccentButton");
+            return;
+        }
+
+        if (_settingsMode == SettingsPanelMode.VirtualDeck)
+        {
+            bool active = HasActiveStream(VirtualDeckSessionKey);
+            ApplySettingsButton.IsEnabled = !_busy;
+            StreamButton.IsEnabled = !_busy
+                && (VirtualDeckDeviceComboBox.SelectedItem
+                        is AndroidDeviceChoice deckDevice
+                    && deckDevice.IsSelectable
+                    || active);
+            RemoveDisplayMenuItem.IsEnabled = !_busy;
+            StreamButton.Content = active
+                ? (string)FindResource("VirtualDeck.Stop")
+                : (string)FindResource("VirtualDeck.Start");
+            StreamButton.Style = (Style)FindResource(
+                active ? "StreamingButton" : "AccentButton");
             return;
         }
 
@@ -2336,6 +2500,7 @@ public partial class MainWindow : Window
         _ = sender;
         _ = eventArgs;
         _closing = true;
+        ShutdownVirtualDeckOverlay();
         CaptureOwnedDisplaySettings();
         DisposeTrayIcon();
         _deviceRefreshTimer.Stop();
@@ -2554,6 +2719,7 @@ public partial class MainWindow : Window
         int AppVersionCode = 0,
         string AppVersionName = "",
         int NetworkUpdateVersion = 0,
+        int VirtualDeckProtocolVersion = 0,
         bool IsStreaming = false,
         bool IsSelectable = true)
     {
@@ -2576,6 +2742,8 @@ public partial class MainWindow : Window
                 < AndroidPairingService.PackagedVersionCode;
         internal bool SupportsNetworkUpdate =>
             !IsUsb && NetworkUpdateVersion >= 1;
+        internal bool SupportsVirtualDeck =>
+            VirtualDeckProtocolVersion >= VirtualDeckLayout.CurrentVersion;
 
         public override string ToString()
         {

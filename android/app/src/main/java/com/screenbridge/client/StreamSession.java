@@ -42,6 +42,15 @@ public final class StreamSession implements AutoCloseable {
             MediaPanelStore.Layout layout,
             java.util.List<String> paths
         );
+        void onMediaMetrics(JSONObject values);
+        void onVirtualDeckAuthorized(String hostName, String deckName);
+        /** Key image paths by asset id; empty when the deck uses glyphs. */
+        void onVirtualDeckReady(
+            VirtualDeckLayout layout,
+            java.util.Map<String, String> images
+        );
+        /** Real system state for one key; empty strings leave a field alone. */
+        void onVirtualDeckState(StreamSession origin, JSONObject state);
         void onVideoConfigured(int width, int height, int fps);
         String onUpdatePackage(byte[] packageData, int packageLength);
         void onSessionClosed(StreamSession closedSession);
@@ -57,6 +66,8 @@ public final class StreamSession implements AutoCloseable {
     private final PacketReader reader;
     private final TouchSender touchSender;
     private final TouchpadContactSender touchpadContactSender;
+    private final VirtualDeckEventSender virtualDeckEventSender;
+    private final VirtualDeckStateOrder deckStateOrder = new VirtualDeckStateOrder();
     private final Context context;
     private final MediaPanelStore mediaPanelStore;
     private final InetAddress networkPeer;
@@ -72,11 +83,15 @@ public final class StreamSession implements AutoCloseable {
     private boolean windowsRememberDevice;
     private String purpose = "";
     private String hostName = "";
+    private String requestedDeckName = "Virtual Deck";
     private TouchpadConfiguration touchpadConfiguration =
         TouchpadConfiguration.defaults();
+    private VirtualDeckLayout pendingDeck;
+    private int pendingAssetIndex;
     private MediaPanelStore.Layout requestedMedia;
     private MediaPanelStore.Layout configuredMedia;
     private int pendingLayerIndex;
+    private boolean mediaActive;
     private PairingManager.PairingRequest pairingRequest;
     private byte[] pairingTranscript;
     private NetworkSecurity.PairingKeys networkPairingKeys;
@@ -113,6 +128,8 @@ public final class StreamSession implements AutoCloseable {
         touchSender = new TouchSender(writer, this::close);
         touchpadContactSender =
             new TouchpadContactSender(context, writer, this::close);
+        virtualDeckEventSender =
+            new VirtualDeckEventSender(writer, this::close);
         mediaPanelStore = context == null
             ? null
             : new MediaPanelStore(context);
@@ -270,6 +287,18 @@ public final class StreamSession implements AutoCloseable {
                 handleMediaCommit(packet);
                 return false;
 
+            case Protocol.MEDIA_METRICS:
+                handleMediaMetrics(jsonPayload(packet));
+                return false;
+
+            case Protocol.VIRTUAL_DECK_CONFIG:
+                handleVirtualDeckConfig(jsonPayload(packet));
+                return false;
+
+            case Protocol.VIRTUAL_DECK_STATE:
+                handleVirtualDeckState(jsonPayload(packet));
+                return false;
+
             case Protocol.UPDATE_PACKAGE:
                 handleUpdatePackage(packet);
                 return false;
@@ -298,6 +327,17 @@ public final class StreamSession implements AutoCloseable {
         requestedMedia = purpose.equals("media")
             ? MediaPanelStore.Layout.from(hello.optJSONObject("media"))
             : null;
+        if (purpose.equals("deck")) {
+            JSONObject deck = hello.optJSONObject("deck");
+            requestedDeckName = deck == null
+                ? "Virtual Deck"
+                : deck.optString("name", "Virtual Deck").trim();
+            if (requestedDeckName.isEmpty()) {
+                requestedDeckName = "Virtual Deck";
+            } else if (requestedDeckName.length() > 80) {
+                requestedDeckName = requestedDeckName.substring(0, 80);
+            }
+        }
         if (hostId.isEmpty() || hostId.length() > 128) {
             throw new IOException("The host did not provide a valid pairing identity");
         }
@@ -310,6 +350,7 @@ public final class StreamSession implements AutoCloseable {
             && !purpose.equals("stream")
             && !purpose.equals("touchpad")
             && !purpose.equals("media")
+            && !purpose.equals("deck")
             && !purpose.equals("update")) {
             throw new IOException("Unsupported connection purpose: " + purpose);
         }
@@ -618,6 +659,8 @@ public final class StreamSession implements AutoCloseable {
                 hostName,
                 requestedMedia.name
             );
+        } else if (purpose.equals("deck")) {
+            listener.onVirtualDeckAuthorized(hostName, requestedDeckName);
         } else {
             listener.onStreamAuthorized(hostName);
         }
@@ -629,9 +672,19 @@ public final class StreamSession implements AutoCloseable {
                     "mediaProtocol",
                     MediaPanelStore.PROTOCOL_VERSION
                 );
+            }
+            if (purpose.equals("media") || purpose.equals("deck")) {
                 sessionCapabilities.put(
                     "mediaCachedHashes",
                     new org.json.JSONArray(mediaPanelStore.cachedHashes())
+                );
+            }
+            if (purpose.equals("deck")) {
+                sessionCapabilities.put("virtualDeckColorPicker", true);
+                sessionCapabilities.put("virtualDeckTrackList", true);
+                sessionCapabilities.put(
+                    "virtualDeckProtocol",
+                    VirtualDeckLayout.PROTOCOL_VERSION
                 );
             }
             if (networkPeer != null) {
@@ -1062,7 +1115,90 @@ public final class StreamSession implements AutoCloseable {
     private boolean isInteractivePurpose() {
         return purpose.equals("stream")
             || purpose.equals("touchpad")
-            || purpose.equals("media");
+            || purpose.equals("media")
+            || purpose.equals("deck");
+    }
+
+    public void sendVirtualDeckAction(
+        String buttonId,
+        String event,
+        boolean active
+    ) {
+        if (!streamAuthorized
+            || !purpose.equals("deck")
+            || buttonId == null
+            || buttonId.isEmpty()
+            || buttonId.length() > 80) {
+            return;
+        }
+        virtualDeckEventSender.send(buttonId, event, active);
+    }
+
+    /** Where a knob or fader was dragged to, 0 to 100. */
+    public void sendVirtualDeckLevel(String buttonId, int level) {
+        if (!streamAuthorized
+            || !purpose.equals("deck")
+            || buttonId == null
+            || buttonId.isEmpty()
+            || buttonId.length() > 80) {
+            return;
+        }
+        virtualDeckEventSender.sendLevel(buttonId, level);
+    }
+
+    public void sendVirtualDeckColor(String buttonId, String color) {
+        if (!streamAuthorized || !purpose.equals("deck")
+            || buttonId == null || buttonId.isEmpty() || buttonId.length() > 80
+            || color == null || !color.matches("#[0-9a-fA-F]{6}")) return;
+        virtualDeckEventSender.sendColor(buttonId, color);
+    }
+
+    public void sendVirtualDeckTrack(String buttonId, String trackId) {
+        if (!streamAuthorized || !purpose.equals("deck") || buttonId == null || buttonId.isEmpty()
+            || buttonId.length() > 80 || trackId == null || trackId.isEmpty() || trackId.length() > 80) return;
+        virtualDeckEventSender.sendTrack(buttonId, trackId);
+    }
+
+    private void handleVirtualDeckConfig(JSONObject value)
+        throws IOException {
+        requireStreamAuthorization();
+        if (!purpose.equals("deck")) {
+            throw new IOException("Virtual Deck mode is not active");
+        }
+        try {
+            VirtualDeckLayout layout = VirtualDeckLayout.from(value);
+            if (mediaPanelStore == null) {
+                throw new IOException("The key image cache is unavailable");
+            }
+            // Key images follow the config in declared order, each ending in
+            // its own commit; cached ones are skipped by both sides. The deck
+            // only activates once every image is on disk.
+            pendingDeck = layout;
+            pendingAssetIndex = 0;
+            beginNextDeckAsset();
+        } catch (IOException error) {
+            sendVirtualDeckResult(false, error.getMessage());
+            throw error;
+        } catch (Exception error) {
+            sendVirtualDeckResult(false, "Invalid Virtual Deck layout");
+            throw new IOException("Unable to configure Virtual Deck", error);
+        }
+    }
+
+    private void sendVirtualDeckResult(boolean accepted, String reason)
+        throws IOException {
+        try {
+            writeJson(
+                Protocol.VIRTUAL_DECK_RESULT,
+                new JSONObject()
+                    .put("accepted", accepted)
+                    .put("reason", reason == null ? "" : reason)
+            );
+        } catch (IOException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new IOException("Unable to send Virtual Deck result", error);
+        }
     }
 
     private void handleMediaConfig(JSONObject value) throws IOException {
@@ -1096,7 +1232,69 @@ public final class StreamSession implements AutoCloseable {
         activateMedia();
     }
 
+    /**
+     * Opens the next key image the host still has to send, skipping anything
+     * the cache already holds, and activates the deck once none are left.
+     */
+    private void handleVirtualDeckState(JSONObject value) throws IOException {
+        requireStreamAuthorization();
+        if (!purpose.equals("deck")) {
+            throw new IOException("Virtual Deck mode is not active");
+        }
+        String buttonId = value.optString("buttonId", "").trim();
+        String profileId = value.optString("profileId", "").trim();
+        if (buttonId.isEmpty() && profileId.isEmpty()) {
+            throw new IOException("Invalid Virtual Deck state");
+        }
+        if (!deckStateOrder.accept(value.optString("stateSession", ""),
+            value.optLong("sequence", 0), buttonId)) return;
+        listener.onVirtualDeckState(this, value);
+    }
+
+    private void beginNextDeckAsset() throws IOException {
+        while (pendingAssetIndex < pendingDeck.assets.size()) {
+            VirtualDeckLayout.Asset asset =
+                pendingDeck.assets.get(pendingAssetIndex);
+            if (!asset.cached) {
+                mediaPanelStore.beginAsset(
+                    asset.mime,
+                    asset.length,
+                    asset.sha256
+                );
+                return;
+            }
+            if (!mediaPanelStore.isCachedAsset(asset.sha256, asset.length)) {
+                throw new IOException("A declared cached key image is unavailable: " + asset.id);
+            }
+            pendingAssetIndex++;
+        }
+        activateVirtualDeck();
+    }
+
+    private void activateVirtualDeck() throws IOException {
+        VirtualDeckLayout layout = pendingDeck;
+        pendingDeck = null;
+        java.util.Map<String, String> images = new java.util.HashMap<>();
+        for (VirtualDeckLayout.Asset asset : layout.assets) {
+            images.put(
+                asset.id,
+                mediaPanelStore
+                    .cachedAssetFile(asset.sha256, asset.mime, asset.length)
+                    .getAbsolutePath()
+            );
+        }
+        sendVirtualDeckResult(true, "");
+        // The UI may report its visible page immediately. Acknowledge the
+        // transfer first so that event cannot overtake VirtualDeckResult.
+        listener.onVirtualDeckReady(layout, images);
+    }
+
     private void handleMediaChunk(Packet packet) throws IOException {
+        if (pendingDeck != null) {
+            requireStreamAuthorization();
+            mediaPanelStore.append(packet.payload, packet.payloadLength);
+            return;
+        }
         requireMediaAuthorization();
         if (configuredMedia == null) {
             throw new IOException("Media data arrived before its configuration");
@@ -1105,6 +1303,22 @@ public final class StreamSession implements AutoCloseable {
     }
 
     private void handleMediaCommit(Packet packet) throws IOException {
+        if (pendingDeck != null) {
+            requireStreamAuthorization();
+            if (packet.payloadLength != 0) {
+                throw new IOException("Invalid key image commit packet");
+            }
+            try {
+                mediaPanelStore.commit();
+                pendingAssetIndex++;
+                beginNextDeckAsset();
+            } catch (IOException error) {
+                pendingDeck = null;
+                sendVirtualDeckResult(false, error.getMessage());
+                throw error;
+            }
+            return;
+        }
         requireMediaAuthorization();
         if (packet.payloadLength != 0 || configuredMedia == null) {
             throw new IOException("Invalid media commit packet");
@@ -1127,7 +1341,17 @@ public final class StreamSession implements AutoCloseable {
         }
         mediaPanelStore.prune(configuredMedia);
         listener.onMediaReady(configuredMedia, paths);
+        mediaActive = true;
         sendMediaResult(true, "");
+    }
+
+    private void handleMediaMetrics(JSONObject value) throws IOException {
+        requireMediaAuthorization();
+        JSONObject values = value.optJSONObject("values");
+        if (!mediaActive || values == null || values.length() > 64) {
+            throw new IOException("Invalid media panel metrics");
+        }
+        listener.onMediaMetrics(values);
     }
 
     private void sendMediaResult(boolean accepted, String reason)
@@ -1161,6 +1385,7 @@ public final class StreamSession implements AutoCloseable {
         closed = true;
         touchSender.close();
         touchpadContactSender.close();
+        virtualDeckEventSender.close();
         if (mediaPanelStore != null) {
             mediaPanelStore.close();
         }

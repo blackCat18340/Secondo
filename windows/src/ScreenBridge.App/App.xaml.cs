@@ -22,6 +22,7 @@ public partial class App : System.Windows.Application
             "ApplicationStarting",
             $"ScreenBridge is starting on {Environment.OSVersion.VersionString}.");
         LocalizationManager.Apply(preferences.Language);
+        ScreenBridge.Host.Input.SpotifyBroker.Enable();
         // WPF's D3D9 composition thread can crash while tearing down a
         // hardware render target immediately after Windows changes the
         // monitor topology.  Keep only this lightweight controller window
@@ -82,6 +83,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs eventArgs)
     {
+        ScreenBridge.Host.Input.SpotifyBroker.Stop();
         DiagnosticLog.Info(
             "ApplicationExiting",
             $"ScreenBridge is exiting with code {eventArgs.ApplicationExitCode}.");

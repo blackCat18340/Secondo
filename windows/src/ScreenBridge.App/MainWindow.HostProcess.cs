@@ -1,5 +1,4 @@
-using System.Text.RegularExpressions;
-using System.Windows.Threading;
+﻿using System.Windows.Threading;
 
 namespace ScreenBridge.App;
 
@@ -238,6 +237,32 @@ public partial class MainWindow
                 }));
             return;
         }
+        if (hostEvent.Event == HostEvent.ReadyEvent
+            && state.DisplayDeviceName.Equals(
+                VirtualDeckSessionKey,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            state.IsReady = true;
+            DiagnosticLog.Info(
+                "VirtualDeckReady",
+                "The Virtual Deck session is ready.",
+                CreateLogContext(state));
+            _ = Dispatcher.BeginInvoke(
+                DispatcherPriority.Background,
+                new Action(() =>
+                {
+                    UpdateVirtualDeckCard();
+                    if (_settingsMode == SettingsPanelMode.VirtualDeck)
+                    {
+                        SetStreamStatus(
+                            StreamStatusKind.Live,
+                            (string)FindResource("VirtualDeck.Ready"),
+                            state.DeviceDisplayName);
+                    }
+                    UpdateActionStates();
+                }));
+            return;
+        }
         if (hostEvent.Event != HostEvent.MetricsEvent)
         {
             DiagnosticLog.Debug(
@@ -437,6 +462,12 @@ public partial class MainWindow
                 {
                     UpdateMediaPanelCards();
                 }
+                if (state.DisplayDeviceName.Equals(
+                        VirtualDeckSessionKey,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    UpdateVirtualDeckCard();
+                }
                 if (string.Equals(
                         _settingsDisplayDeviceName,
                         state.DisplayDeviceName,
@@ -472,6 +503,23 @@ public partial class MainWindow
                             ?? LocalizationManager.Text(
                                 "媒體面板已停止",
                                 "Media panel stopped"),
+                        state.FailureDetail ?? string.Empty);
+                }
+                if (_settingsMode == SettingsPanelMode.VirtualDeck
+                    && state.DisplayDeviceName.Equals(
+                        VirtualDeckSessionKey,
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    StreamButton.Content =
+                        (string)FindResource("VirtualDeck.Start");
+                    SetStreamStatus(
+                        state.FailureStatus == null
+                            ? StreamStatusKind.Idle
+                            : StreamStatusKind.Error,
+                        state.FailureStatus
+                            ?? LocalizationManager.Text(
+                                "虛擬控制台已停止",
+                                "Virtual Deck stopped"),
                         state.FailureDetail ?? string.Empty);
                 }
                 state.Process.Dispose();

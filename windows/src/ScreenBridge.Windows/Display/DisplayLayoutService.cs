@@ -30,6 +30,16 @@ public sealed record DisplayModeInfo(
     int Height,
     int RefreshRate);
 
+public sealed class DisplayTopologySnapshot
+{
+    internal DisplayTopologySnapshot(DisplayConfigTopology.Configuration configuration)
+    {
+        Configuration = configuration;
+    }
+
+    internal DisplayConfigTopology.Configuration Configuration { get; }
+}
+
 public sealed class DisplayLayoutService
 {
     private const uint DisplayDeviceActive = 0x00000001;
@@ -45,6 +55,16 @@ public sealed class DisplayLayoutService
     private const int DmDisplayFixedOutput = 0x20000000;
     private const uint CdsUpdateRegistry = 0x00000001;
     private const uint CdsTest = 0x00000002;
+
+    public DisplayTopologySnapshot CaptureTopology() =>
+        new(DisplayConfigTopology.CaptureActiveConfiguration());
+
+    public void RestoreExistingTopology(DisplayTopologySnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        DisplayConfigTopology.RestoreExistingConfiguration(snapshot.Configuration);
+    }
+
     public IReadOnlyList<DisplayInfo> GetActiveDisplays()
     {
         var displays = new List<DisplayInfo>();
@@ -154,7 +174,8 @@ public sealed class DisplayLayoutService
     public async Task<DisplayInfo> WaitForScreenBridgeDisplayAsync(
         CancellationToken cancellationToken,
         IReadOnlyCollection<string>? monitorDevicePathsBeforeCreate = null,
-        TimeSpan? timeout = null)
+        TimeSpan? timeout = null,
+        DisplayTopologySnapshot? topologyBeforeCreate = null)
     {
         TimeSpan effectiveTimeout =
             timeout ?? TimeSpan.FromSeconds(30);
@@ -221,7 +242,8 @@ public sealed class DisplayLayoutService
             {
                 DisplayConfigActivationResult? activationResult =
                     TryActivatePendingScreenBridgeDisplay(
-                        monitorDevicePathsBeforeCreate);
+                        monitorDevicePathsBeforeCreate,
+                        topologyBeforeCreate);
                 if (activationResult.HasValue)
                 {
                     lastActivationResult = activationResult;
@@ -404,62 +426,6 @@ public sealed class DisplayLayoutService
                 "Windows did not keep the restored display active.");
     }
 
-    private void ApplyModeAndPlacement(
-        string targetDeviceName,
-        int width,
-        int height,
-        int refreshRate,
-        DisplayPlacement placement)
-    {
-        IReadOnlyList<DisplayInfo> displays = GetActiveDisplays();
-        DisplayInfo[] otherDisplays = displays
-            .Where(display => !display.DeviceName.Equals(
-                targetDeviceName,
-                StringComparison.OrdinalIgnoreCase))
-            .ToArray();
-        DisplayInfo primary = displays.FirstOrDefault(display => display.IsPrimary)
-            ?? displays.FirstOrDefault(display => !display.IsScreenBridge)
-            ?? throw new InvalidOperationException("找不到 Windows 主螢幕。");
-
-        int x;
-        int y;
-        switch (placement)
-        {
-            case DisplayPlacement.Left:
-                x = otherDisplays.Min(display => display.X) - width;
-                y = primary.Y;
-                break;
-            case DisplayPlacement.Right:
-                x = otherDisplays
-                    .Max(display => display.X + display.Width);
-                y = primary.Y;
-                break;
-            case DisplayPlacement.Above:
-                x = primary.X;
-                y = otherDisplays.Min(display => display.Y) - height;
-                break;
-            case DisplayPlacement.Below:
-                x = primary.X;
-                y = otherDisplays
-                    .Max(display => display.Y + display.Height);
-                break;
-            default:
-                throw new ArgumentOutOfRangeException(
-                    nameof(placement),
-                    placement,
-                    null);
-        }
-
-        ApplyModeAndPosition(
-            targetDeviceName,
-            width,
-            height,
-            refreshRate,
-            x,
-            y,
-            positionOnly: false);
-    }
-
     private static void ApplyModeAndPosition(
         string targetDeviceName,
         int width,
@@ -574,7 +540,8 @@ public sealed class DisplayLayoutService
 
     private DisplayConfigActivationResult?
         TryActivatePendingScreenBridgeDisplay(
-        IReadOnlyCollection<string>? monitorDevicePathsBeforeCreate)
+        IReadOnlyCollection<string>? monitorDevicePathsBeforeCreate,
+        DisplayTopologySnapshot? topologyBeforeCreate)
     {
         for (uint index = 0; ; index++)
         {
@@ -605,7 +572,8 @@ public sealed class DisplayLayoutService
 
             return DisplayConfigTopology.TryActivateExtendedPath(
                 device.DeviceName,
-                monitorDevicePath);
+                monitorDevicePath,
+                topologyBeforeCreate?.Configuration);
         }
     }
 

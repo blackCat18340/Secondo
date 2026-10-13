@@ -1,12 +1,16 @@
-# Third-party notices
+﻿# Third-party notices
 
 ScreenBridge includes or is built with the following third-party components.
 This file does not change the license of ScreenBridge's original code.
 
 ## Microsoft Windows Driver Samples
 
-Portions of the ScreenBridge Windows display and virtual input drivers are
-derived from Microsoft's Windows Driver Samples. Those portions retain their
+Portions of the ScreenBridge Windows display, virtual input and virtual audio
+drivers are derived from Microsoft's Windows Driver Samples. The virtual audio
+driver is derived from the SYSVAD virtual audio device sample
+(`audio/sysvad`), trimmed to a single render and capture endpoint pair.
+
+Those portions retain their
 Microsoft copyright notice and are distributed under the Microsoft Public
 License (MS-PL). A complete copy is included at `windows/driver/LICENSE` in
 source distributions and as `driver/LICENSE-MS-PL.txt` in application
@@ -42,6 +46,33 @@ license is included under `licenses/qrcoder` in application packages.
 
 Source: <https://github.com/Shane32/QRCoder>
 
+## Microsoft WebView2 SDK
+
+The Virtual Deck editor uses the Microsoft WebView2 SDK to host settings pages
+declared by Stream Deck plugins. The SDK is distributed under its three-clause
+BSD license, included under `licenses/webview2` in application packages.
+
+Source: <https://developer.microsoft.com/microsoft-edge/webview2/>
+
+## NAudio
+
+Virtual Deck soundboard playback uses NAudio 3.1.0, distributed under the MIT
+License. Its complete license is included under `licenses/naudio` in
+application packages.
+
+Source: <https://github.com/naudio/NAudio>
+
+## Hardware monitoring
+
+Media Panel uses LibreHardwareMonitorLib 0.9.6, DiskInfoToolkit,
+RAMSPDToolkit-NDD, and BlackSharp.Core under MPL-2.0. The monitoring runtime
+also includes HidSharp and Mono.Posix.NETStandard. Licenses, component
+notices, and source links are included under `licenses/monitoring` in
+application packages and `windows/src/ScreenBridge.Monitoring/third_party`
+in source distributions.
+
+Source: <https://github.com/LibreHardwareMonitor/LibreHardwareMonitor>
+
 ## .NET
 
 The single-file Windows installer contains the Microsoft .NET runtime for
@@ -56,3 +87,38 @@ tool and its compiler is not checked into this repository. Commercial users
 should review the current Inno Setup licensing terms before producing releases.
 
 Source: <https://jrsoftware.org/isinfo.php>
+
+## VB-CABLE
+
+The soundboard can send audio to a virtual input device so voice and streaming
+applications hear it as a microphone. ScreenBridge bundles VB-CABLE by
+VB-Audio Software (Copyright V. Burel) for that purpose, unmodified, as an
+optional component the installer names and installs visibly.
+
+VB-CABLE is donationware: if you find it useful, please license it from
+VB-Audio. Its full licence is included under `licenses/vb-cable` in the
+installed application.
+
+Source: <https://vb-audio.com/Cable/>
+
+## Smart home maker logos
+
+Xiaomi QR sign-in and account API handling adapt the account protocol from
+[Xiaomi Cloud Tokens Extractor](https://github.com/PiotrMachowski/Xiaomi-cloud-tokens-extractor),
+Copyright (c) 2020 Piotr Machowski, under the MIT License. The license and source
+notice are included in `licenses/xiaomi-tokens`.
+
+The smart home setup screen lists the makers ScreenBridge can talk to and shows
+each one's logo so the list can be read at a glance. Those logos are the
+trademarks of their respective owners and are used only to identify the maker
+whose devices ScreenBridge works with. No endorsement, sponsorship or
+affiliation is claimed or implied, and none of these companies is involved with
+this project.
+
+The artwork is taken from the Home Assistant brands collection, which gathers it
+for the same purpose. The files live under
+`windows/src/ScreenBridge.App/Assets/Brands`. Any owner who would rather their
+mark were not used here can have it removed: the setup screen falls back to a
+plain tile for any maker with no artwork, so removing a file is the whole change.
+
+Source: <https://github.com/home-assistant/brands>

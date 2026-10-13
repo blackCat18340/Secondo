@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img
     src="docs/assets/screenbridge-icon.png"
     alt="ScreenBridge"
@@ -22,7 +22,8 @@
 
 ScreenBridge 會在 Windows 建立獨立的虛擬顯示器，透過 USB 或區域 Wi-Fi
 將延伸桌面傳送到 Android，並把觸控輸入送回 Windows。Android 裝置也能獨立
-作為低延遲觸控板，或用來持續顯示圖片、動畫與影片的 USB 媒體面板。每個工作階段
+作為低延遲觸控板、用來持續顯示圖片、動畫與影片的 USB 媒體面板，或以大圖示操作
+Windows 的虛擬控制台。每個工作階段
 都有自己的裝置指派與配對狀態。
 
 ## 功能
@@ -66,12 +67,41 @@ https://github.com/user-attachments/assets/a8c16f68-1d61-40cc-97c3-aa55971791f8
 - 多個獨立媒體面板與持久化裝置指派
 - 集中管理圖片、動畫與影片素材
 - 多圖層版面，支援位置、尺寸、旋轉、透明度、裁切與適應方式
+- 硬體監控元件，顯示 CPU、GPU、記憶體、儲存與網路讀數，每秒更新，可與素材並存
 - 開機自動啟動與 USB 重新連線
 - 每個面板使用獨立內容與版面
+
+硬體不支援的讀數，以及使用者拒絕提權要求的讀數，會顯示為破折號；面板不會因為
+感測器讀不到而中斷。
 
 **媒體面板示範**
 
 https://github.com/user-attachments/assets/e3a7b35f-6b84-472d-9483-05761e4b38f4
+
+### 虛擬控制台
+
+建立以大圖示為主的分頁控制介面，不會建立虛擬顯示器，也不會啟動影像串流。
+
+- 玻璃質感按鈕、大圖示與可選的文字標籤
+- 可直接輸入按鈕寬度與高度，並檢查畫布邊界與按鈕重疊
+- 可拖曳排列、巢狀頁面、返回導覽，以及固定於所有頁面的控制項
+- PNG、JPEG、SVG、動態 GIF、動態 WebP 圖示，並可分別設定啟用時外觀
+- 可依序執行多個動作並設定延遲與條件；包含快捷鍵、文字、啟動程式、媒體、音量、音效、Webhook、OBS WebSocket 與 Windows 系統動作
+- 依目前 Windows 前景程式自動切換情境設定
+- Spotify 播放控制與可捲動歌曲清單，自動跟隨 Windows Spotify 正在播放的清單或佇列，顯示封面、歌手，並以背景標示正在播放的歌曲；點選可選取的播放清單歌曲後在 Windows 電腦播放。桌面控制台與 Android 均支援調整清單尺寸、字體、封面大小及歌手顯示，捲動接近底部時自動載入下一頁
+- 音量、亮度、MIDI CC 及支援的智慧家庭功能，可在設定中選擇滑桿或旋鈕
+- 智慧家庭控制：直接顯示 RGB 色盤（預設 `2 x 2`），邊框跟隨選色；亮度與色溫採用線性滑桿，開／關狀態使用綠／紅螢光邊框。支援 RGB 與色溫的燈泡可切換日光／彩光，日光模式下色盤會停用並變暗
+- 可匯入、匯出包含圖示素材的 `.sbdeck` 備份
+- ScreenBridge 原生 `.sbplugin` 動作、動態按鍵狀態與 .NET 外掛 SDK
+- 系統監控按鍵可自動列出感測器，顯示目前、最低、最高或平均值，提供文字數值、圓形、線性條、迷你曲線與三段變色門檻。圖示區分 CPU、GPU、記憶體等硬體，調整按鍵尺寸後仍保留相同的感測器名稱與單位。完整掃描只會提權隔離的監控代理，不會讓主程式以系統管理員身分執行
+- 可安裝標準 `.streamDeckPlugin` 套件；支援可執行外掛的 Stream Deck WebSocket 按鍵事件、即時標題、圖片、狀態、個別設定更新與內嵌 Property Inspector
+- 可調整大小、保持最上層，並以 `Ctrl+Shift+Space` 在滑鼠位置叫出的桌面控制台
+- 沿用 ScreenBridge 的 USB 或加密 Wi-Fi 連線
+
+使用 Spotify Web API 功能時，先以自己的 Spotify Premium 帳號在
+[Spotify 開發者頁面](https://developer.spotify.com/dashboard/create)建立 Web API 應用程式，
+加入 `http://127.0.0.1:28187/spotify/` 作為 Redirect URI，再於 ScreenBridge 的
+**連接 Spotify** 對話框填入該應用程式的 Client ID，完成帳號授權。
 
 ### 連線與 Android 接收端管理
 
@@ -111,10 +141,12 @@ GPU 驅動設定會直接影響可達更新率。
    兩端必須連接相同區域網路。使用 USB 時，先啟用開發人員選項與 USB 偵錯，再以
    支援資料傳輸的線材連接 Windows。若沒有 USB 線，請在 Windows 開啟
    **設定 > Android 應用程式 > 取得應用程式**，再掃描區域下載 QR Code。
-4. 開啟 ScreenBridge，選擇 `+`，再選擇 **顯示器**、**觸控板**或**媒體面板**。
+4. 開啟 ScreenBridge，選擇 `+`，再選擇 **顯示器**、**觸控板**、**媒體面板**或
+   **虛擬控制台**。
 5. 顯示器可設定 Android 裝置、傳輸方式、解析度、更新率、碼率、編碼格式與觸控。
    觸控板可設定裝置、游標、捲動、點擊與手勢行為。
-6. 啟動顯示器、觸控板或媒體面板工作階段。必要時，ScreenBridge 會詢問是否透過
+6. 啟動顯示器、觸控板、媒體面板或虛擬控制台工作階段。必要時，ScreenBridge 會
+   詢問是否透過
    USB 安裝接收端。第一次連線時，請在 Windows 與 Android 確認相同配對碼。
 
 透過 Wi-Fi 發現舊版接收端時，ScreenBridge 會將裝置標示為需要更新。支援內建更新的
@@ -186,6 +218,8 @@ cd ScreenBridge
 
 - [建置與簽署流程](docs/BUILDING.zh-TW.md)
 - [元件職責與資料流程](docs/ARCHITECTURE.zh-TW.md)
+- [虛擬控制台外掛](docs/VIRTUAL_DECK_PLUGINS.zh-TW.md)
+- [編碼顯示卡的選擇](docs/ENCODER_GPU.zh-TW.md)
 
 ## 授權
 

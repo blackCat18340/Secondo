@@ -1,5 +1,7 @@
 # Build output
 **/bin/
+!windows/native/ScreenBridge.Capture/third_party/onevpl/bin/
+!windows/native/ScreenBridge.Capture/third_party/onevpl/bin/libvpl.dll
 **/obj/
 **/.gradle/
 **/build/

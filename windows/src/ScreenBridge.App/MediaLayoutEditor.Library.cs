@@ -8,6 +8,8 @@ namespace ScreenBridge.App;
 /// </summary>
 public partial class MediaLayoutEditor
 {
+    private const double TrayTileSpacing = 10;
+
     private void ReloadAssets()
     {
         _assets.Clear();
@@ -37,6 +39,35 @@ public partial class MediaLayoutEditor
         TrayScroll.Visibility = empty
             ? Visibility.Collapsed
             : Visibility.Visible;
+        UpdateTrayTileWidths();
+    }
+
+    private void TrayScroll_ScrollChanged(
+        object sender, ScrollChangedEventArgs eventArgs)
+    {
+        _ = sender;
+        if (eventArgs.ViewportWidthChange != 0)
+        {
+            UpdateTrayTileWidths();
+        }
+    }
+
+    private void UpdateTrayTileWidths()
+    {
+        if (_advanced && TrayScroll.ViewportWidth <= 0)
+        {
+            return;
+        }
+        double width = _advanced
+            ? Math.Max(1, Math.Floor(TrayScroll.ViewportWidth / 2) - TrayTileSpacing)
+            : 132;
+        foreach (Button tile in TrayPanel.Children.OfType<Button>())
+        {
+            if (tile.Width != width)
+            {
+                tile.Width = width;
+            }
+        }
     }
 
     private Button CreateTile(MediaLibraryItem asset)
@@ -81,39 +112,51 @@ public partial class MediaLayoutEditor
 
         var tile = new Button
         {
-            Width = 132,
-            Margin = new Thickness(0, 0, 10, 10),
+            Width = _advanced ? 124 : 132,
+            Margin = new Thickness(0, 0, TrayTileSpacing, TrayTileSpacing),
             Padding = new Thickness(7),
             Style = (Style)FindResource("HoverSurface"),
             ToolTip = $"{asset.FileName} · {asset.SizeText}",
             Content = content,
         };
-        tile.Click += (_, eventArgs) =>
-        {
-            eventArgs.Handled = true;
-            AddLayer(asset, 0.5, 0.5);
-        };
+        ConfigureLibraryDrag(tile, TrayAssetFormat, asset.Path,
+            () => AddLayer(asset, 0.5, 0.5), advancedOnly: true);
         tile.MouseRightButtonUp += (_, eventArgs) =>
         {
             eventArgs.Handled = true;
             RemoveAsset(asset);
         };
-        // Dragging lets the user choose where the layer lands instead of
-        // adding it to the middle and moving it afterwards. It only starts
-        // past the system drag threshold, because starting on the first
-        // pixel of movement swallowed the click that a plain tap needs.
-        tile.PreviewMouseLeftButtonDown += (_, eventArgs) =>
-            _tilePressed = eventArgs.GetPosition(this);
-        tile.PreviewMouseMove += (_, eventArgs) =>
+        return tile;
+    }
+
+    private void ConfigureLibraryDrag(Button button, string format, string payload,
+        Action clicked, bool advancedOnly = false)
+    {
+        Point? pressed = null;
+        bool dragged = false;
+        button.Click += (_, eventArgs) =>
         {
-            if (!_advanced
+            eventArgs.Handled = true;
+            if (!dragged && !_draggingFromTray) clicked();
+            dragged = false;
+        };
+        button.PreviewKeyDown += (_, _) => dragged = false;
+        button.PreviewMouseLeftButtonDown += (_, eventArgs) =>
+        {
+            pressed = eventArgs.GetPosition(this);
+            dragged = false;
+        };
+        button.PreviewMouseLeftButtonUp += (_, _) => pressed = null;
+        button.PreviewMouseMove += (_, eventArgs) =>
+        {
+            if ((advancedOnly && !_advanced)
                 || _draggingFromTray
                 || eventArgs.LeftButton != MouseButtonState.Pressed
-                || _tilePressed == null)
+                || pressed == null)
             {
                 return;
             }
-            Vector moved = eventArgs.GetPosition(this) - _tilePressed.Value;
+            Vector moved = eventArgs.GetPosition(this) - pressed.Value;
             if (Math.Abs(moved.X)
                     < SystemParameters.MinimumHorizontalDragDistance
                 && Math.Abs(moved.Y)
@@ -121,32 +164,53 @@ public partial class MediaLayoutEditor
             {
                 return;
             }
+            dragged = true;
             _draggingFromTray = true;
+            pressed = null;
+            eventArgs.Handled = true;
+            button.ReleaseMouseCapture();
             try
             {
                 DragDrop.DoDragDrop(
-                    tile,
-                    new DataObject(TrayAssetFormat, asset.Path),
+                    button,
+                    new DataObject(format, payload),
                     DragDropEffects.Copy);
             }
             finally
             {
                 _draggingFromTray = false;
-                _tilePressed = null;
             }
         };
-        return tile;
     }
 
     /// <summary>Private clipboard format for a drag out of the tray.</summary>
     private const string TrayAssetFormat = "ScreenBridge.MediaAsset";
+    private const string TrayWidgetFormat = "ScreenBridge.MediaWidgetKind";
+
+    private (MediaLibraryItem? Asset, string? Kind) GetLibraryDragItem(IDataObject data)
+    {
+        if (data.GetDataPresent(TrayWidgetFormat, false)
+            && data.GetData(TrayWidgetFormat, false) is string kind
+            && IsLibraryWidgetKind(kind) && _widgets.Count < MediaLayout.MaximumWidgets)
+        {
+            return (null, kind);
+        }
+        if (data.GetDataPresent(TrayAssetFormat, false)
+            && data.GetData(TrayAssetFormat, false) is string path
+            && _assets.TryGetValue(path, out MediaLibraryItem? asset)
+            && (_layers.Count < MediaLayout.MaximumLayers || !_advanced))
+        {
+            return (asset, null);
+        }
+        return (null, null);
+    }
 
     private void Canvas_DragOver(object sender, DragEventArgs eventArgs)
     {
         _ = sender;
-        eventArgs.Effects = eventArgs.Data.GetDataPresent(TrayAssetFormat)
-            ? DragDropEffects.Copy
-            : DragDropEffects.None;
+        (MediaLibraryItem? asset, string? kind) = GetLibraryDragItem(eventArgs.Data);
+        eventArgs.Effects = (eventArgs.AllowedEffects & DragDropEffects.Copy) != 0
+            && (asset != null || kind != null) ? DragDropEffects.Copy : DragDropEffects.None;
         eventArgs.Handled = true;
     }
 
@@ -154,16 +218,28 @@ public partial class MediaLayoutEditor
     {
         _ = sender;
         eventArgs.Handled = true;
-        if (eventArgs.Data.GetData(TrayAssetFormat) is not string path
-            || !_assets.TryGetValue(path, out MediaLibraryItem? asset))
+        eventArgs.Effects = DragDropEffects.None;
+        if ((eventArgs.AllowedEffects & DragDropEffects.Copy) == 0) return;
+        bool added = AddLibraryDrop(eventArgs.Data, eventArgs.GetPosition(OverlayCanvas));
+        eventArgs.Effects = added ? DragDropEffects.Copy : DragDropEffects.None;
+    }
+
+    private bool AddLibraryDrop(IDataObject data, Point point)
+    {
+        (MediaLibraryItem? asset, string? kind) = GetLibraryDragItem(data);
+        double x = OverlayCanvas.Width > 0 ? point.X / OverlayCanvas.Width : 0.5;
+        double y = OverlayCanvas.Height > 0 ? point.Y / OverlayCanvas.Height : 0.5;
+        if (!double.IsFinite(x) || !double.IsFinite(y)) return false;
+        if (kind != null)
         {
-            return;
+            AddWidgetAt(kind, x, y);
+            OverlayCanvas.Focus();
+            return true;
         }
-        Point point = eventArgs.GetPosition(OverlayCanvas);
-        AddLayer(
-            asset,
-            OverlayCanvas.Width > 0 ? point.X / OverlayCanvas.Width : 0.5,
-            OverlayCanvas.Height > 0 ? point.Y / OverlayCanvas.Height : 0.5);
+        if (asset == null) return false;
+        AddLayer(asset, x, y);
+        OverlayCanvas.Focus();
+        return true;
     }
 
     /// <summary>
@@ -396,7 +472,8 @@ public partial class MediaLayoutEditor
     /// </summary>
     private bool ConfirmReplace()
     {
-        if (_layers.Count == 0 || (!_dirty && _layoutId != null))
+        if ((_layers.Count == 0 && _widgets.Count == 0)
+            || (!_dirty && _layoutId != null))
         {
             return true;
         }
@@ -433,7 +510,7 @@ public partial class MediaLayoutEditor
     {
         _ = sender;
         eventArgs.Handled = true;
-        if (_layers.Count == 0)
+        if (_layers.Count == 0 && _widgets.Count == 0)
         {
             return;
         }

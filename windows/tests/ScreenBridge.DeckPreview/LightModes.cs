@@ -1,0 +1,57 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Windows.Controls;
+using ScreenBridge.App;
+using ScreenBridge.Host.SmartHome;
+using ScreenBridge.Protocol;
+
+namespace ScreenBridge.DeckPreview;
+
+internal static partial class Program
+{
+    private static void RenderLightModes(string output)
+    {
+        Directory.CreateDirectory(output);
+        SmartHomeText.UseEnglish = LocalizationManager.IsEnglish;
+        foreach (string mode in new[] { "white", "rgb" })
+        {
+            var bulb = SmartHomeFixtures.SwitchBot("Color Bulb") with { IsOn = true, LightMode = mode };
+            SmartHome.SeedForPreview([bulb]);
+            var rgb = ColorKey("rgb", "Colour", "colour", "choose", "color", 0, 0, 2, 2);
+            rgb.Actions[0].Settings["colorMode"] = "rgb";
+            rgb.Actions[0].Settings["option"] = "255,0,160";
+            rgb.Color = "#FF00A0";
+            var warmth = ColorKey("warmth", "White", "colourTemperature", "fader", "fader", 2, 0, 1, 2);
+            warmth.Actions[0].Settings["colorMode"] = "temperature";
+            var modeKey = ColorKey("mode", mode == "white" ? "White" : "Colour", "lightMode", "toggle", "key", 3, 0, 1, 1);
+            modeKey.Toggle = true;
+            modeKey.Icon = "lightmode";
+            var power = ColorKey("power", "Lamp", "power", "toggle", "key", 3, 1, 1, 1);
+            power.Toggle = true;
+            var layout = new VirtualDeckLayout { Columns = 4, Rows = 2, Pages = [new VirtualDeckPage { Buttons = [rgb, warmth, modeKey, power] }] };
+            var overlay = new VirtualDeckOverlayWindow(layout) { Width = 740, Height = 410, ShowInTaskbar = false, Left = -4000, Top = -4000 };
+            overlay.Show(); Pump();
+            var apply = typeof(VirtualDeckOverlayWindow).GetMethod("ApplyState", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            foreach (var key in new[] { rgb, warmth, modeKey, power })
+            {
+                var state = SmartHome.State(bulb, bulb.Capability(key.Actions[0].Settings["capability"])!);
+                state.ButtonId = key.Id;
+                if (key == rgb) state.Color = "#FF00A0";
+                if (key == warmth) state.Level = .5;
+                apply.Invoke(overlay, [state]);
+            }
+            Pump();
+            var keys = (Dictionary<string, Button>)typeof(VirtualDeckOverlayWindow).GetField("_keyViews", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(overlay)!;
+            if (keys["rgb"].IsEnabled != (mode == "rgb")) throw new InvalidOperationException("Palette enabled state does not follow light mode.");
+            if (keys["rgb"].Opacity != (mode == "rgb" ? 1 : .38)) throw new InvalidOperationException("Palette does not dim in white mode.");
+            if (!keys["mode"].IsEnabled) throw new InvalidOperationException("Mode switch is not usable in white mode.");
+            var badges = ((Grid)keys["mode"].Content).Children.OfType<TextBlock>().Where(text => text.Tag as string == "statebadge").ToArray();
+            if (badges.Length != 1 || badges[0].Text != "MODE") throw new InvalidOperationException("Mode key still uses ON/OFF.");
+            RenderWindow(Path.Combine(output, mode + ".png"), overlay);
+        }
+        File.WriteAllText(Path.Combine(output, "result.txt"), "PASS: rendered white/RGB Desktop Deck states; palette disable/enable and mode key checks.\n");
+    }
+}

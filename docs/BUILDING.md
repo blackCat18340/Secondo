@@ -6,6 +6,33 @@ This guide covers the Windows x64 application package, Android receiver,
 IddCx display driver, UMDF virtual input driver, and single-file Windows
 installer.
 
+## Delivery verification
+
+`build-installer.ps1` publishes one self-contained package and compiles that
+exact payload. `package-manifest.json` records every file's SHA-256, the source
+fingerprint, Build ID, and Android version code. The installer has a matching
+`.exe.json` receipt. Editing source during packaging fails the build.
+
+The installer build runs `verify-acceptance.ps1`. Its report separates build,
+offline contracts, WPF render/handler checks, native-pointer checks, Android
+unit tests, package integrity, installed files, and live device/account tests.
+`Pass`, `Fail`, `Blocked`, and `NotRun` are distinct. A fixture is never counted
+as a live Spotify or Android test.
+
+```powershell
+.\scripts\verify-acceptance.ps1 -Package artifacts\ScreenBridge `
+  -Installer artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe
+.\scripts\install-local.ps1
+.\scripts\install-local.ps1 -VerifyOnly
+```
+
+`install-local.ps1` runs the official installer, then compares the installed
+manifest and all app files. A file timestamp is not installation evidence.
+Use `-RequireComplete` for a release gate: missing or blocked required evidence
+returns exit code 2. Live evidence must identify this Build ID and source
+fingerprint, declare `RunType: "live"`, and provide case IDs, statuses, and
+hashed evidence files under `artifacts`; pass it using `-LiveEvidence`.
+
 ## Build Environment
 
 Use a Windows 11 x64 development machine with:
@@ -46,6 +73,11 @@ The standard Release build is:
 ```powershell
 .\scripts\build-package.ps1 -Configuration Release
 ```
+
+The standard package excludes the development `ScreenBridgeAudio` kernel
+driver. To build it for a local driver-development machine, add
+`-IncludeDevelopmentAudioDriver`. Do not publish that variant until its driver
+package has Microsoft production signing for Secure Boot systems.
 
 The script builds:
 
@@ -155,7 +187,7 @@ can copy `ScreenBridge.Native.dll` into its output.
 Create the application package and installer:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.7.2
+.\scripts\build-installer.ps1 -Version 0.8.1
 ```
 
 The installer build:
@@ -170,7 +202,7 @@ The installer build:
 The output is:
 
 ```text
-artifacts\installer\ScreenBridge-0.7.2-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe
 ```
 
 The installer version argument controls the setup filename and installer
@@ -214,7 +246,7 @@ Update every product version before producing a release:
 Then build the installer with the same version:
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.7.2
+.\scripts\build-installer.ps1 -Version 0.8.1
 ```
 
 ## Release Signing
@@ -222,7 +254,7 @@ Then build the installer with the same version:
 A signed public release requires:
 
 1. A stable Android release keystore for the release APK
-2. Microsoft signing for the IddCx and virtual input driver packages
+2. Microsoft signing for every distributed Windows driver package
 3. Authenticode signing for the Windows setup executable
 4. Installation and upgrade verification on a clean Windows 11 x64 machine
 

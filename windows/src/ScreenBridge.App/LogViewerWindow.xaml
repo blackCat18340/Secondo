@@ -25,7 +25,7 @@
         <Style x:Key="LevelFilter" TargetType="CheckBox">
             <Setter Property="Margin" Value="0,0,14,0"/>
             <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
             <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -81,7 +81,7 @@
             Background="{StaticResource PanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="1"
-            CornerRadius="12">
+            CornerRadius="{StaticResource RadiusCard}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="52"/>
@@ -98,19 +98,19 @@
                                 Orientation="Horizontal">
                         <TextBlock VerticalAlignment="Center"
                                    Foreground="{StaticResource TextBrush}"
-                                   FontSize="16"
+                                   FontSize="{StaticResource TextSubhead}"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource Logs.Title}"/>
                         <TextBlock x:Name="EntryCountText"
                                    Margin="12,0,0,0"
                                    VerticalAlignment="Center"
                                    Foreground="{StaticResource MutedTextBrush}"
-                                   FontSize="12"/>
+                                   FontSize="{StaticResource TextBody}"/>
                         <Button x:Name="ClearFilterButton"
                                 Margin="10,0,0,0"
                                 Padding="9,3"
                                 VerticalAlignment="Center"
-                                FontSize="11"
+                                FontSize="{StaticResource TextCaption}"
                                 FontWeight="Normal"
                                 Visibility="Collapsed"
                                 shell:WindowChrome.IsHitTestVisibleInChrome="True"
@@ -151,7 +151,7 @@
                            Margin="11,0,0,0"
                            VerticalAlignment="Center"
                            Foreground="{StaticResource MutedTextBrush}"
-                           FontSize="12"
+                           FontSize="{StaticResource TextBody}"
                            Text="{DynamicResource Logs.Search}">
                     <TextBlock.Style>
                         <Style TargetType="TextBlock">
@@ -227,7 +227,7 @@
                        PopupAnimation="Fade">
                     <Border Width="250"
                             Padding="16"
-                            CornerRadius="10"
+                            CornerRadius="{StaticResource RadiusCard}"
                             Background="{StaticResource CardBrush}"
                             BorderBrush="{StaticResource BorderBrush}"
                             BorderThickness="1">
@@ -312,25 +312,25 @@
                                            VerticalAlignment="Center"
                                            Foreground="{StaticResource MutedTextBrush}"
                                            FontFamily="Cascadia Mono, Consolas"
-                                           FontSize="11.5"
+                                           FontSize="{StaticResource TextCaption}"
                                            Text="{Binding LocalTime}"/>
                                 <TextBlock Grid.Column="2"
                                            Margin="0,0,14,0"
                                            VerticalAlignment="Center"
                                            Foreground="{StaticResource TextBrush}"
-                                           FontSize="12"
+                                           FontSize="{StaticResource TextBody}"
                                            Text="{Binding Component}"/>
                                 <TextBlock Grid.Column="3"
                                            Margin="0,0,14,0"
                                            VerticalAlignment="Center"
                                            Foreground="{StaticResource MutedTextBrush}"
-                                           FontSize="12"
+                                           FontSize="{StaticResource TextBody}"
                                            Text="{Binding EventName}"/>
                                 <TextBlock Grid.Column="4"
                                            Margin="0,0,18,0"
                                            VerticalAlignment="Center"
                                            Foreground="{Binding MessageBrush}"
-                                           FontSize="12"
+                                           FontSize="{StaticResource TextBody}"
                                            TextTrimming="CharacterEllipsis"
                                            Text="{Binding Message}"/>
                             </Grid>
@@ -361,7 +361,7 @@
                          VerticalScrollBarVisibility="Auto"
                          HorizontalScrollBarVisibility="Auto"
                          FontFamily="Cascadia Mono, Consolas"
-                         FontSize="12"/>
+                         FontSize="{StaticResource TextBody}"/>
             </Border>
 
             <Border Grid.Row="4"
@@ -372,7 +372,7 @@
                     <CheckBox x:Name="AutoScrollCheckBox"
                               VerticalAlignment="Center"
                               Foreground="{StaticResource MutedTextBrush}"
-                              FontSize="12"
+                              FontSize="{StaticResource TextBody}"
                               IsChecked="True"
                               Content="{DynamicResource Logs.AutoScroll}"/>
                     <StackPanel HorizontalAlignment="Right"

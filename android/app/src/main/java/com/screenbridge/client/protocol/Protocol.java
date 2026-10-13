@@ -30,6 +30,11 @@ public final class Protocol {
     public static final short MEDIA_CHUNK = 18;
     public static final short MEDIA_COMMIT = 19;
     public static final short MEDIA_RESULT = 20;
+    public static final short MEDIA_METRICS = 21;
+    public static final short VIRTUAL_DECK_CONFIG = 22;
+    public static final short VIRTUAL_DECK_EVENT = 23;
+    public static final short VIRTUAL_DECK_RESULT = 24;
+    public static final short VIRTUAL_DECK_STATE = 25;
 
     public static final int FLAG_KEY_FRAME = 1;
 

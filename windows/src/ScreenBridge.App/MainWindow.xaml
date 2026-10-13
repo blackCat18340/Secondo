@@ -1,4 +1,4 @@
-<Window x:Class="ScreenBridge.App.MainWindow"
+﻿<Window x:Class="ScreenBridge.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="ScreenBridge"
@@ -81,14 +81,14 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Foreground"
                     Value="{StaticResource MutedTextBrush}"/>
-            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontSize" Value="{StaticResource TextCaption}"/>
             <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
         </Style>
         <Style x:Key="StreamMetricValue" TargetType="TextBlock">
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="TextAlignment" Value="Right"/>
             <Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/>
-            <Setter Property="FontSize" Value="10.5"/>
+            <Setter Property="FontSize" Value="{StaticResource TextCaption}"/>
         </Style>
         <Style x:Key="StreamMetricUnit"
                TargetType="TextBlock"
@@ -103,7 +103,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Pill"
                                 Padding="{TemplateBinding Padding}"
-                                CornerRadius="8"
+                                CornerRadius="{StaticResource RadiusCard}"
                                 Background="{StaticResource CardBrush}"
                                 BorderBrush="{StaticResource BorderBrush}"
                                 BorderThickness="1">
@@ -132,7 +132,7 @@
 
         <Style x:Key="PanelListItem" TargetType="Button">
             <Setter Property="Padding" Value="9,8"/>
-            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="Template">
@@ -140,7 +140,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="ItemBorder"
                                 Padding="{TemplateBinding Padding}"
-                                CornerRadius="6"
+                                CornerRadius="{StaticResource RadiusCard}"
                                 Background="Transparent">
                             <ContentPresenter VerticalAlignment="Center"/>
                         </Border>
@@ -197,9 +197,16 @@
                        Source="Assets/ScreenBridge-Windows.png"/>
                 <TextBlock VerticalAlignment="Center"
                            Foreground="{StaticResource TextBrush}"
-                           FontSize="15"
+                           FontSize="{StaticResource TextSubhead}"
                            FontWeight="SemiBold"
                            Text="ScreenBridge"/>
+                <TextBlock x:Name="AppVersionText"
+                           Margin="8,2,0,0"
+                           VerticalAlignment="Center"
+                           Foreground="{StaticResource MutedTextBrush}"
+                           FontSize="{StaticResource TextCaption}"
+                           IsHitTestVisible="False"
+                           Text="v0.0.0"/>
             </StackPanel>
 
             <TextBlock x:Name="TopologyStatusText"
@@ -207,7 +214,7 @@
                        Margin="16,0"
                        VerticalAlignment="Center"
                        Foreground="{StaticResource MutedTextBrush}"
-                       FontSize="12"
+                       FontSize="{StaticResource TextBody}"
                        TextTrimming="CharacterEllipsis"/>
 
             <!-- Clickable only when it is reporting something you can act
@@ -232,7 +239,7 @@
                     <TextBlock x:Name="UsbStatusText"
                                VerticalAlignment="Center"
                                Foreground="{StaticResource TextBrush}"
-                               FontSize="12"
+                               FontSize="{StaticResource TextBody}"
                                Text="{DynamicResource Main.DetectingDevices}"/>
                     <TextBlock x:Name="UsbStatusActionGlyph"
                                Margin="8,0,0,0"
@@ -327,17 +334,10 @@
                             Style="{StaticResource RoundedButton}"
                             Click="AddDisplayButton_Click">
                         <TextBlock Margin="0,-3,0,0"
-                                   FontSize="28"
+                                   FontSize="{StaticResource TextDisplay}"
                                    FontWeight="Light"
                                    Text="+"/>
                     </Button>
-                    <TextBlock x:Name="AppVersionText"
-                               Margin="0,5,0,0"
-                               HorizontalAlignment="Center"
-                               Foreground="{StaticResource MutedTextBrush}"
-                               FontSize="11"
-                               IsHitTestVisible="False"
-                                Text="v0.0.0"/>
                 </StackPanel>
 
                 <StackPanel Margin="20,0,0,16"
@@ -369,7 +369,7 @@
                             <TextBlock                                       Grid.Row="1"
                                        HorizontalAlignment="Center"
                                        Foreground="{StaticResource MutedTextBrush}"
-                                       FontSize="10.5"
+                                       FontSize="{StaticResource TextCaption}"
                                        TextTrimming="CharacterEllipsis"
                                        Text="{DynamicResource AddMode.Touchpad}"/>
                         </Grid>
@@ -399,7 +399,7 @@
                                            Grid.Row="1"
                                            HorizontalAlignment="Center"
                                            Foreground="{StaticResource MutedTextBrush}"
-                                           FontSize="10.5"
+                                           FontSize="{StaticResource TextCaption}"
                                            TextTrimming="CharacterEllipsis"
                                            Text="{DynamicResource AddMode.MediaPanel}"/>
                             </Grid>
@@ -414,7 +414,7 @@
                                PopupAnimation="Slide">
                             <Border Width="198"
                                     Padding="6"
-                                    CornerRadius="10"
+                                    CornerRadius="{StaticResource RadiusCard}"
                                     Background="{StaticResource CardBrush}"
                                     BorderBrush="{StaticResource BorderBrush}"
                                     BorderThickness="1">
@@ -431,6 +431,36 @@
                             </Border>
                         </Popup>
                     </Grid>
+
+                    <Button x:Name="VirtualDeckCardButton"
+                            Width="112"
+                            Height="78"
+                            Margin="12,0,0,0"
+                            Padding="8"
+                            HorizontalContentAlignment="Stretch"
+                            VerticalContentAlignment="Stretch"
+                            Visibility="Collapsed"
+                            ToolTip="{DynamicResource VirtualDeck.Title}"
+                            Style="{StaticResource RoundedButton}"
+                            Click="VirtualDeckCardButton_Click">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="*"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontFamily="Segoe Fluent Icons"
+                                       FontSize="26"
+                                       Text="&#xE950;"/>
+                            <TextBlock Grid.Row="1"
+                                       HorizontalAlignment="Center"
+                                       Foreground="{StaticResource MutedTextBrush}"
+                                       FontSize="{StaticResource TextCaption}"
+                                       TextTrimming="CharacterEllipsis"
+                                       Text="{DynamicResource AddMode.VirtualDeck}"/>
+                        </Grid>
+                    </Button>
                 </StackPanel>
             </Grid>
 
@@ -453,7 +483,7 @@
                         <TextBlock x:Name="SettingsPanelTitle"
                                    VerticalAlignment="Center"
                                    Foreground="{StaticResource TextBrush}"
-                                   FontSize="18"
+                                   FontSize="{StaticResource TextSubhead}"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource Main.DisplaySettings}"/>
                         <StackPanel HorizontalAlignment="Right"
@@ -509,7 +539,7 @@
                                                    Text="{DynamicResource Main.Resolution}"/>
                                         <Border Grid.Column="1"
                                                 Padding="2"
-                                                CornerRadius="7"
+                                                CornerRadius="{StaticResource RadiusCard}"
                                                 Background="#14FFFFFF">
                                             <StackPanel Orientation="Horizontal">
                                                 <Button x:Name="LandscapeButton"
@@ -564,7 +594,7 @@
                                                    HorizontalAlignment="Right"
                                                    TextAlignment="Right"
                                                    Foreground="{StaticResource MutedTextBrush}"
-                                                   FontSize="12"
+                                                   FontSize="{StaticResource TextBody}"
                                                    TextWrapping="Wrap"
                                                    Text="{DynamicResource Main.Detecting}"/>
                                     </Grid>
@@ -605,7 +635,7 @@
                                                    Text="{DynamicResource Main.AndroidDevice}"/>
                                         <Border Grid.Column="1"
                                                 Padding="2"
-                                                CornerRadius="7"
+                                                CornerRadius="{StaticResource RadiusCard}"
                                                 Background="#14FFFFFF">
                                             <StackPanel Orientation="Horizontal">
                                                 <Button x:Name="UsbTransportButton"
@@ -638,13 +668,13 @@
                                                                Margin="8,0,0,0"
                                                                VerticalAlignment="Center"
                                                                Foreground="{StaticResource MutedTextBrush}"
-                                                               FontSize="11"
+                                                               FontSize="{StaticResource TextCaption}"
                                                                Text="{Binding TransportDetail}"/>
                                                     <TextBlock x:Name="StreamingStatus"
                                                                Margin="8,0,0,0"
                                                                VerticalAlignment="Center"
-                                                               Foreground="#FFFF5A67"
-                                                               FontSize="11"
+                                                               Foreground="#FFFFB14A"
+                                                               FontSize="{StaticResource TextCaption}"
                                                                FontWeight="SemiBold"
                                                                Text="{DynamicResource Main.DeviceStreaming}"
                                                                Visibility="Collapsed"/>
@@ -652,7 +682,7 @@
                                                                Margin="8,0,0,0"
                                                                VerticalAlignment="Center"
                                                                Foreground="#FFFFB14A"
-                                                               FontSize="11"
+                                                               FontSize="{StaticResource TextCaption}"
                                                                FontWeight="SemiBold"
                                                                Text="{DynamicResource Main.DeviceUpdateRequired}"
                                                                Visibility="Collapsed"/>
@@ -662,10 +692,10 @@
                                                                  Value="True">
                                                         <Setter TargetName="DeviceName"
                                                                 Property="Foreground"
-                                                                Value="#FFFF5A67"/>
+                                                                Value="#FFFFB14A"/>
                                                         <Setter TargetName="TransportDetail"
                                                                 Property="Foreground"
-                                                                Value="#FFFF5A67"/>
+                                                                Value="#FFFFB14A"/>
                                                         <Setter TargetName="StreamingStatus"
                                                                 Property="Visibility"
                                                                 Value="Visible"/>
@@ -739,7 +769,7 @@
                                                                 <DataTrigger Binding="{Binding IsStreaming}"
                                                                              Value="True">
                                                                     <Setter Property="Foreground"
-                                                                            Value="#EF8C96"/>
+                                                                            Value="#FFD8A25E"/>
                                                                 </DataTrigger>
                                                                 <DataTrigger Binding="{Binding IsSelectable}"
                                                                              Value="False">
@@ -775,7 +805,7 @@
                                                    VerticalAlignment="Center"
                                                    Foreground="{StaticResource MutedTextBrush}"
                                                    FontFamily="Cascadia Mono, Consolas"
-                                                   FontSize="11.5"
+                                                   FontSize="{StaticResource TextCaption}"
                                                    Text="1.00"/>
                                     </Grid>
                                     <Slider x:Name="PointerSpeedSlider"
@@ -923,7 +953,7 @@
                                                                 <DataTrigger Binding="{Binding IsStreaming}"
                                                                              Value="True">
                                                                     <Setter Property="Foreground"
-                                                                            Value="#EF8C96"/>
+                                                                            Value="#FFD8A25E"/>
                                                                 </DataTrigger>
                                                                 <DataTrigger Binding="{Binding IsSelectable}"
                                                                              Value="False">
@@ -955,7 +985,7 @@
                                                Text="{DynamicResource MediaPanel.MediaFile}"/>
                                     <Border x:Name="MediaDropZone"
                                             Padding="10"
-                                            CornerRadius="8"
+                                            CornerRadius="{StaticResource RadiusCard}"
                                             AllowDrop="True"
                                             Cursor="Hand"
                                             Background="#14FFFFFF"
@@ -974,7 +1004,7 @@
                                             </Grid.ColumnDefinitions>
                                             <Border Width="52"
                                                     Height="52"
-                                                    CornerRadius="6"
+                                                    CornerRadius="{StaticResource RadiusCard}"
                                                     Background="#18000000"
                                                     ClipToBounds="True">
                                                 <Grid>
@@ -995,12 +1025,12 @@
                                                         VerticalAlignment="Center">
                                                 <TextBlock x:Name="MediaFileNameText"
                                                            Foreground="{StaticResource TextBrush}"
-                                                           FontSize="12.5"
+                                                           FontSize="{StaticResource TextBody}"
                                                            TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock x:Name="MediaFileInfoText"
                                                            Margin="0,4,0,0"
                                                            Foreground="{StaticResource MutedTextBrush}"
-                                                           FontSize="11"
+                                                           FontSize="{StaticResource TextCaption}"
                                                            TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
                                             <TextBlock Grid.Column="2"
@@ -1029,6 +1059,95 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
+
+                        <StackPanel x:Name="VirtualDeckSettingsContent"
+                                    Visibility="Collapsed">
+                            <Border Style="{StaticResource SettingsSection}">
+                                <StackPanel>
+                                    <Grid Margin="0,0,0,10">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Margin="0"
+                                                   Style="{StaticResource SettingsSectionTitle}"
+                                                   Text="{DynamicResource VirtualDeck.Connection}"/>
+                                        <Button Grid.Column="1"
+                                                Width="26" Height="26" Padding="0"
+                                                ToolTip="{DynamicResource Main.RefreshDevices}"
+                                                Style="{StaticResource IconButton}"
+                                                Click="RefreshDevicesButton_Click">
+                                            <TextBlock FontFamily="Segoe Fluent Icons"
+                                                       FontSize="11" Text="&#xE72C;"/>
+                                        </Button>
+                                    </Grid>
+                                    <TextBlock Style="{StaticResource SettingsLabel}"
+                                               Text="{DynamicResource Main.AndroidDevice}"/>
+                                    <ComboBox x:Name="VirtualDeckDeviceComboBox"
+                                              Margin="0,7,0,0"
+                                              SelectedValuePath="Serial">
+                                        <ComboBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding DisplayName}">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsStreaming}" Value="True">
+                                                                    <Setter Property="Foreground" Value="#FFD8A25E"/>
+                                                                </DataTrigger>
+                                                                <DataTrigger Binding="{Binding IsSelectable}" Value="False">
+                                                                    <Setter Property="Opacity" Value="0.62"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </DataTemplate>
+                                        </ComboBox.ItemTemplate>
+                                    </ComboBox>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource SettingsSection}"
+                                    BorderThickness="0">
+                                <StackPanel>
+                                    <TextBlock Style="{StaticResource SettingsSectionTitle}"
+                                               Text="{DynamicResource VirtualDeck.Title}"/>
+                                    <TextBlock Style="{StaticResource SettingsLabel}"
+                                               Text="{DynamicResource VirtualDeck.Name}"/>
+                                    <TextBox x:Name="VirtualDeckNameTextBox"
+                                             Margin="0,7,0,14"
+                                             MaxLength="80"/>
+                                    <Button HorizontalContentAlignment="Center"
+                                            Style="{StaticResource RoundedButton}"
+                                            Click="EditVirtualDeckButton_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Margin="0,0,8,0"
+                                                       FontFamily="Segoe Fluent Icons"
+                                                       FontSize="15" Text="&#xE70F;"/>
+                                            <TextBlock Text="{DynamicResource VirtualDeck.Edit}"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <Button Margin="0,8,0,0"
+                                            HorizontalContentAlignment="Center"
+                                            Style="{StaticResource RoundedButton}"
+                                            Click="OpenVirtualDeckOverlayButton_Click">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Margin="0,0,8,0"
+                                                       FontFamily="Segoe Fluent Icons"
+                                                       FontSize="15" Text="&#xE7F4;"/>
+                                            <TextBlock Text="{DynamicResource VirtualDeck.DesktopOverlay}"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBlock Margin="0,6,0,0"
+                                               HorizontalAlignment="Center"
+                                               FontSize="{StaticResource TextCaption}"
+                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Text="{DynamicResource VirtualDeck.DesktopOverlayShortcut}"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                         </Grid>
                     </ScrollViewer>
 
@@ -1036,7 +1155,7 @@
                         <Border x:Name="StreamStatusRow"
                                 MinHeight="51"
                                 Padding="10,7"
-                                CornerRadius="7"
+                                CornerRadius="{StaticResource RadiusCard}"
                                 Background="#0CFFFFFF"
                                 BorderBrush="{StaticResource BorderBrush}"
                                 BorderThickness="1">
@@ -1058,7 +1177,7 @@
                                 <TextBlock x:Name="StreamStateText"
                                            Grid.Column="1"
                                            VerticalAlignment="Center"
-                                           FontSize="12"
+                                           FontSize="{StaticResource TextBody}"
                                            FontWeight="SemiBold"
                                            TextTrimming="CharacterEllipsis"
                                            Text="{DynamicResource Main.Idle}"/>
@@ -1067,7 +1186,7 @@
                                     <TextBlock x:Name="StreamDetailText"
                                                VerticalAlignment="Center"
                                                Foreground="{StaticResource MutedTextBrush}"
-                                               FontSize="11"
+                                               FontSize="{StaticResource TextCaption}"
                                                TextTrimming="CharacterEllipsis"/>
                                     <UniformGrid x:Name="StreamMetricsGrid"
                                                  Columns="2"

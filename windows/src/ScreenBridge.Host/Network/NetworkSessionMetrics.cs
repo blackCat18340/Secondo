@@ -1,6 +1,5 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Diagnostics;
-using System.Globalization;
 using System.Text.Json;
 using ScreenBridge.Protocol;
 

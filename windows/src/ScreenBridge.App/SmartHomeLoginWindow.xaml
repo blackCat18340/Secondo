@@ -1,0 +1,115 @@
+﻿<Window x:Class="ScreenBridge.App.SmartHomeLoginWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        xmlns:wv="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Width="520"
+        Height="680"
+        MinWidth="420"
+        MinHeight="520"
+        Icon="Assets/ScreenBridge-Windows.ico"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{StaticResource PageBrush}"
+        Foreground="{StaticResource TextBrush}">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="52"
+                            ResizeBorderThickness="6"
+                            GlassFrameThickness="-1"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Border Background="{StaticResource PanelBrush}"
+            BorderBrush="{StaticResource BorderBrush}"
+            BorderThickness="1"
+            CornerRadius="{StaticResource RadiusWindow}">
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="52"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <Border BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,0,1">
+                <Grid Margin="20,0,10,0">
+                    <StackPanel VerticalAlignment="Center"
+                                Orientation="Horizontal">
+                        <Border Width="28"
+                                Height="28"
+                                Background="{StaticResource AccentTintBrush}"
+                                BorderBrush="{StaticResource AccentBorderBrush}"
+                                BorderThickness="1"
+                                CornerRadius="{StaticResource RadiusControl}">
+                            <TextBlock HorizontalAlignment="Center"
+                                       VerticalAlignment="Center"
+                                       FontFamily="Segoe Fluent Icons"
+                                       FontSize="14"
+                                       Foreground="{StaticResource AccentBrush}"
+                                       Text="&#xE72E;"/>
+                        </Border>
+                        <TextBlock Margin="10,0,0,0"
+                                   VerticalAlignment="Center"
+                                   FontSize="{StaticResource TextSubhead}"
+                                   FontWeight="SemiBold"
+                                   Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                    </StackPanel>
+
+                    <Button Width="34"
+                            Height="34"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            ToolTip="{DynamicResource Common.Close}"
+                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                            Style="{StaticResource IconButton}"
+                            Click="CloseButton_Click">
+                        <TextBlock FontFamily="Segoe Fluent Icons"
+                                   FontSize="11"
+                                   Text="&#xE711;"/>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="1"
+                    Margin="16,16,16,0"
+                    Background="{StaticResource WellBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource RadiusCard}"
+                    ClipToBounds="True">
+                <Grid>
+                    <wv:WebView2 x:Name="Browser"/>
+
+                </Grid>
+            </Border>
+
+            <Border Grid.Row="2"
+                    Margin="16"
+                    Padding="12,10"
+                    Background="{StaticResource CardBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1"
+                    CornerRadius="{StaticResource RadiusCard}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Margin="0,1,10,0"
+                               VerticalAlignment="Top"
+                               FontFamily="Segoe Fluent Icons"
+                               FontSize="14"
+                               Foreground="{StaticResource AccentBrush}"
+                               Text="&#xE946;"/>
+                    <TextBlock x:Name="StatusText"
+                               Grid.Column="1"
+                               FontSize="{StaticResource TextBody}"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               TextWrapping="Wrap"/>
+                </Grid>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

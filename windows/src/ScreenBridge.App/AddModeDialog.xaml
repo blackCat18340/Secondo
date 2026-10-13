@@ -21,7 +21,7 @@
             Background="{StaticResource PanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="1"
-            CornerRadius="12">
+            CornerRadius="{StaticResource RadiusCard}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="52"/>
@@ -33,7 +33,7 @@
                 <Grid Margin="20,0,10,0">
                     <TextBlock VerticalAlignment="Center"
                                Foreground="{StaticResource TextBrush}"
-                               FontSize="16"
+                               FontSize="{StaticResource TextSubhead}"
                                FontWeight="SemiBold"
                                Text="{DynamicResource AddMode.Title}"/>
                     <Button Width="34"
@@ -56,9 +56,12 @@
                     <ColumnDefinition Width="*"/>
                     <ColumnDefinition Width="12"/>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="12"/>
-                    <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="12"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
 
                 <Button x:Name="DisplayModeButton"
                         Grid.Column="0"
@@ -75,7 +78,7 @@
                                    Text="&#xE7F8;"/>
                         <TextBlock Margin="0,10,0,0"
                                    HorizontalAlignment="Center"
-                                   FontSize="15"
+                                   FontSize="{StaticResource TextSubhead}"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource AddMode.Display}"/>
                     </StackPanel>
@@ -96,14 +99,15 @@
                                    Text="&#xE7C9;"/>
                         <TextBlock Margin="0,10,0,0"
                                    HorizontalAlignment="Center"
-                                   FontSize="15"
+                                   FontSize="{StaticResource TextSubhead}"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource AddMode.Touchpad}"/>
                     </StackPanel>
                 </Button>
 
                 <Button x:Name="MediaPanelModeButton"
-                        Grid.Column="4"
+                        Grid.Row="2"
+                        Grid.Column="0"
                         Padding="16"
                         HorizontalContentAlignment="Stretch"
                         ToolTip="{DynamicResource AddMode.MediaPanelHint}"
@@ -117,9 +121,31 @@
                                    Text="&#xE91B;"/>
                         <TextBlock Margin="0,10,0,0"
                                    HorizontalAlignment="Center"
-                                   FontSize="15"
+                                   FontSize="{StaticResource TextSubhead}"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource AddMode.MediaPanel}"/>
+                    </StackPanel>
+                </Button>
+
+                <Button x:Name="VirtualDeckModeButton"
+                        Grid.Row="2"
+                        Grid.Column="2"
+                        Padding="16"
+                        HorizontalContentAlignment="Stretch"
+                        ToolTip="{DynamicResource AddMode.VirtualDeckHint}"
+                        Style="{StaticResource RoundedButton}"
+                        Click="VirtualDeckModeButton_Click">
+                    <StackPanel>
+                        <TextBlock HorizontalAlignment="Center"
+                                   FontFamily="Segoe Fluent Icons"
+                                   FontSize="28"
+                                   Foreground="{StaticResource AccentBrush}"
+                                   Text="&#xE950;"/>
+                        <TextBlock Margin="0,10,0,0"
+                                   HorizontalAlignment="Center"
+                                   FontSize="{StaticResource TextSubhead}"
+                                   FontWeight="SemiBold"
+                                   Text="{DynamicResource AddMode.VirtualDeck}"/>
                     </StackPanel>
                 </Button>
             </Grid>

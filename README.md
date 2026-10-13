@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
   <img
     src="docs/assets/screenbridge-icon.png"
     alt="ScreenBridge"
@@ -23,7 +23,8 @@
 ScreenBridge creates independent virtual displays in Windows, sends the
 extended desktop to Android over USB or a local Wi-Fi network, and returns
 touch input to Windows. An Android device can also act as a low-latency
-touchpad or a USB media panel for persistent images, animations, and video.
+touchpad, a USB media panel for persistent images, animations, and video, or
+an icon-first Virtual Deck for Windows controls.
 Each session has its own device assignment and pairing state.
 
 ## Features
@@ -75,12 +76,66 @@ Windows display or run the desktop video encoder.
 - Multiple saved panels with persistent device assignments
 - Managed image, animation, and video library
 - Layered layouts with position, size, rotation, opacity, crop, and fit controls
+- Hardware monitoring widgets for CPU, GPU, memory, storage, and network
+  readings, updated once a second alongside the artwork
 - Automatic startup and USB reconnect
 - Independent content and layout for every panel
+
+Readings the machine does not expose, and those whose elevation prompt is
+declined, show as a dash; a panel never stops because a sensor is unavailable.
 
 **Media panel demo**
 
 https://github.com/user-attachments/assets/e3a7b35f-6b84-472d-9483-05761e4b38f4
+
+### Virtual Deck
+
+Build a paged, icon-first control surface without creating a virtual display
+or video stream.
+
+- Glass-style buttons with large icons and optional labels
+- Editable button width and height within the deck grid, with overlap validation
+- Drag-and-drop grid placement, nested pages, back navigation, and controls
+  pinned across pages
+- PNG, JPEG, SVG, animated GIF, and animated WebP key art with separate active
+  appearances
+- Ordered multi-actions with delays and conditions; hotkeys, text, launching,
+  media, volume, sound, webhooks, OBS WebSocket, and Windows system actions
+- Smart profiles that follow the foreground Windows application
+- Spotify playback controls and a scrollable track list showing covers, artists,
+  and a highlighted playing row. The list follows the Windows Spotify player's
+  current playlist or queue; select an available playlist track to play it on the PC. List size, text size, cover size, and
+  artist labels are adjustable on both the desktop deck and Android; playlist
+  pages load automatically near the bottom
+- Volume, brightness, MIDI CC, and compatible smart-home functions offer
+  sliders or knobs in their settings
+- Smart-home controls with inline RGB colour pickers (2 x 2 by default),
+  colour-matched borders, linear brightness and colour-temperature faders,
+  and green/red on/off indicators. Lights with both RGB and white-temperature
+  controls offer a white/colour switch; white mode dims and disables the RGB palette
+- Importable and exportable `.sbdeck` backups containing their key assets
+- ScreenBridge-native `.sbplugin` actions, dynamic key state, and a .NET plugin
+  SDK
+- Live system-monitor keys with automatic sensor discovery, current/minimum/
+  maximum/average readings, and three configurable colour thresholds. Key
+  layouts include text, circles, linear bars, and sparklines. Hardware icons
+  identify CPU, GPU, memory, and other sensor groups; the sensor name and unit
+  stay consistent when a key is resized. An
+  explicit full scan can elevate the isolated monitor agent to include sensors
+  that require hardware access, without running the main app as administrator
+- Standard `.streamDeckPlugin` package installation and Stream Deck WebSocket
+  events for executable plugins, including live title, image, state, and
+  per-action settings updates and embedded property inspectors
+- A resizable, always-on-top desktop deck summoned at the pointer with
+  `Ctrl+Shift+Space`
+- The same USB or authenticated Wi-Fi connection used by other ScreenBridge
+  modes
+
+To connect Spotify Web API features, register your own Web API application in
+the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard/create)
+using your Spotify Premium account. Add `http://127.0.0.1:28187/spotify/` as its
+Redirect URI, then enter that application's Client ID in ScreenBridge's
+**Connect Spotify** dialog and authorise your account.
 
 ### Connections and Android Receiver Management
 
@@ -130,12 +185,13 @@ available frame rate.
    the device to Windows with a data-capable cable. To install the receiver
    without USB, open **Settings > Android app > Get app** on Windows and scan
    the local QR code.
-4. Open ScreenBridge and select `+`, then choose **Display**, **Touchpad**, or
-   **Media Panel**.
+4. Open ScreenBridge and select `+`, then choose **Display**, **Touchpad**,
+   **Media Panel**, or **Virtual Deck**.
 5. For a display, choose the Android device and transport, resolution, frame
    rate, bitrate, codec, and touch setting. For a touchpad, choose the device
    and configure pointer, scrolling, clicking, and gesture behavior.
-6. Start the display, touchpad, or media panel session. ScreenBridge prompts
+6. Start the display, touchpad, media panel, or Virtual Deck session.
+   ScreenBridge prompts
    to install the receiver over USB when required. On the first connection,
    confirm the same pairing code on Windows and Android.
 
@@ -225,6 +281,7 @@ x64 setup executable.
 
 - [Build and signing workflow](docs/BUILDING.md)
 - [Component ownership and data flow](docs/ARCHITECTURE.md)
+- [Virtual Deck plugins](docs/VIRTUAL_DECK_PLUGINS.md)
 
 ## License
 

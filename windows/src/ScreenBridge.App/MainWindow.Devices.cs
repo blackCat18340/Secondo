@@ -220,6 +220,12 @@ public partial class MainWindow
             {
                 RenderDisplayTopology();
             }
+            if (changed
+                && _settingsMode == SettingsPanelMode.VirtualDeck)
+            {
+                PopulateVirtualDeckSettingsPanel();
+            }
+            UpdateVirtualDeckCard();
             UpdateActionStates();
         }
         catch (FileNotFoundException)
@@ -558,6 +564,7 @@ public partial class MainWindow
             versionCode,
             device.AppVersionName,
             device.NetworkUpdateVersion,
+            device.VirtualDeckProtocolVersion,
             device.IsStreaming);
     }
 

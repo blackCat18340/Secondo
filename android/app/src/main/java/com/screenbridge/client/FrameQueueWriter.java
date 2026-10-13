@@ -1,5 +1,7 @@
 package com.screenbridge.client;
 
+import android.util.Log;
+
 import com.screenbridge.client.protocol.PacketWriter;
 
 import java.io.IOException;
@@ -86,6 +88,12 @@ abstract class FrameQueueWriter implements AutoCloseable {
             Thread.currentThread().interrupt();
         } catch (IOException error) {
             if (!closed) {
+                Log.e(
+                    "ScreenBridge",
+                    "Transport writer failed on "
+                        + Thread.currentThread().getName(),
+                    error
+                );
                 transportFailure.run();
             }
         }

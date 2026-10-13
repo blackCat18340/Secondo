@@ -4,7 +4,7 @@ namespace ScreenBridge.App;
 
 internal sealed class MediaPanelSettingsStore
 {
-    private const int CurrentFormatVersion = 3;
+    private const int CurrentFormatVersion = 4;
     private static readonly string StorePath =
         JsonStore.PathFor("media-panel-settings.json");
 
@@ -25,11 +25,17 @@ internal sealed class MediaPanelSettingsStore
                     out JsonElement formatElement)
                 ? formatElement.GetInt32()
                 : 1;
-            if (formatVersion == CurrentFormatVersion)
+            if (formatVersion is 3 or CurrentFormatVersion)
             {
                 MediaPanelCollectionData? data = JsonSerializer.Deserialize<
                     MediaPanelCollectionData>(json);
-                return NormalizeData(data?.Panels);
+                IReadOnlyList<MediaPanelPreference> result =
+                    NormalizeData(data?.Panels);
+                if (formatVersion != CurrentFormatVersion)
+                {
+                    SaveAll(result);
+                }
+                return result;
             }
             if (formatVersion is 1 or 2)
             {
@@ -122,6 +128,9 @@ internal sealed class MediaPanelSettingsStore
             Layers = preference.Layout.Layers
                 .Select(MediaLayerData.From)
                 .ToList(),
+            Widgets = preference.Layout.Widgets
+                .Select(MediaWidgetData.From)
+                .ToList(),
         };
     }
 
@@ -150,6 +159,9 @@ internal sealed class MediaPanelSettingsStore
                     LayoutId = value.LayoutId,
                     Layers = (value.Layers ?? [])
                         .Select(layer => layer.ToLayer())
+                        .ToArray(),
+                    Widgets = (value.Widgets ?? [])
+                        .Select(widget => widget.ToWidget())
                         .ToArray(),
                 },
             });
@@ -212,6 +224,7 @@ internal sealed class MediaPanelSettingsStore
         public string Orientation { get; set; } = "portrait";
         public string LayoutId { get; set; } = string.Empty;
         public List<MediaLayerData>? Layers { get; set; }
+        public List<MediaWidgetData>? Widgets { get; set; }
         public bool AutoStart { get; set; } = true;
     }
 
@@ -249,6 +262,128 @@ internal sealed class MediaPanelSettingsStore
         public double OffsetX { get; set; } = 0.5;
         public double OffsetY { get; set; } = 0.5;
         public bool AutoStart { get; set; } = true;
+    }
+}
+
+internal sealed class MediaWidgetData
+{
+    public MediaWidgetStyle? Style { get; set; }
+    public string Id { get; set; } = string.Empty;
+    public string Kind { get; set; } = "value";
+    public string Metric { get; set; } = "cpu.usage";
+    public string SecondaryMetric { get; set; } = string.Empty;
+    public string Title { get; set; } = "CPU";
+    public string SecondaryTitle { get; set; } = string.Empty;
+    public string Text { get; set; } = string.Empty;
+    public double CenterX { get; set; } = 0.5;
+    public double CenterY { get; set; } = 0.5;
+    public double Width { get; set; } = 0.35;
+    public double Height { get; set; } = 0.22;
+    public double Minimum { get; set; }
+    public double Maximum { get; set; } = 100;
+    public double StrokeWidth { get; set; } = 0.09;
+    public double InnerStrokeWidth { get; set; } = 0.07;
+    public bool ShowTitle { get; set; } = true;
+    public bool ShowLegend { get; set; } = true;
+    public bool ShowBorder { get; set; }
+    public string Color { get; set; } = "#34d6c4";
+    public string SecondaryColor { get; set; } = "#9bc4d5";
+    public string TrackColor { get; set; } = "#334147";
+    public string TextColor { get; set; } = "#f1f5f6";
+    public List<MediaWidgetThresholdData>? Thresholds { get; set; }
+
+    internal static MediaWidgetData From(MediaWidget widget)
+    {
+        return new MediaWidgetData
+        {
+            Style = widget.Style,
+            Id = widget.Id,
+            Kind = widget.Kind,
+            Metric = widget.Metric,
+            SecondaryMetric = widget.SecondaryMetric,
+            Title = widget.Title,
+            SecondaryTitle = widget.SecondaryTitle,
+            Text = widget.Text,
+            CenterX = widget.CenterX,
+            CenterY = widget.CenterY,
+            Width = widget.Width,
+            Height = widget.Height,
+            Minimum = widget.Minimum,
+            Maximum = widget.Maximum,
+            StrokeWidth = widget.StrokeWidth,
+            InnerStrokeWidth = widget.InnerStrokeWidth,
+            ShowTitle = widget.ShowTitle,
+            ShowLegend = widget.ShowLegend,
+            ShowBorder = widget.ShowBorder,
+            Color = widget.Color,
+            SecondaryColor = widget.SecondaryColor,
+            TrackColor = widget.TrackColor,
+            TextColor = widget.TextColor,
+            Thresholds = widget.Thresholds
+                .Select(MediaWidgetThresholdData.From)
+                .ToList(),
+        };
+    }
+
+    internal MediaWidget ToWidget()
+    {
+        return new MediaWidget
+        {
+            Style = Style ?? new MediaWidgetStyle
+            {
+                ColorMode = (Thresholds?.Count ?? 0) > 0 ? "threshold" : "fixed",
+            },
+            Id = Id,
+            Kind = Kind,
+            Metric = Metric,
+            SecondaryMetric = SecondaryMetric,
+            Title = Title,
+            SecondaryTitle = SecondaryTitle,
+            Text = Text,
+            CenterX = CenterX,
+            CenterY = CenterY,
+            Width = Width,
+            Height = Height,
+            Minimum = Minimum,
+            Maximum = Maximum,
+            StrokeWidth = StrokeWidth,
+            InnerStrokeWidth = InnerStrokeWidth,
+            ShowTitle = ShowTitle,
+            ShowLegend = ShowLegend,
+            ShowBorder = ShowBorder,
+            Color = Color,
+            SecondaryColor = SecondaryColor,
+            TrackColor = TrackColor,
+            TextColor = TextColor,
+            Thresholds = (Thresholds ?? [])
+                .Select(entry => entry.ToThreshold())
+                .ToArray(),
+        };
+    }
+}
+
+internal sealed class MediaWidgetThresholdData
+{
+    public double Value { get; set; }
+    public string Color { get; set; } = "#ffcc66";
+
+    internal static MediaWidgetThresholdData From(
+        MediaWidgetThreshold threshold)
+    {
+        return new MediaWidgetThresholdData
+        {
+            Value = threshold.Value,
+            Color = threshold.Color,
+        };
+    }
+
+    internal MediaWidgetThreshold ToThreshold()
+    {
+        return new MediaWidgetThreshold
+        {
+            Value = Value,
+            Color = Color,
+        };
     }
 }
 

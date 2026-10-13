@@ -54,6 +54,7 @@ public final class MainActivity extends Activity
     private SurfaceView surfaceView;
     private TouchpadView touchpadView;
     private MediaPanelView mediaPanelView;
+    private VirtualDeckView virtualDeckView;
     private LinearLayout statusContainer;
     private TextView statusPrimary;
     private TextView statusSecondary;
@@ -136,6 +137,46 @@ public final class MainActivity extends Activity
         );
         touchpadView.setVisibility(View.INVISIBLE);
         mediaPanelView = new MediaPanelView(this);
+        virtualDeckView = new VirtualDeckView(
+            this,
+            new VirtualDeckView.EventSink() {
+                @Override
+                public void send(
+                    String buttonId,
+                    String event,
+                    boolean active
+                ) {
+                    StreamSession activeSession = session;
+                    if (activeSession != null) {
+                        activeSession.sendVirtualDeckAction(
+                            buttonId,
+                            event,
+                            active
+                        );
+                    }
+                }
+
+                @Override
+                public void sendLevel(String buttonId, int level) {
+                    StreamSession activeSession = session;
+                    if (activeSession != null) {
+                        activeSession.sendVirtualDeckLevel(buttonId, level);
+                    }
+                }
+
+                @Override
+                public void sendColor(String buttonId, String color) {
+                    StreamSession activeSession = session;
+                    if (activeSession != null) activeSession.sendVirtualDeckColor(buttonId, color);
+                }
+
+                @Override
+                public void sendTrack(String buttonId, String trackId) {
+                    StreamSession activeSession = session;
+                    if (activeSession != null) activeSession.sendVirtualDeckTrack(buttonId, trackId);
+                }
+            }
+        );
 
         float density = getResources().getDisplayMetrics().density;
         ImageView statusIcon = new ImageView(this);
@@ -177,7 +218,7 @@ public final class MainActivity extends Activity
         primaryParams.gravity = Gravity.CENTER_HORIZONTAL;
 
         statusSecondary = new TextView(this);
-        statusSecondary.setTextColor(0xFF8A8A93);
+        statusSecondary.setTextColor(0xFF929CA2);
         statusSecondary.setTextSize(14f);
         statusSecondary.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams secondaryParams =
@@ -191,7 +232,7 @@ public final class MainActivity extends Activity
         statusContainer = new LinearLayout(this);
         statusContainer.setOrientation(LinearLayout.VERTICAL);
         statusContainer.setGravity(Gravity.CENTER);
-        statusContainer.setBackgroundColor(0xFF121212);
+        statusContainer.setBackgroundColor(0xFF0E1113);
         int statusPadding = Math.round(32f * density);
         statusContainer.setPadding(
             statusPadding,
@@ -225,6 +266,13 @@ public final class MainActivity extends Activity
         rootView.addView(surfaceView, surfaceLayout);
         rootView.addView(
             mediaPanelView,
+            new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        );
+        rootView.addView(
+            virtualDeckView,
             new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT
@@ -640,6 +688,7 @@ public final class MainActivity extends Activity
     public void onStreamAuthorized(String hostName) {
         runOnUiThread(() -> {
             mediaPanelView.hideMedia();
+            virtualDeckView.disconnect();
             touchpadView.disconnect();
             touchpadView.setVisibility(View.INVISIBLE);
             showStatus("Paired with " + hostName, "Waiting for video…");
@@ -661,6 +710,7 @@ public final class MainActivity extends Activity
             }
             surfaceView.setVisibility(View.INVISIBLE);
             mediaPanelView.hideMedia();
+            virtualDeckView.disconnect();
             statusContainer.setVisibility(View.INVISIBLE);
             touchpadView.connect(hostName, configuration);
             touchpadView.setVisibility(View.VISIBLE);
@@ -679,6 +729,7 @@ public final class MainActivity extends Activity
             touchpadView.disconnect();
             touchpadView.setVisibility(View.INVISIBLE);
             mediaPanelView.hideMedia();
+            virtualDeckView.disconnect();
             statusContainer.setVisibility(View.VISIBLE);
             showStatus(
                 panelName,
@@ -712,9 +763,65 @@ public final class MainActivity extends Activity
     }
 
     @Override
+    public void onMediaMetrics(org.json.JSONObject values) {
+        runOnUiThread(() -> mediaPanelView.updateMetrics(values));
+    }
+
+    @Override
+    public void onVirtualDeckAuthorized(String hostName, String deckName) {
+        runOnUiThread(() -> {
+            int orientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR;
+            if (getRequestedOrientation() != orientation) {
+                setRequestedOrientation(orientation);
+            }
+            surfaceView.setVisibility(View.INVISIBLE);
+            touchpadView.disconnect();
+            touchpadView.setVisibility(View.INVISIBLE);
+            mediaPanelView.hideMedia();
+            virtualDeckView.disconnect();
+            statusContainer.setVisibility(View.VISIBLE);
+            showStatus(deckName, "Receiving controls from " + hostName);
+        });
+    }
+
+    @Override
+    public void onVirtualDeckState(StreamSession origin, JSONObject state) {
+        runOnUiThread(() -> {
+            // A queued callback from a disconnected transport cannot repaint
+            // the next session's deck.
+            if (session != origin) return;
+            String profileId = state.optString("profileId", "");
+            if (!profileId.isEmpty()) virtualDeckView.switchProfile(profileId);
+            if (!state.optString("buttonId", "").isEmpty()) virtualDeckView.applyState(state);
+        });
+    }
+
+    @Override
+    public void onVirtualDeckReady(
+        VirtualDeckLayout layout,
+        java.util.Map<String, String> images
+    ) {
+        runOnUiThread(() -> {
+            int orientation = "portrait".equals(layout.orientation)
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                : ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+            if (getRequestedOrientation() != orientation) {
+                setRequestedOrientation(orientation);
+            }
+            surfaceView.setVisibility(View.INVISIBLE);
+            touchpadView.disconnect();
+            touchpadView.setVisibility(View.INVISIBLE);
+            mediaPanelView.hideMedia();
+            statusContainer.setVisibility(View.INVISIBLE);
+            virtualDeckView.showLayout(layout, images);
+        });
+    }
+
+    @Override
     public void onVideoConfigured(int width, int height, int fps) {
         runOnUiThread(() -> {
             mediaPanelView.hideMedia();
+            virtualDeckView.disconnect();
             preferredStreamFps = Math.max(1f, fps);
             int orientation =
                 getStreamOrientation(width, height);
@@ -787,6 +894,7 @@ public final class MainActivity extends Activity
             }
             session = null;
             surfaceView.setVisibility(View.INVISIBLE);
+            virtualDeckView.disconnect();
             touchpadView.disconnect();
             touchpadView.setVisibility(View.INVISIBLE);
             if (mediaPanelView.isActive()) {
@@ -811,6 +919,7 @@ public final class MainActivity extends Activity
         }
         visiblePairingRequest = request;
         surfaceView.setVisibility(View.INVISIBLE);
+        virtualDeckView.disconnect();
         touchpadView.disconnect();
         touchpadView.setVisibility(View.INVISIBLE);
         statusContainer.setVisibility(View.VISIBLE);
@@ -854,7 +963,7 @@ public final class MainActivity extends Activity
         CheckBox remember = new CheckBox(this);
         remember.setText("Remember this computer on this device");
         remember.setTextSize(14f);
-        remember.setTextColor(0xFF8A8A93);
+        remember.setTextColor(0xFF929CA2);
         remember.setChecked(true);
         content.addView(remember);
 
@@ -885,9 +994,9 @@ public final class MainActivity extends Activity
             dialog.getWindow().setBackgroundDrawable(dialogBackground);
         }
         dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-            .setTextColor(0xFF9C82FF);
+            .setTextColor(0xFF56C8DA);
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
-            .setTextColor(0xFF8A8A93);
+            .setTextColor(0xFF929CA2);
     }
 
     private void showStatus(String primary, String secondary) {
@@ -1000,6 +1109,7 @@ public final class MainActivity extends Activity
     protected void onDestroy() {
         destroyed = true;
         touchpadView.disconnect();
+        virtualDeckView.disconnect();
         if (pairingDialog != null) {
             pairingDialog.dismiss();
             pairingDialog = null;

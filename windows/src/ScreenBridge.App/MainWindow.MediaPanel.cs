@@ -1,4 +1,4 @@
-using Ellipse = System.Windows.Shapes.Ellipse;
+﻿using Ellipse = System.Windows.Shapes.Ellipse;
 
 namespace ScreenBridge.App;
 
@@ -40,6 +40,7 @@ public partial class MainWindow
         DisplaySettingsContent.Visibility = Visibility.Collapsed;
         TouchpadSettingsContent.Visibility = Visibility.Collapsed;
         MediaPanelSettingsContent.Visibility = Visibility.Visible;
+        VirtualDeckSettingsContent.Visibility = Visibility.Collapsed;
         SettingsPanel.Visibility = Visibility.Visible;
         RemoveDisplayMenuItem.Header = LocalizationManager.Text(
             "移除媒體面板",
@@ -48,6 +49,7 @@ public partial class MainWindow
         RenderDisplayTopology();
         UpdateTouchpadCard();
         UpdateMediaPanelCards();
+        UpdateVirtualDeckCard();
     }
 
     private void PopulateMediaPanelSettingsPanel()
@@ -218,6 +220,18 @@ public partial class MainWindow
     {
         MediaPreviewImage.Source = null;
         int count = _mediaPanelLayout.Layers.Count;
+        int widgets = _mediaPanelLayout.Widgets.Count;
+        if (count == 0 && widgets > 0)
+        {
+            MediaPreviewGlyph.Text = "\uE9D9";
+            MediaFileNameText.Text = LocalizationManager.Text(
+                $"{widgets} 個監控元件", $"{widgets} monitoring widgets");
+            MediaFileInfoText.Text = LocalizationManager.Text(
+                "電腦狀態", "Computer status");
+            MediaDropZone.ToolTip = string.Join(Environment.NewLine,
+                _mediaPanelLayout.Widgets.Select(widget => widget.Title));
+            return;
+        }
         if (count == 0)
         {
             MediaPreviewGlyph.Text = "\uE91B";
@@ -241,6 +255,11 @@ public partial class MainWindow
             _mediaPanelLayout.IsPortrait ? "直向" : "橫向",
             _mediaPanelLayout.IsPortrait ? "Portrait" : "Landscape")
             + (_mediaPanelLayout.IsFlipped ? " · 180\u00b0" : string.Empty);
+        if (widgets > 0)
+        {
+            MediaFileInfoText.Text += LocalizationManager.Text(
+                $" · {widgets} 個監控元件", $" · {widgets} monitoring widgets");
+        }
         MediaDropZone.ToolTip = string.Join(
             Environment.NewLine,
             _mediaPanelLayout.Layers.Select(layer =>
@@ -459,6 +478,7 @@ public partial class MainWindow
                     opacity = layer.Opacity,
                     rotation = layer.Rotation,
                 }).ToArray(),
+                widgets = layout.Widgets.Select(MediaWidgetData.From).ToArray(),
             });
         return path;
     }
@@ -701,10 +721,6 @@ public partial class MainWindow
         MediaPanelCardButton.Effect = statusBrush == null
             ? null
             : CreateStatusGlow(statusBrush.Color);
-        if (statusBrush != null && !panelSelected)
-        {
-            MediaPanelCardButton.BorderBrush = statusBrush;
-        }
         MediaPanelCardButton.ToolTip = _mediaPanelPreferences.Count == 1
             ? MediaPanelStatusText(_mediaPanelPreferences[0])
             : LocalizationManager.Text(

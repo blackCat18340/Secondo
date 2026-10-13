@@ -22,7 +22,7 @@
             Background="{StaticResource PanelBrush}"
             BorderBrush="{StaticResource BorderBrush}"
             BorderThickness="1"
-            CornerRadius="12">
+            CornerRadius="{StaticResource RadiusCard}">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="52"/>
@@ -41,7 +41,7 @@
                         <TextBlock Margin="10,0,0,0"
                                    VerticalAlignment="Center"
                                    Foreground="{StaticResource TextBrush}"
-                                   FontSize="16"
+                                   FontSize="{StaticResource TextSubhead}"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource AndroidDownload.Title}"/>
                     </StackPanel>
@@ -66,7 +66,7 @@
                 <TextBlock Margin="8,0,8,18"
                            HorizontalAlignment="Center"
                            Foreground="{StaticResource MutedTextBrush}"
-                           FontSize="13"
+                           FontSize="{StaticResource TextBody}"
                            TextAlignment="Center"
                            TextWrapping="Wrap"
                            Text="{DynamicResource AndroidDownload.Description}"/>
@@ -76,7 +76,7 @@
                         Padding="12"
                         HorizontalAlignment="Center"
                         Background="#FFFFFF"
-                        CornerRadius="12">
+                        CornerRadius="{StaticResource RadiusCard}">
                     <Image x:Name="QrCodeImage"
                            Stretch="Uniform"
                            SnapsToDevicePixels="True"
@@ -92,19 +92,19 @@
                             Background="{StaticResource CardBrush}"
                             BorderBrush="{StaticResource BorderBrush}"
                             BorderThickness="1"
-                            CornerRadius="8">
+                            CornerRadius="{StaticResource RadiusCard}">
                         <TextBlock x:Name="DownloadAddressText"
                                    VerticalAlignment="Center"
                                    Foreground="{StaticResource MutedTextBrush}"
                                    FontFamily="Consolas"
-                                   FontSize="11"
+                                   FontSize="{StaticResource TextCaption}"
                                    TextTrimming="CharacterEllipsis"/>
                     </Border>
                     <Button Grid.Column="1"
                             MinWidth="72"
                             Margin="8,0,0,0"
                             Padding="12,8"
-                            FontSize="12"
+                            FontSize="{StaticResource TextBody}"
                             Style="{StaticResource RoundedButton}"
                             Click="CopyLinkButton_Click"
                             Content="{DynamicResource Common.Copy}"/>
@@ -114,7 +114,7 @@
                             Margin="0,12,0,0"
                             Visibility="Collapsed">
                     <TextBlock Foreground="{StaticResource MutedTextBrush}"
-                               FontSize="11"
+                               FontSize="{StaticResource TextCaption}"
                                FontWeight="SemiBold"
                                Text="{DynamicResource AndroidDownload.Network}"/>
                     <ComboBox x:Name="NetworkAddressComboBox"
@@ -134,7 +134,7 @@
                     <TextBlock x:Name="TransferStatusText"
                                VerticalAlignment="Center"
                                Foreground="{StaticResource MutedTextBrush}"
-                               FontSize="12"
+                               FontSize="{StaticResource TextBody}"
                                TextAlignment="Center"
                                TextWrapping="Wrap"
                                Text="{DynamicResource AndroidDownload.Ready}"/>

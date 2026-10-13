@@ -53,10 +53,15 @@ flowchart LR
 | Component | Responsibility |
 | --- | --- |
 | `ScreenBridge.App` | WPF user interface, device discovery, display layout, pairing, settings, media library, and session lifecycle |
+| `ScreenBridge.Audio` | Soundboard decoding, mixing, endpoint selection, microphone mixing, and output limiting |
+| `ScreenBridge.DeckPluginSdk` | Public contracts used by managed Virtual Deck plugins |
 | `ScreenBridge.DisplayAgent` | Elevated creation and probing of the software display adapter |
+| `ScreenBridge.Monitoring` | Hardware sensor collection and the named-pipe contract used to reach the elevated agent |
+| `ScreenBridge.MonitorAgent` | Elevated sensor sampling for the readings that require ring-0 access |
 | `ScreenBridge.Native` | Native bridge for software-device and driver control operations |
 | `ScreenBridgeIdd` | IddCx adapter, monitor connectors, EDID generation, and display mode publication |
 | `ScreenBridgeInput` | UMDF virtual HID mouse reports for touchpad pointer movement and buttons |
+| `ScreenBridgeAudio` | Development virtual audio kernel driver; excluded from the standard package until production signing is available |
 | `ScreenBridge.Capture` | DDA capture, cursor composition, D3D11 conversion, and hardware H.264 or HEVC encoding |
 | `ScreenBridge.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video and media transfer, transport feedback, display-touch injection, and touchpad input injection |
 | `ScreenBridge.Protocol` | Packet framing, network security, UDP video framing, Reed-Solomon recovery, display-touch definitions, and raw touchpad contact frames |
@@ -390,9 +395,102 @@ and then presents it in a dedicated full-screen media view. Media transfer
 does not start desktop capture, D3D11 conversion, hardware encoding, or the
 ScreenBridge low-latency video decoder.
 
+A layout can also carry monitoring widgets, which draw live hardware readings
+instead of a file. While such a panel runs, the Host samples the requested
+sensors once a second and sends them as `MediaMetrics`.
+
+Most readings come from the Host process itself. CPU temperature, power, and
+clock, along with the storage metrics, need ring-0 access, so those are sampled
+by `ScreenBridge.MonitorAgent` instead: the Host starts it elevated, hands it
+the requested metric names over a per-session named pipe whose client process
+identity it verifies, and tears it down with the panel. The prompt appears only
+when a layout actually asks for one of those readings.
+
+Sensors are treated as optional throughout. A metric the machine does not
+expose, a reading that fails, a declined elevation prompt, or an agent that
+dies mid-session all resolve to an absent value, which the receiver draws as an
+em dash. Monitoring never ends a panel, and a stale reading is never repeated.
+
 An assigned panel can start when its USB device appears. Startup is retried a
 bounded number of times, while stopping a panel manually suppresses automatic
 restart for the current application run.
+
+## Virtual Deck Mode
+
+Virtual Deck is a separate accessory mode and does not create a Windows
+display or video stream. The Windows editor stores profiles containing paged
+grids of icon-first controls; each control can span multiple rows or columns,
+remain pinned across pages, and execute an ordered, conditional action list.
+At connection time, the Host sends the complete layout plus content-addressed
+key images to Android. Android draws the glass control surface locally,
+performs folder, back, page, and toggle changes locally, and sends only stable
+button IDs and toggle state back to the Host.
+
+The Host executes actions from its trusted local layout rather than accepting
+commands or paths from Android. Virtual Deck shares the normal ScreenBridge
+pairing, USB/Wi-Fi transport, and physical-device assignment rules, so one
+Android device cannot be active in another ScreenBridge mode at the same time.
+Foreground-process, audio, hardware-sensor, and plugin watchers emit
+`VirtualDeckState` updates
+through the same serialized packet writer as the input loop. The update can
+change the active profile or a key's title, enabled state, active state, icon,
+colour, live values, ranges, units, and trend history. Hardware keys discover
+the sensors exposed by LibreHardwareMonitor rather than being limited to the
+fixed Media Panel metric list. One collector serves all monitoring keys in a
+deck session; missing readings disable only their keys and are never replayed
+as current values. The editor first lists sensors available without elevation.
+Its explicit full scan asks the isolated Monitor Agent for the complete catalog,
+including sensors that require ring-0 hardware access; the main UI remains
+unelevated. PNG, JPEG, SVG, animated GIF, and animated WebP assets share the
+media-panel cache and are verified by length and SHA-256 before activation.
+
+The desktop overlay consumes the same layout, monitoring state, and action
+executor without an Android connection. The plugin store accepts validated
+ScreenBridge `.sbplugin` archives and standard `.streamDeckPlugin` packages.
+ScreenBridge plugins use a bounded standard-input/standard-output request.
+Executable Stream Deck plugins use the local WebSocket registration,
+appearance, key, settings, title, image, and state messages. Declared property
+inspectors run in an embedded WebView2 surface and connect to the same loopback
+WebSocket using the standard property-inspector registration and settings
+events. The contracts are documented in
+`docs/VIRTUAL_DECK_PLUGINS.md`.
+
+Spotify track lists follow the Windows player's reported playback context,
+reading its playlist or current queue through the Windows account connection.
+The Host keeps track URIs and playlist positions
+locally and sends opaque row IDs, display metadata, and thumbnail URLs.
+Selections resolve against that cache, validate playlist positions, and target
+the local Windows Spotify player. Desktop lists use recycled, virtualized rows;
+Android draws visible rows with native touch scrolling. Both cache thumbnails
+and retain scroll position across playback-state updates. A playing row has a
+distinct background. Approaching the bottom requests the next playlist page;
+repainting or refreshing the same rows does not repeat that request.
+An opaque context ID resets scrolling on playlist changes. Cached selections
+are checked against current playback before an action can restart an old list.
+
+## Deck state contract
+
+Deck observations carry `stateSession`, `sequence`, `source`, `quality`, and
+`observedAt`. Receivers reject duplicate, older, and retired-connection states.
+Read tickets are acquired before asynchronous OBS/monitoring reads. Commands
+invalidate readings that began before or during execution. Android also checks
+the originating transport before applying a queued UI callback. New receivers
+advertise `virtualDeckStateVersion: 1`; older receivers must update.
+
+Confirmed ON/OFF, pending (`…`), and unknown/stale (`—`) are different states.
+Failed reads retain cached content without confirming its current playback
+state. Drag previews are separate from canonical observations.
+
+Spotify's per-user broker owns the shared playback cache and controls. Native
+Windows readings drive playback state; cloud data supplies playlist context,
+Tracks, and library membership. `ScreenBridge.Host --spotify-capabilities`
+inspects prerequisites without Web API requests. It distinguishes configured
+paths from verified local capabilities and reports cooldown/unavailable reasons.
+Context-only changes remain polled; no realtime context guarantee is advertised.
+The current recommendation-queue selector remains unavailable because the
+documented player API does not select an existing queue entry directly.
+See [Spotify playback requests](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback)
+and [queue retrieval](https://developer.spotify.com/documentation/web-api/reference/get-queue).
 
 ## Diagnostics
 

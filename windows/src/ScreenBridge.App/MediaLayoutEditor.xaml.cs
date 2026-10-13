@@ -1,5 +1,4 @@
-using System.Windows.Media.Imaging;
-using System.Windows.Shapes;
+﻿using System.Windows.Shapes;
 
 namespace ScreenBridge.App;
 
@@ -59,7 +58,6 @@ public partial class MediaLayoutEditor : Window
     private bool _dirty;
     private bool _updatingPicker;
     private bool _draggingFromTray;
-    private Point? _tilePressed;
     private bool _updatingProperties;
     private bool _advanced;
     private string? _layoutId;
@@ -86,7 +84,8 @@ public partial class MediaLayoutEditor : Window
         _layoutId = string.IsNullOrWhiteSpace(layout.LayoutId)
             ? null
             : layout.LayoutId;
-        _advanced = layout.Layers.Count > 1
+        InitializeMonitorEditor();
+        _advanced = layout.Widgets.Count > 0 || layout.Layers.Count > 1
             || layout.Layers.Any(entry => !entry.Cover);
         Apply(layout);
         _dirty = false;
@@ -102,11 +101,14 @@ public partial class MediaLayoutEditor : Window
     private void Apply(MediaLayout layout)
     {
         _advanced = _advanced
+            || layout.Widgets.Count > 0
             || layout.Layers.Count > 1
             || layout.Layers.Any(entry => !entry.Cover);
         _portrait = layout.IsPortrait;
         _flipped = layout.IsFlipped;
         _layers.Clear();
+        _widgets.Clear();
+        _widgets.AddRange(layout.Widgets);
         foreach (MediaLayer layer in layout.Layers)
         {
             if (_assets.TryGetValue(layer.Path, out MediaLibraryItem? asset))
@@ -126,6 +128,7 @@ public partial class MediaLayoutEditor : Window
             Orientation = MediaLayout.ComposeOrientation(_portrait, _flipped),
             LayoutId = _layoutId ?? string.Empty,
             Layers = _layers.Select(layer => layer.ToModel()).ToArray(),
+            Widgets = _widgets.ToArray(),
         };
     }
 
@@ -140,7 +143,7 @@ public partial class MediaLayoutEditor : Window
     /// </summary>
     private void SelectOnly(EditorLayer? layer)
     {
-        _selection.Clear();
+        ClearSelection();
         _selected = layer;
         if (layer != null)
         {
@@ -162,19 +165,24 @@ public partial class MediaLayoutEditor : Window
 
     private void SizeCanvas()
     {
-        double availableWidth = Math.Max(80, StageHost.ActualWidth - 20);
-        double availableHeight = Math.Max(80, StageHost.ActualHeight - 30);
+        double availableWidth = Math.Max(80, StageViewport.ActualWidth - 40);
+        double availableHeight = Math.Max(80, StageViewport.ActualHeight - 40);
         double scale = Math.Min(
             availableWidth / CanvasPixelWidth,
             availableHeight / CanvasPixelHeight);
-        double width = Math.Round(CanvasPixelWidth * scale);
-        double height = Math.Round(CanvasPixelHeight * scale);
+        double width = Math.Round(CanvasPixelWidth * scale * _canvasZoom);
+        double height = Math.Round(CanvasPixelHeight * scale * _canvasZoom);
+        CanvasWorkspace.Width = Math.Max(width + 40,
+            CanvasScroller.ViewportWidth > 0 ? CanvasScroller.ViewportWidth : StageViewport.ActualWidth);
+        CanvasWorkspace.Height = Math.Max(height + 40,
+            CanvasScroller.ViewportHeight > 0 ? CanvasScroller.ViewportHeight : StageViewport.ActualHeight);
         CanvasHost.Width = width;
         CanvasHost.Height = height;
         CanvasFrame.Width = width;
         CanvasFrame.Height = height;
         OverlayCanvas.Width = width;
         OverlayCanvas.Height = height;
+        ZoomValueButton.Content = (_canvasZoom * 100).ToString("0", CultureInfo.CurrentCulture) + "%";
         CanvasHintText.Text = string.Create(
             CultureInfo.CurrentCulture,
             $"{CanvasPixelWidth} × {CanvasPixelHeight}")
@@ -248,6 +256,7 @@ public partial class MediaLayoutEditor : Window
                 LayerCanvas.Children.Add(CreateVideoBadge(box, width, height));
             }
         }
+        RenderWidgets(width, height);
         foreach (EditorLayer layer in _advanced
                      ? _selection
                      : Enumerable.Empty<EditorLayer>())
@@ -257,22 +266,30 @@ public partial class MediaLayoutEditor : Window
                 BoxOf(layer),
                 width,
                 height,
-                ReferenceEquals(layer, _selected));
+                ReferenceEquals(layer, _selected) && SelectedItemCount == 1);
         }
         foreach (Guide guide in _guides)
         {
             AddGuide(guide, width, height);
         }
+        RenderWidgetSelection(width, height);
+        RenderGroupSelection();
         RenderLayerList();
+        RenderWidgetList();
         RenderProperties();
+        RenderWidgetProperties();
         RenderSimplePane();
         // Simple mode has no layers as far as the user is concerned, so it
         // names the image instead of counting internals.
         LayerCountText.Text = _advanced
             ? LocalizationManager.Text(
-                $"{_layers.Count} 個圖層",
-                _layers.Count == 1 ? "1 layer" : $"{_layers.Count} layers")
+                $"{_layers.Count + _widgets.Count} 個圖層",
+                _layers.Count + _widgets.Count == 1
+                    ? "1 layer" : $"{_layers.Count + _widgets.Count} layers")
             : SimpleLayer?.Asset.FileName ?? string.Empty;
+        if (_advanced && SelectedItemCount > 1)
+            LayerCountText.Text += LocalizationManager.Text($" · 已選取 {SelectedItemCount} 個",
+                $" · {SelectedItemCount} selected");
         // Only meaningful against a loaded layout. Without one there is
         // nothing to be unsaved from, and saying so implied the panel would
         // lose the composition, which it never does.
@@ -283,7 +300,7 @@ public partial class MediaLayoutEditor : Window
             : string.Empty;
         // Saved layouts only exist in advanced mode, so only mention them
         // there. Simple mode just needs to say that Apply is the commit.
-        FooterHintText.Text = _layers.Count == 0
+        FooterHintText.Text = _layers.Count == 0 && _widgets.Count == 0
             ? LocalizationManager.Text(
                 "從左側素材庫選一個。",
                 "Choose one from the library on the left.")
@@ -496,7 +513,7 @@ public partial class MediaLayoutEditor : Window
     private void RenderLayerList()
     {
         LayerListPanel.Children.Clear();
-        if (_layers.Count == 0)
+        if (_layers.Count == 0 && _widgets.Count == 0)
         {
             LayerListPanel.Children.Add(new TextBlock
             {
@@ -519,7 +536,7 @@ public partial class MediaLayoutEditor : Window
 
     private Border CreateLayerRow(EditorLayer layer)
     {
-        bool selected = ReferenceEquals(layer, _selected);
+        bool selected = _selection.Contains(layer);
         var row = new Grid();
         row.ColumnDefinitions.Add(new ColumnDefinition
         {
@@ -606,7 +623,8 @@ public partial class MediaLayoutEditor : Window
         container.MouseLeftButtonUp += (_, eventArgs) =>
         {
             eventArgs.Handled = true;
-            SelectOnly(layer);
+            OverlayCanvas.Focus();
+            SelectLayer(layer, (Keyboard.Modifiers & ModifierKeys.Control) != 0);
             Render();
         };
         return container;
@@ -640,10 +658,12 @@ public partial class MediaLayoutEditor : Window
             if (direction == 0)
             {
                 _layers.RemoveAt(index);
+                _selection.Remove(layer);
                 if (ReferenceEquals(_selected, layer))
                 {
-                    _selected = _layers.LastOrDefault();
+                    _selected = null;
                 }
+                RefreshSelectionPrimary();
             }
             else
             {
@@ -654,7 +674,7 @@ public partial class MediaLayoutEditor : Window
                 }
                 _layers.RemoveAt(index);
                 _layers.Insert(target, layer);
-                _selected = layer;
+                SelectLayer(layer, false, true);
             }
             Touch();
             Render();
@@ -733,7 +753,12 @@ public partial class MediaLayoutEditor : Window
         object sender,
         MouseButtonEventArgs eventArgs)
     {
+        OverlayCanvas.Focus();
         Point point = eventArgs.GetPosition(OverlayCanvas);
+        if (_advanced && TryStartWidgetDrag(point, eventArgs))
+        {
+            return;
+        }
         if (!_advanced)
         {
             if (SimpleLayer is EditorLayer simple && simple.Fit != "fill")
@@ -761,36 +786,28 @@ public partial class MediaLayoutEditor : Window
         else
         {
             EditorLayer? hit = HitTest(point);
-            if (hit == null)
+            if (hit == null || hit.Cover)
             {
-                if (!extend)
-                {
-                    _selection.Clear();
-                    _selected = null;
-                }
+                StartMarquee(point, extend);
                 Render();
+                eventArgs.Handled = true;
                 return;
             }
-            if (extend)
+            if (!SelectLayer(hit, extend, true))
             {
-                if (!_selection.Add(hit))
-                {
-                    _selection.Remove(hit);
-                    _selected = _selection.FirstOrDefault();
-                    Render();
-                    eventArgs.Handled = true;
-                    return;
-                }
+                Render();
+                eventArgs.Handled = true;
+                return;
             }
-            else if (!_selection.Contains(hit))
+            if (SelectedItemCount > 1 && !hit.Cover)
             {
-                _selection.Clear();
-                _selection.Add(hit);
+                _selectionDrag = CaptureSelectionDrag(point);
             }
-            _selected = hit;
-            _drag = new Drag(hit, null, point, BoxOf(hit));
-            _drag.Origins.AddRange(_selection.Select(
-                layer => (layer, layer.CenterX, layer.CenterY)));
+            else
+            {
+                _drag = new Drag(hit, null, point, BoxOf(hit));
+                _drag.Origins.AddRange(_selection.Select(layer => (layer, layer.CenterX, layer.CenterY)));
+            }
         }
         OverlayCanvas.CaptureMouse();
         Render();
@@ -829,6 +846,24 @@ public partial class MediaLayoutEditor : Window
 
     private void Canvas_MouseMove(object sender, MouseEventArgs eventArgs)
     {
+        if (_marqueeSelection != null)
+        {
+            if (eventArgs.LeftButton == MouseButtonState.Pressed)
+                UpdateMarquee(eventArgs.GetPosition(OverlayCanvas));
+            else EndCanvasGesture();
+            return;
+        }
+        if (_selectionDrag is SelectionDrag selectionDrag)
+        {
+            if (eventArgs.LeftButton == MouseButtonState.Pressed)
+                MoveSelection(selectionDrag, eventArgs.GetPosition(OverlayCanvas) - selectionDrag.Start, true);
+            else EndCanvasGesture();
+            return;
+        }
+        if (TryMoveWidget(eventArgs))
+        {
+            return;
+        }
         if (_drag == null || eventArgs.LeftButton != MouseButtonState.Pressed)
         {
             return;
@@ -961,57 +996,16 @@ public partial class MediaLayoutEditor : Window
         return Math.Abs(wrapped - nearest) <= 3 ? nearest : wrapped;
     }
 
-    /// <summary>
-    /// Pulls a dragged centre onto the canvas centre, the canvas edges, or
-    /// another layer's centre once it comes within a few pixels, and records
-    /// a guide for whatever it caught.
-    /// </summary>
     private (double X, double Y) Snap(
         EditorLayer moving,
         double centerX,
         double centerY)
     {
-        double toleranceX = SnapPixels / Math.Max(1, CanvasFrame.Width);
-        double toleranceY = SnapPixels / Math.Max(1, CanvasFrame.Height);
-        Rect box = BoxOf(moving);
-        var targetsX = new List<double> { 0.5, box.Width / 2, 1 - box.Width / 2 };
-        var targetsY = new List<double>
-        {
-            0.5,
-            box.Height / 2,
-            1 - box.Height / 2,
-        };
-        foreach (EditorLayer other in _layers)
-        {
-            if (other.Cover || _selection.Contains(other))
-            {
-                continue;
-            }
-            targetsX.Add(other.CenterX);
-            targetsY.Add(other.CenterY);
-        }
-
-        double resultX = centerX;
-        foreach (double target in targetsX)
-        {
-            if (Math.Abs(centerX - target) <= toleranceX)
-            {
-                resultX = target;
-                _guides.Add(new Guide(true, target));
-                break;
-            }
-        }
-        double resultY = centerY;
-        foreach (double target in targetsY)
-        {
-            if (Math.Abs(centerY - target) <= toleranceY)
-            {
-                resultY = target;
-                _guides.Add(new Guide(false, target));
-                break;
-            }
-        }
-        return (resultX, resultY);
+        Rect bounds = LayerBounds(moving);
+        bounds.Offset((centerX - moving.CenterX) * CanvasFrame.Width,
+            (centerY - moving.CenterY) * CanvasFrame.Height);
+        Vector offset = SnapBounds(bounds, movingLayer: moving);
+        return (centerX + offset.X / CanvasFrame.Width, centerY + offset.Y / CanvasFrame.Height);
     }
 
     private void Canvas_MouseLeftButtonUp(
@@ -1019,47 +1013,28 @@ public partial class MediaLayoutEditor : Window
         MouseButtonEventArgs eventArgs)
     {
         _ = eventArgs;
-        _drag = null;
-        _guides.Clear();
-        OverlayCanvas.ReleaseMouseCapture();
-        Render();
+        EndCanvasGesture();
     }
 
     private void Window_PreviewKeyDown(
         object sender,
         KeyEventArgs eventArgs)
     {
-        if (!_advanced)
+        if (TryHandleCanvasZoom(eventArgs.Key, Keyboard.Modifiers))
         {
-            return;
-        }
-        if (eventArgs.Key == Key.A
-            && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
-        {
-            _selection.Clear();
-            foreach (EditorLayer layer in _layers)
-            {
-                _selection.Add(layer);
-            }
-            _selected = _layers.LastOrDefault();
-            Render();
             eventArgs.Handled = true;
             return;
         }
-        if (eventArgs.Key != Key.Delete || _selection.Count == 0)
+        if (TryHandleWidgetClipboard(eventArgs.Key, Keyboard.Modifiers, eventArgs.OriginalSource))
+        {
+            eventArgs.Handled = true;
+            return;
+        }
+        if (!_advanced || IsWidgetTextInput(eventArgs.OriginalSource) || IsWidgetTextInput(Keyboard.FocusedElement))
         {
             return;
         }
-        _layers.RemoveAll(_selection.Contains);
-        _selection.Clear();
-        _selected = _layers.LastOrDefault();
-        if (_selected != null)
-        {
-            _selection.Add(_selected);
-        }
-        Touch();
-        Render();
-        eventArgs.Handled = true;
+        if (TryHandleSelectionKey(eventArgs.Key, Keyboard.Modifiers)) eventArgs.Handled = true;
     }
 
     // ---- toolbar ------------------------------------------------------
@@ -1092,6 +1067,11 @@ public partial class MediaLayoutEditor : Window
     {
         _ = sender;
         eventArgs.Handled = true;
+        if (SelectedWidget != null || SelectedItemCount > 1)
+        {
+            AlignSelectedWidget(HorizontalAlignment.Center, VerticalAlignment.Center);
+            return;
+        }
         if (_selected is not { Cover: false })
         {
             return;
