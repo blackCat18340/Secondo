@@ -588,30 +588,45 @@ public partial class MainWindow
     }
 
     private void UpdateTransportButtons(
+        IReadOnlyList<AdbDeviceInfo> availableDevices) =>
+        UpdateTransportButtons(UsbTransportButton, NetworkTransportButton,
+            _deviceTransport, availableDevices);
+
+    /// <summary>
+    /// Paints one USB/Wi-Fi pair and says how many phones each side has.
+    /// </summary>
+    /// <remarks>
+    /// The display section had this to itself, and the touchpad and the deck
+    /// listed both transports at once -- the same phone twice, named only by
+    /// a suffix, with no way to say which connection to use. They are the
+    /// same choice, so they are the same control; each keeps its own side of
+    /// it, because streaming a screen over Wi-Fi while the touchpad stays on
+    /// USB is an ordinary thing to want.
+    /// </remarks>
+    private void UpdateTransportButtons(
+        Button usbButton,
+        Button networkButton,
+        DeviceTransport transport,
         IReadOnlyList<AdbDeviceInfo> availableDevices)
     {
-        bool usbSelected = _deviceTransport == DeviceTransport.Usb;
+        bool usbSelected = transport == DeviceTransport.Usb;
         Brush active = new SolidColorBrush(
             Color.FromRgb(0x29, 0x3A, 0x3F));
         Brush activeText = (Brush)FindResource("TextBrush");
         Brush inactiveText = (Brush)FindResource("MutedTextBrush");
-        UsbTransportButton.Background =
-            usbSelected ? active : Brushes.Transparent;
-        NetworkTransportButton.Background =
-            usbSelected ? Brushes.Transparent : active;
-        UsbTransportButton.Foreground =
-            usbSelected ? activeText : inactiveText;
-        NetworkTransportButton.Foreground =
-            usbSelected ? inactiveText : activeText;
+        usbButton.Background = usbSelected ? active : Brushes.Transparent;
+        networkButton.Background = usbSelected ? Brushes.Transparent : active;
+        usbButton.Foreground = usbSelected ? activeText : inactiveText;
+        networkButton.Foreground = usbSelected ? inactiveText : activeText;
 
         int usbCount = availableDevices.Count(device => device.IsUsb);
         int networkCount = availableDevices.Count - usbCount;
-        UsbTransportButton.IsEnabled = usbCount > 0 || !usbSelected;
-        NetworkTransportButton.IsEnabled = networkCount > 0 || usbSelected;
-        UsbTransportButton.ToolTip = LocalizationManager.Text(
+        usbButton.IsEnabled = usbCount > 0 || !usbSelected;
+        networkButton.IsEnabled = networkCount > 0 || usbSelected;
+        usbButton.ToolTip = LocalizationManager.Text(
             $"USB：{usbCount} 台裝置",
             $"USB: {usbCount} device(s)");
-        NetworkTransportButton.ToolTip = LocalizationManager.Text(
+        networkButton.ToolTip = LocalizationManager.Text(
             $"Wi-Fi：{networkCount} 台裝置",
             $"Wi-Fi: {networkCount} device(s)");
     }

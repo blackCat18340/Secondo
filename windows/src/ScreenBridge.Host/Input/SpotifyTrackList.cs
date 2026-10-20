@@ -22,7 +22,6 @@ internal static partial class SpotifyClient
         /// Set when Spotify refused to list this context, so the rows are
         /// the playback queue rather than the context's own songs.
         /// </summary>
-        internal bool Refused;
         internal string CurrentUri = "";
         internal List<VirtualDeckTrackRow> Rows = [];
         internal int Offset;
@@ -133,43 +132,27 @@ internal static partial class SpotifyClient
                 }
                 catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
                 {
-                    // Spotify will not list someone else's playlist over
-                    // the API any more, but it still publishes the whole
-                    // thing on the page it offers for embedding. That is the
-                    // same list, in order, so Tracks can show all of it
-                    // instead of the twenty songs the queue allows.
+                    // Spotify's own clients do not use the Web API for a
+                    // playlist, so when it refuses one, ask the way they
+                    // ask: the client protocol returns the playlist whole
+                    // whoever owns it, in the order that listener sees, with
+                    // covers, and with no hundred-song ceiling.
                     //
-                    // Tried before the loaded rows are kept, because every
-                    // refresh of such a playlist is refused again: keeping
-                    // them first left a list that had come from the page
-                    // marked stale a few minutes later and never refreshed,
-                    // and left a list built by an older version following
-                    // the queue for as long as its rows survived.
-                    if (await ReadEmbedPlaylistAsync(source, contextId, cancellationToken)
-                        .ConfigureAwait(false) is { Count: > 0 } published)
+                    // Nothing stands in for it. The published embed page was
+                    // tried here and looked like a reasonable second best
+                    // until a playlist Spotify builds for one listener came
+                    // back in a different order than that listener sees --
+                    // songs that are in the playlist, in an order that is
+                    // not the one on screen, is worse than no list at all,
+                    // because it cannot be told apart from a working one.
+                    if (await ReadProtocolPlaylistAsync(source, contextId, cancellationToken)
+                        .ConfigureAwait(false) is { Count: > 0 } complete)
                     {
-                        // A refresh re-reads the page, and the page never
-                        // has covers. Handing back rows without them would
-                        // read every cover again every few minutes, so what
-                        // is already known travels with the song.
-                        Dictionary<string, VirtualDeckTrackRow> known = [];
-                        foreach (VirtualDeckTrackRow row in cache.Rows)
-                            known.TryAdd(row.Uri, row);
-                        foreach (VirtualDeckTrackRow row in published)
-                        {
-                            if (row.ImageUrl.Length > 0
-                                || !known.TryGetValue(row.Uri, out VirtualDeckTrackRow? seen)) continue;
-                            row.ImageUrl = seen.ImageUrl;
-                            row.AlbumUri = seen.AlbumUri;
-                        }
-                        cache.Rows = published;
-                        cache.Offset = published.Count;
+                        cache.Rows = complete;
+                        cache.Offset = complete.Count;
                         cache.HasMore = false;
                         cache.Updated = DateTime.UtcNow;
                         SaveTrackRows(source, cache.Rows);
-                        // The page has no cover for any song. They arrive
-                        // behind the list rather than holding it up.
-                        StartEmbedCoverFill(source, cache.Rows);
                         MarkTrackList(cache.Rows, player, source,
                             local == null ? null : LocalSnapshot(local).Playing, local);
                         TrackListViews[viewId] = new(cacheId, cacheId);
@@ -187,12 +170,13 @@ internal static partial class SpotifyClient
                         return CachedTrackListFailure(key, "unavailable",
                             $"Spotify could not refresh this playlist (HTTP {(int)error.StatusCode.Value}).");
                     }
-                    // Nothing loaded and nothing published: the playback
-                    // queue is what is left.
-                    cache.QueueOnly = true;
-                    cache.Refused = true;
-                    page = null;
-                    DiagnosticLog.Info("SpotifyTrackListQueue", $"Playlist items returned HTTP {(int)error.StatusCode.Value}; Tracks follows its playback queue ({contextId}).");
+                    // Neither is the playback queue: twenty songs from
+                    // wherever playback happens to be, in queue order, is
+                    // another list that looks like the playlist and is not.
+                    DiagnosticLog.Info("SpotifyTrackListUnpaired",
+                        $"Playlist items returned HTTP {(int)error.StatusCode.Value} and the client "
+                        + $"protocol did not answer, so Tracks shows no list for {contextId}.");
+                    return CachedTrackListFailure(key, "unpaired");
                 }
                 if (!cache.QueueOnly)
                 {

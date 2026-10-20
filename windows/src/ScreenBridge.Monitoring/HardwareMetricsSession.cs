@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.IO.Pipes;
 using System.Runtime.InteropServices;
@@ -14,6 +14,18 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
     private readonly HashSet<string>? _requested;
     private readonly SemaphoreSlim _readLock = new(1, 1);
     private bool _disposed;
+    private bool _shared;
+
+    // ── One elevated agent per process ───────────────────────────────────
+    // Reading a CPU temperature needs administrator rights, so the agent
+    // that reads it asks for them. The editor's sensor scan, the desktop
+    // deck, the media panel and the phone's own deck each used to start
+    // their own, which is four prompts for one answer. They are all the
+    // same question, so they share the one agent and it stays alive for the
+    // life of the process: shutting it down only means asking again.
+    private static readonly SemaphoreSlim SharedGate = new(1, 1);
+    private static HardwareMetricsSession? _sharedAgent;
+    private static HashSet<string>? _sharedMetrics;
 
     private HardwareMetricsSession(HardwareMetricsCollector collector) => _collector = collector;
     private HardwareMetricsSession(NamedPipeServerStream pipe, Process agent, string[] requested)
@@ -23,8 +35,15 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
         _requested = requested.ToHashSet(StringComparer.Ordinal);
     }
 
+    /// <param name="mayElevate">
+    /// Whether this caller is allowed to put a consent prompt on screen. A
+    /// preview is not: it reads what it can without rights and leaves the
+    /// rest blank, because nobody asked it for a sensor.
+    /// </param>
     public static async Task<HardwareMetricsSession> OpenAsync(
-        IEnumerable<string> metrics, CancellationToken cancellationToken)
+        IEnumerable<string> metrics,
+        CancellationToken cancellationToken,
+        bool mayElevate = true)
     {
         string[] requested = HardwareMetricKeys.Validate(metrics);
         cancellationToken.ThrowIfCancellationRequested();
@@ -32,7 +51,16 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
             || requested.Any(metric => metric is
             "cpu.temperature" or "cpu.power" or "cpu.clock"
             || metric.StartsWith("storage.", StringComparison.Ordinal));
-        if (!needsElevation)
+        if (needsElevation && !mayElevate
+            && _sharedAgent is { _disposed: false } already
+            && _sharedMetrics != null
+            && requested.All(metric => _sharedMetrics.Contains(metric)))
+        {
+            // Rights were granted earlier for something else; use them
+            // rather than showing a worse reading than we already have.
+            return already;
+        }
+        if (!needsElevation || !mayElevate)
         {
             return new HardwareMetricsSession(new HardwareMetricsCollector(requested));
         }
@@ -40,6 +68,46 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
         {
             throw new PlatformNotSupportedException("Elevated hardware monitoring requires Windows.");
         }
+        // Start the agent knowing every named metric, so the next part of
+        // the app that wants one does not have to ask for rights again.
+        string[] everything = requested
+            .Concat(HardwareMetricKeys.All)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        await SharedGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (_sharedAgent is { _disposed: false } running
+                && _sharedMetrics != null
+                && requested.All(metric => _sharedMetrics.Contains(metric)))
+            {
+                return running;
+            }
+            HardwareMetricsSession started = await StartAgentAsync(everything, cancellationToken)
+                .ConfigureAwait(false);
+            // A custom sensor the running agent was not told about needs a
+            // new one; the old agent has no owner left, so let it go.
+            if (_sharedAgent is { } previous)
+            {
+                previous._shared = false;
+                await previous.DisposeAsync().ConfigureAwait(false);
+            }
+            started._shared = true;
+            _sharedAgent = started;
+            _sharedMetrics = [.. everything];
+            return started;
+        }
+        finally
+        {
+            SharedGate.Release();
+        }
+    }
+
+    private static async Task<HardwareMetricsSession> StartAgentAsync(
+        string[] requested,
+        CancellationToken cancellationToken)
+    {
         string pipeName = HardwareMetricsProtocol.PipePrefix + Guid.NewGuid().ToString("N");
         var pipe = new NamedPipeServerStream(pipeName, PipeDirection.InOut, 1,
             PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
@@ -167,6 +235,9 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // The shared agent outlives whoever opened it; taking it down would
+        // only mean another prompt the next time anything wants a sensor.
+        if (_shared) return;
         if (_disposed) return;
         _disposed = true;
         _collector?.Dispose();

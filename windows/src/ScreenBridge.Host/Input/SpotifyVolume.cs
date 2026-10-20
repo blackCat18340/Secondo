@@ -1,4 +1,5 @@
-using System.Text.Json;
+﻿using System.Text.Json;
+using ScreenBridge.Windows.Diagnostics;
 
 namespace ScreenBridge.Host.Input;
 
@@ -50,10 +51,38 @@ internal static partial class SpotifyClient
     private static void RecordVolumeCommand(int level) => Volatile.Write(ref _volumeCommand,
         new(level, _localDeviceId, VolumeScope, DateTimeOffset.UtcNow));
 
+    private static string _volumeReason = "";
+
+    /// <summary>
+    /// Says why a volume reading is, or is not, there.
+    /// </summary>
+    /// <remarks>
+    /// Volume is the one key that goes blank for four different reasons --
+    /// no player read yet, the player is on another device, the account
+    /// changed, the device refuses volume -- and from the outside they all
+    /// look the same: a fader with nothing in it. Reading correctly in a
+    /// fresh process proves nothing about an app that has been running for
+    /// an hour, so the running app has to be the one that says which.
+    /// Logged only when the answer changes, so a steady state costs nothing.
+    /// </remarks>
+    private static void NoteVolume(string reason)
+    {
+        if (Interlocked.Exchange(ref _volumeReason, reason) == reason) return;
+        DiagnosticLog.Debug("SpotifyVolumeReading", reason);
+    }
+
     private static SpotifySnapshot ReconcileVolume(SpotifySnapshot snapshot)
     {
         bool local = _volumePlayerAvailable && _volumeObservationScope == VolumeScope
             && !_playerObservedElsewhere && _webPlayer is { } player && IsLocalPlayback(player);
+        NoteVolume(local
+            ? $"this PC's player says {DeviceVolume(_webPlayer!.Value)}"
+                + (SupportsDeviceVolume(_webPlayer!.Value) ? "" : ", and refuses volume")
+            : _playerObservedElsewhere ? "Spotify is playing on another device"
+            : _webPlayer == null ? "no player read has landed yet"
+            : !_volumePlayerAvailable ? "the last player read was not this PC"
+            : _volumeObservationScope != VolumeScope ? "the account or API host changed"
+            : "the player read is not this PC");
         int actual = local ? DeviceVolume(_webPlayer!.Value) : -1;
         bool supported = local && SupportsDeviceVolume(_webPlayer!.Value);
         DateTimeOffset? observed = local ? _webPlayerObservedAt : null;

@@ -66,6 +66,24 @@ internal static class Program
         }
 
         Console.WriteLine("掃描中（Tuya 需要聽一輪廣播，約 15 秒）…");
+        if (args.Contains("--lamp-listen"))
+        {
+            using var listenWindow = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            await LampWakeProbe.ListenAsync("床頭燈泡", listenWindow.Token).ConfigureAwait(false);
+            return 0;
+        }
+        if (args.Contains("--lamp-poke"))
+        {
+            using var pokeWindow = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            await LampWakeProbe.PokeAsync("床頭燈泡", pokeWindow.Token).ConfigureAwait(false);
+            return 0;
+        }
+        if (args.Contains("--lamp-wake"))
+        {
+            using var probeWindow = new CancellationTokenSource(TimeSpan.FromMinutes(4));
+            await LampWakeProbe.RunAsync("插座", "床頭燈泡", probeWindow.Token).ConfigureAwait(false);
+            return 0;
+        }
         bool controls = args.Contains("--controls");
         var clock = Stopwatch.StartNew();
         using var window = new CancellationTokenSource(TimeSpan.FromSeconds(90));
@@ -501,6 +519,43 @@ internal static class Program
             }
         }
         Expect(checkedCount > 20, "涵蓋檢查抓到的控制項太少，取樣壞了");
+
+        // A hub accepts any command, reports it sent, and blinks nothing if
+        // it does not know the word. So the words themselves are checked
+        // against what the infrared API accepts.
+        string[] infraredVocabulary =
+        [
+            "turnOn", "turnOff", "setAll", "setMute",
+            "volumeAdd", "volumeSub", "channelAdd", "channelSub", "SetChannel",
+            "Play", "Pause", "Stop", "FastForward", "Rewind", "Next", "Previous",
+            "swing", "timer", "lowSpeed", "middleSpeed", "highSpeed",
+            "brightnessUp", "brightnessDown",
+        ];
+        int infraredChecked = 0;
+        foreach (SmartHomeDevice remote in samples.Where(
+            device => device.Id.StartsWith("switchbot-ir:", StringComparison.Ordinal)))
+        {
+            foreach (SmartHomeCapability capability in remote.Capabilities)
+            {
+                if (capability.Control == SmartHomeControl.Reading) continue;
+                var request = new SmartHomeRequest(
+                    capability,
+                    Target: true,
+                    Level: capability.Control == SmartHomeControl.Level ? capability.Minimum : null,
+                    Option: capability.Control == SmartHomeControl.Choice
+                        ? capability.Options.FirstOrDefault()?.Value : null);
+                var sentence = SmartHomeCommands.SwitchBotSentence(
+                    infrared: true, remote.Id.Split(':')[1], request);
+                Expect(sentence != null,
+                    remote.Model + " 的「" + capability.Name + "」組不出指令");
+                infraredChecked++;
+                Expect(infraredVocabulary.Contains(sentence!.Value.Command, StringComparer.Ordinal),
+                    remote.Model + " 的「" + capability.Name + "」送出 hub 不認得的指令 "
+                        + sentence.Value.Command);
+            }
+        }
+        Expect(infraredChecked > 15, "紅外線指令檢查取樣太少");
+        Console.WriteLine($"紅外線指令：{infraredChecked} 個控制項送出的都是 hub 認得的指令");
 
         // An infrared air conditioner is not a power switch with extra steps.
         SmartHomeDevice airConditioner = samples.First(

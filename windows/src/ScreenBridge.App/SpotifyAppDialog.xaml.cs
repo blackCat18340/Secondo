@@ -34,6 +34,9 @@ public partial class SpotifyAppDialog : Window
         ClientIdTextBox.CaretIndex = ClientIdTextBox.Text.Length;
         SetupExpander.IsExpanded = ClientIdTextBox.Text.Length == 0;
         UpdateConnectButton();
+        // The pairing card gets its wording here and nowhere else, so until
+        // it was pressed the button it describes had no caption at all.
+        ShowPairingState();
         Loaded += (_, _) =>
         {
             if (SetupExpander.IsExpanded) DashboardButton.Focus();
@@ -133,6 +136,103 @@ public partial class SpotifyAppDialog : Window
         }
         ClientId = id;
         DialogResult = true;
+    }
+
+    private CancellationTokenSource? _pairing;
+
+    /// <summary>
+    /// The pairing that reads the playlists Spotify's Web API refuses.
+    /// </summary>
+    /// <remarks>
+    /// A device code, so there is no port to keep free and no browser
+    /// redirect to register: Spotify shows a six-character code, the person
+    /// types it on Spotify's own site, and this waits. It is a second login
+    /// in its own credential -- changing the application above does not
+    /// disturb it, and removing it leaves the deck working on the Web API
+    /// alone.
+    /// </remarks>
+    private void ShowPairingState()
+    {
+        bool paired = SpotifyClient.ProtocolPaired;
+        PairButton.SetResourceReference(System.Windows.Controls.ContentControl.ContentProperty,
+            paired ? "SpotifyApp.Unpair" : "SpotifyApp.Pair");
+        if (!paired)
+        {
+            ShowPairStatus(null);
+            return;
+        }
+        bool ready = SpotifyClient.ProtocolHelperPath() != null;
+        ShowPairStatus(ready ? "SpotifyApp.PairDone" : "SpotifyApp.PairNoHelper", settled: ready);
+    }
+
+    /// <summary>
+    /// Where the card stands, said in the card it already has: a word beside
+    /// the heading, or the code to type and what to do with it.
+    /// </summary>
+    /// <remarks>
+    /// Waiting used to add a third line of its own under the wording, with
+    /// the code at the far left and the button it belonged to up on the
+    /// right. The card says one thing at a time, so the line that explains
+    /// why anybody would pair gives way to the one instruction that matters
+    /// while it is happening, and the card keeps its height throughout.
+    /// </remarks>
+    private void ShowPairStatus(string? message, bool settled = false, string code = "")
+    {
+        bool waiting = code.Length > 0;
+        PairCodeText.Text = code;
+        PairCodeChip.Visibility = waiting ? Visibility.Visible : Visibility.Collapsed;
+        PairDot.Visibility = settled ? Visibility.Visible : Visibility.Collapsed;
+        PairStateText.Visibility = !waiting && message != null ? Visibility.Visible : Visibility.Collapsed;
+        PairWhyText.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty,
+            waiting ? "SpotifyApp.PairWaiting" : "SpotifyApp.FullWhy");
+        if (waiting || message == null) return;
+        PairStateText.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty, message);
+        PairStateText.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty,
+            message == "SpotifyApp.PairFailed" ? "DangerBrush" : "MutedTextBrush");
+    }
+
+    private async void PairButton_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        if (_pairing != null) { _pairing.Cancel(); _pairing = null; ShowPairingState(); return; }
+        if (SpotifyClient.ProtocolPaired)
+        {
+            SpotifyClient.ForgetProtocolPairing();
+            ShowPairingState();
+            return;
+        }
+        _pairing = new CancellationTokenSource();
+        CancellationToken waiting = _pairing.Token;
+        PairButton.IsEnabled = false;
+        try
+        {
+            var started = await SpotifyClient.BeginProtocolPairingAsync(waiting);
+            if (started is not var (code, url, device))
+            {
+                ShowPairStatus("SpotifyApp.PairFailed");
+                return;
+            }
+            ShowPairStatus("SpotifyApp.PairWaiting", code: code);
+            // The button is what stops the waiting, so it says so.
+            PairButton.SetResourceReference(System.Windows.Controls.ContentControl.ContentProperty,
+                "Common.Cancel");
+            PairButton.IsEnabled = true;
+            try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or IOException) { }
+            bool done = await SpotifyClient.CompleteProtocolPairingAsync(device, waiting);
+            if (waiting.IsCancellationRequested) return;
+            if (!done)
+            {
+                ShowPairStatus("SpotifyApp.PairFailed");
+                return;
+            }
+            _pairing = null;
+            ShowPairingState();
+        }
+        finally
+        {
+            PairButton.IsEnabled = true;
+            if (_pairing == null) ShowPairingState();
+        }
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs eventArgs)

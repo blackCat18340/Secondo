@@ -39,6 +39,8 @@ final class VirtualDeckTrackList {
     private static final Map<String, Long> RETRY_AFTER = new ConcurrentHashMap<>();
     private final VirtualDeckView owner;
     private final VirtualDeckListGesture gesture;
+    // Long enough to read as a movement, short enough not to be a wait.
+    private static final int SETTLE_MS = 220;
     private final OverScroller scroller;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final TextPaint text = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -52,6 +54,9 @@ final class VirtualDeckTrackList {
     private final ArrayList<JSONObject> rows = new ArrayList<>();
     private final boolean english;
     private float offset, rowHeight, maximum;
+    // A lift of the finger leaves the list between two songs; this is the
+    // cue to settle onto one.
+    private boolean settling;
     private float contentPadding;
     private float scrollGrab;
     private boolean draggingScroll;
@@ -102,6 +107,18 @@ final class VirtualDeckTrackList {
         maximum = rows.isEmpty() ? 0 : Math.max(0, rows.size() * rowHeight + 2 * padding - viewport.height());
         if (scroller.computeScrollOffset()) {
             offset = scroller.getCurrY(); owner.postInvalidateOnAnimation();
+        } else if (settling) {
+            // A row is a row: a list left halfway through one reads as two
+            // half songs, and the song you meant to tap is the one cut off
+            // by the edge. Settle onto the nearest row instead.
+            settling = false;
+            float target = settleTarget(offset, rowHeight, maximum);
+            if (Math.abs(target - offset) > .5f) {
+                scroller.startScroll(0, Math.round(offset), 0, Math.round(target - offset), SETTLE_MS);
+                owner.postInvalidateOnAnimation();
+            } else {
+                offset = target;
+            }
         }
         offset = Math.max(0, Math.min(maximum, offset));
         float diameter = Math.max(12 * density, 12 * scale);
@@ -188,7 +205,11 @@ final class VirtualDeckTrackList {
         if (draggingScroll) {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_MOVE: moveScrollBall(event.getY() - scrollGrab); break;
-                case MotionEvent.ACTION_UP: moveScrollBall(event.getY() - scrollGrab); draggingScroll = false; break;
+                case MotionEvent.ACTION_UP:
+                    moveScrollBall(event.getY() - scrollGrab);
+                    draggingScroll = false; settling = true;
+                    owner.postInvalidateOnAnimation();
+                    break;
                 case MotionEvent.ACTION_POINTER_DOWN:
                 case MotionEvent.ACTION_CANCEL: cancel(); break;
             }
@@ -198,7 +219,7 @@ final class VirtualDeckTrackList {
             case MotionEvent.ACTION_DOWN:
                 cancel();
                 if (maximum > 0 && scrollHit.contains(event.getX(), event.getY())) {
-                    draggingScroll = true;
+                    draggingScroll = true; settling = false;
                     float distance = event.getY() - scrollBall.centerY();
                     scrollGrab = Math.abs(distance) <= Math.max(scrollBall.width(), 24 * owner.getResources().getDisplayMetrics().density) / 2
                         ? distance : 0;
@@ -218,17 +239,38 @@ final class VirtualDeckTrackList {
                 boolean scrolling = gesture.isScrolling();
                 String selected = gesture.release(event.getX(), event.getY(), hit(event.getX(), event.getY()));
                 pressed = "";
+                // A slow drag ends with no fling to wait for, so it settles
+                // from here.
+                if (scrolling) settling = true;
                 if (velocity != null) {
                     velocity.addMovement(event); velocity.computeCurrentVelocity(1000);
-                    if (scrolling) scroller.fling(0, Math.round(offset), 0, Math.round(-velocity.getYVelocity()), 0, 0, 0, Math.round(maximum));
+                    if (scrolling) {
+                        scroller.fling(0, Math.round(offset), 0, Math.round(-velocity.getYVelocity()),
+                            0, 0, 0, Math.round(maximum));
+                        settling = true;
+                    }
                     velocity.recycle(); velocity = null;
                 }
                 owner.postInvalidateOnAnimation(); return selected;
         }
         owner.invalidate(); return "";
     }
+    // Where a list left between two songs belongs: on a row boundary, so
+    // nothing is half shown at the top edge.
+    //
+    // The end of the list is the exception. There is no row boundary past
+    // it, and rounding down there would cut the last song off instead --
+    // so resting flush against the end counts as a place to settle, and
+    // whichever of the two the finger left it nearer to wins.
+    static float settleTarget(float offset, float rowHeight, float maximum) {
+        if (rowHeight <= 0 || maximum <= 0) return 0;
+        float row = Math.max(0, Math.min(maximum, Math.round(offset / rowHeight) * rowHeight));
+        float here = Math.max(0, Math.min(maximum, offset));
+        return Math.abs(maximum - here) < Math.abs(row - here) ? maximum : row;
+    }
+
     void cancel() {
-        draggingScroll = false;
+        draggingScroll = false; settling = false;
         gesture.cancel(); pressed = ""; scroller.forceFinished(true);
         if (velocity != null) { velocity.recycle(); velocity = null; }
     }

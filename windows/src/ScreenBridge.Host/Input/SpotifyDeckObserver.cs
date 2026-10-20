@@ -17,6 +17,8 @@ internal static partial class SpotifyClient
         var states = new Dictionary<string, VirtualDeckState>();
         var sent = new Dictionary<string, string>();
         var sentRefresh = new Dictionary<string, int>();
+        var playlistIds = keys.Where(VirtualDeckButtonSemantics.IsPlaylistKey).Select(key => key.Id).ToHashSet();
+        var playlistConfirmedAt = new Dictionary<string, DateTimeOffset>();
         int refresh = 0;
         var loading = new ConcurrentDictionary<string, Task>();
         string track = "";
@@ -34,6 +36,19 @@ internal static partial class SpotifyClient
             await publishGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                if (playlistIds.Contains(state.ButtonId))
+                {
+                    if (state.StateKnown && state.Quality == "confirmed")
+                        playlistConfirmedAt[state.ButtonId] = DateTimeOffset.UtcNow;
+                    else if (states.TryGetValue(state.ButtonId, out var lastPlaylist)
+                        && playlistConfirmedAt.TryGetValue(state.ButtonId, out var confirmedAt)
+                        && DateTimeOffset.UtcNow - confirmedAt < TimeSpan.FromSeconds(5))
+                    {
+                        state.Active = lastPlaylist.Active;
+                        state.Quality = "stale";
+                        state.ObservedAt = lastPlaylist.ObservedAt;
+                    }
+                }
                 if (state.IconData.Length == 0 && states.TryGetValue(state.ButtonId, out var prior)
                     && prior.Title == state.Title && prior.Subtitle == state.Subtitle) state.IconData = prior.IconData;
                 states[state.ButtonId] = state;
@@ -55,8 +70,13 @@ internal static partial class SpotifyClient
                 await publishGate.WaitAsync(cancellationToken).ConfigureAwait(false);
                 try
                 {
-                    if (revision != PlaybackRevision || expectedTrack.Length > 0 && expectedTrack != track
-                        || !states.TryGetValue(key.Id, out var state) || state.IconData == art) return;
+                    if (revision != PlaybackRevision || expectedTrack.Length > 0 && expectedTrack != track) return;
+                    // A playlist cover can arrive before the key has any
+                    // state at all -- nothing is playing, so no snapshot was
+                    // ever read -- and the cover is the playlist's either way.
+                    if (!states.TryGetValue(key.Id, out var state))
+                        states[key.Id] = state = new VirtualDeckState { ButtonId = key.Id, Enabled = true };
+                    if (state.IconData == art) return;
                     state.IconData = art;
                     await publish(state).ConfigureAwait(false);
                     sent[key.Id] = JsonSerializer.Serialize(state);
@@ -174,6 +194,19 @@ internal static partial class SpotifyClient
                     if (snapshot != null && revision != PlaybackRevision && !PlaybackCommandInFlight
                         && wake.CurrentCount == 0)
                         try { wake.Release(); } catch (SemaphoreFullException) { }
+                    // A playlist key's cover belongs to the playlist, not to
+                    // the player. It used to be read inside the branch that
+                    // needs a snapshot, so with Spotify idle -- no snapshot
+                    // at all -- every playlist key sat there as a grey list
+                    // glyph until something started playing.
+                    foreach (VirtualDeckButton key in activeKeys.Where(key => ButtonOperation(key) == "play"))
+                    {
+                        if (key.Actions.FirstOrDefault(action => action.Type.Equals("spotify",
+                            StringComparison.OrdinalIgnoreCase)) is not { } play) continue;
+                        if (loading.TryGetValue(key.Id, out Task? cover) && !cover.IsCompleted) continue;
+                        loading[key.Id] = Artwork(key, "", PlaybackRevision,
+                            () => CoverAsync(play.GetSetting("uri"), cancellationToken));
+                    }
                     if (snapshot != null && revision == PlaybackRevision && !PlaybackCommandInFlight)
                     {
                         foreach (VirtualDeckButton key in activeKeys.Where(key => key.Control != VirtualDeckButton.TrackListControl))
@@ -181,20 +214,11 @@ internal static partial class SpotifyClient
                             if (revision != PlaybackRevision || PlaybackCommandInFlight) break;
                             string operation = ButtonOperation(key);
                             if (operation != "like") await Send(StateForButton(key, snapshot, false)).ConfigureAwait(false);
-                            string artKey = key.Id + (operation == "nowplaying" ? snapshot.ArtworkUrl : "");
-                            if (operation is "nowplaying" or "play"
+                            string artKey = key.Id + snapshot.ArtworkUrl;
+                            if (operation == "nowplaying" && snapshot.Art.Length == 0 && snapshot.ArtworkUrl.Length > 0
                                 && (!loading.TryGetValue(artKey, out var pending) || pending.IsCompleted))
-                            {
-                                if (operation == "nowplaying" && snapshot.Art.Length == 0 && snapshot.ArtworkUrl.Length > 0)
-                                    loading[artKey] = Artwork(key, track, revision,
-                                        () => ReadArtworkAsync(snapshot.ArtworkUrl, cancellationToken));
-                                else if (operation == "play")
-                                {
-                                    VirtualDeckAction action = key.Actions.First(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase));
-                                    loading[artKey] = Artwork(key, "", revision,
-                                        () => CoverAsync(action.GetSetting("uri"), cancellationToken));
-                                }
-                            }
+                                loading[artKey] = Artwork(key, track, revision,
+                                    () => ReadArtworkAsync(snapshot.ArtworkUrl, cancellationToken));
                         }
                         if (activeKeys.Any(key => ButtonOperation(key) is "play" or "like" || IsVolumeButton(key))
                             && (changedTrack || changedView || !loading.TryGetValue(":metadata", out var metadata) || metadata.IsCompleted))

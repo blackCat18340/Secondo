@@ -1,6 +1,6 @@
 ﻿<p align="center">
   <img
-    src="docs/assets/screenbridge-icon.png"
+    src="windows/src/ScreenBridge.App/Assets/ScreenBridge-Windows.png"
     alt="ScreenBridge"
     width="160">
 </p>

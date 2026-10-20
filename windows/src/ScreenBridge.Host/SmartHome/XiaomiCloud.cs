@@ -164,6 +164,7 @@ internal static class XiaomiCloud
                     : SmartHomeText.Pick("此型號尚無可用的控制規格", "No supported controls for this model"))
             {
                 XiaomiDeviceId = device.DeviceId, XiaomiRegion = device.Region,
+                Offline = capabilities.Count > 0 && !device.Online,
             });
         }
         return found;

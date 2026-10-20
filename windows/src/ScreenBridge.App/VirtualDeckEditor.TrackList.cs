@@ -1,4 +1,4 @@
-using ScreenBridge.Host.Input;
+﻿using ScreenBridge.Host.Input;
 
 namespace ScreenBridge.App;
 
@@ -33,8 +33,7 @@ public partial class VirtualDeckEditor
         BehaviourInspectorExpander.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
         if (!list || _selected == null) return;
         ActionsInspectorExpander.Visibility = Visibility.Visible;
-        ActionModeRow.Visibility = AdvancedActionExpander.Visibility = ActionPressLabel.Visibility
-            = ActionPressComboBox.Visibility = Visibility.Collapsed;
+        ActionModeRow.Visibility = AdvancedActionExpander.Visibility = Visibility.Collapsed;
         bool previous = _updatingInspector;
         _updatingInspector = true;
         try
@@ -64,11 +63,46 @@ public partial class VirtualDeckEditor
             {
                 string before = System.Text.Json.JsonSerializer.Serialize(_trackListPreviews.GetValueOrDefault(key.Id));
                 _trackListPreviews[key.Id] = state.TrackList;
-                if (_page?.Buttons.Contains(key) == true && before != System.Text.Json.JsonSerializer.Serialize(state.TrackList)) RenderDeck();
+                if (_page?.Buttons.Contains(key) == true && before != System.Text.Json.JsonSerializer.Serialize(state.TrackList))
+                    UpdateTrackListFace(key);
             }
         }
         catch (OperationCanceledException) { }
         finally { _trackListPreviewPending.Remove(key.Id); }
+    }
+
+    /// <summary>
+    /// Show a freshly read track list on the key that asked for it.
+    /// </summary>
+    /// <remarks>
+    /// This used to call <c>RenderDeck</c>, which clears the canvas and
+    /// builds every key again. A background preview read finishing is not a
+    /// layout change, and rebuilding the canvas threw away the very element
+    /// the pointer was holding: a list landing mid-drag ended the drag, and
+    /// a cover arriving onto a key whose container had just been replaced
+    /// landed on an element no longer in the tree. The face updates itself
+    /// in place, which is what the desktop deck already does with it.
+    /// </remarks>
+    private void UpdateTrackListFace(VirtualDeckButton key)
+    {
+        foreach (Border view in DeckCanvas.Children.OfType<Border>())
+        {
+            if (view.Tag is not VirtualDeckButton tagged || tagged.Id != key.Id) continue;
+            if (Descendant<VirtualDeckTrackListFace>(view) is { } face)
+                face.Update(key, TrackListPreviewState(key), GetDeckGridMetrics().CellSize);
+        }
+    }
+
+    private static T? Descendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        int children = VisualTreeHelper.GetChildrenCount(root);
+        for (int index = 0; index < children; index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            if (child is T match) return match;
+            if (Descendant<T>(child) is { } found) return found;
+        }
+        return null;
     }
 
     private VirtualDeckTrackListState TrackListPreviewState(VirtualDeckButton key)

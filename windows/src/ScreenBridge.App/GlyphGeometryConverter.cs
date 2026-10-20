@@ -6,8 +6,8 @@ using System.Windows.Data;
 namespace ScreenBridge.App;
 
 /// <summary>
-/// Turns an icon glyph into its outline, so a box can be fitted to the ink
-/// rather than to the font's em square.
+/// Turns an icon's path data into a geometry, so a box can be fitted to the
+/// ink rather than to the drawing's own square.
 /// </summary>
 /// <remarks>
 /// Set at one font size, these glyphs do not look one size. Measured at 20
@@ -27,12 +27,6 @@ internal sealed class GlyphGeometryConverter : IValueConverter
 {
     private static readonly Dictionary<string, Geometry> Cache = [];
 
-    private static readonly Typeface Icons = new(
-        new FontFamily("Segoe Fluent Icons"),
-        FontStyles.Normal,
-        FontWeights.Normal,
-        FontStretches.Normal);
-
     public object Convert(
         object value,
         Type targetType,
@@ -46,50 +40,21 @@ internal sealed class GlyphGeometryConverter : IValueConverter
         return glyph.Length == 0 ? Geometry.Empty : For(glyph);
     }
 
-    internal static Geometry For(string glyph)
+    internal static Geometry For(string drawing)
     {
-        if (Cache.TryGetValue(glyph, out Geometry? cached))
-        {
-            return cached;
-        }
-
+        if (drawing.Length == 0) return Geometry.Empty;
+        if (Cache.TryGetValue(drawing, out Geometry? cached)) return cached;
         Geometry geometry;
         try
         {
-            // The size here only sets the resolution of the outline; the Viewbox
-            // decides how large it is drawn.
-            var text = new FormattedText(
-                glyph,
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                Icons,
-                100,
-                Brushes.White,
-                1.0);
-            geometry = text.BuildGeometry(new Point(0, 0));
-
-            // The outline comes back positioned against the text origin, so
-            // its bounds carry the glyph's left side bearing and the space
-            // above its ascender. A Viewbox fits those bounds, not the ink,
-            // which left the drawn icons scattered across sixteen pixels of a
-            // thirty pixel box. Moving the outline onto the origin makes the
-            // bounds the ink and nothing else.
-            Rect ink = geometry.Bounds;
-            if (!ink.IsEmpty && (ink.X != 0 || ink.Y != 0))
-            {
-                var shift = new TranslateTransform(-ink.X, -ink.Y);
-                shift.Freeze();
-                geometry.Transform = shift;
-            }
-            geometry.Freeze();
+            geometry = Geometry.Parse(drawing);
         }
-        catch (Exception error) when (error is ArgumentException
-            or NotSupportedException or InvalidOperationException)
+        catch (FormatException)
         {
             geometry = Geometry.Empty;
         }
-
-        Cache[glyph] = geometry;
+        geometry.Freeze();
+        Cache[drawing] = geometry;
         return geometry;
     }
 

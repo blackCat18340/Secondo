@@ -11,7 +11,9 @@ installer.
 `build-installer.ps1` publishes one self-contained package and compiles that
 exact payload. `package-manifest.json` records every file's SHA-256, the source
 fingerprint, Build ID, and Android version code. The installer has a matching
-`.exe.json` receipt. Editing source during packaging fails the build.
+`.exe.json` receipt and an `.exe.manifest.json` file list. Both remain beside
+the installer after temporary packages are cleaned. Editing source during
+packaging fails the build.
 
 The installer build runs `verify-acceptance.ps1`. Its report separates build,
 offline contracts, WPF render/handler checks, native-pointer checks, Android
@@ -27,7 +29,8 @@ as a live Spotify or Android test.
 ```
 
 `install-local.ps1` runs the official installer, then compares the installed
-manifest and all app files. A file timestamp is not installation evidence.
+manifest and all app files against that retained file list. It does not need
+the temporary package directory. A file timestamp is not installation evidence.
 Use `-RequireComplete` for a release gate: missing or blocked required evidence
 returns exit code 2. Live evidence must identify this Build ID and source
 fingerprint, declare `RunType: "live"`, and provide case IDs, statuses, and
@@ -44,6 +47,9 @@ Use a Windows 11 x64 development machine with:
 - Windows Driver Kit for the Windows 11 SDK
 - JDK 17
 - Inno Setup 6 or 7 for installer generation
+- The Rust stable toolchain, for the Spotify client-protocol helper
+  (`rustup-init -y --profile minimal`; the MSVC toolset above is the linker
+  it uses)
 
 The native capture project uses C++20. The Android project targets API 35 and
 requires Java 17.
@@ -73,6 +79,15 @@ The standard Release build is:
 ```powershell
 .\scripts\build-package.ps1 -Configuration Release
 ```
+
+`build-package.ps1` builds the Rust Spotify helper automatically. The full
+installer command uses an isolated `artifacts/.build` workspace and removes
+package staging plus Rust, .NET, Gradle, native, and driver intermediates on
+both success and failure. It leaves only the installer, its receipt (including
+acceptance results), and its file manifest under `artifacts/installer`.
+Failed acceptance reports are retained under `trash/build-failures`; successful
+rendering and test intermediates are removed. Pass `-KeepBuildIntermediates` to
+`build-installer.ps1` only when diagnosing a build failure.
 
 The standard package excludes the development `ScreenBridgeAudio` kernel
 driver. To build it for a local driver-development machine, add
@@ -167,6 +182,52 @@ msbuild .\windows\driver\ScreenBridgeIdd.sln `
   /p:Inf2CatUseLocalTime=true `
   /m:1
 ```
+
+### Deck Icons
+
+The deck icons are one file, `assets/deck-icons.json`, which the desktop
+embeds and the Android client carries as an asset. They used to be Segoe
+Fluent code points on Windows and hand-written Canvas routines on Android --
+two sets of artwork for one set of names.
+
+Validate the shared icon source after a change:
+
+```powershell
+& .\scripts\check-deck-icons.ps1
+```
+
+`scripts\check-deck-icons.ps1` fails if either platform grows an icon table
+of its own again.
+
+### Spotify Client-Protocol Helper
+
+`rust/screenbridge-spotify` reads the playlists the Spotify Web API will not
+list. Since February 2026 the Web API returns a playlist's items only to its
+owner or a collaborator, and the public embed page that is left stops at 100
+songs and carries no cover for any of them. Spotify's own clients do not use
+the Web API for this, so neither does ScreenBridge: this is a small binary on
+top of [librespot](https://github.com/librespot-org/librespot), the library
+every open-source Spotify client is built on.
+
+```powershell
+cargo build --release --locked --manifest-path .\rust\screenbridge-spotify\Cargo.toml
+```
+
+`build-package.ps1` runs this command and copies the result next to the host.
+
+Two things that cost an afternoon each if they are not written down:
+
+- **`vergen` must stay on the 9.0 line.** librespot-core 0.8.0's build script
+  mixes `vergen` with `vergen-gitcl`, and `vergen` 9.1 moved to
+  `vergen-lib` 9.x while `vergen-gitcl` is still on `vergen-lib` 0.1.x. The
+  build then fails with "the trait bound `vergen::feature::build::Build:
+  vergen_lib::entries::Add` is not satisfied". `Cargo.lock` pins it; if the
+  lock is regenerated, pin it again with
+  `cargo update -p vergen --precise 9.0.6`.
+- **The access token must carry the `streaming` scope.** Spotify's access
+  point answers `Permission denied { Login failed with reason: Bad
+  credentials }` without it, which looks like a bad token rather than a
+  missing scope. `SpotifyClient.ProtocolScopes` holds librespot's own list.
 
 ### Managed Windows Components
 

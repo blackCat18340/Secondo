@@ -239,6 +239,7 @@ internal static class SpotifyBroker
             case "select": return await SpotifyClient.SelectTrackAsync(arg.GetProperty("key").Deserialize<VirtualDeckButton>()!,
                 arg.GetProperty("rowId").GetString()!, ct).ConfigureAwait(false);
             case "cover": return await SpotifyClient.CoverAsync(arg.GetString()!, ct).ConfigureAwait(false);
+            case "targetName": return await SpotifyClient.TargetNameAsync(arg.GetString()!, ct).ConfigureAwait(false);
             case "art": return await SpotifyClient.ReadArtworkAsync(arg.GetString()!, ct).ConfigureAwait(false);
             case "saved": return await SpotifyClient.IsSavedAsync(arg.GetString()!, ct).ConfigureAwait(false);
             case "library": return await SpotifyClient.LibraryAsync(ct).ConfigureAwait(false);

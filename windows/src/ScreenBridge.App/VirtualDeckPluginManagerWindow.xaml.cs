@@ -4,9 +4,12 @@ namespace ScreenBridge.App;
 
 public partial class VirtualDeckPluginManagerWindow : Window
 {
+    private readonly VirtualDeckStorage _storage;
     internal VirtualDeckPluginManagerWindow(
-        IReadOnlyList<VirtualDeckPluginInfo>? previewPlugins = null)
+        IReadOnlyList<VirtualDeckPluginInfo>? previewPlugins = null,
+        VirtualDeckStorage? storage = null)
     {
+        _storage = storage ?? new();
         InitializeComponent();
         Refresh(previewPlugins);
     }
@@ -21,16 +24,16 @@ public partial class VirtualDeckPluginManagerWindow : Window
         IReadOnlyList<VirtualDeckPluginInfo>? previewPlugins = null)
     {
         IReadOnlyList<VirtualDeckPluginInfo> plugins =
-            previewPlugins ?? VirtualDeckPluginStore.LoadAll();
+            previewPlugins ?? VirtualDeckPluginStore.LoadAll(_storage.Plugins);
         PluginList.ItemsSource = plugins;
-        PluginList.SelectedItem = null;
-        EmptyState.Visibility = plugins.Count == 0
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        PluginCountText.Text = LocalizationManager.Text(
-            $"{plugins.Count} 個",
-            $"{plugins.Count} installed");
-        RemoveButton.IsEnabled = false;
+        bool empty = plugins.Count == 0;
+        EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        // With nothing installed the list heading counts nothing; the empty
+        // state is the whole message.
+        ListHeader.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        InstallButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        PluginCountText.Text = plugins.Count.ToString(
+            System.Globalization.CultureInfo.InvariantCulture);
     }
 
     private void InstallButton_Click(object sender, RoutedEventArgs eventArgs)
@@ -39,7 +42,9 @@ public partial class VirtualDeckPluginManagerWindow : Window
         _ = eventArgs;
         var dialog = new OpenFileDialog
         {
-            Filter = "Deck plugins|*.sbplugin;*.streamDeckPlugin|ScreenBridge plugin|*.sbplugin|Stream Deck plugin|*.streamDeckPlugin",
+            Filter = LocalizationManager.Text(
+                "Deck 外掛|*.sbplugin;*.streamDeckPlugin|ScreenBridge 外掛|*.sbplugin|Stream Deck 外掛|*.streamDeckPlugin",
+                "Deck plugins|*.sbplugin;*.streamDeckPlugin|ScreenBridge plugin|*.sbplugin|Stream Deck plugin|*.streamDeckPlugin"),
             CheckFileExists = true,
         };
         if (dialog.ShowDialog(this) != true)
@@ -49,7 +54,7 @@ public partial class VirtualDeckPluginManagerWindow : Window
         try
         {
             VirtualDeckPluginInfo plugin =
-                VirtualDeckPluginStore.Install(dialog.FileName);
+                VirtualDeckPluginStore.Install(dialog.FileName, _storage.Plugins);
             Refresh();
             StatusText.Text = LocalizationManager.Text(
                 $"已安裝 {plugin.Name}",
@@ -69,11 +74,11 @@ public partial class VirtualDeckPluginManagerWindow : Window
         }
     }
 
-    private void RemoveButton_Click(object sender, RoutedEventArgs eventArgs)
+    private void RemovePlugin_Click(object sender, RoutedEventArgs eventArgs)
     {
-        _ = sender;
         _ = eventArgs;
-        if (PluginList.SelectedItem is not VirtualDeckPluginInfo plugin)
+        if (sender is not FrameworkElement element
+            || element.DataContext is not VirtualDeckPluginInfo plugin)
         {
             return;
         }
@@ -90,21 +95,17 @@ public partial class VirtualDeckPluginManagerWindow : Window
         {
             return;
         }
-        VirtualDeckPluginStore.Remove(plugin);
+        try { VirtualDeckPluginStore.Remove(plugin, _storage.Plugins); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            MessageBox.Show(this, error.Message, (string)FindResource("VirtualDeck.PluginManager"),
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         Refresh();
         StatusText.Text = LocalizationManager.Text(
             $"已移除 {plugin.Name}",
             $"Removed {plugin.Name}");
-    }
-
-    private void PluginList_SelectionChanged(
-        object sender,
-        SelectionChangedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        RemoveButton.IsEnabled =
-            PluginList.SelectedItem is VirtualDeckPluginInfo;
     }
 
     private void MarketplaceButton_Click(object sender, RoutedEventArgs eventArgs)

@@ -18,6 +18,8 @@ internal sealed record MediaLayoutFile(
     IReadOnlyList<MediaLayerDescriptor> Layers,
     IReadOnlyList<MediaWidgetDescriptor> Widgets)
 {
+    internal string BackgroundColor { get; init; } = "#000000";
+
     private const long MaximumLayerLength = 512L * 1024 * 1024;
     private const int MaximumLayers = 12;
     private const int MaximumWidgets = 24;
@@ -87,7 +89,10 @@ internal sealed record MediaLayoutFile(
         return new MediaLayoutFile(
             orientation,
             (data.Layers ?? []).Select(Describe).ToArray(),
-            widgets);
+            widgets)
+        {
+            BackgroundColor = VirtualDeckColor.TryParse(data.BackgroundColor, out int rgb) ? VirtualDeckColor.Hex(rgb) : throw new ArgumentException("Invalid media panel background color."),
+        };
     }
 
     private static MediaWidgetDescriptor Describe(WidgetData widget)
@@ -248,6 +253,7 @@ internal sealed record MediaLayoutFile(
     private sealed class LayoutData
     {
         public string? Orientation { get; set; }
+        public string BackgroundColor { get; set; } = "#000000";
         public List<LayerData>? Layers { get; set; }
         public List<WidgetData>? Widgets { get; set; }
     }

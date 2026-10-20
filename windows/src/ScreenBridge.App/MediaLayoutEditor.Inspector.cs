@@ -80,7 +80,7 @@ public partial class MediaLayoutEditor
         {
             Text = value, IsReadOnly = true, IsTabStop = false,
             MinHeight = 34, Padding = new Thickness(8, 6, 8, 6), FontSize = 12,
-            Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x15, 0x17)),
+            Background = (Brush)FindResource("EditorRailBrush"),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x35, 0x45, 0x4A)),
         });
     }
@@ -93,7 +93,7 @@ public partial class MediaLayoutEditor
             ItemsSource = choices, Style = (Style)FindResource("InspectorChoice"),
             SelectedItem = choices.FirstOrDefault(choice => choice.Key == key),
             MinHeight = 34, FontSize = 12, Padding = new Thickness(8, 6, 8, 6),
-            Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x15, 0x17)),
+            Background = (Brush)FindResource("EditorRailBrush"),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x35, 0x45, 0x4A)),
         };
         combo.SelectionChanged += (_, _) =>
@@ -110,7 +110,7 @@ public partial class MediaLayoutEditor
         {
             Text = value, Padding = new Thickness(8, 6, 8, 6), FontSize = 12,
             Foreground = (Brush)FindResource("TextBrush"),
-            Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x15, 0x17)),
+            Background = (Brush)FindResource("EditorRailBrush"),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x35, 0x45, 0x4A)),
             MaxLength = multiline ? 300 : 80, AcceptsReturn = multiline,
             TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
@@ -195,7 +195,7 @@ public partial class MediaLayoutEditor
             Text = current.ToUpperInvariant(), MaxLength = 7, FontSize = 11.5,
             FontFamily = new FontFamily("Cascadia Mono"), Padding = new Thickness(7, 6, 7, 6), MinHeight = 34,
             Margin = new Thickness(6, 0, 6, 0),
-            Background = new SolidColorBrush(Color.FromRgb(0x0E, 0x15, 0x17)),
+            Background = (Brush)FindResource("EditorRailBrush"),
             BorderBrush = new SolidColorBrush(Color.FromRgb(0x35, 0x45, 0x4A)),
         };
         AutomationProperties.SetName(hex, LocalizationManager.Text("HEX 顏色", "HEX color"));

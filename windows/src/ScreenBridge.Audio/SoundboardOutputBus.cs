@@ -23,6 +23,7 @@ internal sealed class SoundboardOutputBus : ISoundboardOutputBus
     internal SoundboardOutputBus(MMDevice device)
     {
         _device = device;
+        DeviceId = device.ID;
         _mixer = new MixingSampleProvider(MixFormat)
         {
             ReadFully = true,
@@ -39,6 +40,8 @@ internal sealed class SoundboardOutputBus : ISoundboardOutputBus
         _output.Init(new PeakLimiterSampleProvider(_mixer).ToWaveProvider());
         _output.Play();
     }
+
+    public string DeviceId { get; }
 
     public bool IsAvailable { get; private set; } = true;
 

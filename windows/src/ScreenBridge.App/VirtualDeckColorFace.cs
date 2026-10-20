@@ -42,8 +42,8 @@ internal sealed class VirtualDeckColorFace : FrameworkElement
     {
         double unit = Math.Min(ActualWidth, ActualHeight);
         double pad = unit * .065;
-        double font = Math.Max(9, unit * .06);
-        double barHeight = Math.Max(8, unit * .06);
+        double font = Math.Max(1, unit * .06);
+        double barHeight = Math.Max(1, unit * .06);
         var bar = new Rect(pad, Math.Max(pad, ActualHeight - pad - barHeight),
             Math.Max(1, ActualWidth - 2 * pad), barHeight);
         return (new Rect(RenderSize), bar, font);

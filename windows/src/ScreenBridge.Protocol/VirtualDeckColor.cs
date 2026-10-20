@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace ScreenBridge.Protocol;
 
@@ -63,23 +63,50 @@ public static class VirtualDeckColor
 
     public static string Mode(VirtualDeckButton button) => VirtualDeckButtonSemantics.IsLightMode(button) ? "mode" : button.Actions
         .Where(action => action.Type.Equals("smarthome", StringComparison.OrdinalIgnoreCase))
-        .Select(action => Setting(action, "colorMode") is { Length: > 0 } mode ? mode
-            : Setting(action, "capability") switch { "colour" => "rgb", "colourTemperature" => "temperature", _ => "" })
+        .Select(action => action.GetSetting("colorMode") is { Length: > 0 } mode ? mode
+            : action.GetSetting("capability") switch { "colour" => "rgb", "colourTemperature" => "temperature", _ => "" })
         .FirstOrDefault(mode => mode.Length > 0) ?? "";
 
     public static int Initial(VirtualDeckButton button)
     {
         foreach (VirtualDeckAction action in button.Actions)
-            if (TryParse(Setting(action, "option"), out int rgb)) return rgb;
+            if (TryParse(action.GetSetting("option"), out int rgb)) return rgb;
         return TryParse(button.Color, out int fallback) ? fallback : 0xFF0000;
+    }
+
+    public static string Threshold(
+        VirtualDeckAction action,
+        double? value,
+        string fallback)
+    {
+        string color = action.GetSetting("baseColor", fallback);
+        if (!value.HasValue)
+        {
+            return color;
+        }
+        // The settings dictionary is free form, so a key may carry as many
+        // bands as the editor let someone add. Stop at the first gap.
+        for (int index = 1; index <= 12; index++)
+        {
+            double threshold = action.GetNumber($"threshold{index}", double.NaN);
+            string candidate = action.GetSetting($"thresholdColor{index}");
+            if (double.IsFinite(threshold)
+                && value.Value >= threshold
+                && candidate.Length == 7
+                && candidate[0] == '#')
+            {
+                color = candidate;
+            }
+        }
+        return color;
     }
 
     public static (double Minimum, double Maximum) TemperatureRange(VirtualDeckButton button)
     {
         VirtualDeckAction? action = button.Actions.FirstOrDefault(a =>
             a.Type.Equals("smarthome", StringComparison.OrdinalIgnoreCase));
-        double minimum = Number(action, "minimum", 2700);
-        double maximum = Number(action, "maximum", 6500);
+        double minimum = action?.GetNumber("minimum", 2700) ?? 2700;
+        double maximum = action?.GetNumber("maximum", 6500) ?? 6500;
         return maximum > minimum ? (minimum, maximum) : (2700, 6500);
     }
 
@@ -95,9 +122,4 @@ public static class VirtualDeckColor
             | (int)Math.Round(Math.Clamp(b, 0, 255));
     }
 
-    private static double Number(VirtualDeckAction? action, string key, double fallback) =>
-        action != null && double.TryParse(Setting(action, key), NumberStyles.Float,
-            CultureInfo.InvariantCulture, out double value) && double.IsFinite(value) ? value : fallback;
-    private static string Setting(VirtualDeckAction action, string key) =>
-        action.Settings.TryGetValue(key, out string? value) ? value : "";
 }

@@ -231,10 +231,7 @@ internal static class VirtualDeckActionExecutor
             ExecutionMode = button.ExecutionMode,
         };
         string text = level.ToString(CultureInfo.InvariantCulture);
-        foreach (VirtualDeckAction source in button.Actions.Count > 0
-            ? button.Actions
-            : [new VirtualDeckAction
-                { Type = button.Action, Value = button.Value }])
+        foreach (VirtualDeckAction source in button.EffectiveActions())
         {
             var action = new VirtualDeckAction
             {
@@ -334,13 +331,7 @@ internal static class VirtualDeckActionExecutor
         VirtualDeckButton button,
         string press)
     {
-        IReadOnlyList<VirtualDeckAction> all = button.Actions.Count > 0
-            ? button.Actions
-            : [new VirtualDeckAction
-            {
-                Type = button.Action,
-                Value = button.Value,
-            }];
+        IReadOnlyList<VirtualDeckAction> all = button.EffectiveActions();
         string wanted = string.IsNullOrWhiteSpace(press)
             ? VirtualDeckAction.SinglePress
             : press.Trim().ToLowerInvariant();
@@ -565,7 +556,6 @@ internal static class VirtualDeckActionExecutor
                 FilePath = file,
                 Volume = Percentage(action, "volume", 100),
                 OutputDeviceId = devices.OutputDeviceId,
-                MonitorDeviceId = devices.MonitorDeviceId,
             },
             cancellationToken);
     }

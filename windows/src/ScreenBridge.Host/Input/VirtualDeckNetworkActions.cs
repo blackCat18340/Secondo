@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using ScreenBridge.Protocol;
-using System.Globalization;
 
 namespace ScreenBridge.Host.Input;
 
@@ -229,7 +228,7 @@ internal static class VirtualDeckNetworkActions
                 double volume;
                 if (operation.Equals("inputvolume", StringComparison.OrdinalIgnoreCase))
                 {
-                    volume = Number(action, "volume", 100) / 100d;
+                    volume = action.GetNumber("volume", 100) / 100d;
                 }
                 else
                 {
@@ -309,7 +308,7 @@ internal static class VirtualDeckNetworkActions
                         new { transitionName = target }).ConfigureAwait(false);
                 }
                 int transitionDuration = checked((int)Math.Clamp(
-                    Number(action, "transitionDuration", 300),
+                    action.GetNumber("transitionDuration", 300),
                     50,
                     20_000));
                 _ = await Request(
@@ -815,18 +814,6 @@ internal static class VirtualDeckNetworkActions
             true,
             null);
     }
-
-    private static double Number(
-        VirtualDeckAction action,
-        string key,
-        double fallback) =>
-        double.TryParse(
-            action.GetSetting(key),
-            NumberStyles.Float,
-            CultureInfo.InvariantCulture,
-            out double value)
-                ? value
-                : fallback;
 
     private static bool ReadBoolean(JsonElement value, string name) =>
         value.TryGetProperty(name, out JsonElement property)

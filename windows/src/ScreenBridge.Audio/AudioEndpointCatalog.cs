@@ -11,6 +11,12 @@ public static class AudioEndpointCatalog
     public static IReadOnlyList<AudioEndpoint> RecordingDevices() =>
         Enumerate(DataFlow.Capture, Role.Communications);
 
+    internal static string DefaultPlaybackDeviceId()
+    {
+        using var enumerator = new MMDeviceEnumerator();
+        return DefaultDeviceId(enumerator, DataFlow.Render, Role.Multimedia);
+    }
+
     public static string PreferredVirtualCablePlaybackId()
     {
         AudioEndpoint? endpoint = PlaybackDevices()

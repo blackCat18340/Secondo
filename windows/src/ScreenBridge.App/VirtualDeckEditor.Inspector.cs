@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Text.Json;
 using Microsoft.Win32;
 using ScreenBridge.Host.SmartHome;
@@ -21,17 +22,33 @@ public partial class VirtualDeckEditor
         return VirtualDeckGlyphs.For(device != null && capability != null ? IconFor(device, capability) : "smarthome");
     }
 
-    private void ChooseThresholdColor_Click(object sender, RoutedEventArgs e)
+    /// <summary>
+    /// Puts the component library away, and brings it back.
+    /// </summary>
+    /// <remarks>
+    /// The deck is what is being edited, so the panels around it are
+    /// temporary. The panel's width and the handle's position animate on
+    /// the same curve, which is what makes the handle read as part of the
+    /// panel's edge instead of a button that teleports.
+    /// </remarks>
+    private bool _libraryShut;
+    private EditorLibraryMotion? _libraryMotion;
+
+    private void LibraryHandle_Click(object sender, RoutedEventArgs eventArgs)
     {
-        if (sender is not Button button) return;
-        TextBox field = button.Tag?.ToString() switch
-        {
-            "2" => MonitorThresholdColor2TextBox,
-            "3" => MonitorThresholdColor3TextBox,
-            _ => MonitorThresholdColor1TextBox,
-        };
-        if (ChooseColor(string.IsNullOrWhiteSpace(field.Text) ? _selected?.Color ?? "#FFFFFF" : field.Text) is string selected)
-            field.Text = selected;
+        _ = sender;
+        _ = eventArgs;
+        _libraryShut = !_libraryShut;
+        if (_libraryShut && LibraryPanel.IsKeyboardFocusWithin) LibraryHandle.Focus();
+        ShowLibrary(animate: true);
+    }
+
+    private void ShowLibrary(bool animate)
+    {
+        LibraryHandleGlyph.Data = Geometry.Parse(_libraryShut ? "M 1,1 L 9,9 L 1,17" : "M 9,1 L 1,9 L 9,17");
+        LibraryPanel.IsEnabled = !_libraryShut;
+        _libraryMotion ??= new EditorLibraryMotion(LibraryPanel, LibraryHandleOffset);
+        _libraryMotion.SetOpen(!_libraryShut, animate);
     }
 
     private void GridDimensions_LostFocus(object sender, KeyboardFocusChangedEventArgs e) => ApplyTypedGridDimensions();
@@ -42,11 +59,18 @@ public partial class VirtualDeckEditor
     private void ApplyTypedGridDimensions()
     {
         if (_updatingGridSize || _updatingInspector) return;
-        if (int.TryParse(ColumnCountComboBox.Text, out int columns) && int.TryParse(RowCountComboBox.Text, out int rows)
+        if (int.TryParse(ColumnCountTextBox.Text, out int columns) && int.TryParse(RowCountTextBox.Text, out int rows)
             && columns is >= 1 and <= VirtualDeckLayout.MaximumColumns && rows is >= 1 and <= VirtualDeckLayout.MaximumRows)
         { ApplyGrid(columns, rows); return; }
-        ColumnCountComboBox.Text = _layout.Columns.ToString(CultureInfo.InvariantCulture);
-        RowCountComboBox.Text = _layout.Rows.ToString(CultureInfo.InvariantCulture);
+        // Anything that is not a grid this deck can have goes back to the
+        // grid it has, rather than silently becoming something else.
+        ShowGridDimensions();
+    }
+
+    private void ShowGridDimensions()
+    {
+        ColumnCountTextBox.Text = _layout.Columns.ToString(CultureInfo.InvariantCulture);
+        RowCountTextBox.Text = _layout.Rows.ToString(CultureInfo.InvariantCulture);
     }
 
     private void UpdateConditionFields()
@@ -211,7 +235,6 @@ public partial class VirtualDeckEditor
         bool reading = action?.Type == "monitor" || (action?.Type == "smarthome" && action.Value == SmartHomeOperations.Display);
         ActiveColourRow.Visibility = _selected != null && VirtualDeckButtonSemantics.HasToggleState(_selected) ? Visibility.Visible : Visibility.Collapsed;
         AdvancedActionExpander.Visibility = reading && _selected?.Actions.Count == 1 ? Visibility.Collapsed : Visibility.Visible;
-        ActionPressLabel.Visibility = ActionPressComboBox.Visibility = continuous || reading || action?.Type == "none" ? Visibility.Collapsed : Visibility.Visible;
         if (action == null) return;
         if (continuous && action.Type is "appvolume" or "brightness" or "spotify" or "midi")
             ActionValueLabel.Visibility = ActionChoiceComboBox.Visibility = ActionValueTextBox.Visibility = Visibility.Collapsed;

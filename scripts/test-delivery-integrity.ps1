@@ -34,6 +34,25 @@ try {
     Test-ScreenBridgePackageManifest $fixture $manifestPath | Out-Null
     $checks++
     Write-Host 'PASS: complete fixture accepted (hash/format only; not a runtime test)'
+    # The normal installer build removes its package directory. Verification
+    # must therefore work from the hash-bound manifest kept beside setup.
+    $fixtureInstaller = Join-Path $fixture 'fixture-setup.exe'
+    [IO.File]::WriteAllBytes($fixtureInstaller, [byte[]]@(7,8,9))
+    Copy-Item -LiteralPath $manifestPath -Destination ($fixtureInstaller + '.manifest.json')
+    $fixtureReceipt = [ordered]@{
+        ContractGate='Pass'; BuildId=$manifest.BuildId;
+        PackageManifestSha256=(Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash;
+        Sha256=(Get-FileHash -LiteralPath $fixtureInstaller -Algorithm SHA256).Hash
+    }
+    $fixtureReceipt | ConvertTo-Json | Set-Content -LiteralPath ($fixtureInstaller + '.json') -Encoding utf8
+    & (Join-Path $PSScriptRoot 'install-local.ps1') -Installer $fixtureInstaller -Installed $fixture -VerifyOnly | Out-Null
+    $checks++
+    Write-Host 'PASS: installed-byte verification works after package cleanup (synthetic fixture; no installer launched)'
+    $fixtureReceipt.Sha256 = '0' * 64
+    $fixtureReceipt | ConvertTo-Json | Set-Content -LiteralPath ($fixtureInstaller + '.json') -Encoding utf8
+    Expect-Rejected 'installer receipt with different setup bytes' {
+        & (Join-Path $PSScriptRoot 'install-local.ps1') -Installer $fixtureInstaller -Installed $fixture -VerifyOnly
+    }
     $hostRuntime = Join-Path $fixture 'app/host/coreclr.dll'
     $timestamp = (Get-Item -LiteralPath $hostRuntime).LastWriteTimeUtc
     [IO.File]::WriteAllBytes($hostRuntime, [byte[]]@(4,5,6))

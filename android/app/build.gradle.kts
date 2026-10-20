@@ -40,7 +40,7 @@ android {
         applicationId = "com.screenbridge.client"
         minSdk = 30
         targetSdk = 35
-        versionCode = 50
+        versionCode = 51
         versionName = "0.8.1"
         testInstrumentationRunner = "com.screenbridge.client.TrackListRenderInstrumentation"
     }
@@ -68,6 +68,10 @@ android {
             )
         }
     }
+
+    // The deck icons live once, at the repository root, so the phone
+    // and the desktop draw the same shapes.
+    sourceSets["main"].assets.srcDir("../../assets")
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

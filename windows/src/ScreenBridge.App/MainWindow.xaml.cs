@@ -117,6 +117,12 @@ public partial class MainWindow : Window
     private string? _settingsMediaPanelId;
     private bool _resolutionPortrait;
     private DeviceTransport _deviceTransport = DeviceTransport.Usb;
+
+    // The touchpad and the deck choose a phone the same way the display
+    // does, and each keeps its own side of that choice: a screen on Wi-Fi
+    // while the touchpad stays on USB is an ordinary arrangement.
+    private DeviceTransport _touchpadTransport = DeviceTransport.Usb;
+    private DeviceTransport _virtualDeckTransport = DeviceTransport.Usb;
     private DeviceStatusKind _deviceStatus = DeviceStatusKind.Detecting;
     private bool _closing;
     private bool _trayHintShown;
@@ -2409,7 +2415,7 @@ public partial class MainWindow : Window
             ApplySettingsButton.IsEnabled = !_busy;
             StreamButton.IsEnabled = !_busy
                 && (TouchpadDeviceComboBox.SelectedItem
-                        is AndroidDeviceChoice choice
+                        is AdbDeviceInfo choice
                     && choice.IsSelectable
                     || touchpadActive);
             RemoveDisplayMenuItem.IsEnabled = !_busy;
@@ -2427,7 +2433,7 @@ public partial class MainWindow : Window
             ApplySettingsButton.IsEnabled = !_busy;
             StreamButton.IsEnabled = !_busy
                 && (VirtualDeckDeviceComboBox.SelectedItem
-                        is AndroidDeviceChoice deckDevice
+                        is AdbDeviceInfo deckDevice
                     && deckDevice.IsSelectable
                     || active);
             RemoveDisplayMenuItem.IsEnabled = !_busy;

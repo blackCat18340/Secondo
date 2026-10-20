@@ -124,6 +124,7 @@ internal sealed class MediaPanelSettingsStore
             Height = preference.Height,
             AutoStart = preference.AutoStart,
             Orientation = preference.Layout.Orientation,
+            BackgroundColor = preference.Layout.BackgroundColor,
             LayoutId = preference.Layout.LayoutId,
             Layers = preference.Layout.Layers
                 .Select(MediaLayerData.From)
@@ -156,6 +157,7 @@ internal sealed class MediaPanelSettingsStore
                 Layout = new MediaLayout
                 {
                     Orientation = value.Orientation,
+                    BackgroundColor = value.BackgroundColor,
                     LayoutId = value.LayoutId,
                     Layers = (value.Layers ?? [])
                         .Select(layer => layer.ToLayer())
@@ -223,6 +225,7 @@ internal sealed class MediaPanelSettingsStore
         public int Height { get; set; } = 480;
         public string Orientation { get; set; } = "portrait";
         public string LayoutId { get; set; } = string.Empty;
+        public string BackgroundColor { get; set; } = "#000000";
         public List<MediaLayerData>? Layers { get; set; }
         public List<MediaWidgetData>? Widgets { get; set; }
         public bool AutoStart { get; set; } = true;

@@ -100,6 +100,7 @@ internal sealed record MediaLayout
 {
     /// <summary>portrait, landscape, or either with a "reverse-" prefix.</summary>
     internal string Orientation { get; init; } = "portrait";
+    internal string BackgroundColor { get; init; } = "#000000";
 
     internal IReadOnlyList<MediaLayer> Layers { get; init; } =
         Array.Empty<MediaLayer>();
@@ -113,6 +114,25 @@ internal sealed record MediaLayout
     /// composition was never saved, which is the normal case.
     /// </summary>
     internal string LayoutId { get; init; } = string.Empty;
+
+    /// <summary>The exact layout JSON handed to Host, shared with validation tests.</summary>
+    internal object ToSessionData() => new
+    {
+        orientation = Orientation,
+        backgroundColor = BackgroundColor,
+        layers = Layers.Select(layer => new
+        {
+            path = layer.Path,
+            centerX = layer.CenterX,
+            centerY = layer.CenterY,
+            width = layer.Width,
+            cover = layer.Cover,
+            fit = layer.Fit,
+            opacity = layer.Opacity,
+            rotation = layer.Rotation,
+        }).ToArray(),
+        widgets = Widgets.Select(MediaWidgetData.From).ToArray(),
+    };
 
     internal bool IsEmpty => Layers.Count == 0 && Widgets.Count == 0;
 
@@ -150,6 +170,7 @@ internal sealed record MediaLayout
         return new MediaLayout
         {
             Orientation = NormalizeOrientation(Orientation),
+            BackgroundColor = VirtualDeckColor.TryParse(BackgroundColor, out int background) ? VirtualDeckColor.Hex(background) : "#000000",
             LayoutId = LayoutId?.Trim() ?? string.Empty,
             Layers = Layers
                 .Where(layer => !string.IsNullOrWhiteSpace(layer.Path))

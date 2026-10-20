@@ -46,6 +46,7 @@ final class MediaPanelView extends FrameLayout {
     void showLayout(MediaPanelStore.Layout layout, List<String> paths)
         throws IOException {
         clearLayers();
+        setBackgroundColor(layout.backgroundColor);
         if (layout.layers.size() != paths.size()) {
             throw new IOException("The media panel layout is incomplete");
         }

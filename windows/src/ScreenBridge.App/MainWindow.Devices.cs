@@ -220,10 +220,16 @@ public partial class MainWindow
             {
                 RenderDisplayTopology();
             }
-            if (changed
-                && _settingsMode == SettingsPanelMode.VirtualDeck)
+            // Whichever panel is open is the one looking at the list, so it
+            // is the one that has to be rebuilt. The deck was; the touchpad
+            // was not, so its refresh button changed nothing on screen.
+            if (changed && _settingsMode == SettingsPanelMode.VirtualDeck)
             {
                 PopulateVirtualDeckSettingsPanel();
+            }
+            if (changed && _settingsMode == SettingsPanelMode.Touchpad)
+            {
+                PopulateTouchpadSettingsPanel();
             }
             UpdateVirtualDeckCard();
             UpdateActionStates();
@@ -1199,4 +1205,78 @@ public partial class MainWindow
         throw new InvalidOperationException(
             "所有 ScreenBridge USB 串流埠都在使用中。");
     }
+
+    /// <summary>
+    /// The phones one feature may pick from, on the transport it is set to.
+    /// </summary>
+    /// <remarks>
+    /// The display section has always worked this way: one transport at a
+    /// time, the row naming the model and where it is reachable, and a phone
+    /// already busy elsewhere left visible but not choosable. The touchpad
+    /// and the deck listed USB and Wi-Fi together instead, so the same phone
+    /// appeared twice, told apart only by a suffix, and a row that could not
+    /// be used was merely faint -- it still took the click.
+    ///
+    /// The transport follows the phone that is already assigned, and falls
+    /// back to whichever side has anything on it, so a feature set up over
+    /// Wi-Fi opens on Wi-Fi.
+    /// </remarks>
+    private AdbDeviceInfo[] BuildDeviceChoices(
+        string sessionKey,
+        string preferredSerial,
+        ref DeviceTransport transport)
+    {
+        StreamProcessState? active = GetActiveStream(sessionKey);
+        AdbDeviceInfo[] available = _adbDevices
+            .Select(device =>
+            {
+                string deviceKey = GetDeviceAssignmentKey(device);
+                bool current = active != null
+                    && active.DeviceAssignmentKey.Equals(
+                        deviceKey,
+                        StringComparison.OrdinalIgnoreCase);
+                bool usedLocally = _streamProcesses.Values.Any(state =>
+                    state.IsRunning
+                    && !state.DisplayDeviceName.Equals(
+                        sessionKey,
+                        StringComparison.OrdinalIgnoreCase)
+                    && state.DeviceAssignmentKey.Equals(
+                        deviceKey,
+                        StringComparison.OrdinalIgnoreCase));
+                bool usedElsewhere = device.IsStreaming && !current;
+                return device with
+                {
+                    IsSelectable = current
+                        || (device.IsSelectable && !usedLocally && !usedElsewhere),
+                };
+            })
+            .ToArray();
+
+        AdbDeviceInfo? assigned = available.FirstOrDefault(
+            device => device.IsSelectable
+                && device.Serial.Equals(preferredSerial, StringComparison.OrdinalIgnoreCase));
+        if (assigned != null)
+        {
+            transport = assigned.Transport;
+        }
+        else
+        {
+            DeviceTransport current = transport;
+            if (!available.Any(device => device.Transport == current))
+            {
+                transport = available.FirstOrDefault()?.Transport ?? DeviceTransport.Usb;
+            }
+        }
+
+        DeviceTransport listed = transport;
+        return available
+            .Where(device => device.Transport == listed)
+            .OrderByDescending(device => device.Serial.Equals(
+                preferredSerial, StringComparison.OrdinalIgnoreCase))
+            .ThenBy(device => device.Model, StringComparer.CurrentCulture)
+            .ToArray();
+    }
+
+    /// <summary>Which phones a feature could reach, whatever it is set to.</summary>
+    private AdbDeviceInfo[] AvailableDevicesForTransportButtons() => _adbDevices.ToArray();
 }

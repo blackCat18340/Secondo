@@ -124,11 +124,14 @@ internal static partial class Program
                 states[tracks.Id].TrackList!.Rows[0].Title == "first song");
             if (isolateSlowRead) results.Add("NOT RUN slow-read race; tested separately by the original non-isolated scenario.");
 
+            long beforePause = states[first.Id].Sequence;
             views[first.Id].RaiseEvent(mouseDown);
             views[first.Id].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Until(() => api.PauseRequests == 1);
-            Until(() => states.TryGetValue(first.Id, out var state) && !state.Active);
+            Until(() => !api.Playing && states.TryGetValue(first.Id, out var state)
+                && state.Sequence > beforePause && state.StateKnown && state.Active);
             Check("pressing the current playlist pauses without restarting", api.PlayRequests == 2 && api.PauseRequests == 1);
+            Check("pausing retains the current playlist indicator", states[first.Id].Active);
             views[first.Id].RaiseEvent(mouseDown);
             views[first.Id].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Until(() => api.PlayRequests == 3 && api.Playing);

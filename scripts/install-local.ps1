@@ -1,16 +1,29 @@
 # Uses the same installer as a user download, then verifies every packaged file.
 [CmdletBinding()]
 param(
-    [string]$Installer = (Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts/installer/ScreenBridge-0.8.1-win-x64-setup.exe'),
-    [string]$Package = (Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts/ScreenBridge'),
+    [string]$Installer = '',
+    [string]$Package = '',
     [string]$Installed = 'C:\Program Files\ScreenBridge',
     [switch]$VerifyOnly
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'delivery-integrity.ps1')
+if ([string]::IsNullOrWhiteSpace($Installer)) {
+    $Installer = Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts/installer/ScreenBridge-0.8.1-win-x64-setup.exe'
+}
 $installerPath = [IO.Path]::GetFullPath($Installer)
-$manifestPath = Join-Path $Package 'package-manifest.json'
-$manifest = Test-ScreenBridgePackageManifest $Package $manifestPath
+$manifestPath = if ($Package) { Join-Path $Package 'package-manifest.json' } else { $installerPath + '.manifest.json' }
+$manifest = if ($Package) {
+    Test-ScreenBridgePackageManifest $Package $manifestPath
+} else {
+    $savedManifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding utf8 | ConvertFrom-Json
+    if ($savedManifest.Schema -ne 1 -or $savedManifest.SourceFingerprint -notmatch '^[A-F0-9]{64}$' -or
+        $savedManifest.Files.Count -eq 0 -or $savedManifest.BuildId -notmatch '^[A-F0-9]{64}$' -or
+        (Get-ScreenBridgeBuildId $savedManifest.Version $savedManifest.SourceFingerprint $savedManifest.Files) -ne $savedManifest.BuildId) {
+        throw 'Installer package manifest has an invalid content identity.'
+    }
+    $savedManifest
+}
 $receipt = Get-Content -LiteralPath ($installerPath + '.json') -Raw -Encoding utf8 | ConvertFrom-Json
 if ($receipt.ContractGate -ne 'Pass' -or $receipt.BuildId -ne $manifest.BuildId -or
     $receipt.PackageManifestSha256 -ne (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash -or

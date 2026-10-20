@@ -1,23 +1,37 @@
-namespace ScreenBridge.Protocol;
+﻿namespace ScreenBridge.Protocol;
 
 public static class VirtualDeckButtonSemantics
 {
     public static bool HasVisibleTitle(VirtualDeckButton button)
     {
         if (!(button.ShowTitle || IsLightMode(button)) || string.IsNullOrWhiteSpace(button.Title)) return false;
-        bool playlist = button.Actions.Count > 0
-            ? button.Actions.Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)
-                && Setting(action, "operation", action.Value).Equals("play", StringComparison.OrdinalIgnoreCase))
-            : button.Action.Equals("spotify", StringComparison.OrdinalIgnoreCase)
-                && button.Value.Equals("play", StringComparison.OrdinalIgnoreCase);
         string title = button.Title.Trim();
-        return !playlist || !(title.Equals("Spotify playlist", StringComparison.OrdinalIgnoreCase)
+        return !IsPlaylistKey(button) || !(title.Equals("Spotify playlist", StringComparison.OrdinalIgnoreCase)
             || title == "Spotify 播放清單");
     }
 
+    /// <summary>A key that starts one playlist, album or track.</summary>
+    public static bool IsPlaylistKey(VirtualDeckButton button) => button.Actions.Count > 0
+        ? button.Actions.Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)
+            && action.GetSetting("operation", action.Value).Equals("play", StringComparison.OrdinalIgnoreCase))
+        : button.Action.Equals("spotify", StringComparison.OrdinalIgnoreCase)
+            && button.Value.Equals("play", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A key that lights when it is the one playing, and is otherwise just a
+    /// key: it has no off state to report.
+    /// </summary>
+    /// <remarks>
+    /// A playlist key was drawn as a switch, so whenever anything else was
+    /// playing it lit red -- the colour this deck uses for "off" -- and it
+    /// flicked between red and green as Spotify's context was confirmed, went
+    /// unknown and was confirmed again. Nothing is being switched off here.
+    /// </remarks>
+    public static bool LightsWhenActive(VirtualDeckButton button) => IsPlaylistKey(button);
+
     public static bool IsLightMode(VirtualDeckButton button) => button.Actions.Any(action =>
         action.Type.Equals("smarthome", StringComparison.OrdinalIgnoreCase)
-        && Setting(action, "capability", "").Equals("lightMode", StringComparison.OrdinalIgnoreCase));
+        && action.GetSetting("capability").Equals("lightMode", StringComparison.OrdinalIgnoreCase));
 
     public static bool HasToggleState(VirtualDeckButton button)
     {
@@ -27,23 +41,13 @@ public static class VirtualDeckButtonSemantics
             return true;
         }
 
-        IReadOnlyList<VirtualDeckAction> actions = button.Actions.Count > 0
-            ? button.Actions
-            :
-            [
-                new VirtualDeckAction
-                {
-                    Type = button.Action,
-                    Value = button.Value,
-                },
-            ];
-        return actions.Any(HasToggleState);
+        return button.EffectiveActions().Any(HasToggleState);
     }
 
     private static bool HasToggleState(VirtualDeckAction action)
     {
         string type = action.Type.Trim().ToLowerInvariant();
-        string operation = Setting(action, "operation", action.Value)
+        string operation = action.GetSetting("operation", action.Value)
             .Trim()
             .ToLowerInvariant();
         return type switch
@@ -63,20 +67,9 @@ public static class VirtualDeckButtonSemantics
                 or "filter"
                 or "virtualcamera"
                 || operation == "media"
-                    && Setting(action, "mediaAction", "toggle")
+                    && action.GetSetting("mediaAction", "toggle")
                         .Equals("toggle", StringComparison.OrdinalIgnoreCase),
             _ => false,
         };
-    }
-
-    private static string Setting(
-        VirtualDeckAction action,
-        string key,
-        string fallback)
-    {
-        return action.Settings.TryGetValue(key, out string? value)
-            && !string.IsNullOrWhiteSpace(value)
-                ? value
-                : fallback;
     }
 }

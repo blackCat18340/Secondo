@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
@@ -39,7 +39,7 @@ internal static partial class Program
         var editorLayout = (VirtualDeckLayout)typeof(VirtualDeckEditor).GetField("_layout", flags)!.GetValue(editor)!;
         var inspector = typeof(VirtualDeckEditor).GetMethod("UpdateInspector", flags)!;
         var deck = typeof(VirtualDeckEditor).GetMethod("RenderDeck", flags)!;
-        ((TabControl)editor.FindName("WorkspaceTabs")).SelectedIndex = 1;
+        // Components are always visible; there is no workspace tab.
         var scroll = (ScrollViewer)editor.FindName("KeyInspectorScroll");
         var reports = new List<object>();
         var strips = new List<(string Id, BitmapSource Bitmap)>();
@@ -77,6 +77,7 @@ internal static partial class Program
             select.SetValue(editor, button);
             deck.Invoke(editor, null);
             inspector.Invoke(editor, null);
+            typeof(VirtualDeckEditor).GetMethod("KeyActions_Click", flags)!.Invoke(editor, [editor, new RoutedEventArgs(Button.ClickEvent)]);
             var sizeWidth = (TextBox)editor.FindName("ButtonWidthTextBox");
             var sizeHeight = (TextBox)editor.FindName("ButtonHeightTextBox");
             var resize = typeof(VirtualDeckEditor).GetMethod("ApplyButtonDimensions", flags)!;
@@ -144,14 +145,26 @@ internal static partial class Program
         inspector.Invoke(editor, null); Pump();
         if (((TextBox)editor.FindName("ActionValueTextBox")).IsVisible)
             throw new InvalidOperationException("Unconfigured action exposes a useless value field.");
-        var addPreset = typeof(VirtualDeckEditor).GetMethod("AddActionPreset_Click", flags)!;
-        var preset = definitions.First(definition => (string)definition.GetType().GetProperty("Id")!.GetValue(definition)! == "media.playPause");
-        addPreset.Invoke(editor, [new MenuItem { Tag = preset }, new RoutedEventArgs()]);
+        void ChoosePreset()
+        {
+            // Adding is one row under the list now, not a bank of four buttons.
+            var add = (Button)editor.FindName("ActionButtonsRow");
+            add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            // The menu asks what to add; how it is pressed is a property of
+            // the row afterwards, so categories are the top level.
+            var item = add.ContextMenu.Items.OfType<MenuItem>()
+                .SelectMany(category => category.Items.OfType<MenuItem>())
+                .Single(choice => choice.Tag?.GetType().GetProperty("Preset")?.GetValue(choice.Tag) is { } definition
+                    && (string)definition.GetType().GetProperty("Id")!.GetValue(definition)! == "media.playPause");
+            add.ContextMenu.IsOpen = false;
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump();
+        }
+        ChoosePreset();
         if (switchButton.Actions.Count != 2 || switchButton.Actions[0].Type != "media"
             || switchButton.Actions[0].Condition?.Type != "active")
             throw new InvalidOperationException("Adding a preset must fill the selected switch slot and preserve its condition.");
         ((ListBox)editor.FindName("ActionsListBox")).SelectedIndex = 1; Pump();
-        addPreset.Invoke(editor, [new MenuItem { Tag = preset }, new RoutedEventArgs()]);
+        ChoosePreset();
         if (switchButton.Actions.Count != 2 || switchButton.Actions[1].Type != "media"
             || switchButton.Actions[1].Condition?.Type != "inactive")
             throw new InvalidOperationException("Adding a preset did not preserve the second switch slot.");

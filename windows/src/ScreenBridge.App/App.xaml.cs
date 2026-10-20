@@ -12,9 +12,17 @@ public partial class App : System.Windows.Application
     private Mutex? _singleInstanceMutex;
     private EventWaitHandle? _activationEvent;
     private RegisteredWaitHandle? _activationRegistration;
+    private bool _pluginWorker;
 
     protected override void OnStartup(StartupEventArgs eventArgs)
     {
+        if (StreamDeckHtmlPluginHost.IsWorker(eventArgs.Args))
+        {
+            _pluginWorker = true;
+            base.OnStartup(eventArgs);
+            StreamDeckHtmlPluginHost.Start(this, eventArgs.Args);
+            return;
+        }
         ApplicationPreferences preferences =
             new ApplicationSettingsStore().Load();
         DiagnosticLog.Initialize("App", DiagnosticLogLevel.Debug);
@@ -83,6 +91,7 @@ public partial class App : System.Windows.Application
 
     protected override void OnExit(ExitEventArgs eventArgs)
     {
+        if (_pluginWorker) { base.OnExit(eventArgs); return; }
         ScreenBridge.Host.Input.SpotifyBroker.Stop();
         DiagnosticLog.Info(
             "ApplicationExiting",

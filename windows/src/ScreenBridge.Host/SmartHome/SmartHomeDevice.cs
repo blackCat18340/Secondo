@@ -56,6 +56,20 @@ internal sealed record SmartHomeDevice(
     /// <summary>Last known power state, when the device reports one.</summary>
     public bool? IsOn { get; init; }
 
+    /// <summary>
+    /// The device is known about but is not reachable: a bulb whose socket
+    /// is off, or anything the account says is away. Nothing it offers can
+    /// be operated, so nothing it offers should look operable.
+    /// </summary>
+    /// <remarks>
+    /// Deliberately not saved with the device. Being unreachable is true of
+    /// a moment, not of a device, and a cache that remembered it greyed out
+    /// a working bulb every time the app started until somebody scanned by
+    /// hand. Forgetting it means the first command finds out instead.
+    /// </remarks>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool Offline { get; init; }
+
     /// <summary>0-100, when the device has a brightness to report.</summary>
     public int? Brightness { get; init; }
     public string? LightMode { get; init; }

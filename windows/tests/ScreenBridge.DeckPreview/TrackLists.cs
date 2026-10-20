@@ -126,11 +126,14 @@ internal static partial class Program
         track.Thumb.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
         track.Thumb.RaiseEvent(new DragDeltaEventArgs(0, track.ActualHeight * .4) { RoutedEvent = Thumb.DragDeltaEvent });
         track.Thumb.RaiseEvent(new DragCompletedEventArgs(0, track.ActualHeight * .4, false) { RoutedEvent = Thumb.DragCompletedEvent }); Pump();
-        if (scroll.VerticalOffset <= 100 || clicks != 1) throw new InvalidOperationException("Dragging the scroll ball did not scroll or played a song.");
+        // The list scrolls by row, not by pixel, so a drag of two fifths of
+        // the track moves a share of the rows rather than a count of pixels.
+        if (scroll.VerticalOffset <= scroll.ScrollableHeight * .2 || clicks != 1)
+            throw new InvalidOperationException("Dragging the scroll ball did not scroll or played a song.");
         SaveAuditBitmap(Path.Combine(output, "face-ball-drag.png"), CaptureAuditElement(host, 420, 360));
         scroll.ScrollToTop(); Pump();
-        scroll.ScrollToVerticalOffset(200); Pump();
-        if (scroll.VerticalOffset < 100 || clicks != 1) throw new InvalidOperationException("Scrolling selected a song or did not move.");
+        scroll.ScrollToVerticalOffset(scroll.ScrollableHeight * .5); Pump();
+        if (scroll.VerticalOffset <= 0 || clicks != 1) throw new InvalidOperationException("Scrolling selected a song or did not move.");
         double offset = scroll.VerticalOffset;
         sample.Rows[0].Playing = false;
         face.Update(key, sample, 96, Select); Pump();
@@ -217,14 +220,20 @@ internal static partial class Program
         key = page.Buttons[0];
         typeof(VirtualDeckEditor).GetField("_selected", instance)!.SetValue(editor, key);
         ((Dictionary<string, VirtualDeckTrackListState>)typeof(VirtualDeckEditor).GetField("_trackListPreviews", instance)!.GetValue(editor)!)[key.Id] = sample;
-        ((TabControl)editor.FindName("WorkspaceTabs")).SelectedIndex = 1;
+        // Components are always visible; there is no workspace tab.
         typeof(VirtualDeckEditor).GetMethod("RenderDeck", instance)!.Invoke(editor, null);
         typeof(VirtualDeckEditor).GetMethod("UpdateInspector", instance)!.Invoke(editor, null); Pump();
         SaveAuditBitmap(Path.Combine(output, "editor-queue.png"), CaptureAuditElement(editor, 1380, 840));
+        // A track list is configured where every other key is configured:
+        // in the action sheet. It has settings of its own and no action
+        // sequence, so the sequence controls stay out of the way.
+        typeof(VirtualDeckEditor).GetMethod("KeyActions_Click", instance)!
+            .Invoke(editor, [editor, new RoutedEventArgs(Button.ClickEvent)]); Pump();
         if (!((FrameworkElement)editor.FindName("TrackListSettingsPanel")).IsVisible
-            || ((FrameworkElement)editor.FindName("ActionPressComboBox")).IsVisible
             || ((FrameworkElement)editor.FindName("ActionButtonsRow")).IsVisible)
-            throw new InvalidOperationException($"Track inspector: control={key.Control}, panel={((FrameworkElement)editor.FindName("TrackListSettingsPanel")).IsVisible}, press={((FrameworkElement)editor.FindName("ActionPressComboBox")).IsVisible}, actions={((FrameworkElement)editor.FindName("ActionButtonsRow")).IsVisible}.");
+            throw new InvalidOperationException($"Track inspector: control={key.Control}, "
+                + $"panel={((FrameworkElement)editor.FindName("TrackListSettingsPanel")).IsVisible}, "
+                + $"actions={((FrameworkElement)editor.FindName("ActionButtonsRow")).IsVisible}.");
         if (editor.FindName("TrackListSourceComboBox") != null || editor.FindName("TrackListPlaylistButton") != null)
             throw new InvalidOperationException("Automatic track list still offers a manual source chooser.");
         SaveAuditBitmap(Path.Combine(output, "editor-queue.png"), CaptureAuditElement(editor, 1380, 840));

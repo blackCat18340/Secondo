@@ -9,7 +9,8 @@ UMDF 虛擬輸入驅動程式，以及單一檔案 Windows 安裝程式。
 
 `build-installer.ps1` 只發佈一次自包含套件，再以同一份內容編譯安裝程式。
 `package-manifest.json` 記錄逐檔 SHA-256、原始碼指紋、Build ID 與 Android
-版本碼；安裝程式另有對應的 `.exe.json` 紀錄。打包途中修改原始碼會使建置失敗。
+版本碼；安裝程式旁會保留 `.exe.json` 收據與 `.exe.manifest.json` 檔案清單，
+不隨暫存套件一起清除。打包途中修改原始碼會使建置失敗。
 
 安裝程式建置會執行 `verify-acceptance.ps1`，分別記錄建置、離線契約、WPF
 渲染／處理函式、實際游標、Android 單元測試、套件內容、已安裝檔案與實機／
@@ -23,7 +24,8 @@ Spotify 實際帳號或 Android 實機通過。
 .\scripts\install-local.ps1 -VerifyOnly
 ```
 
-`install-local.ps1` 會執行正式安裝程式，安裝後比對清單與所有 App 檔案；
+`install-local.ps1` 會執行正式安裝程式，安裝後以保留的清單比對所有 App 檔案，
+不再依賴已清除的暫存套件；
 檔案時間不能當成替換完成的證據。正式驗收使用 `-RequireComplete`，必要證據缺少
 或受阻時回傳代碼 2。實機紀錄須對應此次 Build ID 與原始碼指紋、宣告
 `RunType: "live"`，包含案例 ID、結果與 `artifacts` 內證據檔的雜湊，
@@ -68,6 +70,13 @@ Spotify 實際帳號或 Android 實機通過。
 ```powershell
 .\scripts\build-package.ps1 -Configuration Release
 ```
+
+`build-package.ps1` 會自動建置 Rust Spotify helper。完整安裝程式建置會使用
+獨立的 `artifacts/.build` 工作區，無論成功或失敗，都會清除封裝暫存、Rust、
+.NET、Gradle、原生程式與驅動程式中間檔。`artifacts/installer` 只留下安裝檔、
+記錄驗收結果的收據與檔案清單；失敗報告保留到 `trash/build-failures`，成功的
+測試與渲染暫存則清除。只有在診斷建置問題時，才需要對 `build-installer.ps1` 傳入
+`-KeepBuildIntermediates`。
 
 標準套件不包含開發中的 `ScreenBridgeAudio` 核心層驅動程式。若要在驅動程式開發
 電腦上進行本機建置，請加上 `-IncludeDevelopmentAudioDriver`。在該驅動程式套件

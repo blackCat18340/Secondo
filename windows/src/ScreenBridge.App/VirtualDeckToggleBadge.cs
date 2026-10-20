@@ -16,7 +16,7 @@ internal static class VirtualDeckToggleBadge
             Tag = "statebadge",
             Foreground = new SolidColorBrush(VirtualDeckColorFace.ColorFromRgb(
                 (int)(color & 0xFFFFFF))),
-            FontSize = Math.Max(8, cellSize * .09),
+            FontSize = Math.Max(1, cellSize * .09),
             FontWeight = FontWeights.SemiBold,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,

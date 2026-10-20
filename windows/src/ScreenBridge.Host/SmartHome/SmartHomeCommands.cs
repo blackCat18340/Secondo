@@ -383,27 +383,27 @@ internal static class SmartHomeCommands
 
     // -------------------------------------------------------------- SwitchBot
 
-    private static async Task<SmartHomeDevice?> SwitchBotAsync(
-        SmartHomeDevice device,
-        SmartHomeRequest request,
-        string[] parts,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// The command and parameter the hub is sent for one capability.
+    /// </summary>
+    /// <remarks>
+    /// Separated so it can be read back and checked: an unrecognised command
+    /// is accepted by the hub, reported as sent and quietly does nothing, so
+    /// the only way to catch a wrong word is to look at the word.
+    /// </remarks>
+    internal static (string Command, string Parameter)? SwitchBotSentence(
+        bool infrared,
+        string deviceId,
+        SmartHomeRequest request)
     {
-        SmartHomeSettings settings = SmartHomeStore.Settings;
-        string deviceId = parts.Length > 1 ? parts[1] : string.Empty;
-        if (deviceId.Length == 0 || settings.SwitchBotToken.Length == 0)
-        {
-            return null;
-        }
-
-        (string command, string parameter)? sentence = request.Capability.Id switch
+        return request.Capability.Id switch
         {
             SmartHomeCapabilities.PowerId =>
                 ((request.Target ?? false) ? "turnOn" : "turnOff", "default"),
             "press" => ("press", "default"),
             "lock" => ("lock", "default"),
             "unlock" => ("unlock", "default"),
-            "pause" => ("pause", "default"),
+            "pause" => (infrared ? "Pause" : "pause", "default"),
             "dock" => ("dock", "default"),
             "startClean" => ("startClean", "default"),
 
@@ -459,6 +459,31 @@ internal static class SmartHomeCommands
 
             _ => null,
         };
+    }
+
+    private static async Task<SmartHomeDevice?> SwitchBotAsync(
+        SmartHomeDevice device,
+        SmartHomeRequest request,
+        string[] parts,
+        CancellationToken cancellationToken)
+    {
+        SmartHomeSettings settings = SmartHomeStore.Settings;
+        string deviceId = parts.Length > 1 ? parts[1] : string.Empty;
+        if (deviceId.Length == 0 || settings.SwitchBotToken.Length == 0)
+        {
+            return null;
+        }
+
+        // What the hub blinks at an appliance and what it sends to one of
+        // its own devices are different vocabularies that happen to share
+        // some words. The remote's media commands are capitalised — Play,
+        // Pause, Stop — while a robot vacuum's are not, and a command the
+        // hub does not recognise is accepted, reported as sent, and does
+        // nothing: a key that looks like it works.
+        bool infrared = parts[0] == "switchbot-ir";
+
+        (string command, string parameter)? sentence =
+            SwitchBotSentence(infrared, deviceId, request);
         if (sentence is not (string command, string parameter))
         {
             return null;
@@ -487,7 +512,14 @@ internal static class SmartHomeCommands
         SmartHomeSettings settings = SmartHomeStore.Settings;
         string key = parts.Length > 1 ? parts[1] : string.Empty;
         settings.MiioTokens.TryGetValue(key, out string? token);
-        bool local = token != null && device.XiaomiLocalAvailable;
+        // Knowing where to send it is what makes a command local, not whether
+        // the device happened to answer the last scan. A bulb behind a smart
+        // socket is offline every time the socket is off, and the record
+        // saying so outlived the socket being switched back on: the key then
+        // sent nothing at all, for as long as that record stood. The
+        // handshake is the liveness test, and it costs one round trip.
+        bool local = token != null
+            && (device.XiaomiLocalAvailable || device.Address.Length > 0);
 
         if (local && YeelightMiio.Supports(device) && YeelightMiio.Command(request) is { } native)
         {
@@ -619,8 +651,13 @@ internal static class SmartHomeCommands
                 }
             }
             SmartHomeDevice refreshed = ApplyValues(device, values);
-            return values.Count == 0 ? refreshed
-                : refreshed with { XiaomiLocalAvailable = answeredLocally, Note = null };
+            return values.Count == 0 ? refreshed with { Offline = true }
+                : refreshed with
+                {
+                    XiaomiLocalAvailable = answeredLocally,
+                    Note = null,
+                    Offline = false,
+                };
         }
 
         if (!local) return device;

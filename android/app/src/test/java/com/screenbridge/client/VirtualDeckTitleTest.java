@@ -7,7 +7,7 @@ public final class VirtualDeckTitleTest {
     private VirtualDeckLayout.Button button(String title, boolean showTitle, String action, String value, String mode) {
         return new VirtualDeckLayout.Button("key", 0, 0, 1, 1, title, showTitle,
             "playlist", "", 0, null, action, value, true, false, "key", mode,
-            0, 100, false, false);
+            0, 100, false, false, false);
     }
 
     @Test public void generatedPlaylistLabelsAreHiddenInBothLanguages() {

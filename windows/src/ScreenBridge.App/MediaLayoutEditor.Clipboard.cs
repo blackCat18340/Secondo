@@ -128,11 +128,7 @@ public partial class MediaLayoutEditor
         if (layers.Count + widgets.Count == 0 || _layers.Count + layers.Count > MediaLayout.MaximumLayers
             || _widgets.Count + widgets.Count > MediaLayout.MaximumWidgets
             || layers.Any(layer => !_assets.ContainsKey(layer.Path))) return false;
-        if (!_advanced)
-        {
-            _advanced = true;
-            ApplyMode();
-        }
+        _editingBackground = false;
         EditorLayer[] mediaCopies = layers.Select(layer => new EditorLayer(_assets[layer.Path], layer)).ToArray();
         MediaWidget[] widgetCopies = widgets.Select(CloneWidget).ToArray();
         _layers.AddRange(mediaCopies);

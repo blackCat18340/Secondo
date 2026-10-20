@@ -19,9 +19,14 @@
   <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.8.0" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
+    <!-- One drawing per icon, shared with the Android client so a key
+         looks the same on both. -->
+    <EmbeddedResource Include="../../../assets/deck-icons.json" LogicalName="deck-icons.json" />
     <Resource Include="Assets\ScreenBridge-Windows.ico" />
     <Resource Include="Assets\ScreenBridge-Windows.png" />
     <Resource Include="Assets\Brands\xiaomi.png" />
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Content Include="Assets\Fonts\OFL-*.txt" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\Brands\switchbot.png" />
     <ProjectReference Include="..\ScreenBridge.Audio\ScreenBridge.Audio.csproj" />
     <ProjectReference Include="..\ScreenBridge.Protocol\ScreenBridge.Protocol.csproj" />
@@ -46,6 +51,8 @@
              Link="Shared\VirtualDeckPluginRunner.cs" />
     <Compile Include="..\ScreenBridge.Host\Input\StreamDeckPluginRuntime.cs"
              Link="Shared\StreamDeckPluginRuntime.cs" />
+    <Compile Include="..\ScreenBridge.Host\Input\PluginWebSocketListener.cs"
+             Link="Shared\PluginWebSocketListener.cs" />
     <Compile Include="..\ScreenBridge.Host\Input\VirtualDeckForegroundApplication.cs"
              Link="Shared\VirtualDeckForegroundApplication.cs" />
     <Compile Include="..\ScreenBridge.Host\Input\VirtualDeckNetworkActions.cs"

@@ -142,6 +142,15 @@ internal static partial class SmartHome
     /// mDNS. A brand protocol knows the state and can act, so it displaces the
     /// mDNS sighting of the same address rather than sitting beside it.
     /// </remarks>
+    /// <summary>
+    /// A device that just answered on this network is here, whatever the
+    /// account believes. The account's view is the slower and the less
+    /// certain of the two, and letting it win would grey out the controls
+    /// of a bulb that is working.
+    /// </summary>
+    internal static SmartHomeDevice PreferLocalPresence(SmartHomeDevice device) =>
+        device.XiaomiLocalAvailable ? device with { Offline = false, Note = null } : device;
+
     private static async Task<List<SmartHomeDevice>> MergeAsync(
         IEnumerable<SmartHomeDevice> all,
         SmartHomeLan lan,
@@ -159,7 +168,9 @@ internal static partial class SmartHome
                     XiaomiLocalAvailable = local.XiaomiLocalAvailable,
                     IsOn = local.IsOn,
                     Brightness = local.Brightness,
+                    Offline = device.Offline,
                 };
+                byId[device.Id] = PreferLocalPresence(byId[device.Id]);
                 continue;
             }
             if (!byId.TryGetValue(device.Id, out SmartHomeDevice? existing)
@@ -246,7 +257,7 @@ internal static partial class SmartHome
         int? level,
         CancellationToken cancellationToken)
     {
-        DeviceAccess access = Access(Setting(action, "device"));
+        DeviceAccess access = Access(action.GetSetting("device"));
         Interlocked.Increment(ref access.CommandsWaiting);
         try
         {
@@ -260,7 +271,7 @@ internal static partial class SmartHome
     private static async Task<VirtualDeckState?> ExecuteCoreAsync(
         VirtualDeckAction action, int? level, CancellationToken cancellationToken)
     {
-        string id = Setting(action, "device");
+        string id = action.GetSetting("device");
         if (id.Length == 0)
         {
             return Failed(SmartHomeText.Pick("尚未選擇裝置", "No device chosen"));
@@ -281,7 +292,7 @@ internal static partial class SmartHome
             return Failed(device.Note ?? SmartHomeText.Pick("裝置尚未就緒", "Device is not ready"));
         }
 
-        string capabilityId = Setting(action, "capability");
+        string capabilityId = action.GetSetting("capability");
         SmartHomeCapability? capability = capabilityId.Length > 0
             ? device.Capability(capabilityId)
             : device.Capability(SmartHomeCapabilities.PowerId) ?? PrimaryCapability(device);
@@ -290,7 +301,7 @@ internal static partial class SmartHome
             return Failed(SmartHomeText.Pick("找不到這個功能", "Capability not found"));
         }
 
-        string operation = Setting(action, "operation") is { Length: > 0 } stored
+        string operation = action.GetSetting("operation") is { Length: > 0 } stored
             ? stored
             : action.Value.Length > 0
                 ? action.Value
@@ -346,7 +357,7 @@ internal static partial class SmartHome
             }
             else if (operation == SmartHomeOperations.Fader
                 && int.TryParse(
-                    Setting(action, "level"),
+                    action.GetSetting("level"),
                     NumberStyles.Integer,
                     CultureInfo.InvariantCulture,
                     out int storedPercent))
@@ -354,7 +365,7 @@ internal static partial class SmartHome
                 levelWanted = capability.FromPercent(storedPercent);
             }
             else if (double.TryParse(
-                         Setting(action, "amount"),
+                         action.GetSetting("amount"),
                          NumberStyles.Float,
                          CultureInfo.InvariantCulture,
                          out double amount))
@@ -372,7 +383,7 @@ internal static partial class SmartHome
             }
         }
 
-        string? colour = Setting(action, "option") is { Length: > 0 } chosen ? chosen : null;
+        string? colour = action.GetSetting("option") is { Length: > 0 } chosen ? chosen : null;
         if (capability.IsColour && colour != null)
         {
             if (!VirtualDeckColor.TryParse(colour, out int rgb))
@@ -388,6 +399,7 @@ internal static partial class SmartHome
         SmartHomeDevice? after = await SmartHomeCommands
             .ApplyAsync(device, request, cancellationToken)
             .ConfigureAwait(false);
+        ExpectChange(device.Id);
         if (after == null)
         {
             return Failed(device.Name + SmartHomeText.Pick("沒有回應", " did not answer"));
@@ -445,8 +457,7 @@ internal static partial class SmartHome
     {
         var state = new VirtualDeckState
         {
-            Enabled = device.Readiness == SmartHomeReadiness.Ready
-                && device.Note != "離線" && !string.Equals(device.Note, "offline", StringComparison.OrdinalIgnoreCase),
+            Enabled = device.Readiness == SmartHomeReadiness.Ready && !device.Offline,
             Active = CapabilityBool(capability) ?? device.IsOn ?? false,
             StateKnown = CapabilityBool(capability).HasValue || device.IsOn.HasValue,
             Title = Face(device, capability, null),
@@ -463,7 +474,12 @@ internal static partial class SmartHome
                 _ => SmartHomeText.Pick("日光／彩光", "White / colour"),
             };
         }
+        // A light is in one mode or the other, so the control for the mode it
+        // is not in cannot do anything. Only half of this was here: the
+        // colour wheel went quiet in white mode, while the temperature
+        // slider stayed live in colour mode and moved without effect.
         if (capability.IsColour && device.CurrentLightMode == "white") state.Enabled = false;
+        if (capability.IsColourTemperature && device.CurrentLightMode == "rgb") state.Enabled = false;
         if (capability.IsColour)
         {
             if (VirtualDeckColor.TryParse(capability.Value, out int rgb)
@@ -536,7 +552,7 @@ internal static partial class SmartHome
         VirtualDeckAction action,
         CancellationToken cancellationToken)
     {
-        string id = Setting(action, "device");
+        string id = action.GetSetting("device");
         SmartHomeDevice? device = Find(id);
         if (device == null)
         {
@@ -544,7 +560,7 @@ internal static partial class SmartHome
         }
         device = await RefreshDeviceAsync(device.Id, cancellationToken).ConfigureAwait(false) ?? device;
 
-        string capabilityId = Setting(action, "capability");
+        string capabilityId = action.GetSetting("capability");
         SmartHomeCapability? capability = capabilityId.Length > 0
             ? device.Capability(capabilityId)
             : device.Capability(SmartHomeCapabilities.PowerId) ?? PrimaryCapability(device);
@@ -564,10 +580,4 @@ internal static partial class SmartHome
         Active = false,
         Title = why,
     };
-
-    private static string Setting(VirtualDeckAction action, string key) =>
-        action.Settings.TryGetValue(key, out string? value)
-            && !string.IsNullOrWhiteSpace(value)
-                ? value.Trim()
-                : string.Empty;
 }

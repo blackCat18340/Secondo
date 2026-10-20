@@ -133,19 +133,17 @@ public partial class MainWindow
         _updatingSettings = true;
         try
         {
-            IReadOnlyList<AndroidDeviceChoice> devices =
-                BuildVirtualDeckDeviceChoices();
+            AdbDeviceInfo[] devices = BuildVirtualDeckDeviceChoices();
             VirtualDeckDeviceComboBox.ItemsSource = devices;
             VirtualDeckDeviceComboBox.SelectedValue =
                 _virtualDeckPreference.DeviceSerial;
             if (VirtualDeckDeviceComboBox.SelectedItem == null
-                && devices.Count > 0)
+                && devices.Length > 0)
             {
                 VirtualDeckDeviceComboBox.SelectedItem =
                     devices.FirstOrDefault(device => device.IsSelectable)
                     ?? devices[0];
             }
-            VirtualDeckNameTextBox.Text = _virtualDeckPreference.Name;
             StreamProcessState? active =
                 GetActiveStream(VirtualDeckSessionKey);
             SetStreamStatus(
@@ -168,17 +166,25 @@ public partial class MainWindow
         UpdateActionStates();
     }
 
+    /// <summary>
+    /// What the panel holds: which device the deck goes to.
+    /// </summary>
+    /// <remarks>
+    /// There was a name box above it. One deck exists, its profiles and
+    /// pages carry the names that are actually shown, and nothing displayed
+    /// this one -- it reached an export's suggested file name and a plugin's
+    /// context, neither of which is worth a field at the top of the panel.
+    /// </remarks>
     private VirtualDeckPreference ReadVirtualDeckSettingsPanel()
     {
-        string name = VirtualDeckNameTextBox.Text.Trim();
         VirtualDeckLayout layout = _virtualDeckPreference.Layout;
-        layout.Name = name.Length == 0 ? "Virtual Deck" : name;
+        if (layout.Name.Length == 0) layout.Name = "Virtual Deck";
         return _virtualDeckPreference with
         {
             Added = true,
             DeviceSerial =
                 (VirtualDeckDeviceComboBox.SelectedItem
-                    as AndroidDeviceChoice)?.Serial
+                    as AdbDeviceInfo)?.Serial
                 ?? string.Empty,
             Name = layout.Name,
             Layout = layout,
@@ -284,44 +290,38 @@ public partial class MainWindow
         await StartVirtualDeckAsync(_virtualDeckPreference);
     }
 
-    private IReadOnlyList<AndroidDeviceChoice>
-        BuildVirtualDeckDeviceChoices()
+    private AdbDeviceInfo[] BuildVirtualDeckDeviceChoices()
     {
-        StreamProcessState? active = GetActiveStream(VirtualDeckSessionKey);
-        return _adbDevices
-            .Select(device =>
-            {
-                string deviceKey = GetDeviceAssignmentKey(device);
-                bool current = active != null
-                    && active.DeviceAssignmentKey.Equals(
-                        deviceKey,
-                        StringComparison.OrdinalIgnoreCase);
-                bool localUse = _streamProcesses.Values.Any(state =>
-                    state.IsRunning
-                    && !state.DisplayDeviceName.Equals(
-                        VirtualDeckSessionKey,
-                        StringComparison.OrdinalIgnoreCase)
-                    && state.DeviceAssignmentKey.Equals(
-                        deviceKey,
-                        StringComparison.OrdinalIgnoreCase));
-                bool remoteUse = device.IsStreaming && !current;
-                bool selectable = current
-                    || (device.IsSelectable && !localUse && !remoteUse);
-                string suffix = device.IsStreaming
-                    ? LocalizationManager.Text("（串流中）", " (Streaming)")
-                    : string.Empty;
-                return new AndroidDeviceChoice(
-                    device.Serial,
-                    device.DisplayName + suffix,
-                    device.IsStreaming,
-                    selectable);
-            })
-            .OrderByDescending(device => device.Serial.Equals(
-                _virtualDeckPreference.DeviceSerial,
-                StringComparison.OrdinalIgnoreCase))
-            .ThenBy(device => device.DisplayName)
-            .ToArray();
+        AdbDeviceInfo[] listed = BuildDeviceChoices(VirtualDeckSessionKey,
+            _virtualDeckPreference.DeviceSerial, ref _virtualDeckTransport);
+        UpdateTransportButtons(VirtualDeckUsbTransportButton, VirtualDeckNetworkTransportButton,
+            _virtualDeckTransport, AvailableDevicesForTransportButtons());
+        return listed;
     }
+
+    /// <summary>
+    /// Switches the deck between a USB phone and one on Wi-Fi, the way the
+    /// display section does.
+    /// </summary>
+    private void VirtualDeckTransportButton_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        DeviceTransport transport = ReferenceEquals(sender, VirtualDeckNetworkTransportButton)
+            ? DeviceTransport.Network
+            : DeviceTransport.Usb;
+        if (_virtualDeckTransport == transport) return;
+        _virtualDeckTransport = transport;
+        _updatingSettings = true;
+        try
+        {
+            AdbDeviceInfo[] devices = BuildVirtualDeckDeviceChoices();
+            VirtualDeckDeviceComboBox.ItemsSource = devices;
+            VirtualDeckDeviceComboBox.SelectedItem =
+                devices.FirstOrDefault(device => device.IsSelectable);
+        }
+        finally { _updatingSettings = false; }
+    }
+
 
     private async Task StartVirtualDeckAsync(
         VirtualDeckPreference preference)

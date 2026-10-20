@@ -91,37 +91,21 @@ internal static partial class Program
                     empty.StateKnown && empty.TrackList is { Rows.Count: 0, Message: "empty" });
                 _trackPageBody = null;
 
-                // Cold denied playlist: these rows came from the queue, not
-                // playlist items, even though player.context has a playlist URI.
+                // Cold denied playlist: nothing stands in for it. The
+                // playback queue used to, and a queue is twenty songs from
+                // wherever playback is rather than the playlist, so it put
+                // the playlist's own songs on screen in an order that was
+                // not the playlist's.
                 await SpotifyClient.SaveUserConnectionAsync(SpotifyStore.Load(), default);
-                var priorQueueView = await SpotifyClient.ReadTrackListAsync(key, default);
                 _trackPlaybackContext = TrackPlaylist; _trackCurrentId = "track2";
                 _trackPageFailure = deniedStatus; _selectionQueue = ["track3", "track4"];
-                _queueReadFailure = 503;
-                var delayedQueue = await SpotifyClient.ReadTrackListAsync(key, default);
-                Check(origin + ": a failed first queue read keeps the prior view visibly stale",
-                    !delayedQueue.StateKnown && delayedQueue.TrackList!.ContextId == priorQueueView.TrackList!.ContextId
-                    && delayedQueue.TrackList.Rows.Select(row => row.Id).SequenceEqual(priorQueueView.TrackList.Rows.Select(row => row.Id))
-                    && delayedQueue.TrackList.Rows.All(row => !row.Enabled && !row.Playing));
-                _queueReadFailure = 0;
-                _regenerateQueueOnContextPlay = true;
-                var queue = await SpotifyClient.ReadTrackListAsync(key, default);
-                Check(origin + ": queue recovery publishes only the verified new context",
-                    queue.StateKnown && queue.TrackList is { Rows.Count: 3 }
-                    && queue.TrackList.ContextId != priorQueueView.TrackList!.ContextId);
-                string[] queueRows = queue.TrackList!.Rows.Select(row => row.Id).ToArray();
-                Seen.Clear(); _body = string.Empty; string? selectFailed = null;
-                try { await SpotifyClient.SelectTrackAsync(key, queue.TrackList.Rows[1].Id, default); }
-                catch (InvalidOperationException error) { selectFailed = error.Message; }
-                Check(origin + ": a song in an unlistable playlist is started inside that playlist",
-                    selectFailed == null
-                    && _body.Contains("\"context_uri\":\"" + TrackPlaylist + "\"", StringComparison.Ordinal)
-                    && _body.Contains("\"uri\":\"spotify:track:", StringComparison.Ordinal),
-                    selectFailed ?? _body);
-                Check(origin + ": selecting it sends no skip and no replacement queue",
-                    !_body.Contains("\"uris\"", StringComparison.Ordinal)
-                    && !Seen.Any(path => path.Contains("/me/player/next", StringComparison.Ordinal))
-                    && !Seen.Any(path => path.Contains("/me/player/previous", StringComparison.Ordinal)), _body);
+                Seen.Clear();
+                var denied2 = await SpotifyClient.ReadTrackListAsync(key, default);
+                Check(origin + ": a playlist Spotify will not list shows no list",
+                    denied2.TrackList is { Rows.Count: 0 }, Describe(denied2));
+                Check(origin + ": and its queue is never read as a substitute",
+                    !Seen.Any(path => path.Contains("/me/player/queue", StringComparison.Ordinal)),
+                    string.Join(", ", Seen));
                 _regenerateQueueOnContextPlay = false;
             }
         }

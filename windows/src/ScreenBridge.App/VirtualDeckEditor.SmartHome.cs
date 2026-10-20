@@ -480,8 +480,6 @@ public partial class VirtualDeckEditor
         SyncLegacyAction();
         RenderDeck();
         UpdateInspector();
-        if (previousControl != _selected.Control && capability.IsColour)
-            AppearanceInspectorExpander.IsExpanded = false;
     }
 
     private void AddLightMode_Click(object sender, RoutedEventArgs e)

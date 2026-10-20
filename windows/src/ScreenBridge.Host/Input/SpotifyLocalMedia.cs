@@ -277,6 +277,10 @@ internal static partial class SpotifyClient
             && Track(item) == reading.Title && Artist(item) == reading.Artist;
         var prior = _last;
         bool same = prior?.ArtworkUrl == reading.ArtworkKey;
+        bool sameSong = prior != null && SameSong(prior.Title + "\n" + prior.Artist,
+            reading.Title + "\n" + reading.Artist);
+        string context = _webPlayer is { } contextPlayer && !NothingLoaded(contextPlayer)
+            ? PlaybackContext(contextPlayer) : same || sameSong ? prior!.Context : "";
         bool webFresh = match && RateLimitRemaining == TimeSpan.Zero && _webPlayerObservedAt is { } received
             && DateTimeOffset.UtcNow - received <= MetadataReadMaxAge;
         double progress = reading.DurationTicks > 0
@@ -299,7 +303,7 @@ internal static partial class SpotifyClient
             // is the one moment someone is watching it -- and left the track
             // list falling back to the queue, where picking a row plays a
             // bare list of URIs and clears the context for real.
-            _webPlayer is { } known ? PlaybackContext(known) : same ? prior!.Context : "", repeat,
+            context, repeat,
             -1, reading.ArtworkKey,
             shuffleKnown, reading.RepeatMode != null || webFresh && String(_webPlayer!.Value, "repeat_state").Length > 0,
             Source: "windows-media-session", ObservedAt: reading.ObservedAt,

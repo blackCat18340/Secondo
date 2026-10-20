@@ -1,4 +1,4 @@
-﻿
+
 namespace ScreenBridge.App;
 
 internal sealed class VirtualDeckSettingsStore
@@ -178,7 +178,39 @@ internal sealed class VirtualDeckSettingsStore
             value.DefaultProfileId,
             StringComparison.OrdinalIgnoreCase)).Pages;
         ScreenBridge.Host.SmartHome.SmartHomeDeckControls.Normalize(value);
+        AdoptGraphicsCardIcon(value);
         return value;
+    }
+
+    /// <summary>
+    /// Gives a GPU key the graphics card it never had.
+    /// </summary>
+    /// <remarks>
+    /// The component library had no drawing for a graphics card, so the GPU
+    /// keys were made with the display icon -- a screen, sitting beside the
+    /// CPU's chip and the memory's stick. A key keeps the icon it was made
+    /// with, so changing the library fixed only keys made afterwards.
+    ///
+    /// Only a key still wearing that default is changed: someone who went
+    /// and chose the screen themselves keeps it.
+    /// </remarks>
+    private static void AdoptGraphicsCardIcon(VirtualDeckLayout value)
+    {
+        foreach (VirtualDeckButton button in value.Profiles
+            .SelectMany(profile => profile.Pages)
+            .Concat(value.Pages)
+            .Distinct()
+            .SelectMany(page => page.Buttons))
+        {
+            if (!button.Icon.Equals("monitor", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!button.Actions.Any(action =>
+                action.Type.Equals("monitor", StringComparison.OrdinalIgnoreCase)
+                && action.Value.StartsWith("gpu.", StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+            button.Icon = "gpu";
+        }
     }
 
     private static string NormalizeColor(string? value, string fallback)

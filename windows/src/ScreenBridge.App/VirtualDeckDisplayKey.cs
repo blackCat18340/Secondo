@@ -25,8 +25,12 @@ internal static class VirtualDeckDisplayKey
             var picture = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(cell * .09),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             if (art != null) picture.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
-            else picture.Child = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons"),
-                FontSize = size, Foreground = accent, HorizontalAlignment = HorizontalAlignment.Center,
+            // The drawing, not a character in a font: the phone draws this
+            // same path, and a font it may not ship cannot be the source.
+            else picture.Child = new System.Windows.Shapes.Path {
+                Data = GlyphGeometryConverter.For(glyph), Fill = accent, Stretch = Stretch.Uniform,
+                Width = size * VirtualDeckGlyphs.InkRatio, Height = size * VirtualDeckGlyphs.InkRatio,
+                HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center };
             content.Children.Add(picture);
             return;
@@ -51,8 +55,10 @@ internal static class VirtualDeckDisplayKey
             CornerRadius = new CornerRadius(cell * .09), VerticalAlignment = VerticalAlignment.Center };
         cover.Background = art != null ? new ImageBrush(art) { Stretch = Stretch.UniformToFill }
             : new SolidColorBrush(Color.FromArgb(0x24, 255, 255, 255));
-        if (art == null) cover.Child = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons"),
-            FontSize = coverSize * .52, Foreground = accent,
+        if (art == null) cover.Child = new System.Windows.Shapes.Path {
+            Data = GlyphGeometryConverter.For(glyph), Fill = accent, Stretch = Stretch.Uniform,
+            Width = coverSize * .52 * VirtualDeckGlyphs.InkRatio,
+            Height = coverSize * .52 * VirtualDeckGlyphs.InkRatio,
             HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var lines = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         lines.Children.Add(new VirtualDeckMarquee(title, titleSize, FontWeights.SemiBold, Brushes.White, centered: !wide)

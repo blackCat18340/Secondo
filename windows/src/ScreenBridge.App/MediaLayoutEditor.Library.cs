@@ -54,13 +54,11 @@ public partial class MediaLayoutEditor
 
     private void UpdateTrayTileWidths()
     {
-        if (_advanced && TrayScroll.ViewportWidth <= 0)
+        if (TrayScroll.ViewportWidth <= 0)
         {
             return;
         }
-        double width = _advanced
-            ? Math.Max(1, Math.Floor(TrayScroll.ViewportWidth / 2) - TrayTileSpacing)
-            : 132;
+        double width = Math.Max(1, TrayScroll.ViewportWidth - TrayTileSpacing);
         foreach (Button tile in TrayPanel.Children.OfType<Button>())
         {
             if (tile.Width != width)
@@ -72,11 +70,14 @@ public partial class MediaLayoutEditor
 
     private Button CreateTile(MediaLibraryItem asset)
     {
-        var content = new StackPanel();
+        var content = new Grid();
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         content.Children.Add(new Border
         {
-            Height = 86,
-            Margin = new Thickness(0, 0, 0, 6),
+            Height = 38,
+            Width = 46,
+            HorizontalAlignment = HorizontalAlignment.Left,
             CornerRadius = new CornerRadius(5),
             Background = new SolidColorBrush(Color.FromArgb(0x18, 0, 0, 0)),
             ClipToBounds = true,
@@ -96,31 +97,37 @@ public partial class MediaLayoutEditor
                     Stretch = Stretch.Uniform,
                 },
         });
-        content.Children.Add(new TextBlock
+        var metadata = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+        metadata.Children.Add(new TextBlock
         {
             Foreground = (Brush)FindResource("TextBrush"),
-            FontSize = 11.5,
+            FontSize = 13,
             TextTrimming = TextTrimming.CharacterEllipsis,
             Text = asset.FileName,
         });
-        content.Children.Add(new TextBlock
+        metadata.Children.Add(new TextBlock
         {
             Foreground = (Brush)FindResource("MutedTextBrush"),
-            FontSize = 10.5,
+            FontSize = 11,
+            Margin = new Thickness(0, 4, 0, 0),
             Text = asset.SizeText,
         });
 
+        Grid.SetColumn(metadata, 1);
+        content.Children.Add(metadata);
         var tile = new Button
         {
-            Width = _advanced ? 124 : 132,
-            Margin = new Thickness(0, 0, TrayTileSpacing, TrayTileSpacing),
+            Width = 250,
+            MinHeight = 54,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 0, TrayTileSpacing, 4),
             Padding = new Thickness(7),
-            Style = (Style)FindResource("HoverSurface"),
+            Style = (Style)FindResource("EditorLibraryRow"),
             ToolTip = $"{asset.FileName} · {asset.SizeText}",
             Content = content,
         };
         ConfigureLibraryDrag(tile, TrayAssetFormat, asset.Path,
-            () => AddLayer(asset, 0.5, 0.5), advancedOnly: true);
+            () => AddLayer(asset, 0.5, 0.5));
         tile.MouseRightButtonUp += (_, eventArgs) =>
         {
             eventArgs.Handled = true;
@@ -130,7 +137,7 @@ public partial class MediaLayoutEditor
     }
 
     private void ConfigureLibraryDrag(Button button, string format, string payload,
-        Action clicked, bool advancedOnly = false)
+        Action clicked)
     {
         Point? pressed = null;
         bool dragged = false;
@@ -149,8 +156,7 @@ public partial class MediaLayoutEditor
         button.PreviewMouseLeftButtonUp += (_, _) => pressed = null;
         button.PreviewMouseMove += (_, eventArgs) =>
         {
-            if ((advancedOnly && !_advanced)
-                || _draggingFromTray
+            if (_draggingFromTray
                 || eventArgs.LeftButton != MouseButtonState.Pressed
                 || pressed == null)
             {
@@ -198,7 +204,7 @@ public partial class MediaLayoutEditor
         if (data.GetDataPresent(TrayAssetFormat, false)
             && data.GetData(TrayAssetFormat, false) is string path
             && _assets.TryGetValue(path, out MediaLibraryItem? asset)
-            && (_layers.Count < MediaLayout.MaximumLayers || !_advanced))
+            && (_layers.Count < MediaLayout.MaximumLayers || _editingBackground && BackgroundLayer != null))
         {
             return (asset, null);
         }
@@ -249,7 +255,7 @@ public partial class MediaLayoutEditor
     /// </summary>
     private void AddLayer(MediaLibraryItem asset, double centerX, double centerY)
     {
-        if (TryReplaceSimpleLayer(asset))
+        if (TryPlaceBackground(asset))
         {
             return;
         }

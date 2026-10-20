@@ -7,6 +7,4 @@ public sealed record SoundboardPlaybackRequest
     public float Volume { get; init; } = 1;
 
     public string OutputDeviceId { get; init; } = string.Empty;
-
-    public string MonitorDeviceId { get; init; } = string.Empty;
 }

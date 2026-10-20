@@ -421,15 +421,17 @@ final class MediaPanelStore implements AutoCloseable {
     static final class Layout {
         final String name;
         final String orientation;
+        final int backgroundColor;
         final List<Layer> layers;
         final List<MediaWidget> widgets;
 
         private Layout(
             String name, String orientation, List<Layer> layers,
-            List<MediaWidget> widgets
+            List<MediaWidget> widgets, int backgroundColor
         ) {
             this.name = name;
             this.orientation = orientation;
+            this.backgroundColor = backgroundColor;
             this.layers = layers;
             this.widgets = widgets;
         }
@@ -495,7 +497,9 @@ final class MediaPanelStore implements AutoCloseable {
             if (layers.isEmpty() && widgets.isEmpty()) {
                 throw new IOException("The media panel has no layers or widgets");
             }
-            return new Layout(name, orientation, layers, widgets);
+            String background = value.optString("backgroundColor", "#000000");
+            if (!background.matches("#[0-9a-fA-F]{6}")) throw new IOException("Invalid media panel background color");
+            return new Layout(name, orientation, layers, widgets, 0xff000000 | Integer.parseInt(background.substring(1), 16));
         }
     }
 

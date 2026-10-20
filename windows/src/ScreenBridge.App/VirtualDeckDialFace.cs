@@ -44,7 +44,7 @@ internal static class VirtualDeckDialFace
             content.Children.Add(new TextBlock
             {
                 Text = key.Title,
-                FontSize = Math.Max(9, cellSize * 0.105),
+                FontSize = Math.Max(1, cellSize * 0.105),
                 Foreground = Brushes.White,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -70,7 +70,7 @@ internal static class VirtualDeckDialFace
         double size = Math.Min(
             cellSize * key.ColumnSpan,
             cellSize * key.RowSpan) * 0.70;
-        double thickness = Math.Max(3, size * 0.11);
+        double thickness = Math.Max(0.5, size * 0.11);
         bool titled = key.ShowTitle && !string.IsNullOrWhiteSpace(key.Title);
         var holder = new Grid
         {
@@ -89,7 +89,7 @@ internal static class VirtualDeckDialFace
         holder.Children.Add(new TextBlock
         {
             Text = known ? ((int)Math.Round(value * 100)).ToString(CultureInfo.InvariantCulture) : "—",
-            FontSize = Math.Max(11, size * 0.30),
+            FontSize = Math.Max(1, size * 0.30),
             FontWeight = FontWeights.SemiBold,
             Foreground = Brushes.White,
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -157,7 +157,7 @@ internal static class VirtualDeckDialFace
         double height = cellSize * key.RowSpan;
         bool titled = key.ShowTitle && !string.IsNullOrWhiteSpace(key.Title);
         double pad = cellSize * 0.18;
-        double thickness = Math.Max(5, cellSize * 0.10);
+        double thickness = Math.Max(0.5, cellSize * 0.10);
         double length = (upright ? height : width) - (pad * 2)
             - (titled ? cellSize * 0.18 : 0);
 

@@ -45,13 +45,12 @@ public partial class MainWindow
         _updatingSettings = true;
         try
         {
-            IReadOnlyList<AndroidDeviceChoice> devices =
-                BuildTouchpadDeviceChoices();
+            AdbDeviceInfo[] devices = BuildTouchpadDeviceChoices();
             TouchpadDeviceComboBox.ItemsSource = devices;
             TouchpadDeviceComboBox.SelectedValue =
                 _touchpadPreference.DeviceSerial;
             if (TouchpadDeviceComboBox.SelectedItem == null
-                && devices.Count > 0)
+                && devices.Length > 0)
             {
                 TouchpadDeviceComboBox.SelectedItem =
                     devices.FirstOrDefault(device => device.IsSelectable)
@@ -103,7 +102,7 @@ public partial class MainWindow
             Added = true,
             DeviceSerial =
                 (TouchpadDeviceComboBox.SelectedItem
-                    as AndroidDeviceChoice)?.Serial
+                    as AdbDeviceInfo)?.Serial
                 ?? string.Empty,
             PointerSpeed = PointerSpeedSlider.Value,
             NaturalScrolling = NaturalScrollCheckBox.IsChecked == true,
@@ -179,54 +178,38 @@ public partial class MainWindow
         await StartTouchpadAsync(_touchpadPreference);
     }
 
-    private IReadOnlyList<AndroidDeviceChoice>
-        BuildTouchpadDeviceChoices()
+    private AdbDeviceInfo[] BuildTouchpadDeviceChoices()
     {
-        StreamProcessState? active =
-            GetActiveStream(TouchpadSessionKey);
-        return _adbDevices
-            .Select(device =>
-            {
-                string deviceKey = GetDeviceAssignmentKey(device);
-                bool isCurrentSession = active != null
-                    && active.DeviceAssignmentKey.Equals(
-                        deviceKey,
-                        StringComparison.OrdinalIgnoreCase);
-                bool usedByAnotherLocalSession =
-                    _streamProcesses.Values.Any(state =>
-                        state.IsRunning
-                        && !state.DisplayDeviceName.Equals(
-                            TouchpadSessionKey,
-                            StringComparison.OrdinalIgnoreCase)
-                        && state.DeviceAssignmentKey.Equals(
-                            deviceKey,
-                            StringComparison.OrdinalIgnoreCase));
-                bool streamingElsewhere =
-                    device.IsStreaming && !isCurrentSession;
-                bool selectable =
-                    isCurrentSession
-                    || (device.IsSelectable
-                        && !usedByAnotherLocalSession
-                        && !streamingElsewhere);
-                string streamingSuffix =
-                    device.IsStreaming
-                        ? LocalizationManager.Text(
-                            "（串流中）",
-                            " (Streaming)")
-                        : string.Empty;
-                return new AndroidDeviceChoice(
-                    device.Serial,
-                    device.DisplayName + streamingSuffix,
-                    device.IsStreaming,
-                    selectable);
-            })
-            .OrderByDescending(device =>
-                device.Serial.Equals(
-                    _touchpadPreference.DeviceSerial,
-                    StringComparison.OrdinalIgnoreCase))
-            .ThenBy(device => device.DisplayName)
-            .ToArray();
+        AdbDeviceInfo[] listed = BuildDeviceChoices(TouchpadSessionKey,
+            _touchpadPreference.DeviceSerial, ref _touchpadTransport);
+        UpdateTransportButtons(TouchpadUsbTransportButton, TouchpadNetworkTransportButton,
+            _touchpadTransport, AvailableDevicesForTransportButtons());
+        return listed;
     }
+
+    /// <summary>
+    /// Switches the touchpad between a USB phone and one on Wi-Fi, the way
+    /// the display section does.
+    /// </summary>
+    private void TouchpadTransportButton_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        DeviceTransport transport = ReferenceEquals(sender, TouchpadNetworkTransportButton)
+            ? DeviceTransport.Network
+            : DeviceTransport.Usb;
+        if (_touchpadTransport == transport) return;
+        _touchpadTransport = transport;
+        _updatingSettings = true;
+        try
+        {
+            AdbDeviceInfo[] devices = BuildTouchpadDeviceChoices();
+            TouchpadDeviceComboBox.ItemsSource = devices;
+            TouchpadDeviceComboBox.SelectedItem =
+                devices.FirstOrDefault(device => device.IsSelectable);
+        }
+        finally { _updatingSettings = false; }
+    }
+
 
     private async Task StartTouchpadAsync(
         TouchpadPreference preference)

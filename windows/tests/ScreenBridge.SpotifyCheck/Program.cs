@@ -45,6 +45,11 @@ internal static partial class Program
     {
         string? reportPath = args.Length == 2 && args[0] == "--report" ? args[1] : null;
         bool tracksRegressionOnly = args.Length == 1 && args[0] == "--tracks-regression";
+        if (args.Length == 1 && args[0] == "--live-volume")
+        {
+            await LiveVolumeProbe.RunAsync();
+            return 0;
+        }
         if (args.Length > 0 && reportPath == null && !tracksRegressionOnly) return await RunBrokerClientAsync(args);
         SpotifyClient.LocalMedia = new FakeLocalMedia();
         SpotifyClient.LimitStatePath = null;
@@ -58,6 +63,11 @@ internal static partial class Program
         // not go through this fake handler. The page's own parsing is
         // checked offline, and the page itself live.
         SpotifyClient.UseEmbedPlaylist = false;
+        // Same reason: the client-protocol read starts a process and talks to
+        // Spotify's access point, neither of which the fake handler sees.
+        SpotifyClient.UseClientProtocol = false;
+        SpotifyClient.ProtocolCredential = "ScreenBridge/VirtualDeck/SpotifyCheck/protocol/"
+            + Guid.NewGuid().ToString("N");
         SpotifyClient.BackgroundReadMaxAge = TimeSpan.Zero;
 
         SpotifyClient.ApiBase = Prefix + "v1/";
@@ -109,6 +119,9 @@ internal static partial class Program
                 await ReadCacheChecksAsync();
                 await RateLimitRecoveryChecksAsync();
                 await LocalMediaChecksAsync();
+                Console.WriteLine("-- a Mi device on the network --");
+                await XiaomiLanChecks.RunAsync((what, ok) => Check(what, ok));
+                await XiaomiLanChecks.RunRebootAsync((what, ok) => Check(what, ok));
                 await MetadataBudgetChecksAsync();
                 await PlaylistContextChecksAsync();
                 await TrackFollowChecksAsync();
@@ -302,8 +315,8 @@ internal static partial class Program
         VirtualDeckState? after = await SpotifyClient.ExecuteAsync(
             Action("play", "spotify:playlist:" + id),
             default);
-        Check("the key reports paused the moment it is pressed to pause",
-            after is { Active: false }, after?.Active.ToString() ?? "null");
+        Check("pausing the current playlist retains its context indicator",
+            after is { Active: true }, after?.Active.ToString() ?? "null");
         _paused = true;
         after = await SpotifyClient.ExecuteAsync(
             Action("play", "spotify:playlist:" + id),
@@ -484,6 +497,15 @@ internal static partial class Program
         Check("a full-volume fader remains at one", SpotifyClient.StateForButton(Key("volume"), snapshot with { Volume = 100 }, false).Level == 1);
         Check("Spotify toggles have the shared on/off treatment", VirtualDeckButtonSemantics.HasToggleState(Key("like"))
             && VirtualDeckButtonSemantics.HasToggleState(Key("playPause")) && !VirtualDeckButtonSemantics.HasToggleState(Key("next")));
+        var playlist = new VirtualDeckButton { Actions = [Action("play", "spotify:playlist:list")] };
+        Check("playlist indicators remain active while their context is paused",
+            SpotifyClient.StateForButton(playlist, snapshot with { Playing = false }, false) is { Active: true, StateKnown: true });
+        Check("playlist indicators clear when the context changes",
+            !SpotifyClient.StateForButton(playlist, snapshot with { Context = "spotify:playlist:other" }, false).Active);
+        Check("unknown context is not presented as a confirmed playlist",
+            !SpotifyClient.StateForButton(playlist, snapshot with { ContextKnown = false }, false).StateKnown);
+        Check("playlist keys have active-only lighting",
+            VirtualDeckButtonSemantics.LightsWhenActive(playlist) && !VirtualDeckButtonSemantics.LightsWhenActive(Key("playPause")));
     }
 
     /// <summary>What Spotify says when it says no.</summary>

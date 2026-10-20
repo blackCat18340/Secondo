@@ -43,6 +43,25 @@ if (-not $outputPath.StartsWith(
     throw "OutputDirectory must be inside $artifactsRoot"
 }
 
+$cargoCandidates = @(
+    (Get-Command cargo.exe -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty Source -First 1),
+    (Join-Path $env:USERPROFILE '.cargo\bin\cargo.exe')
+) | Where-Object {
+    -not [string]::IsNullOrWhiteSpace($_) -and
+    (Test-Path -LiteralPath $_)
+}
+$cargo = $cargoCandidates | Select-Object -First 1
+if ([string]::IsNullOrWhiteSpace($cargo)) {
+    throw 'Rust Cargo was not found. Install the Rust toolchain before packaging.'
+}
+$spotifyManifest = Join-Path $projectRoot `
+    'rust\screenbridge-spotify\Cargo.toml'
+& $cargo build --release --locked --manifest-path $spotifyManifest
+if ($LASTEXITCODE -ne 0) {
+    throw 'Spotify client-protocol helper build failed.'
+}
+
 if (Test-Path -LiteralPath $outputPath) {
     Remove-Item -LiteralPath $outputPath -Recurse -Force
 }
@@ -181,6 +200,17 @@ Copy-Item -LiteralPath (
 Copy-Item -LiteralPath (
     Join-Path $projectRoot `
         "windows\native\ScreenBridge.Capture\x64\$Configuration\libvpl.dll") `
+    -Destination $hostApplicationOutput `
+    -Force
+
+# The librespot helper reads the playlists the Spotify Web API refuses to
+# list. It is built above as part of this package, then copied beside the host.
+$spotifyHelper = Join-Path $projectRoot `
+    "rust/screenbridge-spotify/target/release/screenbridge-spotify.exe"
+if (-not (Test-Path -LiteralPath $spotifyHelper)) {
+    throw 'The Spotify client-protocol helper build produced no executable.'
+}
+Copy-Item -LiteralPath $spotifyHelper `
     -Destination $hostApplicationOutput `
     -Force
 

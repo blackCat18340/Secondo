@@ -9,6 +9,8 @@ internal static partial class Program
 {
     private static async Task<int> RunBrokerClientAsync(string[] args)
     {
+        if (args[0] == "--native-media-check" && args.Length == 2)
+            return await RunNativeMediaCheckAsync(args[1]);
         if (args[0] == "--connect-probe")
             return await RunConnectProtocolProbeAsync(args.Length > 1 ? args[1] : "artifacts/spotify-connect/probe.json");
         // Registers a non-player observer so the Connect cluster will hand
@@ -287,67 +289,21 @@ internal static partial class Program
                 + $"  quality={again.Quality}  error='{again.TrackList?.Error}'");
             return first.TrackList?.Rows.Count == again.TrackList?.Rows.Count && again.StateKnown ? 0 : 1;
         }
-        if (args[0] == "--probe-embed")
+        if (args[0] == "--protocol-library")
         {
-            // Every playlist on the account: what the API gives, and what the
-            // playlist's own public page gives. The playlists Spotify refuses
-            // are the whole point, so the two numbers sit side by side.
+            // The picker's listing, through the call the editor makes.
             SpotifyClient.LimitStatePath = null;
-            // One named playlist needs no account read, which is how this
-            // still reports when the API is rate limited: neither the page
-            // nor the covers go through the API.
-            if (args.Length > 1)
-            {
-                string only = "spotify:playlist:" + args[1];
-                var page = await SpotifyClient.ReadEmbedPlaylistAsync(only, only, default);
-                if (page is not { Count: > 0 }) { Console.WriteLine("no published list"); return 1; }
-                var clock = Stopwatch.StartNew();
-                SpotifyClient.StartEmbedCoverFill(only, page);
-                await SpotifyClient.EmbedCoverFill(only);
-                Console.WriteLine($"{page.Count} songs, "
-                    + $"covers={page.Count(row => row.ImageUrl.Length > 0)}/{page.Count}"
-                    + $" in {clock.ElapsedMilliseconds} ms");
-                foreach (var row in page.Take(3))
-                    Console.WriteLine($"  {row.Position,3}  {row.Title} — {row.Artist}  {row.ImageUrl}");
-                return 0;
-            }
-            string listing = await SpotifyClient.RawReadAsync("me/playlists?limit=50", default);
-            // RawReadAsync answers "<status> <body>".
-            using JsonDocument document = JsonDocument.Parse(listing[(listing.IndexOf(' ') + 1)..]);
-            foreach (JsonElement playlist in document.RootElement.GetProperty("items").EnumerateArray())
-            {
-                if (playlist.ValueKind != JsonValueKind.Object) continue;
-                string id = playlist.GetProperty("id").GetString() ?? "";
-                string name = playlist.GetProperty("name").GetString() ?? "";
-                string owner = playlist.GetProperty("owner").GetProperty("display_name").GetString() ?? "";
-                int total = playlist.TryGetProperty("items", out JsonElement items)
-                    || playlist.TryGetProperty("tracks", out items)
-                    ? items.TryGetProperty("total", out JsonElement count) ? count.GetInt32() : -1 : -1;
-                string reply = await SpotifyClient.RawReadAsync($"playlists/{id}/items?limit=1", default);
-                string api = reply.StartsWith("200 ", StringComparison.Ordinal)
-                    ? "ok" : reply[..Math.Min(reply.Length, 3)];
-                string uri = "spotify:playlist:" + id;
-                var rows = await SpotifyClient.ReadEmbedPlaylistAsync(uri, uri, default);
-                Console.WriteLine($"{name,-34} {owner,-18} total={total,-5} api={api,-10} page={rows?.Count.ToString() ?? "-"}");
-                if (rows is { Count: > 0 } && api != "ok")
-                {
-                    // The covers are read behind the list, so this waits for
-                    // what the deck would simply receive a moment later.
-                    var clock = Stopwatch.StartNew();
-                    SpotifyClient.StartEmbedCoverFill(uri, rows);
-                    await SpotifyClient.EmbedCoverFill(uri);
-                    Console.WriteLine($"      1. {rows[0].Title} — {rows[0].Artist}"
-                        + $"   covers={rows.Count(row => row.ImageUrl.Length > 0)}/{rows.Count}"
-                        + $" in {clock.ElapsedMilliseconds} ms");
-                }
-            }
+            var clock = Stopwatch.StartNew();
+            var listing = await SpotifyClient.ReadProtocolLibraryAsync(default);
+            if (listing == null) { Console.WriteLine("nothing (not paired, or no helper)"); return 1; }
+            Console.WriteLine($"{listing.Count} playlists in {clock.ElapsedMilliseconds} ms, no Web API call");
+            foreach (var playlist in listing.Take(4))
+                Console.WriteLine($"   {playlist.Count,5} songs  {playlist.Name}");
             return 0;
         }
         if (args[0] == "--probe-cover")
         {
-            // What a playlist key costs to put a cover on it. The published
-            // route spends no API quota, so this still reports while the
-            // account is rate limited.
+            // What a playlist key costs to put a cover on it.
             SpotifyClient.LimitStatePath = null;
             foreach (string uri in args.Skip(1))
             {

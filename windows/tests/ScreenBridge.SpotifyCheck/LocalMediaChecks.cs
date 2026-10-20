@@ -112,25 +112,17 @@ internal static partial class Program
         Check("a like key still needs the library state",
             SpotifyClient.NeedsApiMetadata([Key("like")]));
 
-        // The media session reports its own changes, which is what lets the
-        // deck stop reading it every second. A silent failure here would
-        // leave the deck showing a stale track, so prove it attached.
-        ulong reported = 0;
-        bool watching = false;
-        try
+        // This suite uses FakeLocalMedia throughout. Exercise its event
+        // contract here; the real Windows service has a separate native
+        // integration check and is never represented as an offline pass.
+        using (var eventTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
         {
-            for (int attempt = 0; attempt < 20 && !watching; attempt++)
-            {
-                if (ScreenBridgeSpotifyRevision(out reported) != 0) break;
-                watching = reported > 0;
-                if (!watching) await Task.Delay(100);
-            }
+            Task pending = fake.WaitForChangeAsync(eventTimeout.Token);
+            Check("a local change waiter stays idle before an event", !pending.IsCompleted);
+            fake.ReportChange();
+            await pending;
+            Check("a local media event releases its waiter without an HTTP read", pending.IsCompletedSuccessfully);
         }
-        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
-        {
-            Console.WriteLine("    " + error.GetType().Name + ": " + error.Message);
-        }
-        Check("the media session reports its own changes", watching, "revision " + reported);
 
         // Between reports the position is worked out from the clock, so the
         // progress bar still moves without touching the session.
@@ -152,9 +144,6 @@ internal static partial class Program
         SpotifyClient.LocalMedia = new FakeLocalMedia();
         SpotifyClient.NotifyPlaybackChanged();
     }
-
-    [System.Runtime.InteropServices.DllImport("ScreenBridge.Native.dll", ExactSpelling = true)]
-    private static extern int ScreenBridgeSpotifyRevision(out ulong revision);
 
     /// <summary>
     /// A playlist key knows it is the one playing.

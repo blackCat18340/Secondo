@@ -235,6 +235,7 @@
                                                        Foreground="#FF62DDA4"
                                                        Text="{Binding Glyph}"/>
                                             <Image Source="{Binding Cover}"
+                                                   Loaded="PlaylistCover_Loaded"
                                                    Stretch="UniformToFill"/>
                                         </Grid>
                                     </Border>

@@ -11,9 +11,10 @@ internal static class VirtualDeckIconRenderer
 
     internal static VirtualDeckAsset? EnsureIcon(
         VirtualDeckLayout layout,
-        VirtualDeckButton button)
+        VirtualDeckButton button,
+        string? iconRoot = null)
     {
-        string root = Path.Combine(
+        string root = iconRoot ?? Path.Combine(
             Environment.GetFolderPath(
                 Environment.SpecialFolder.LocalApplicationData),
             "ScreenBridge",
@@ -32,7 +33,7 @@ internal static class VirtualDeckIconRenderer
             return null;
         }
 
-        VirtualDeckAction? launch = Actions(button).FirstOrDefault(action =>
+        VirtualDeckAction? launch = button.EffectiveActions().FirstOrDefault(action =>
             action.Type.Equals("launch", StringComparison.OrdinalIgnoreCase));
         string? target = launch == null ? null : LaunchTarget(launch.Value);
         if (target == null)
@@ -78,21 +79,6 @@ internal static class VirtualDeckIconRenderer
         };
         layout.Assets.Add(result);
         return result;
-    }
-
-    private static IEnumerable<VirtualDeckAction> Actions(
-        VirtualDeckButton button)
-    {
-        return button.Actions.Count > 0
-            ? button.Actions
-            :
-            [
-                new VirtualDeckAction
-                {
-                    Type = button.Action,
-                    Value = button.Value,
-                },
-            ];
     }
 
     private static bool IsGeneratedIcon(string path, string root)
@@ -271,22 +257,32 @@ internal static class VirtualDeckIconRenderer
         var visual = new DrawingVisual();
         using (DrawingContext context = visual.RenderOpen())
         {
-            var text = new FormattedText(
-                VirtualDeckGlyphs.For(icon),
-                CultureInfo.InvariantCulture,
-                FlowDirection.LeftToRight,
-                new Typeface(new FontFamily("Segoe Fluent Icons"),
-                    FontStyles.Normal,
-                    FontWeights.Normal,
-                    FontStretches.Normal),
-                76,
-                new SolidColorBrush(Color.FromRgb(0xF2, 0xF5, 0xF7)),
-                1);
-            context.DrawText(
-                text,
-                new Point(
-                    (IconPixels - text.Width) / 2,
-                    (IconPixels - text.Height) / 2));
+            Geometry? shape = VirtualDeckGlyphs.Shape(icon);
+            if (shape != null && !shape.IsEmpty())
+            {
+                // Fitted to the ink and centred: the drawings are laid out on
+                // a 256 square but none of them fills it.
+                Rect ink = shape.Bounds;
+                double side = Math.Max(ink.Width, ink.Height);
+                if (side > 0)
+                {
+                    // 76 was the font size this used; the ink was about two
+                    // thirds of it.
+                    double scale = 76 * VirtualDeckGlyphs.InkRatio / side;
+                    var fitted = shape.Clone();
+                    fitted.Transform = new TransformGroup
+                    {
+                        Children =
+                        {
+                            new TranslateTransform(-ink.X - ink.Width / 2, -ink.Y - ink.Height / 2),
+                            new ScaleTransform(scale, scale),
+                            new TranslateTransform(IconPixels / 2.0, IconPixels / 2.0),
+                        },
+                    };
+                    context.DrawGeometry(
+                        new SolidColorBrush(Color.FromRgb(0xF2, 0xF5, 0xF7)), null, fitted);
+                }
+            }
         }
         return Encode(visual);
     }
@@ -309,7 +305,7 @@ internal static class VirtualDeckIconRenderer
 
     private static string IconForButton(VirtualDeckButton button)
     {
-        VirtualDeckAction action = Actions(button).First();
+        VirtualDeckAction action = button.EffectiveActions().First();
         string type = action.Type.ToLowerInvariant();
         string value = action.Value.ToLowerInvariant();
         string operation = action.GetSetting("operation", action.Value)

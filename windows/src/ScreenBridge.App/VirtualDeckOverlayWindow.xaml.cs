@@ -234,6 +234,7 @@ public partial class VirtualDeckOverlayWindow : Window
         PageNavigationPanel.Visibility = _profile.Pages.Count > 1
             ? Visibility.Visible
             : Visibility.Collapsed;
+        ShowPageDots();
         _keyViews.Clear();
         KeysGrid.Children.Clear();
         KeysGrid.ColumnDefinitions.Clear();
@@ -446,6 +447,15 @@ public partial class VirtualDeckOverlayWindow : Window
                         * 0.5
                         + (bar ? _cellSize * 0.09 : 0));
             }
+            else if (item is System.Windows.Shapes.Path drawing)
+            {
+                // An icon is a shape now, and a shape with no size stretches
+                // to whatever it is given -- which is the whole key, over
+                // the title. The font it replaced was set to iconBox and
+                // drew about two thirds of that in ink.
+                drawing.Width = iconBox * VirtualDeckGlyphs.InkRatio;
+                drawing.Height = iconBox * VirtualDeckGlyphs.InkRatio;
+            }
             else if (item is TextBlock glyph && (glyph.Tag as string) != "statebadge")
             {
                 glyph.FontSize = iconBox;
@@ -480,12 +490,15 @@ public partial class VirtualDeckOverlayWindow : Window
             state.Progress = preview.Position;
         }
         bool toggle = VirtualDeckButtonSemantics.HasToggleState(key);
+        bool lit = VirtualDeckButtonSemantics.LightsWhenActive(key);
         bool mode = VirtualDeckButtonSemantics.IsLightMode(key);
         bool knownToggle = !_toggleStates.ContainsKey(key.Id)
-            && state is { Enabled: true, StateKnown: true, Quality: "confirmed" };
+            && (state is { Enabled: true, StateKnown: true, Quality: "confirmed" }
+                || lit && state is { Enabled: true, Quality: "stale" });
         bool active = _toggleStates.TryGetValue(key.Id, out bool toggled)
             ? toggled
             : state?.Active ?? false;
+        if (lit && !knownToggle) active = false;
         string iconName = !string.IsNullOrWhiteSpace(state?.Icon)
             ? state.Icon
             : active && !string.IsNullOrWhiteSpace(key.ActiveIcon)
@@ -518,7 +531,7 @@ public partial class VirtualDeckOverlayWindow : Window
         BitmapImage? stateImage = StateImage(state?.IconData);
         if (state?.Monitor != null)
         {
-            content.Children.Add(new VirtualDeckMonitorView(state.Monitor, color));
+            content.Children.Add(new VirtualDeckMonitorView(state.Monitor, color, key.ShowTitle));
         }
         else if (key.Control == VirtualDeckButton.TrackListControl)
         {
@@ -595,11 +608,11 @@ public partial class VirtualDeckOverlayWindow : Window
         }
         else
         {
-            content.Children.Add(new TextBlock
+            content.Children.Add(new System.Windows.Shapes.Path
             {
-                Text = VirtualDeckGlyphs.For(iconName),
-                FontFamily = new FontFamily("Segoe Fluent Icons"),
-                Foreground = Brush(color),
+                Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For(iconName)),
+                Fill = Brush(color),
+                Stretch = Stretch.Uniform,
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
             });
@@ -630,10 +643,13 @@ public partial class VirtualDeckOverlayWindow : Window
         }
         button.Tag = key;
         System.Windows.Automation.AutomationProperties.SetName(button, key.Title);
-        System.Windows.Automation.AutomationProperties.SetItemStatus(button, toggle && knownToggle
+        System.Windows.Automation.AutomationProperties.SetItemStatus(button, toggle && knownToggle && !lit
             ? active ? LocalizationManager.Text("開啟", "On") : LocalizationManager.Text("關閉", "Off") : "");
         if (mode) VirtualDeckToggleBadge.BuildMode(content, _cellSize);
-        toggle = toggle && knownToggle;
+        // A key that only reports "this is the one playing" lights when it is
+        // and is an ordinary key when it is not: no red face for a playlist
+        // that simply is not the one running.
+        toggle = toggle && knownToggle && (active || !lit);
         button.Content = content;
         if (colorFocused) _ = content.Children.OfType<VirtualDeckColorFace>().FirstOrDefault()?.Focus();
         button.IsEnabled = state?.Enabled ?? true;
@@ -943,7 +959,7 @@ public partial class VirtualDeckOverlayWindow : Window
             (byte)argb);
     }
 
-    private static BitmapImage? StateImage(string? encoded)
+    internal static BitmapImage? StateImage(string? encoded)
     {
         if (string.IsNullOrWhiteSpace(encoded)
             || encoded.Length > 2 * 1024 * 1024)
@@ -1365,7 +1381,7 @@ public partial class VirtualDeckOverlayWindow : Window
     /// </summary>
     private static bool IsDisplayKey(VirtualDeckButton key)
     {
-        return VirtualDeckActions(key).Any(action =>
+        return key.EffectiveActions().Any(action =>
             action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)
             && (action.Value.Equals(
                     "nowPlaying",
@@ -1381,7 +1397,7 @@ public partial class VirtualDeckOverlayWindow : Window
     /// </summary>
     private static bool NeedsPlaylist(VirtualDeckButton key)
     {
-        VirtualDeckAction? action = VirtualDeckActions(key).FirstOrDefault(
+        VirtualDeckAction? action = key.EffectiveActions().FirstOrDefault(
             candidate => candidate.Type.Equals(
                     "spotify",
                     StringComparison.OrdinalIgnoreCase)
@@ -1424,12 +1440,14 @@ public partial class VirtualDeckOverlayWindow : Window
                 MessageBoxImage.Information);
             return;
         }
-        var chooser = new VirtualDeckPlaylistWindow(library) { Owner = this };
+        var chooser = new VirtualDeckPlaylistWindow(library, key.EffectiveActions()
+            .FirstOrDefault(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase))
+            ?.GetSetting("uri")) { Owner = this };
         if (chooser.ShowDialog() != true || chooser.Chosen == null)
         {
             return;
         }
-        foreach (VirtualDeckAction action in VirtualDeckActions(key))
+        foreach (VirtualDeckAction action in key.EffectiveActions())
         {
             if (action.Type.Equals(
                     "spotify",
@@ -1485,14 +1503,6 @@ public partial class VirtualDeckOverlayWindow : Window
         {
             Debug.WriteLine(error);
         }
-    }
-
-    private static IEnumerable<VirtualDeckAction> VirtualDeckActions(
-        VirtualDeckButton key)
-    {
-        return key.Actions.Count > 0
-            ? key.Actions
-            : [new VirtualDeckAction { Type = key.Action, Value = key.Value }];
     }
 
     private static bool NeedsSpotify(VirtualDeckButton key)
@@ -1744,6 +1754,49 @@ public partial class VirtualDeckOverlayWindow : Window
         }
     }
 
+    /// <summary>
+    /// One dot per page, the one you are on larger and brighter.
+    /// </summary>
+    /// <remarks>
+    /// The phone has shown these all along and the desktop showed the page's
+    /// name instead, so how many pages there were, and where in them you
+    /// were, was something only one of the two screens told you. At most
+    /// nine, windowed around the current page -- the same rule the phone
+    /// uses, so a deck with twenty pages does not grow a ribbon of dots.
+    /// </remarks>
+    private void ShowPageDots()
+    {
+        PageDots.Items.Clear();
+        int count = Math.Min(9, _profile.Pages.Count);
+        if (count <= 1) return;
+        int start = Math.Min(Math.Max(0, _pageIndex - count / 2), _profile.Pages.Count - count);
+        for (int index = 0; index < count; index++)
+        {
+            bool current = index + start == _pageIndex;
+            PageDots.Items.Add(new System.Windows.Shapes.Ellipse
+            {
+                Width = current ? 5 : 4,
+                Height = current ? 5 : 4,
+                Margin = new Thickness(2, 0, 2, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+                Fill = new SolidColorBrush(current
+                    ? Color.FromRgb(0xF2, 0xF5, 0xF7)
+                    : Color.FromRgb(0x5F, 0x6B, 0x73)),
+            });
+        }
+    }
+
+    /// <summary>Back to the first page, the way the phone's home mark does.</summary>
+    private void HomePageButton_Click(object sender, RoutedEventArgs e)
+    {
+        _ = sender;
+        _ = e;
+        if (_pageIndex == 0) return;
+        _pageIndex = 0;
+        _history.Clear();
+        RebuildLayout();
+    }
+
     private void PreviousPageButton_Click(object sender, RoutedEventArgs e)
     {
         _ = sender;
@@ -1856,7 +1909,7 @@ public partial class VirtualDeckOverlayWindow : Window
             .SelectMany(page => page.Buttons)
             .Select(button => (
                 Button: button,
-                Action: Actions(button).FirstOrDefault(action =>
+                Action: button.EffectiveActions().FirstOrDefault(action =>
                     action.Type.Equals("monitor", StringComparison.OrdinalIgnoreCase))))
             .Where(item => item.Action != null)
             .Select(item => (item.Button, item.Action!))
@@ -1890,26 +1943,26 @@ public partial class VirtualDeckOverlayWindow : Window
                     double? value = values.TryGetValue(action.Value, out double reading)
                         ? reading : null;
                     double[] history = AddHistory(action.Value, value);
-                    string statistic = Setting(action, "statistic", "current");
-                    value = Statistic(history, value, statistic);
+                    string statistic = action.GetSetting("statistic", "current");
+                    value = VirtualDeckMonitorIdentity.Statistic(history, value, statistic);
                     updates.Add(new VirtualDeckState
                     {
                         ButtonId = button.Id,
                         Enabled = value.HasValue,
-                        Color = ThresholdColor(action, value, button.Color),
+                        Color = VirtualDeckColor.Threshold(action, value, button.Color),
                         Monitor = new VirtualDeckMonitorState
                         {
                             Metric = action.Value,
-                            Visualization = Setting(action, "visualization", "text"),
+                            Visualization = action.GetSetting("visualization", "text"),
                             Value = value,
-                            Minimum = Number(action, "minimum", 0),
-                            Maximum = Number(action, "maximum", 100),
-                            Unit = Setting(action, "unit"),
+                            Minimum = action.GetNumber("minimum", 0),
+                            Maximum = action.GetNumber("maximum", 100),
+                            Unit = action.GetSetting("unit"),
                             Label = VirtualDeckMonitorIdentity.ResolveLabel(action, button.Title,
                                 _layout.DisplayLanguage == "zh-TW"),
-                            Decimals = Math.Clamp(Integer(action, "decimals", 0), 0, 3),
+                            Decimals = Math.Clamp(action.GetInteger("decimals", 0), 0, 3),
                             History = history,
-                            TrackColor = Setting(action, "trackColor", "#2B393F"),
+                            TrackColor = action.GetSetting("trackColor", "#2B393F"),
                         },
                     });
                 }
@@ -1937,7 +1990,7 @@ public partial class VirtualDeckOverlayWindow : Window
         var registrations = Profiles()
             .SelectMany(profile => profile.Pages)
             .SelectMany(page => page.Buttons)
-            .SelectMany(button => Actions(button)
+            .SelectMany(button => button.EffectiveActions()
                 .Where(action => action.Type.Equals(
                     "plugin",
                     StringComparison.OrdinalIgnoreCase))
@@ -1984,7 +2037,7 @@ public partial class VirtualDeckOverlayWindow : Window
         var registrations = Profiles()
             .SelectMany(profile => profile.Pages)
             .SelectMany(page => page.Buttons)
-            .SelectMany(button => Actions(button)
+            .SelectMany(button => button.EffectiveActions()
                 .Where(action => action.Type.Equals(
                     "obs",
                     StringComparison.OrdinalIgnoreCase))
@@ -2035,7 +2088,7 @@ public partial class VirtualDeckOverlayWindow : Window
     {
         var registrations = Profiles().SelectMany(profile => profile.Pages)
             .SelectMany(page => page.Buttons).DistinctBy(button => button.Id)
-            .SelectMany(button => Actions(button)
+            .SelectMany(button => button.EffectiveActions()
                 .Where(action => action.Type.Equals("smarthome", StringComparison.OrdinalIgnoreCase))
                 .Take(1).Select(action => (button.Id, Action: action))).ToArray();
         try
@@ -2049,33 +2102,6 @@ public partial class VirtualDeckOverlayWindow : Window
             DiagnosticLog.Warning("VirtualDeckSmartHomeStateUnavailable", error.Message);
         }
     }
-
-    private static IReadOnlyList<VirtualDeckAction> Actions(VirtualDeckButton button) =>
-        button.Actions.Count > 0
-            ? button.Actions
-            : [new VirtualDeckAction { Type = button.Action, Value = button.Value }];
-
-    private static string Setting(
-        VirtualDeckAction action,
-        string key,
-        string fallback = "") =>
-        action.Settings.TryGetValue(key, out string? value)
-            && !string.IsNullOrWhiteSpace(value) ? value.Trim() : fallback;
-
-    private static double Number(
-        VirtualDeckAction action,
-        string key,
-        double fallback) =>
-        double.TryParse(Setting(action, key), NumberStyles.Float,
-            CultureInfo.InvariantCulture, out double value)
-            && double.IsFinite(value) ? value : fallback;
-
-    private static int Integer(
-        VirtualDeckAction action,
-        string key,
-        int fallback) =>
-        int.TryParse(Setting(action, key), NumberStyles.Integer,
-            CultureInfo.InvariantCulture, out int value) ? value : fallback;
 
     private double[] AddHistory(string metric, double? value)
     {
@@ -2097,42 +2123,6 @@ public partial class VirtualDeckOverlayWindow : Window
             }
         }
         return history.ToArray();
-    }
-
-    private static double? Statistic(
-        double[] history,
-        double? current,
-        string statistic) => statistic.ToLowerInvariant() switch
-    {
-        "minimum" or "min" when history.Length > 0 => history.Min(),
-        "maximum" or "max" when history.Length > 0 => history.Max(),
-        "average" or "avg" when history.Length > 0 => history.Average(),
-        _ => current,
-    };
-
-    private static string ThresholdColor(
-        VirtualDeckAction action,
-        double? value,
-        string fallback)
-    {
-        string color = Setting(action, "baseColor", fallback);
-        if (!value.HasValue)
-        {
-            return color;
-        }
-        for (int index = 1; index <= 3; index++)
-        {
-            double threshold = Number(action, $"threshold{index}", double.NaN);
-            string next = Setting(action, $"thresholdColor{index}");
-            if (double.IsFinite(threshold)
-                && value.Value >= threshold
-                && next.Length == 7
-                && next[0] == '#')
-            {
-                color = next;
-            }
-        }
-        return color;
     }
 
 }

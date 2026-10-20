@@ -35,6 +35,14 @@ internal static partial class Program
             Console.Error.WriteLine("Usage: ScreenBridge.DeckPreview <output-path> [scenario]");
             return 1;
         }
+        // This process exists to turn windows into PNGs. RenderTargetBitmap
+        // walks the same MIL channel the GPU compositor is using for the
+        // window on screen, and the two racing each other faulted inside
+        // WPF's renderer roughly one run in ten. Software rendering gives
+        // the walk the tree to itself, and makes the pixels the same on
+        // every machine the acceptance gate runs on.
+        System.Windows.Media.RenderOptions.ProcessRenderMode =
+            System.Windows.Interop.RenderMode.SoftwareOnly;
         string output = args.Length > 0 ? args[0] : "artifacts/ui/deck-preview/deck.png";
         Scenario = args.Length > 1 ? args[1] : "playing";
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
@@ -50,6 +58,14 @@ internal static partial class Program
                 {
                     Scenario = Scenario[3..];
                 }
+                // UI audits use an unconnected credential scope. Rendering must not
+                // spend the user's Spotify quota or start live playback observers.
+                if (Scenario is "scheme3" or "key-strip" or "media-panel-ui" or "editor-audit"
+                    or "editor-shell" or "deck-settings" or "layout-panel-ui"
+                    or "header-toolbar-ui" or "footer-actions" or "control-options"
+                    || Scenario == "zoom-clipping"
+                    || Scenario.StartsWith("editor-", StringComparison.Ordinal))
+                    SpotifyStore.TargetName = "ScreenBridge/UIAudit/" + Guid.NewGuid().ToString("N");
                 LoadApplicationResources(app);
                 // Same strings the app shows, so a preview is not blank
                 // where the real window has words. The app loads these by a
@@ -81,6 +97,41 @@ internal static partial class Program
                 if (Scenario == "picker")
                 {
                     Picker(output);
+                    return;
+                }
+                if (Scenario is "scheme3" or "key-strip" or "media-panel-ui")
+                {
+                    TestEditorInteractions(output);
+                    return;
+                }
+                if (Scenario == "playlist-controls")
+                {
+                    TestPlaylistControls(output);
+                    return;
+                }
+                if (Scenario is "editor-shell" or "deck-settings")
+                {
+                    TestEditorWorkspace(output);
+                    return;
+                }
+                if (Scenario == "layout-panel-ui")
+                {
+                    TestLayoutPanelUi(output);
+                    return;
+                }
+                if (Scenario == "header-toolbar-ui")
+                {
+                    TestHeaderToolbarUi(output);
+                    return;
+                }
+                if (Scenario == "footer-actions")
+                {
+                    exit = TestFooterActions(output);
+                    return;
+                }
+                if (Scenario == "transfers")
+                {
+                    exit = TestTransfers(output);
                     return;
                 }
                 if (Scenario == "spotify-app-smoke")
@@ -170,6 +221,16 @@ internal static partial class Program
                     TestLiveMonitoring(output);
                     return;
                 }
+                if (Scenario == "monitor-look")
+                {
+                    RenderMonitorLook(output);
+                    return;
+                }
+                if (Scenario == "monitor-sizes")
+                {
+                    RenderMonitorSizes(output);
+                    return;
+                }
                 if (Scenario == "control-options")
                 {
                     RenderControlOptions(output);
@@ -183,6 +244,21 @@ internal static partial class Program
                 if (Scenario == "editor-audit")
                 {
                     AuditEditor(output);
+                    return;
+                }
+                if (Scenario == "zoom-audit")
+                {
+                    AuditZoom(output);
+                    return;
+                }
+                if (Scenario == "zoom-real")
+                {
+                    AuditRealSize(output);
+                    return;
+                }
+                if (Scenario == "zoom-clipping")
+                {
+                    CheckZoomClipping(output);
                     return;
                 }
                 if (Scenario.StartsWith("editor-", StringComparison.Ordinal))
@@ -482,14 +558,144 @@ internal static partial class Program
         window.Show();
         Pump();
 
-        var tabs = (TabControl)window.FindName("WorkspaceTabs");
-        tabs.SelectedIndex = section switch
+        if (section == "layout")
+            typeof(VirtualDeckEditor).GetMethod("OpenDeckSettings", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+        if (section is "profile" or "profile-list")
         {
-            "profile" => 0,
-            "layout" => 2,
-            _ => 1,
-        };
+            // Two profiles, so the row that can be removed shows that it can.
+            var profiles = (VirtualDeckLayout)typeof(VirtualDeckEditor)
+                .GetField("_layout", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            profiles.Profiles.Add(new VirtualDeckProfile
+            {
+                Name = "Streaming", Pages = [new VirtualDeckPage { Name = "Main" }],
+            });
+            if (section == "profile")
+            {
+                typeof(VirtualDeckEditor)
+                    .GetField("_editingProfile", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .SetValue(window, profiles.Profiles[0]);
+            }
+            typeof(VirtualDeckEditor)
+                .GetMethod("RefreshProfiles", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, [profiles.Profiles[0]]);
+            ((ComboBox)window.FindName("ProfileComboBox")!).IsDropDownOpen = true;
+        }
+        if (section == "library-groups")
+        {
+            var shut = (HashSet<string>)typeof(VirtualDeckEditor)
+                .GetField("_shutLibraryGroups", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            foreach (string name in new[] { "media", "system", "navigation", "obs", "smarthome", "automation" })
+            {
+                shut.Add(name);
+            }
+            typeof(VirtualDeckEditor).GetMethod("ApplyActionLibraryFilter", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, [string.Empty]);
+        }
+        if (section is "icon-wall" or "colour-pop")
+        {
+            var page = (VirtualDeckPage)typeof(VirtualDeckEditor)
+                .GetField("_page", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            typeof(VirtualDeckEditor).GetField("_selected", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(window, page.Buttons[0]);
+            typeof(VirtualDeckEditor).GetMethod("UpdateInspector", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            typeof(VirtualDeckEditor).GetMethod("PositionKeyStrip", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            Pump();
+            string click = section == "icon-wall" ? "KeyIcon_Click" : "KeyColor_Click";
+            typeof(VirtualDeckEditor).GetMethod(click, BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, [window, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent)]);
+            Pump();
+            var popup = (System.Windows.Controls.Primitives.Popup)window.FindName(
+                section == "icon-wall" ? "KeyIconPopup" : "KeyColorPopup")!;
+            if (popup.Child is FrameworkElement card)
+            {
+                card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                card.Arrange(new Rect(card.DesiredSize));
+                card.UpdateLayout();
+                Pump();
+                var shot = new RenderTargetBitmap((int)Math.Ceiling(card.ActualWidth),
+                    (int)Math.Ceiling(card.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                shot.Render(card);
+                var png = new PngBitmapEncoder();
+                png.Frames.Add(BitmapFrame.Create(shot));
+                using (FileStream file = File.Create(output)) png.Save(file);
+                window.Close();
+                Console.WriteLine($"{output}  {shot.PixelWidth}x{shot.PixelHeight}");
+                return;
+            }
+        }
+        if (section == "grid-12-bare")
+        {
+            var layout = (VirtualDeckLayout)typeof(VirtualDeckEditor)
+                .GetField("_layout", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            layout.Columns = 12;
+            layout.Rows = 12;
+            ((System.Windows.Controls.CheckBox)window.FindName("PhoneFrameCheckBox")!).IsChecked = false;
+            typeof(VirtualDeckEditor).GetMethod("SyncGridSizeSelectors", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            typeof(VirtualDeckEditor).GetMethod("UpdateDevicePreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            typeof(VirtualDeckEditor).GetMethod("RenderDeck", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+        }
+        if (section == "grid-12")
+        {
+            var layout = (VirtualDeckLayout)typeof(VirtualDeckEditor)
+                .GetField("_layout", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            layout.Columns = 12;
+            layout.Rows = 12;
+            typeof(VirtualDeckEditor).GetMethod("SyncGridSizeSelectors", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            typeof(VirtualDeckEditor).GetMethod("UpdateDevicePreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            typeof(VirtualDeckEditor).GetMethod("RenderDeck", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+        }
+        if (section == "library-shut")
+        {
+            typeof(VirtualDeckEditor).GetField("_libraryShut", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(window, true);
+            typeof(VirtualDeckEditor).GetMethod("ShowLibrary", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, [false]);
+        }
+        if (section == "page-list")
+        {
+            ((ComboBox)window.FindName("PageComboBox")!).IsDropDownOpen = true;
+        }
 
+        // A sound library entry has an inspector of its own, which no
+        // scenario reached: it only appears once a sound in the library is
+        // selected, not a key.
+        if (section == "sound-entry")
+        {
+            var layout = (VirtualDeckLayout)typeof(VirtualDeckEditor)
+                .GetField("_layout", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            var picture = new VirtualDeckAsset
+            {
+                Mime = "image/png", Path = "poster.png", DisplayName = "MV5BNmYyYzJh",
+            };
+            var sound = new VirtualDeckAsset
+            {
+                Mime = "audio/mpeg", Path = "jojo.mp3", DisplayName = "jojo",
+                Icon = VirtualDeckAsset.ReferenceFor(picture.Id),
+            };
+            layout.Assets.Add(picture);
+            layout.Assets.Add(sound);
+            VirtualDeckPage soundPage = (VirtualDeckPage)typeof(VirtualDeckEditor)
+                .GetField("_page", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            VirtualDeckAction uses = soundPage.Buttons[0].Actions[0];
+            uses.Type = "soundboard";
+            uses.Settings["sound"] = VirtualDeckAsset.ReferenceFor(sound.Id);
+            typeof(VirtualDeckEditor)
+                .GetMethod("SelectSound", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, [sound]);
+        }
         if (section is "inspector" or "monitor" or "obs" or "sound"
             || section.StartsWith("action-", StringComparison.Ordinal))
         {
@@ -546,6 +752,29 @@ internal static partial class Program
         }
         Pump();
 
+        // A popup is its own window, so rendering the editor leaves it out.
+        if (section is "profile" or "profile-list" or "page-list")
+        {
+            var list = (ComboBox)window.FindName(
+                section == "page-list" ? "PageComboBox" : "ProfileComboBox")!;
+            var dropDown = (System.Windows.Controls.Primitives.Popup)
+                list.Template.FindName("PART_Popup", list)!;
+            if (dropDown.Child is FrameworkElement open)
+            {
+                open.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                open.Arrange(new Rect(open.DesiredSize));
+                open.UpdateLayout();
+                var shot = new RenderTargetBitmap((int)Math.Ceiling(open.ActualWidth),
+                    (int)Math.Ceiling(open.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+                shot.Render(open);
+                var listPng = new PngBitmapEncoder();
+                listPng.Frames.Add(BitmapFrame.Create(shot));
+                using (FileStream file = File.Create(output)) listPng.Save(file);
+                window.Close();
+                Console.WriteLine($"{output}  {shot.PixelWidth}x{shot.PixelHeight}");
+                return;
+            }
+        }
         var target = new RenderTargetBitmap(
             (int)Math.Ceiling(window.ActualWidth),
             (int)Math.Ceiling(window.ActualHeight),
@@ -689,7 +918,7 @@ internal static partial class Program
             ]),
     ];
 
-    private static MediaLayoutEditor CreateMediaWidgetEditor(string kind)
+    private static MediaLayoutEditor CreateMediaWidgetEditor(string kind, VirtualDeckStorage storage)
     {
         string metric = kind switch
         {
@@ -738,17 +967,13 @@ internal static partial class Program
             new MediaLibraryStore(),
             new MediaLayout { Widgets = [widget] },
             1080,
-            2400);
+            2400, storage);
         typeof(MediaLayoutEditor)
             .GetField(
                 "_selectedWidgetId",
                 BindingFlags.Instance | BindingFlags.NonPublic)!
             .SetValue(editor, widget.Id);
-        typeof(MediaLayoutEditor)
-            .GetField(
-                "_monitorTab",
-                BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(editor, true);
+        ((Expander)editor.FindName("WidgetCategory")).IsExpanded = true;
         typeof(MediaLayoutEditor)
             .GetField(
                 "_previewMetrics",
@@ -762,7 +987,7 @@ internal static partial class Program
             });
         typeof(MediaLayoutEditor)
             .GetMethod(
-                "UpdateLibraryTab",
+                "UpdateLibraryAvailability",
                 BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(editor, null);
         typeof(MediaLayoutEditor)
@@ -943,6 +1168,7 @@ internal static partial class Program
                 Path.GetFullPath(
                     "android/app/build/outputs/apk/release/app-release.apk")),
             "spotify-app" or "spotify-app-filled" or "spotify-app-error" or "spotify-app-small"
+                or "spotify-app-unpaired" or "spotify-app-paired" or "spotify-app-pairing"
                 => CreateSpotifyAppPreview(name),
             "smarthome-login-xiaomi" => new XiaomiQrLoginWindow(previewOnly: true),
             "smarthome-login-switchbot" => new SmartHomeLoginWindow(
@@ -956,7 +1182,9 @@ internal static partial class Program
                     "registerPropertyInspector",
                     "{}",
                     "{}"),
-                previewOnly: true),
+                previewOnly: true,
+                actionName: "場景切換",
+                pluginName: "Studio Controls"),
             "eyedropper" => MediaScreenColorPicker.CreatePreview(),
             "dialog-info" => ScreenBridgeDialog.CreatePreview(
                 MessageBoxButton.OK,
@@ -973,7 +1201,8 @@ internal static partial class Program
             _ when name.StartsWith(
                 "media-widget-",
                 StringComparison.Ordinal) => CreateMediaWidgetEditor(
-                    name["media-widget-".Length..]),
+                    name["media-widget-".Length..],
+                    new VirtualDeckStorage(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(output))!, "media-preview-store"))),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(name),
                 name,
@@ -1023,13 +1252,24 @@ internal static partial class Program
             $"{output}  {bitmap.PixelWidth}x{bitmap.PixelHeight}");
     }
 
-    private static void RenderWindow(string output, Window window)
+    private static void RenderWindow(string output, Window window, bool close = true)
     {
         window.ShowInTaskbar = false;
         window.Left = -4000;
         window.Top = -4000;
         window.Show();
         Pump();
+
+        // RenderTargetBitmap walks the same visual tree the compositor is
+        // drawing. Covers arrive from background tasks, so a tree that has
+        // not finished its layout and render pass can be mutated underneath
+        // the walk, which faults inside WPF's renderer rather than throwing.
+        window.UpdateLayout();
+        System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+            () => { },
+            System.Windows.Threading.DispatcherPriority.Render);
+        Pump();
+        window.UpdateLayout();
 
         var target = new RenderTargetBitmap(
             (int)Math.Ceiling(window.ActualWidth),
@@ -1046,7 +1286,7 @@ internal static partial class Program
         {
             encoder.Save(file);
         }
-        window.Close();
+        if (close) window.Close();
         Console.WriteLine(
             $"{output}  {target.PixelWidth}x{target.PixelHeight}");
     }

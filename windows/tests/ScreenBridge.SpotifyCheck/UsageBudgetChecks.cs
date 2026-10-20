@@ -16,6 +16,7 @@ internal static partial class Program
         var priorPlaylistAge = SpotifyClient.PlaylistReadMaxAge;
         var priorDirectory = SpotifyUsage.DirectoryPath;
         var priorClock = SpotifyUsage.Clock;
+        string? usageFixtureRoot = null;
         var local = new FakeLocalMedia { Reading = new(true, "Song track2", "Daft Punk", "local:usage",
             0, TimeSpan.FromSeconds(200).Ticks, false, "off") };
         var key = ListKey(); key.Id = "usage-tracks";
@@ -98,7 +99,9 @@ internal static partial class Program
             Check("Desktop and Android visibility includes only non-overlapping pinned keys",
                 VirtualDeckVisibility.Buttons(profile, page).Select(button => button.Id).SequenceEqual(["own", "pinned"]));
 
-            string directory = Path.GetFullPath("artifacts/ui/spotify-api-budget/" + Guid.NewGuid().ToString("N") + "/usage-check");
+            usageFixtureRoot = Path.Combine(Path.GetTempPath(), "ScreenBridge.Tests",
+                "spotify-api-budget", Guid.NewGuid().ToString("N"));
+            string directory = Path.Combine(usageFixtureRoot, "usage-check");
             SpotifyUsage.DirectoryPath = directory; SpotifyUsage.Reset();
             var now = DateTimeOffset.UtcNow;
             SpotifyUsage.Clock = () => now;
@@ -140,6 +143,8 @@ internal static partial class Program
             SpotifyClient.PlaylistReadMaxAge = priorPlaylistAge;
             _trackPlaybackContext = TrackPlaylist; _trackCurrentId = "track1"; _trackTitle = "Around the World";
             await SpotifyClient.SaveUserConnectionAsync(SpotifyStore.Load(), default);
+            if (usageFixtureRoot is not null && Directory.Exists(usageFixtureRoot))
+                Directory.Delete(usageFixtureRoot, recursive: true);
         }
     }
 }

@@ -1,5 +1,6 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Text.Json;
+using PluginManifest = ScreenBridge.Protocol.VirtualDeckPluginManifest;
 
 namespace ScreenBridge.App;
 
@@ -9,7 +10,18 @@ internal sealed record VirtualDeckPluginInfo(
     string Version,
     string Directory,
     string Format,
-    IReadOnlyList<VirtualDeckPluginActionInfo> Actions);
+    IReadOnlyList<VirtualDeckPluginActionInfo> Actions)
+{
+    /// <summary>"1.4.0 · Stream Deck package", under the plugin's name.</summary>
+    public string Origin => Format.Length == 0
+        ? Version
+        : $"{Version} · {Format}";
+
+    /// <summary>How many actions this plugin put in the library.</summary>
+    public string ActionSummary => LocalizationManager.Text(
+        $"{Actions.Count} 個動作",
+        Actions.Count == 1 ? "1 action" : $"{Actions.Count} actions");
+}
 
 internal sealed record VirtualDeckPluginActionInfo(
     string Id,
@@ -26,14 +38,15 @@ internal static class VirtualDeckPluginStore
         "ScreenBridge",
         "DeckPlugins");
 
-    internal static IReadOnlyList<VirtualDeckPluginInfo> LoadAll()
+    internal static IReadOnlyList<VirtualDeckPluginInfo> LoadAll(string? root = null)
     {
-        if (!Directory.Exists(Root))
+        root = Path.GetFullPath(root ?? Root);
+        if (!Directory.Exists(root))
         {
             return [];
         }
         var plugins = new List<VirtualDeckPluginInfo>();
-        foreach (string directory in Directory.EnumerateDirectories(Root))
+        foreach (string directory in Directory.EnumerateDirectories(root).Where(directory => !Path.GetFileName(directory).StartsWith('.')))
         {
             try
             {
@@ -43,7 +56,7 @@ internal static class VirtualDeckPluginStore
             }
             catch (Exception error) when (error is IOException
                 or UnauthorizedAccessException
-                or JsonException)
+                or JsonException or InvalidDataException)
             {
                 DiagnosticLog.Warning(
                     "VirtualDeckPluginIgnored",
@@ -54,8 +67,9 @@ internal static class VirtualDeckPluginStore
         return plugins.OrderBy(plugin => plugin.Name).ToArray();
     }
 
-    internal static VirtualDeckPluginInfo Install(string packagePath)
+    internal static VirtualDeckPluginInfo Install(string packagePath, string? root = null)
     {
+        root = Path.GetFullPath(root ?? Root);
         using FileStream input = File.OpenRead(packagePath);
         using var archive = new ZipArchive(input, ZipArchiveMode.Read);
         ZipArchiveEntry manifestEntry = archive.Entries.FirstOrDefault(entry =>
@@ -67,28 +81,24 @@ internal static class VirtualDeckPluginStore
             ?? throw new InvalidDataException(
                 "The plugin package has no manifest.");
         string packagePrefix = manifestEntry.FullName[..^"manifest.json".Length];
+        if (archive.Entries.Count > 2048 || manifestEntry.Length > 1024 * 1024
+            || archive.Entries.Select(entry => entry.FullName).Distinct(StringComparer.OrdinalIgnoreCase).Count() != archive.Entries.Count)
+            throw new InvalidDataException("The plugin package is invalid.");
         PluginManifest manifest;
         using (Stream stream = manifestEntry.Open())
         {
-            manifest = JsonSerializer.Deserialize<PluginManifest>(
-                    stream,
-                    new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true,
-                    })
-                ?? throw new InvalidDataException(
-                    "The plugin manifest is invalid.");
+            using var reader = new StreamReader(stream);
+            manifest = PluginManifest.Parse(reader.ReadToEnd(), packagePrefix);
         }
-        ValidateManifest(manifest);
         long total = archive.Entries.Sum(entry => entry.Length);
         if (total > MaximumPackageBytes)
         {
             throw new InvalidDataException("The plugin package is too large.");
         }
 
-        Directory.CreateDirectory(Root);
+        Directory.CreateDirectory(root);
         string temporary = Path.Combine(
-            Root,
+            root,
             ".install-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temporary);
         try
@@ -124,7 +134,7 @@ internal static class VirtualDeckPluginStore
                 source.CopyTo(output);
             }
             string executable = Path.GetFullPath(
-                Path.Combine(temporary, Executable(manifest)));
+                Path.Combine(temporary, manifest.EntryPoint));
             if (!executable.StartsWith(
                     prefix,
                     StringComparison.OrdinalIgnoreCase)
@@ -133,12 +143,17 @@ internal static class VirtualDeckPluginStore
                 throw new InvalidDataException(
                     "The plugin executable is missing.");
             }
-            string target = Path.Combine(Root, PluginId(manifest));
-            if (Directory.Exists(target))
+            string target = ChildDirectory(root, manifest.PluginId);
+            string backup = ChildDirectory(root, ".backup-" + Guid.NewGuid().ToString("N"));
+            bool replaced = Directory.Exists(target);
+            if (replaced) Directory.Move(target, backup);
+            try { Directory.Move(temporary, target); }
+            catch
             {
-                Directory.Delete(target, recursive: true);
+                if (replaced) Directory.Move(backup, target);
+                throw;
             }
-            Directory.Move(temporary, target);
+            if (replaced) Directory.Delete(backup, recursive: true);
             return ToInfo(manifest, target);
         }
         finally
@@ -150,12 +165,11 @@ internal static class VirtualDeckPluginStore
         }
     }
 
-    internal static void Remove(VirtualDeckPluginInfo plugin)
+    internal static void Remove(VirtualDeckPluginInfo plugin, string? root = null)
     {
+        root = Path.GetFullPath(root ?? Root);
         string target = Path.GetFullPath(plugin.Directory);
-        string prefix = Path.GetFullPath(Root)
-            + Path.DirectorySeparatorChar;
-        if (!target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+        if (!target.Equals(ChildDirectory(root, plugin.Id), StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("Invalid plugin path.");
         }
@@ -165,99 +179,36 @@ internal static class VirtualDeckPluginStore
         }
     }
 
+    private static string ChildDirectory(string root, string name)
+    {
+        string target = Path.GetFullPath(Path.Combine(root, name));
+        if (!Path.GetDirectoryName(target)!.Equals(Path.TrimEndingDirectorySeparator(root), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("Invalid plugin path.");
+        return target;
+    }
+
     private static PluginManifest ReadManifest(string path)
     {
-        return JsonSerializer.Deserialize<PluginManifest>(
-                File.ReadAllText(path),
-                new JsonSerializerOptions
-                {
-                    PropertyNameCaseInsensitive = true,
-                })
-            ?? throw new InvalidDataException("Invalid plugin manifest.");
-    }
-
-    private static void ValidateManifest(PluginManifest manifest)
-    {
-        string id = PluginId(manifest);
-        string executable = Executable(manifest);
-        if (!ValidId(id)
-            || string.IsNullOrWhiteSpace(manifest.Name)
-            || manifest.Name.Length > 100
-            || string.IsNullOrWhiteSpace(manifest.Version)
-            || manifest.Version.Length > 40
-            || string.IsNullOrWhiteSpace(executable)
-            || executable.Length > 260
-            || manifest.Actions.Count > 128
-            || manifest.Actions.Any(action =>
-                !ValidId(ActionId(action))
-                || string.IsNullOrWhiteSpace(action.Name)
-                || action.Name.Length > 100))
-        {
-            throw new InvalidDataException("Invalid plugin manifest.");
-        }
-    }
-
-    private static bool ValidId(string value)
-    {
-        return value.Length is > 0 and <= 100
-            && value.All(character => char.IsAsciiLetterOrDigit(character)
-                || character is '.' or '-' or '_');
+        return PluginManifest.Parse(File.ReadAllText(path), Path.GetDirectoryName(path)!);
     }
 
     private static VirtualDeckPluginInfo ToInfo(
         PluginManifest manifest,
         string directory)
     {
-        ValidateManifest(manifest);
         return new VirtualDeckPluginInfo(
-            PluginId(manifest),
+            manifest.PluginId,
             manifest.Name,
             manifest.Version,
             directory,
-            IsStreamDeck(manifest) ? "Stream Deck" : "ScreenBridge",
+            manifest.IsStreamDeck ? "Stream Deck" : "ScreenBridge",
             manifest.Actions.Select(action =>
                 new VirtualDeckPluginActionInfo(
-                    ActionId(action),
+                    action.ActionId,
                     action.Name,
                     action.Icon,
                     action.PropertyInspectorPath))
                 .ToArray());
     }
 
-    private static bool IsStreamDeck(PluginManifest manifest) =>
-        !string.IsNullOrWhiteSpace(manifest.Uuid);
-
-    private static string PluginId(PluginManifest manifest) =>
-        IsStreamDeck(manifest) ? manifest.Uuid : manifest.Id;
-
-    private static string ActionId(PluginAction action) =>
-        !string.IsNullOrWhiteSpace(action.Uuid) ? action.Uuid : action.Id;
-
-    private static string Executable(PluginManifest manifest) =>
-        !string.IsNullOrWhiteSpace(manifest.CodePathWin)
-            ? manifest.CodePathWin
-            : !string.IsNullOrWhiteSpace(manifest.CodePath)
-                ? manifest.CodePath
-                : manifest.Executable;
-
-    private sealed class PluginManifest
-    {
-        public string Id { get; set; } = string.Empty;
-        public string Uuid { get; set; } = string.Empty;
-        public string Name { get; set; } = string.Empty;
-        public string Version { get; set; } = string.Empty;
-        public string Executable { get; set; } = string.Empty;
-        public string CodePath { get; set; } = string.Empty;
-        public string CodePathWin { get; set; } = string.Empty;
-        public List<PluginAction> Actions { get; set; } = [];
-    }
-
-    private sealed class PluginAction
-    {
-        public string Id { get; set; } = string.Empty;
-        public string Uuid { get; set; } = string.Empty;
-        public string Name { get; set; } = string.Empty;
-        public string Icon { get; set; } = string.Empty;
-        public string PropertyInspectorPath { get; set; } = string.Empty;
-    }
 }

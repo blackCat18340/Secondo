@@ -462,24 +462,7 @@ public partial class MainWindow
             "ScreenBridge");
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, $"layout-{sessionId}.json");
-        JsonStore.Write(
-            path,
-            new
-            {
-                orientation = layout.Orientation,
-                layers = layout.Layers.Select(layer => new
-                {
-                    path = layer.Path,
-                    centerX = layer.CenterX,
-                    centerY = layer.CenterY,
-                    width = layer.Width,
-                    cover = layer.Cover,
-                    fit = layer.Fit,
-                    opacity = layer.Opacity,
-                    rotation = layer.Rotation,
-                }).ToArray(),
-                widgets = layout.Widgets.Select(MediaWidgetData.From).ToArray(),
-            });
+        JsonStore.Write(path, layout.ToSessionData());
         return path;
     }
 

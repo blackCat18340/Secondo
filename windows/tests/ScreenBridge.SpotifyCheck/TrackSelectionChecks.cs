@@ -171,8 +171,9 @@ internal static partial class Program
             _ = await SpotifyClient.ReadSnapshotAsync(default, false);
             fake.Reading = fake.Reading with { Playing = false };
             snapshot = await SpotifyClient.ReadSnapshotAsync(default, false);
-            Check("once media catches up, an actual pause updates the playlist button", snapshot is { Playing: false }
-                && !SpotifyClient.StateForButton(playKey, snapshot!, false).Active);
+            Check("native pause leaves the current playlist indicated", snapshot is { Playing: false }
+                && SpotifyClient.StateForButton(playKey, snapshot!, false).Active,
+                $"playing={snapshot?.Playing}, context={snapshot?.Context}, known={snapshot?.ContextKnown}, quality={snapshot?.Quality}");
 
             fake.Reading = null;
             _trackCurrentId = "track2"; _paused = false; _selectionNoOp = true;

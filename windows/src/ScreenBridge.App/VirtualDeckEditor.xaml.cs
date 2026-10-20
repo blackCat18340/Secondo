@@ -36,6 +36,9 @@ public partial class VirtualDeckEditor : Window
     private readonly int _deviceWidth;
     private readonly int _deviceHeight;
     private readonly List<MonitorSensorChoice> _monitorSensors = [];
+    private readonly VirtualDeckStorage _storage;
+    private readonly VirtualDeckComponentStore _componentStore;
+    private IReadOnlyList<VirtualDeckComponentEntry> _componentEntries = [];
     private IReadOnlyList<LibraryActionDefinition> _libraryActions = [];
     private VirtualDeckNetworkActions.ObsCatalog? _obsCatalog;
 
@@ -43,8 +46,12 @@ public partial class VirtualDeckEditor : Window
         VirtualDeckLayout source,
         string deviceName,
         int deviceWidth,
-        int deviceHeight)
+        int deviceHeight,
+        VirtualDeckStorage? storage = null)
     {
+        _storage = storage ?? new();
+        _componentStore = new(_storage);
+        _shutLibraryGroups.UnionWith(_componentStore.LoadCollapsedCategories());
         InitializeTrackListPreview();
         _layout = Clone(source);
         _layout.DisplayLanguage = LocalizationManager.CurrentLanguage;
@@ -64,31 +71,17 @@ public partial class VirtualDeckEditor : Window
         ScreenBridge.Host.SmartHome.SmartHomeDeckControls.Normalize(_layout);
         _updatingInspector = true;
         InitializeComponent();
+        ThresholdList.ItemsSource = _thresholds;
+        _shellReady = true;
+        ShowPhoneFrame();
         PopulateIconChoices();
         InitializeActionLibrary();
+        RefreshComponentLibrary();
         RefreshSoundLibrary();
         PopulateSoundDevices();
         ObsOperationComboBox.ItemsSource = ObsActionChoices();
         ObsMediaActionComboBox.ItemsSource = ObsMediaChoices();
         SyncDeckAppearanceControls();
-        ColumnCountComboBox.ItemsSource = Enumerable.Range(
-            1,
-            VirtualDeckLayout.MaximumColumns);
-        RowCountComboBox.ItemsSource = Enumerable.Range(
-            1,
-            VirtualDeckLayout.MaximumRows);
-        // Named layouts first: most people want a shape, not a pair of
-        // numbers. The column and row selectors stay for anything else.
-        KeypadLayoutComboBox.Items.Clear();
-        foreach (VirtualDeckStyle.KeypadLayout keypad
-            in VirtualDeckStyle.KeypadLayouts)
-        {
-            KeypadLayoutComboBox.Items.Add(new ComboBoxItem
-            {
-                Content = keypad.Name,
-                Tag = $"{keypad.Columns},{keypad.Rows}",
-            });
-        }
         DeviceOrientationComboBox.Items.Clear();
         DeviceOrientationComboBox.Items.Add(new ComboBoxItem
         {
@@ -101,21 +94,13 @@ public partial class VirtualDeckEditor : Window
             Tag = "portrait",
         });
         _updatingGridSize = true;
-        ColumnCountComboBox.SelectedItem = Math.Clamp(
-            _layout.Columns,
-            1,
-            VirtualDeckLayout.MaximumColumns);
-        RowCountComboBox.SelectedItem = Math.Clamp(
-            _layout.Rows,
-            1,
-            VirtualDeckLayout.MaximumRows);
+        ShowGridDimensions();
         _updatingGridSize = false;
-        ProfileComboBox.ItemsSource = _layout.Profiles;
-        ProfileComboBox.SelectedItem = _layout.Profiles.FirstOrDefault(
+        RefreshProfiles(_layout.Profiles.FirstOrDefault(
             profile => profile.Id.Equals(
                 _layout.DefaultProfileId,
                 StringComparison.OrdinalIgnoreCase))
-            ?? _layout.Profiles[0];
+            ?? _layout.Profiles[0]);
         SyncGridSizeSelectors();
         RefreshButtonSizeChoices();
         UpdateInspector();
@@ -125,7 +110,13 @@ public partial class VirtualDeckEditor : Window
             RenderKeyIcons();
             RenderDeck();
             _ = LoadMonitorSensorsAsync();
+            // The device list on disk is whatever was true the last time
+            // somebody scanned. Re-reading the ones already known is a round
+            // trip each, and it is the difference between a bulb that is on
+            // and a bulb the editor still believes is unplugged.
+            _ = RefreshKnownSmartHomeAsync();
         };
+        Closed += (_, _) => _spotifyTargetLifetime.Cancel();
     }
 
     internal VirtualDeckLayout Layout => Clone(_layout);
@@ -162,87 +153,164 @@ public partial class VirtualDeckEditor : Window
     {
         _ = sender;
         _ = eventArgs;
+        if (ProfileComboBox.SelectedItem is ComboBoxItem { Tag: NewProfileTag })
+        {
+            // Not a profile: restore the one that was showing, then add.
+            VirtualDeckProfile? previous = _profile;
+            Dispatcher.BeginInvoke(() =>
+            {
+                ProfileComboBox.SelectedItem = previous;
+                AddProfile();
+            });
+            return;
+        }
         _profile = ProfileComboBox.SelectedItem as VirtualDeckProfile;
-        ProfileNameTextBox.Text = _profile?.Name ?? string.Empty;
-        DefaultProfileCheckBox.IsChecked = _profile != null
-            && _profile.Id.Equals(
-                _layout.DefaultProfileId,
-                StringComparison.OrdinalIgnoreCase);
-        ProfileApplicationTextBox.Text = _profile?.Application ?? string.Empty;
-        PageComboBox.ItemsSource = _profile?.Pages;
-        PageComboBox.SelectedIndex = _profile?.Pages.Count > 0 ? 0 : -1;
+        RefreshPages(_profile?.Pages.FirstOrDefault());
     }
 
-    private void ProfileNameTextBox_TextChanged(
-        object sender,
-        TextChangedEventArgs eventArgs)
+    /// <summary>
+    /// One row of the profile list, in whichever state it is in.
+    /// </summary>
+    /// <remarks>
+    /// A row shows a name and three glyphs, and the row being edited shows
+    /// its name in a box with the application that switches to it underneath.
+    /// The parts come from the template that made the row, so each row knows
+    /// only about its own profile and there is no second window anywhere.
+    /// </remarks>
+    private void ProfileRow_Loaded(object sender, RoutedEventArgs eventArgs)
     {
-        _ = sender;
         _ = eventArgs;
-        if (_profile == null)
+        if ((sender as FrameworkElement)?.DataContext is VirtualDeckProfile profile)
         {
-            return;
+            ApplyProfileRow(sender, profile);
         }
-        string name = ProfileNameTextBox.Text.Trim();
-        if (name.Length == 0 || name.Equals(_profile.Name, StringComparison.Ordinal))
+    }
+
+    private void ApplyProfileRow(object part, VirtualDeckProfile profile)
+    {
+        bool editing = ReferenceEquals(profile, _editingProfile);
+        if (RowPart<TextBlock>(part, "ProfileRowName") is { } label)
+            label.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
+        if (RowPart<Grid>(part, "ProfileRowApplication") is { } application)
+            application.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
+        if (RowPart<TextBox>(part, "ProfileRowApplicationBox") is { } applicationBox)
         {
-            return;
+            bool previous = _updatingInspector;
+            _updatingInspector = true;
+            try { applicationBox.Text = profile.Application; }
+            finally { _updatingInspector = previous; }
         }
-        _profile.Name = name;
-        VirtualDeckProfile selected = _profile;
+        if (RowPart<TextBox>(part, "ProfileRowNameBox") is { } box)
+        {
+            box.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
+            if (editing)
+            {
+                bool previous = _updatingInspector;
+                _updatingInspector = true;
+                try { box.Text = profile.Name; }
+                finally { _updatingInspector = previous; }
+                box.Focus();
+                box.SelectAll();
+            }
+        }
+    }
+
+    /// <summary>A named part of the row that raised this event.</summary>
+    private static T? RowPart<T>(object part, string name)
+        where T : FrameworkElement
+    {
+        DependencyObject? node = part as DependencyObject;
+        while (node != null && node is not ContentPresenter)
+        {
+            node = VisualTreeHelper.GetParent(node);
+        }
+        return node is ContentPresenter presenter
+            ? presenter.ContentTemplate?.FindName(name, presenter) as T
+            : null;
+    }
+
+    private void ProfileRowEdit_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        eventArgs.Handled = true;
+        if ((sender as FrameworkElement)?.Tag is not VirtualDeckProfile profile) return;
+        _editingProfile = ReferenceEquals(profile, _editingProfile) ? null : profile;
+        ProfileComboBox.SelectedItem = profile;
         ProfileComboBox.Items.Refresh();
-        ProfileComboBox.SelectedItem = selected;
+    }
+
+    private void ProfileRowName_TextChanged(object sender, TextChangedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        if (_updatingInspector
+            || sender is not TextBox { Tag: VirtualDeckProfile profile } box) return;
+        string name = box.Text.Trim();
+        if (name.Length == 0 || name.Equals(profile.Name, StringComparison.Ordinal)) return;
+        profile.Name = name;
         RenderDeck();
     }
 
-    private void DefaultProfileCheckBox_Changed(
-        object sender,
-        RoutedEventArgs eventArgs)
+    private void ProfileRowName_KeyDown(object sender, KeyEventArgs eventArgs)
     {
+        if (eventArgs.Key is not (Key.Enter or Key.Escape)) return;
+        eventArgs.Handled = true;
+        _editingProfile = null;
+        ProfileComboBox.Items.Refresh();
         _ = sender;
-        _ = eventArgs;
-        if (_profile == null || DefaultProfileCheckBox.IsChecked != true)
-        {
-            return;
-        }
-        _layout.DefaultProfileId = _profile.Id;
-        _layout.Pages = _profile.Pages;
     }
 
-    private void AddProfileButton_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
+    /// <summary>
+    /// A field inside a list row takes the click, instead of the row taking
+    /// it as a choice and shutting the list.
+    /// </summary>
+    private void ProfileRowField_MouseDown(object sender, MouseButtonEventArgs eventArgs)
     {
-        _ = sender;
-        _ = eventArgs;
-        if (_layout.Profiles.Count >= 32)
-        {
-            return;
-        }
-        var profile = new VirtualDeckProfile
-        {
-            Name = $"Profile {_layout.Profiles.Count + 1}",
-            Pages = [new VirtualDeckPage { Name = "Main" }],
-        };
-        _layout.Profiles.Add(profile);
-        RefreshProfiles(profile);
+        if (sender is not TextBox box || box.IsKeyboardFocusWithin) return;
+        eventArgs.Handled = true;
+        box.Focus();
+        box.SelectAll();
     }
 
-    private void RemoveProfileButton_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
+    private void ProfileRowDefault_Loaded(object sender, RoutedEventArgs eventArgs)
     {
-        _ = sender;
         _ = eventArgs;
-        if (_profile == null || _layout.Profiles.Count <= 1)
+        if (sender is FrameworkElement { Tag: VirtualDeckProfile profile } star)
         {
-            return;
+            star.Opacity = profile.Id.Equals(
+                _layout.DefaultProfileId, StringComparison.OrdinalIgnoreCase) ? 1 : .3;
         }
-        int index = _layout.Profiles.IndexOf(_profile);
-        bool removedDefault = _profile.Id.Equals(
+    }
+
+    private void ProfileRowDefault_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        eventArgs.Handled = true;
+        if ((sender as FrameworkElement)?.Tag is not VirtualDeckProfile profile) return;
+        _layout.DefaultProfileId = profile.Id;
+        _layout.Pages = profile.Pages;
+        ProfileComboBox.Items.Refresh();
+    }
+
+    private void ProfileRowRemove_Loaded(object sender, RoutedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        if (sender is FrameworkElement remove)
+        {
+            // Nothing to fall back to: a deck always has one profile.
+            remove.Visibility = _layout.Profiles.Count > 1
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void ProfileRowRemove_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        eventArgs.Handled = true;
+        if ((sender as FrameworkElement)?.Tag is not VirtualDeckProfile profile
+            || _layout.Profiles.Count <= 1) return;
+        int index = _layout.Profiles.IndexOf(profile);
+        bool removedDefault = profile.Id.Equals(
             _layout.DefaultProfileId,
             StringComparison.OrdinalIgnoreCase);
-        _layout.Profiles.Remove(_profile);
+        _layout.Profiles.Remove(profile);
+        if (ReferenceEquals(profile, _editingProfile)) _editingProfile = null;
         VirtualDeckProfile selected = _layout.Profiles[
             Math.Min(index, _layout.Profiles.Count - 1)];
         if (removedDefault)
@@ -254,45 +322,96 @@ public partial class VirtualDeckEditor : Window
         PruneAssets();
     }
 
-    private void RefreshProfiles(VirtualDeckProfile selected)
+    private void ProfileRowApplication_TextChanged(object sender, TextChangedEventArgs eventArgs)
     {
-        ProfileComboBox.ItemsSource = null;
-        ProfileComboBox.ItemsSource = _layout.Profiles;
-        ProfileComboBox.SelectedItem = selected;
+        _ = eventArgs;
+        if (_updatingInspector
+            || sender is not TextBox { Tag: VirtualDeckProfile profile } box) return;
+        profile.Application = box.Text.Trim();
     }
 
-    private void ProfileApplicationTextBox_TextChanged(
-        object sender,
-        TextChangedEventArgs eventArgs)
+    private void ProfileRowBrowse_Click(object sender, RoutedEventArgs eventArgs)
     {
-        _ = sender;
-        _ = eventArgs;
-        if (_profile != null)
-        {
-            _profile.Application = ProfileApplicationTextBox.Text.Trim();
-        }
-    }
-
-    private void BrowseProfileApplication_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        if (_profile == null)
-        {
-            return;
-        }
+        eventArgs.Handled = true;
+        if ((sender as FrameworkElement)?.Tag is not VirtualDeckProfile profile) return;
         var dialog = new OpenFileDialog
         {
             Filter = "Applications|*.exe|All files|*.*",
             CheckFileExists = true,
         };
-        if (dialog.ShowDialog(this) == true)
+        if (dialog.ShowDialog(this) != true) return;
+        profile.Application = dialog.FileName;
+        if (RowPart<TextBox>(sender, "ProfileRowApplicationBox") is { } box)
         {
-            ProfileApplicationTextBox.Text = dialog.FileName;
+            bool previous = _updatingInspector;
+            _updatingInspector = true;
+            try { box.Text = profile.Application; }
+            finally { _updatingInspector = previous; }
         }
     }
+
+    /// <summary>
+    /// A new profile, named straight away.
+    /// </summary>
+    /// <remarks>
+    /// Adding one is a row at the bottom of the list that chooses them, so
+    /// the list is both where a profile is picked and where another one
+    /// comes from. Its settings open on the name, which is the only thing
+    /// anybody wants to do with a profile called "Profile 3".
+    /// </remarks>
+    private void AddProfile()
+    {
+        if (_layout.Profiles.Count >= 32)
+        {
+            return;
+        }
+        var profile = new VirtualDeckProfile
+        {
+            Name = $"Profile {_layout.Profiles.Count + 1}",
+            Pages = [new VirtualDeckPage { Name = "Main" }],
+        };
+        _layout.Profiles.Add(profile);
+        _editingProfile = profile;
+        RefreshProfiles(profile);
+        ProfileComboBox.IsDropDownOpen = true;
+    }
+
+    /// <summary>The profiles, followed by the row that makes another one.</summary>
+    /// <summary>The profile whose row is open for editing, if any.</summary>
+    private VirtualDeckProfile? _editingProfile;
+
+    private void RefreshProfiles(VirtualDeckProfile? selected)
+    {
+        ProfileComboBox.ItemsSource = null;
+        ProfileComboBox.ItemsSource = new System.Windows.Data.CompositeCollection
+        {
+            new System.Windows.Data.CollectionContainer { Collection = _layout.Profiles },
+            NewProfileRow(),
+        };
+        ProfileComboBox.SelectedItem = selected;
+    }
+
+    private ComboBoxItem NewProfileRow()
+    {
+        var plus = new TextBlock
+        {
+            Text = "+",
+            Margin = new Thickness(0, 0, 8, 0),
+            FontSize = 15,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        label.SetResourceReference(TextBlock.TextProperty, "VirtualDeck.AddProfile");
+        var row = new ComboBoxItem
+        {
+            Tag = NewProfileTag,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { plus, label } },
+        };
+        row.SetResourceReference(ForegroundProperty, "MutedTextBrush");
+        return row;
+    }
+
+    private const string NewProfileTag = "new-profile";
 
     protected override void OnSourceInitialized(EventArgs eventArgs)
     {
@@ -302,6 +421,18 @@ public partial class VirtualDeckEditor : Window
 
     protected override void OnPreviewKeyDown(KeyEventArgs eventArgs)
     {
+        if (HandleWorkspaceKey(eventArgs)) return;
+        if (DeckSettingsOverlay.Visibility == Visibility.Visible)
+        {
+            if (eventArgs.Key == Key.Escape)
+            {
+                CloseDeckSettings();
+                eventArgs.Handled = true;
+                return;
+            }
+            base.OnPreviewKeyDown(eventArgs);
+            return;
+        }
         if (_capturingHotkey)
         {
             if (TryFormatHotkey(eventArgs.Key, out string hotkey))
@@ -476,33 +607,94 @@ public partial class VirtualDeckEditor : Window
     {
         _ = sender;
         _ = eventArgs;
+        if (PageComboBox.SelectedItem is ComboBoxItem { Tag: NewPageTag })
+        {
+            VirtualDeckPage? previous = _page;
+            Dispatcher.BeginInvoke(() =>
+            {
+                PageComboBox.SelectedItem = previous;
+                AddPageButton_Click(this, new RoutedEventArgs());
+            });
+            return;
+        }
         _page = PageComboBox.SelectedItem as VirtualDeckPage;
-        PageNameTextBox.Text = _page?.Name ?? string.Empty;
         _selected = null;
         UpdateInspector();
         RenderDeck();
     }
 
-    private void PageNameTextBox_TextChanged(
-        object sender,
-        TextChangedEventArgs eventArgs)
+    /// <summary>The page whose row is open for renaming, if any.</summary>
+    private VirtualDeckPage? _editingPage;
+
+    private void PageRow_Loaded(object sender, RoutedEventArgs eventArgs)
     {
-        _ = sender;
         _ = eventArgs;
-        if (_page == null)
+        if ((sender as FrameworkElement)?.DataContext is not VirtualDeckPage page) return;
+        bool editing = ReferenceEquals(page, _editingPage);
+        if (RowPart<TextBlock>(sender, "PageRowName") is { } label)
+            label.Visibility = editing ? Visibility.Collapsed : Visibility.Visible;
+        if (RowPart<TextBox>(sender, "PageRowNameBox") is { } box)
         {
-            return;
+            box.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
+            if (!editing) return;
+            bool previous = _updatingInspector;
+            _updatingInspector = true;
+            try { box.Text = page.Name; }
+            finally { _updatingInspector = previous; }
+            box.Focus();
+            box.SelectAll();
         }
-        string name = PageNameTextBox.Text.Trim();
-        if (name.Length == 0 || name.Equals(_page.Name, StringComparison.Ordinal))
-        {
-            return;
-        }
-        _page.Name = name;
-        VirtualDeckPage selected = _page;
+    }
+
+    private void PageRowEdit_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        eventArgs.Handled = true;
+        if ((sender as FrameworkElement)?.Tag is not VirtualDeckPage page) return;
+        _editingPage = ReferenceEquals(page, _editingPage) ? null : page;
+        PageComboBox.SelectedItem = page;
         PageComboBox.Items.Refresh();
-        PageComboBox.SelectedItem = selected;
+    }
+
+    private void PageRowName_TextChanged(object sender, TextChangedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        if (_updatingInspector
+            || sender is not TextBox { Tag: VirtualDeckPage page } box) return;
+        string name = box.Text.Trim();
+        if (name.Length == 0 || name.Equals(page.Name, StringComparison.Ordinal)) return;
+        page.Name = name;
         RenderDeck();
+    }
+
+    private void PageRowName_KeyDown(object sender, KeyEventArgs eventArgs)
+    {
+        if (eventArgs.Key is not (Key.Enter or Key.Escape)) return;
+        eventArgs.Handled = true;
+        _editingPage = null;
+        PageComboBox.Items.Refresh();
+        _ = sender;
+    }
+
+    private void PageRowRemove_Loaded(object sender, RoutedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        if (sender is FrameworkElement remove)
+        {
+            // A profile always keeps one page to put keys on.
+            remove.Visibility = _profile?.Pages.Count > 1
+                ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
+    private void PageRowRemove_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        eventArgs.Handled = true;
+        if ((sender as FrameworkElement)?.Tag is not VirtualDeckPage page
+            || _profile == null || _profile.Pages.Count <= 1) return;
+        int index = _profile.Pages.IndexOf(page);
+        _profile.Pages.Remove(page);
+        if (ReferenceEquals(page, _editingPage)) _editingPage = null;
+        RefreshPages(_profile.Pages[Math.Min(index, _profile.Pages.Count - 1)]);
     }
 
     private void DeckCanvas_SizeChanged(
@@ -523,14 +715,59 @@ public partial class VirtualDeckEditor : Window
         UpdateDevicePreview();
     }
 
+    /// <summary>
+    /// One key, off the phone, is this many pixels at one hundred per cent.
+    /// </summary>
+    private const double FixedDeckCell = 96;
+
+    /// <summary>
+    /// Keep the deck centred and its resting rulers within reach.
+    /// </summary>
+    /// <remarks>
+    /// Only the rulers reserve gutters. The frame itself lives in an
+    /// unconstrained Canvas so its keys survive zooming and panning intact.
+    /// </remarks>
+    private void ApplyDeckGutters()
+    {
+        if (DevicePreviewFrame == null || CanvasViewport == null || DeviceRulerHost == null) return;
+        double width = DevicePreviewFrame.Width, height = DevicePreviewFrame.Height;
+        if (double.IsNaN(width) || double.IsNaN(height)) return;
+        bool overruns =
+            (width + DeckGutterLeft + DeckGutterRight) * DeckZoom > CanvasViewport.ActualWidth
+            || (height + DeckGutterVertical * 2) * DeckZoom > CanvasViewport.ActualHeight;
+        double resting = (DeckGutterLeft + DeckGutterRight) / 2;
+        double left = overruns ? DeckGutterEdge : resting;
+        double right = left;
+        // The rules sit ten pixels outside the deck, whatever the gutters.
+        DeviceRulerHost.Margin = new Thickness(left - 32, 0, right - 12, 0);
+        PositionDeckFrame();
+    }
+
+    /// <summary>The gutters the deck sits inside while it still fits.</summary>
+    private const double DeckGutterLeft = 124;
+    private const double DeckGutterRight = 44;
+    private const double DeckGutterVertical = 18;
+
+    /// <summary>What is left of them once the deck is larger than the bench.</summary>
+    private const double DeckGutterEdge = 12;
+
+    /// <summary>The margin the deck canvas keeps inside the frame.</summary>
+    private const double DeckCanvasInset = 18;
+
     private void UpdateDevicePreview()
     {
         if (CanvasViewport == null || DevicePreviewFrame == null)
         {
             return;
         }
-        double availableWidth = Math.Max(180, CanvasViewport.ActualWidth - 20);
-        double availableHeight = Math.Max(240, CanvasViewport.ActualHeight - 20);
+        // The workbench keeps a gutter around the device: the library's
+        // handle stands in the left one, and the device reads as an object
+        // sitting on a surface rather than a panel bolted to the window.
+        foreach (Border card in KeyActionsOverlay.Children.OfType<Border>().Concat(SoundEntryOverlay.Children.OfType<Border>()))
+            card.MaxHeight = Math.Max(160, Math.Min(600, EditorWorkspace.ActualHeight - 56));
+        double availableWidth = Math.Max(1,
+            CanvasViewport.ActualWidth - (DeckGutterLeft + DeckGutterRight));
+        double availableHeight = Math.Max(1, CanvasViewport.ActualHeight - 176);
         int nativeLongEdge = Math.Max(_deviceWidth, _deviceHeight);
         int nativeShortEdge = Math.Min(_deviceWidth, _deviceHeight);
         int previewWidth = _layout.Orientation == "portrait"
@@ -539,42 +776,64 @@ public partial class VirtualDeckEditor : Window
         int previewHeight = _layout.Orientation == "portrait"
             ? nativeLongEdge
             : nativeShortEdge;
-        double aspect = (double)previewWidth / previewHeight;
-        double width = Math.Min(availableWidth, availableHeight * aspect);
-        double height = width / aspect;
-        if (height > availableHeight)
+        double width;
+        double height;
+        if (PhoneFrameCheckBox?.IsChecked == false && _layout.Rows > 0 && _layout.Columns > 0)
         {
-            height = availableHeight;
-            width = height * aspect;
+            // Without the phone, this is the deck itself, and a key on a deck
+            // is a fixed size: adding keys makes the deck bigger, it does not
+            // make every key smaller. Three by eight and a hundred by a
+            // hundred have the same key; only the panel differs. Whatever
+            // will not fit on the workbench is reached by zooming out or
+            // dragging, which is what those are for.
+            double gap = FixedDeckCell * VirtualDeckStyle.GapRatio;
+            double padding = FixedDeckCell * VirtualDeckStyle.PanelPaddingRatio;
+            width = _layout.Columns * FixedDeckCell
+                + (_layout.Columns - 1) * gap + padding * 2 + DeckCanvasInset * 2;
+            height = _layout.Rows * FixedDeckCell
+                + (_layout.Rows - 1) * gap + padding * 2 + DeckCanvasInset * 2;
+        }
+        else
+        {
+            // Inside the phone, the screen is the limit: that is the whole
+            // point of looking at it this way.
+            double aspect = (double)previewWidth / previewHeight;
+            width = Math.Min(availableWidth, availableHeight * aspect);
+            height = width / aspect;
+            if (height > availableHeight)
+            {
+                height = availableHeight;
+                width = height * aspect;
+            }
         }
         DevicePreviewFrame.Width = width;
         DevicePreviewFrame.Height = height;
-        DevicePreviewFrame.BorderBrush = new SolidColorBrush(Color.FromArgb(
-            0x66,
-            0,
-            0,
-            0));
-        DevicePreviewFrame.BorderThickness = new Thickness(1);
-        DevicePreviewFrame.Background = new SolidColorBrush(
-            FromSpec(VirtualDeckStyle.DeckBackground));
-        DevicePreviewText.Text =
-            $"{_deviceName}   {previewWidth} × {previewHeight}   "
-                + $"{_layout.Columns} × {_layout.Rows}";
-    }
-
-    private void GridSizeComboBox_SelectionChanged(
-        object sender,
-        SelectionChangedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        if (_updatingGridSize
-            || ColumnCountComboBox.SelectedItem is not int columns
-            || RowCountComboBox.SelectedItem is not int rows)
+        DeckSettingsCard.MaxHeight = Math.Max(160, CanvasViewport.ActualHeight - 48);
+        // One place decides what the device looks like. This used to run
+        // after the phone-frame switch had set the background, the border
+        // and the margin, and overwrote all three with the framed values --
+        // so turning the phone off changed nothing anybody could see.
+        bool framed = PhoneFrameCheckBox?.IsChecked != false;
+        ApplyDeckGutters();
+        if (framed)
         {
-            return;
+            DevicePreviewFrame.Background = new SolidColorBrush(
+                FromSpec(VirtualDeckStyle.DeckBackground));
+            DevicePreviewFrame.BorderBrush = new SolidColorBrush(
+                Color.FromArgb(0x66, 0, 0, 0));
+            DevicePreviewFrame.BorderThickness = new Thickness(1);
+            DevicePreviewFrame.CornerRadius = new CornerRadius(18);
         }
-        ApplyGrid(columns, rows);
+        else
+        {
+            // Off the phone there is no screen and no body: what is left is
+            // the panel the keys sit on, which RenderDeck draws itself.
+            DevicePreviewFrame.Background = Brushes.Transparent;
+            DevicePreviewFrame.BorderThickness = new Thickness(0);
+            DevicePreviewFrame.CornerRadius = new CornerRadius(0);
+        }
+        SyncRulers();
+        QueueDeckViewLayout();
     }
 
     private void ActionSearchTextBox_TextChanged(
@@ -665,11 +924,17 @@ public partial class VirtualDeckEditor : Window
             new("back", text("VirtualDeck.Back"), "back", "navigation"),
             new("home", text("VirtualDeck.Home"), "home", "navigation"),
 
-            new("monitor.gpu.usage", text("VirtualDeck.GpuUsage"), "monitor", "monitoring", "#FF63DFC9"),
-            new("monitor.gpu.temperature", text("VirtualDeck.GpuTemperature"), "monitor", "monitoring", "#FFFFB45E"),
-            new("monitor.cpu.usage", text("VirtualDeck.CpuUsage"), "chip", "monitoring", "#FF63DFC9"),
-            new("monitor.cpu.temperature", text("VirtualDeck.CpuTemperature"), "chip", "monitoring", "#FFFFB45E"),
-            new("monitor.memory.usage", text("VirtualDeck.MemoryUsage"), "memory", "monitoring", "#FF8CC8FF"),
+            // Styles, not a handful of metrics. There are two dozen things
+            // to watch and this listed five of them, so anything else meant
+            // adding a CPU key and changing what it watched; the icon stayed
+            // whatever that key was born with, which is how a GPU key came
+            // to wear a screen. Pick how it should look -- the same way the
+            // media panel's widget tray works -- and say what to watch in
+            // the inspector, where the icon then follows the metric.
+            new("monitor.text", both("監控 · 數值", "Monitor · Value"), "text", "monitoring", "#FF63DFC9"),
+            new("monitor.circle", both("監控 · 環形", "Monitor · Ring"), "gauge", "monitoring", "#FF63DFC9"),
+            new("monitor.linear-bar", both("監控 · 長條", "Monitor · Bar"), "chart-bar", "monitoring", "#FF63DFC9"),
+            new("monitor.sparkline", both("監控 · 折線", "Monitor · Sparkline"), "chart-line", "monitoring", "#FF63DFC9"),
 
             new("obs.toggleStream", both("開始／停止串流", "Start / stop streaming"), "broadcast", "obs", "#FF9147FF"),
             new("obs.toggleRecord", both("開始／停止錄影", "Start / stop recording"), "record", "obs", "#FFFF4D67"),
@@ -704,6 +969,7 @@ public partial class VirtualDeckEditor : Window
 
     private void ApplyActionLibraryFilter(string search)
     {
+        if (CustomLibraryItems != null) SetLibraryGroup(CustomLibraryGroup, CustomLibraryItems, "custom", search);
         SetLibraryGroup(GeneralLibraryGroup, GeneralLibraryItems, "general", search);
         SetLibraryGroup(MediaLibraryGroup, MediaLibraryItems, "media", search);
         SetLibraryGroup(SystemLibraryGroup, SystemLibraryItems, "system", search);
@@ -726,6 +992,16 @@ public partial class VirtualDeckEditor : Window
         }
         RefreshSmartHomeLabels();
         SetLibraryGroup(AutomationLibraryGroup, AutomationLibraryItems, "automation", search);
+        if (LibraryCountText != null)
+        {
+            int shown = _libraryActions.Count(action => search.Length == 0
+                || action.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || action.Id.Contains(search, StringComparison.OrdinalIgnoreCase));
+            LibraryCountText.Text = string.Format(
+                CultureInfo.CurrentCulture,
+                LocalizationManager.Text("{0} 個", "{0}"),
+                shown);
+        }
     }
 
     private void SetLibraryGroup(
@@ -746,6 +1022,64 @@ public partial class VirtualDeckEditor : Window
         group.Visibility = matches.Length > 0
             ? Visibility.Visible
             : Visibility.Collapsed;
+        ShowLibraryGroupState(group, groupName, items, matches.Length, search.Length > 0);
+    }
+
+    /// <summary>
+    /// How many components a category holds, and whether it is open.
+    /// </summary>
+    /// <remarks>
+    /// A search opens every category that still has a match, because hiding
+    /// a result inside a closed category is the same as not finding it.
+    /// Otherwise the category stays however it was left, so the two kinds of
+    /// key somebody actually uses are the two they see.
+    /// </remarks>
+    private void ShowLibraryGroupState(
+        FrameworkElement group,
+        string groupName,
+        ItemsControl items,
+        int count,
+        bool searching)
+    {
+        if (group is not Panel panel
+            || panel.Children.OfType<System.Windows.Controls.Primitives.ToggleButton>().FirstOrDefault() is not { } header)
+        {
+            return;
+        }
+        header.Tag = count.ToString(CultureInfo.CurrentCulture);
+        header.DataContext = groupName;
+        bool open = searching || !_shutLibraryGroups.Contains(groupName);
+        _updatingLibraryGroups = true;
+        try { header.IsChecked = open; }
+        finally { _updatingLibraryGroups = false; }
+        items.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        foreach (UIElement child in panel.Children.Cast<UIElement>().Skip(1))
+            child.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private readonly HashSet<string> _shutLibraryGroups = new(StringComparer.OrdinalIgnoreCase);
+    private bool _updatingLibraryGroups;
+
+    private void LibraryGroup_Toggled(object sender, RoutedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        if (sender is not System.Windows.Controls.Primitives.ToggleButton header
+            || header.Parent is not Panel panel
+            || panel.Children.OfType<ItemsControl>().FirstOrDefault() is not { } items)
+        {
+            return;
+        }
+        bool open = header.IsChecked == true;
+        items.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        foreach (UIElement child in panel.Children.Cast<UIElement>().Skip(1))
+            child.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+        if (_updatingLibraryGroups) return;
+        if (header.DataContext is not string groupName) return;
+        if (open) _shutLibraryGroups.Remove(groupName);
+        else _shutLibraryGroups.Add(groupName);
+        try { _componentStore.SaveCollapsedCategories(_shutLibraryGroups); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { System.Diagnostics.Trace.TraceWarning("Cannot save editor library preferences: {0}", error.Message); }
     }
 
     private void ActionLibraryButton_MouseDown(
@@ -759,18 +1093,6 @@ public partial class VirtualDeckEditor : Window
         _actionDragOrigin = eventArgs.GetPosition(button);
         _actionDragSource = button;
         _suppressLibraryClickSource = null;
-        // Select on press, not on click: a drag starts after 5px of movement
-        // and swallows the Click, so selecting a sound used to work only when
-        // the mouse happened to stay perfectly still.
-        if (button.Tag is string payload
-            && payload.StartsWith(
-                SoundPayloadPrefix,
-                StringComparison.OrdinalIgnoreCase)
-            && SoundById(payload[SoundPayloadPrefix.Length..])
-                is VirtualDeckAsset sound)
-        {
-            SelectSound(sound);
-        }
     }
 
     private void ActionLibraryButton_MouseMove(
@@ -820,6 +1142,7 @@ public partial class VirtualDeckEditor : Window
             && TryGetLibraryDropCell(eventArgs.GetPosition(DeckCanvas), out int column, out int row))
         {
             var (width, height) = LibraryButtonSize(action);
+            if (width > _layout.Columns || height > _layout.Rows) { eventArgs.Handled = true; return; }
             column = Math.Min(column, _layout.Columns - width);
             row = Math.Min(row, _layout.Rows - height);
             if (_page != null && !Overlaps(null, column, row, width, height))
@@ -859,6 +1182,7 @@ public partial class VirtualDeckEditor : Window
 
     private (int Width, int Height) LibraryButtonSize(string action)
     {
+        if (ComponentEntry(action) is { } component) return (component.Button.ColumnSpan, component.Button.RowSpan);
         LibraryActionDefinition? entry = _libraryActions.FirstOrDefault(
             entry => entry.Id.Equals(action, StringComparison.OrdinalIgnoreCase));
         return (Math.Clamp(entry?.Columns ?? 1, 1, _layout.Columns),
@@ -885,6 +1209,11 @@ public partial class VirtualDeckEditor : Window
         // image. Clicking a sound only ever selects it; dragging places it.
         if (action.StartsWith(SoundPayloadPrefix, StringComparison.OrdinalIgnoreCase))
         {
+            if (SoundById(action[SoundPayloadPrefix.Length..])
+                is VirtualDeckAsset sound)
+            {
+                SelectSound(sound);
+            }
             return;
         }
         _ = TryAddLibraryButton(action, null, null);
@@ -899,6 +1228,7 @@ public partial class VirtualDeckEditor : Window
         {
             return false;
         }
+        if (ComponentEntry(action) is { } component) return AddComponent(component, requestedColumn, requestedRow);
         var candidate = NewButton(string.Empty, "hotkey", "hotkey", string.Empty);
         var (columnSpan, rowSpan) = LibraryButtonSize(action);
         candidate.ColumnSpan = columnSpan;
@@ -1007,17 +1337,18 @@ public partial class VirtualDeckEditor : Window
 
         if (id.Equals("page", StringComparison.OrdinalIgnoreCase))
         {
-            VirtualDeckPage? target = _profile?.Pages.FirstOrDefault(page =>
-                !ReferenceEquals(page, _page));
-            VirtualDeckButton pageButton = NewButton(
-                target?.Name ?? title,
-                "folder",
-                "page",
-                target?.Id ?? string.Empty);
+            // No page chosen, and the component library's own icon and name.
+            // This used to arrive pointing at whichever page happened not to
+            // be the one being edited, wearing a folder and that page's
+            // name -- a key that looks configured and goes somewhere nobody
+            // picked. A deck folder is the component that makes a page; this
+            // one jumps to one that already exists, and which one is the
+            // question it is there to ask.
+            VirtualDeckButton pageButton = NewButton(title, "jump", "page", string.Empty);
             pageButton.Actions.Add(new VirtualDeckAction
             {
                 Type = "page",
-                Value = target?.Id ?? string.Empty,
+                Value = string.Empty,
             });
             return pageButton;
         }
@@ -1068,7 +1399,13 @@ public partial class VirtualDeckEditor : Window
         }
         if (type.Equals("monitor", StringComparison.OrdinalIgnoreCase))
         {
-            return NewMonitorButton(title, value);
+            // The library offers the four ways a reading can be drawn, not a
+            // few of the two dozen things there are to read. A key arrives
+            // with nothing chosen to watch -- that is what the inspector is
+            // for -- and takes the icon of whatever sensor is picked there.
+            return MonitorVisualizations.Contains(value, StringComparer.OrdinalIgnoreCase)
+                ? NewMonitorStyleButton(value)
+                : NewMonitorButton(title, value);
         }
         if (title.Length == 0)
         {
@@ -1178,7 +1515,6 @@ public partial class VirtualDeckEditor : Window
         SetDefault(action, "file", string.Empty);
         SetDefault(action, "volume", "100");
         SetDefault(action, "device", string.Empty);
-        SetDefault(action, "monitorDevice", string.Empty);
         SetDefault(action, "mixMicrophone", "true");
         SetDefault(action, "microphoneDevice", string.Empty);
         SetDefault(action, "microphoneVolume", "100");
@@ -1255,7 +1591,9 @@ public partial class VirtualDeckEditor : Window
             Name = LocalizationManager.Text("頁面", "Page") + $" {_profile.Pages.Count + 1}",
         };
         _profile.Pages.Add(page);
+        _editingPage = page;
         RefreshPages(page);
+        PageComboBox.IsDropDownOpen = true;
     }
 
     private void RemovePageButton_Click(
@@ -1276,20 +1614,62 @@ public partial class VirtualDeckEditor : Window
             Math.Min(index, _profile.Pages.Count - 1)]);
     }
 
-    private void RefreshPages(VirtualDeckPage selected)
+    /// <summary>The pages, followed by the row that makes another one.</summary>
+    private void RefreshPages(VirtualDeckPage? selected)
     {
         PageComboBox.ItemsSource = null;
-        PageComboBox.ItemsSource = _profile?.Pages;
+        if (_profile == null) return;
+        PageComboBox.ItemsSource = new System.Windows.Data.CompositeCollection
+        {
+            new System.Windows.Data.CollectionContainer { Collection = _profile.Pages },
+            NewPageRow(),
+        };
         PageComboBox.SelectedItem = selected;
+    }
+
+    private ComboBoxItem NewPageRow()
+    {
+        var plus = new TextBlock
+        {
+            Text = "+",
+            Margin = new Thickness(0, 0, 8, 0),
+            FontSize = 15,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        label.SetResourceReference(TextBlock.TextProperty, "VirtualDeck.AddPage");
+        var row = new ComboBoxItem
+        {
+            Tag = NewPageTag,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { plus, label } },
+        };
+        row.SetResourceReference(ForegroundProperty, "MutedTextBrush");
+        return row;
+    }
+
+    private const string NewPageTag = "new-page";
+
+    private void RefreshHeaderNames()
+    {
+        // Profile/page names are plain persisted models, not observable view
+        // models. Inline renaming must also refresh the compact closed label.
+        foreach (ComboBox selector in new[] { ProfileComboBox, PageComboBox })
+        {
+            if (selector.Template?.FindName("SelectedName", selector) is TextBlock name)
+                name.GetBindingExpression(TextBlock.TextProperty)?.UpdateTarget();
+            selector.GetBindingExpression(ToolTipProperty)?.UpdateTarget();
+        }
     }
 
     private void RenderDeck()
     {
+        RefreshHeaderNames();
         if (DeckCanvas == null)
         {
             return;
         }
         DeckCanvas.Children.Clear();
+        QueueKeyStrip();
         if (_page == null
             || DeckCanvas.ActualWidth <= 0
             || DeckCanvas.ActualHeight <= 0)
@@ -1299,10 +1679,6 @@ public partial class VirtualDeckEditor : Window
         EmptyHintText.Visibility = _page.Buttons.Count == 0
             ? Visibility.Visible
             : Visibility.Collapsed;
-        PageSummaryText.Text =
-            $"{_profile?.Name} / {_page.Name}   "
-                + $"{_layout.Columns} × {_layout.Rows}";
-
         DeckGridMetrics grid = GetDeckGridMetrics();
         double panelPadding = grid.CellSize
             * VirtualDeckStyle.PanelPaddingRatio;
@@ -1395,6 +1771,9 @@ public partial class VirtualDeckEditor : Window
             ApplyKeyFace(view, grid.CellSize, button);
             DeckCanvas.Children.Add(view);
         }
+        // Anything that redraws the deck has changed the selected key, and
+        // the popover is showing that key.
+        if (KeyAppearancePopup?.IsOpen == true) ShowKeyPreview();
     }
 
     private DeckGridMetrics GetDeckGridMetrics()
@@ -1434,7 +1813,9 @@ public partial class VirtualDeckEditor : Window
     private Border CreateButtonView(VirtualDeckButton button)
     {
         Color accent = PreviewControlAccent(button);
-        bool selected = ReferenceEquals(button, _selected);
+        // The preview in the appearance popover shows the key the way the
+        // phone will draw it, so the editor's own selection glow is off.
+        bool selected = !_previewingKey && ReferenceEquals(button, _selected);
         bool toggle = VirtualDeckButtonSemantics.HasToggleState(button);
         bool? toggleState = PreviewToggleState(button);
         bool monitor = MonitorAction(button) != null;
@@ -1442,7 +1823,7 @@ public partial class VirtualDeckEditor : Window
         var grid = new Grid();
         grid.Children.Add(icon);
         if (VirtualDeckButtonSemantics.IsLightMode(button))
-            VirtualDeckToggleBadge.BuildMode(grid, GetDeckGridMetrics().CellSize);
+            VirtualDeckToggleBadge.BuildMode(grid, _previewCell ?? GetDeckGridMetrics().CellSize);
         if (!monitor
             && !IsDisplayAction(button)
             && button.Control.Equals(
@@ -1562,7 +1943,7 @@ public partial class VirtualDeckEditor : Window
                     && (text.Tag as string) == "title")
                 {
                     text.FontSize = Math.Max(
-                        8,
+                        1,
                         visualUnit * VirtualDeckStyle.TitleRatio);
                     text.Margin = new Thickness(
                         cellSize * 0.08,
@@ -1574,7 +1955,36 @@ public partial class VirtualDeckEditor : Window
                 {
                     glyph.FontSize = iconBox;
                 }
+                else if (child is System.Windows.Shapes.Path shape)
+                {
+                    // The drawn icon was fixed at one pixel size whatever the
+                    // key, so the same key looked different wherever it was
+                    // drawn at a different scale — on the canvas, and in the
+                    // appearance preview beside it.
+                    shape.Width = shape.Height = iconBox * VirtualDeckGlyphs.InkRatio;
+                }
             }
+        }
+    }
+
+    /// <summary>
+    /// Repaint the keys already on the canvas where they stand.
+    /// </summary>
+    /// <remarks>
+    /// A device reporting its state is not a layout change. This used to
+    /// call <c>RenderDeck</c>, which clears the canvas and builds every key
+    /// again -- and because the refresh is a network round trip per device
+    /// started from Loaded, it lands a second or more later, by which time
+    /// the pointer may be holding a key. Rebuilding the canvas then threw
+    /// away the very element being dragged, so the drag died on its own.
+    /// </remarks>
+    private void RepaintKeyFaces()
+    {
+        if (DeckCanvas == null || _page == null) return;
+        double cell = GetDeckGridMetrics().CellSize;
+        foreach (Border view in DeckCanvas.Children.OfType<Border>())
+        {
+            if (view.Tag is VirtualDeckButton button) ApplyKeyFace(view, cell, button);
         }
     }
 
@@ -1587,6 +1997,9 @@ public partial class VirtualDeckEditor : Window
 
     private static bool? PreviewToggleState(VirtualDeckButton button)
     {
+        // A playlist key is not a switch, and the editor has no way of
+        // knowing what is playing: drawn as one it was red on every deck.
+        if (VirtualDeckButtonSemantics.LightsWhenActive(button)) return null;
         VirtualDeckAction? action = button.Actions.FirstOrDefault(action =>
             action.Type.Equals("smarthome", StringComparison.OrdinalIgnoreCase));
         if (action == null) return false;
@@ -1622,7 +2035,8 @@ public partial class VirtualDeckEditor : Window
             VirtualDeckMonitorState state = CreateMonitorPreview(button, monitor);
             return new VirtualDeckMonitorView(
                 state,
-                PreviewThresholdColor(monitor, state.Value, button.Color))
+                VirtualDeckColor.Threshold(monitor, state.Value, button.Color),
+                button.ShowTitle)
             {
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
@@ -1655,15 +2069,7 @@ public partial class VirtualDeckEditor : Window
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 VerticalAlignment = VerticalAlignment.Stretch,
             };
-            VirtualDeckDisplayKey.Build(
-                face,
-                button,
-                DisplayPreview(IsPlaylistAction(button)),
-                null,
-                new SolidColorBrush(accent),
-                  GetDeckGridMetrics().CellSize,
-                  VirtualDeckGlyphs.For(button.Icon),
-                  _layout.KeyScale);
+            BuildSpotifyDisplayPreview(face, button, accent);
             return face;
         }
         string? assetId = VirtualDeckAsset.ReferencedId(button.Icon);
@@ -1688,18 +2094,22 @@ public partial class VirtualDeckEditor : Window
                 Tag = "keyimage",
             };
         }
-        return new TextBlock
+        // A shape, sized the way the deck sizes it: the drawing fills what it
+        // is given, where the font it replaced drew about two thirds of its
+        // size in ink.
+        return new System.Windows.Shapes.Path
         {
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
-            FontFamily = new FontFamily("Segoe Fluent Icons"),
-            FontSize = 38,
+            Stretch = Stretch.Uniform,
+            Width = 38 * VirtualDeckGlyphs.InkRatio,
+            Height = 38 * VirtualDeckGlyphs.InkRatio,
             // The key stores a colour and the component library sets one when
             // the key is made; painting every glyph the same near-white threw
             // both away, so a coloured component looked colourless the moment
             // it landed on the deck.
-            Foreground = new SolidColorBrush(ParseColor(button.Color)),
-            Text = VirtualDeckGlyphs.For(button.Icon),
+            Fill = new SolidColorBrush(ParseColor(button.Color)),
+            Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For(button.Icon)),
         };
     }
 
@@ -1785,8 +2195,8 @@ public partial class VirtualDeckEditor : Window
         VirtualDeckAction action)
     {
         InitializeMonitorSettings(action);
-        double minimum = PreviewNumber(action, "minimum", 0);
-        double maximum = PreviewNumber(action, "maximum", 100);
+        double minimum = action.GetNumber("minimum", 0);
+        double maximum = action.GetNumber("maximum", 100);
         if (maximum <= minimum)
         {
             maximum = minimum + 100;
@@ -1795,15 +2205,15 @@ public partial class VirtualDeckEditor : Window
         return new VirtualDeckMonitorState
         {
             Metric = action.Value,
-            Visualization = PreviewSetting(action, "visualization", "circle"),
+            Visualization = action.GetSetting("visualization", "circle"),
             Value = value,
             Minimum = minimum,
             Maximum = maximum,
             Unit = Setting(action, "unit"),
             Label = VirtualDeckMonitorIdentity.ResolveLabel(action, button.Title, !LocalizationManager.IsEnglish),
-            Decimals = Math.Clamp(PreviewInteger(action, "decimals", 0), 0, 3),
+            Decimals = Math.Clamp(action.GetInteger("decimals", 0), 0, 3),
             History = PreviewHistory(minimum, maximum),
-            TrackColor = PreviewSetting(action, "trackColor", "#2B393F"),
+            TrackColor = action.GetSetting("trackColor", "#2B393F"),
         };
     }
 
@@ -1846,71 +2256,6 @@ public partial class VirtualDeckEditor : Window
         double[] fractions = [.38, .45, .41, .58, .52, .67, .61, .73];
         double range = maximum - minimum;
         return fractions.Select(fraction => minimum + range * fraction).ToArray();
-    }
-
-    private static string PreviewSetting(
-        VirtualDeckAction action,
-        string key,
-        string fallback) =>
-        action.Settings.TryGetValue(key, out string? value)
-        && !string.IsNullOrWhiteSpace(value)
-            ? value.Trim()
-            : fallback;
-
-    private static double PreviewNumber(
-        VirtualDeckAction action,
-        string key,
-        double fallback) =>
-        double.TryParse(
-            PreviewSetting(action, key, string.Empty),
-            NumberStyles.Float,
-            CultureInfo.InvariantCulture,
-            out double value)
-        && double.IsFinite(value)
-            ? value
-            : fallback;
-
-    private static int PreviewInteger(
-        VirtualDeckAction action,
-        string key,
-        int fallback) =>
-        int.TryParse(
-            PreviewSetting(action, key, string.Empty),
-            NumberStyles.Integer,
-            CultureInfo.InvariantCulture,
-            out int value)
-            ? value
-            : fallback;
-
-    private static string PreviewThresholdColor(
-        VirtualDeckAction action,
-        double? value,
-        string fallback)
-    {
-        string color = PreviewSetting(action, "baseColor", fallback);
-        if (!value.HasValue)
-        {
-            return color;
-        }
-        for (int index = 1; index <= 3; index++)
-        {
-            double threshold = PreviewNumber(
-                action,
-                $"threshold{index}",
-                double.NaN);
-            string next = PreviewSetting(
-                action,
-                $"thresholdColor{index}",
-                string.Empty);
-            if (double.IsFinite(threshold)
-                && value.Value >= threshold
-                && next.Length == 7
-                && next[0] == '#')
-            {
-                color = next;
-            }
-        }
-        return color;
     }
 
     private void DeckButton_MouseDown(
@@ -2021,7 +2366,7 @@ public partial class VirtualDeckEditor : Window
         // when the button is not carrying one.
         if (VirtualDeckAsset.ReferencedId(_selected.Icon) == null)
         {
-            _selected.Icon = SelectedTag(IconComboBox, _selected.Icon);
+            _selected.Icon = SelectedIconTag(_selected.Icon);
         }
         _selected.Toggle = ToggleCheckBox.IsChecked == true;
         _selected.Pinned = PinnedCheckBox.IsChecked == true;
@@ -2065,19 +2410,9 @@ public partial class VirtualDeckEditor : Window
         _updatingInspector = true;
         try
         {
-            // The column also hosts the sound library entry editor, which has
-            // nothing to do with whether a key is selected.
-            InspectorPanel.IsEnabled = _selected != null || _selectedSound != null;
+            InspectorPanel.IsEnabled = _selected != null;
             ButtonTitleTextBox.Text = _selected?.Title ?? string.Empty;
             ShowTitleCheckBox.IsChecked = _selected?.ShowTitle == true;
-            ButtonColorTextBox.Text = _selected?.Color ?? "#F0F3F5";
-            ActiveButtonColorTextBox.Text = _selected?.ActiveColor ?? string.Empty;
-            ButtonColorSwatch.Background = new SolidColorBrush(ParseColor(
-                _selected?.Color ?? "#F0F3F5"));
-            ActiveButtonColorSwatch.Background = new SolidColorBrush(ParseColor(
-                string.IsNullOrWhiteSpace(_selected?.ActiveColor)
-                    ? _selected?.Color ?? "#F0F3F5"
-                    : _selected.ActiveColor));
             ToggleCheckBox.IsChecked = _selected?.Toggle == true;
             SelectTag(
                 ActionModeComboBox,
@@ -2085,8 +2420,8 @@ public partial class VirtualDeckEditor : Window
             PinnedCheckBox.IsChecked = _selected?.Pinned == true;
             string icon = _selected?.Icon ?? "hotkey";
             string? assetId = VirtualDeckAsset.ReferencedId(icon);
-            SelectTag(IconComboBox, assetId == null ? icon : "hotkey");
-            IconComboBox.IsEnabled = assetId == null;
+            SelectIconTag(assetId == null ? icon : "hotkey");
+            IconChoicesListBox.IsEnabled = _selected != null;
             VirtualDeckAsset? asset = assetId == null
                 ? null
                 : _layout.Assets.FirstOrDefault(entry =>
@@ -2180,14 +2515,14 @@ public partial class VirtualDeckEditor : Window
             .Select(action => new ActionListEntry(action))
             .ToArray();
         ActionsEmptyText.Visibility = _selected.Actions.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        ActionModeRow.Visibility = _selected.Actions.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
+        // The row carries the list's heading now, so it stays; only the
+        // choice between running all of them or the first match is pointless
+        // when there is one action.
+        ActionModeRow.Visibility = Visibility.Visible;
+        ActionModeComboBox.Visibility = _selected.Actions.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
         ActionsListBox.MinHeight = _selected.Actions.Count > 1 ? 58 : 34;
         ActiveIconRow.Visibility = _selected.Toggle && _selected.Control == VirtualDeckButton.KeyControl ? Visibility.Visible : Visibility.Collapsed;
-        RemoveActionButton.Visibility = _selected.Actions.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-        MoveActionUpButton.Visibility = MoveActionDownButton.Visibility = RemoveActionButton.Visibility;
-        RemoveActionButton.IsEnabled = _selected.Actions.Count > 1;
-        MoveActionUpButton.IsEnabled = _selected.Actions.Count > 1 && selectedIndex > 0;
-        MoveActionDownButton.IsEnabled = _selected.Actions.Count > 1 && selectedIndex < _selected.Actions.Count - 1;
+        _ = selectedIndex;
         ActionsListBox.SelectedIndex = Math.Clamp(
             selectedIndex,
             0,
@@ -2222,15 +2557,13 @@ public partial class VirtualDeckEditor : Window
         _updatingInspector = true;
         try
         {
-            int index = ActionsListBox.SelectedIndex;
-            MoveActionUpButton.IsEnabled = index > 0;
-            MoveActionDownButton.IsEnabled = index >= 0 && index < (_selected?.Actions.Count ?? 0) - 1;
             UpdateActionEditor(SelectedAction());
         }
         finally
         {
             _updatingInspector = false;
         }
+        ShowActionSheetTitle();
     }
 
     private void ActionModeComboBox_SelectionChanged(
@@ -2306,6 +2639,7 @@ public partial class VirtualDeckEditor : Window
         ConditionValueTextBox.Text = action?.Condition?.Value ?? string.Empty;
         InvertConditionCheckBox.IsChecked = action?.Condition?.Invert == true;
         UpdateConditionFields();
+        ShowAdvancedSummary(action);
         UpdateMonitorEditor(action);
         UpdateObsEditor(action);
         UpdateSoundboardEditor(action);
@@ -2453,17 +2787,18 @@ public partial class VirtualDeckEditor : Window
     }
 
     /// <summary>
-    /// A playlist key is set by choosing from the account, not by pasting a
-    /// link. The link box stays for anything not in the list, such as a
-    /// playlist someone sent you.
+    /// Show the chosen name, not the URI used to start playback.
     /// </summary>
     private void RefreshSpotifyLibrary(string type, string value)
     {
-        SpotifyPickButton.Visibility =
+        SpotifyTargetPanel.Visibility =
             type.Equals("spotify", StringComparison.OrdinalIgnoreCase)
                 && value.Equals("play", StringComparison.OrdinalIgnoreCase)
                     ? Visibility.Visible
                     : Visibility.Collapsed;
+        if (SpotifyTargetPanel.Visibility == Visibility.Visible
+            && SelectedAction() is { } action)
+            RefreshSpotifyTarget(action);
     }
 
     private async void SpotifyPick_Click(
@@ -2472,6 +2807,7 @@ public partial class VirtualDeckEditor : Window
     {
         _ = sender;
         _ = eventArgs;
+        if (SelectedAction() is not { } action || !IsSpotifyTarget(action)) return;
         if (!SpotifyClient.IsConnected || SpotifyClient.NeedsReconnect)
         {
             MessageBox.Show(
@@ -2489,13 +2825,14 @@ public partial class VirtualDeckEditor : Window
         try
         {
             _spotifyLibrary ??= await SpotifyClient.LibraryAsync(
-                CancellationToken.None);
+                _spotifyTargetLifetime.Token);
         }
         catch (Exception error) when (
             error is InvalidOperationException or IOException
                 or System.Net.Http.HttpRequestException
-                or TaskCanceledException)
+                or OperationCanceledException)
         {
+            if (_spotifyTargetLifetime.IsCancellationRequested) return;
             MessageBox.Show(
                 this,
                 error.Message,
@@ -2509,34 +2846,12 @@ public partial class VirtualDeckEditor : Window
             Mouse.OverrideCursor = null;
             SpotifyPickButton.IsEnabled = true;
         }
-        var chooser = new VirtualDeckPlaylistWindow(_spotifyLibrary)
-        {
-            Owner = this,
-        };
-        if (chooser.ShowDialog() == true && chooser.Chosen != null)
-        {
-            ActionValue2TextBox.Text = chooser.Chosen.Uri;
-        }
+        if (_spotifyTargetLifetime.IsCancellationRequested
+            || !ReferenceEquals(SelectedAction(), action)
+            || !IsSpotifyTarget(action)) return;
+        ShowInlineSpotifyPicker(action);
     }
 
-    private void ActionPress_SelectionChanged(
-        object sender,
-        SelectionChangedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        if (_updatingInspector
-            || SelectedAction() is not VirtualDeckAction action)
-        {
-            return;
-        }
-        action.Press =
-            (ActionPressComboBox.SelectedItem as ComboBoxItem)?.Tag as string
-            ?? VirtualDeckAction.SinglePress;
-        ActionsListBox.Items.Refresh();
-        SyncLegacyAction();
-        RenderDeck();
-    }
 
     private void ActionValue2_Changed(
         object sender,
@@ -2551,6 +2866,12 @@ public partial class VirtualDeckEditor : Window
             return;
         }
         action.Settings[field.Key] = ActionValue2TextBox.Text.Trim();
+        if (IsSpotifyTarget(action))
+        {
+            action.Settings.Remove("targetName");
+            action.Settings.Remove("targetNameUri");
+            RefreshSpotifyTarget(action);
+        }
         SyncLegacyAction();
         RenderDeck();
     }
@@ -2614,6 +2935,7 @@ public partial class VirtualDeckEditor : Window
                 ? Math.Clamp(delay, 0, 60_000)
                 : 0;
         string conditionType = SelectedTag(ConditionComboBox, "always");
+        ShowAdvancedSummary(SelectedAction());
         UpdateConditionFields();
         action.Condition = conditionType == "always"
             ? null
@@ -2653,20 +2975,11 @@ public partial class VirtualDeckEditor : Window
             ActionValueLabel.Visibility = Visibility.Visible;
             UpdateSpotifyConnect(type);
             RefreshSpotifyLibrary(type, value);
-            string press = SelectedAction() is VirtualDeckAction pressed
-                && !string.IsNullOrWhiteSpace(pressed.Press)
-                    ? pressed.Press.Trim().ToLowerInvariant()
-                    : VirtualDeckAction.SinglePress;
-            ActionPressComboBox.SelectedIndex = press switch
-            {
-                VirtualDeckAction.DoublePress => 1,
-                VirtualDeckAction.LongPress => 2,
-                _ => 0,
-            };
             if (SecondField(type, value) is { } second)
             {
                 ActionValue2Label.Visibility = Visibility.Visible;
-                ActionValue2TextBox.Visibility = Visibility.Visible;
+                ActionValue2TextBox.Visibility = SpotifyTargetPanel.Visibility == Visibility.Visible
+                    ? Visibility.Collapsed : Visibility.Visible;
                 ActionValue2Label.Text =
                     LocalizationManager.Text(second.Zh, second.En);
                 ActionValue2TextBox.Text =
@@ -2681,8 +2994,7 @@ public partial class VirtualDeckEditor : Window
             }
             ActionValueTextBox.Visibility = Visibility.Visible;
             ActionChoiceComboBox.Visibility = Visibility.Collapsed;
-            ActionBrowseFileButton.Visibility = Visibility.Collapsed;
-            ActionBrowseFolderButton.Visibility = Visibility.Collapsed;
+            ActionBrowseButton.Visibility = Visibility.Collapsed;
             OpenDeckFolderButton.Visibility = Visibility.Collapsed;
             CaptureHotkeyButton.Visibility = Visibility.Collapsed;
             MonitorSettingsPanel.Visibility = Visibility.Collapsed;
@@ -2693,6 +3005,9 @@ public partial class VirtualDeckEditor : Window
             ActionValueTextBox.AcceptsReturn = type.Equals(
                 "text",
                 StringComparison.OrdinalIgnoreCase);
+            ActionValueTextBox.Height = ActionValueTextBox.AcceptsReturn
+                ? double.NaN
+                : 38;
             ActionValueTextBox.MinHeight = ActionValueTextBox.AcceptsReturn
                 ? 72
                 : 0;
@@ -2715,8 +3030,7 @@ public partial class VirtualDeckEditor : Window
                     ActionValueLabel.Text = LocalizationManager.Text(
                         "檔案、程式或資料夾",
                         "File, application, or folder");
-                    ActionBrowseFileButton.Visibility = Visibility.Visible;
-                    ActionBrowseFolderButton.Visibility = Visibility.Visible;
+                    ActionBrowseButton.Visibility = Visibility.Visible;
                     break;
                 case "url":
                     ActionValueLabel.Text = LocalizationManager.Text(
@@ -2953,6 +3267,25 @@ public partial class VirtualDeckEditor : Window
         };
     }
 
+    private async Task RefreshKnownSmartHomeAsync()
+    {
+        try
+        {
+            using var window = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            await ScreenBridge.Host.SmartHome.SmartHome.RefreshKnownAsync(window.Token)
+                .ConfigureAwait(true);
+            // Nothing was discovered or lost, so the library stands; what
+            // changed is what each device says about itself.
+            RefreshSmartHomeLabels();
+            RepaintKeyFaces();
+            UpdateInspector();
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            DiagnosticLog.Warning("SmartHomeRefreshUnavailable", error.Message);
+        }
+    }
+
     private async Task LoadMonitorSensorsAsync()
     {
         if (_monitorSensors.Count == 0)
@@ -2990,7 +3323,8 @@ public partial class VirtualDeckEditor : Window
                 sensor.Unit,
                 sensor.Minimum,
                 sensor.Maximum,
-                $"{sensor.Hardware} · {sensor.Name}"));
+                $"{sensor.Hardware} · {sensor.Name}",
+                Discovered: true));
         }
         RefreshMonitorSensorChoices();
     }
@@ -3035,8 +3369,11 @@ public partial class VirtualDeckEditor : Window
         try
         {
         string primary = SelectedAction()?.Value ?? string.Empty;
+        var grouped = new System.Windows.Data.CollectionViewSource { Source = _monitorSensors.ToArray() };
+        grouped.GroupDescriptions.Add(
+            new System.Windows.Data.PropertyGroupDescription(nameof(MonitorSensorChoice.GroupName)));
         MonitorSensorComboBox.ItemsSource = null;
-        MonitorSensorComboBox.ItemsSource = _monitorSensors;
+        MonitorSensorComboBox.ItemsSource = grouped.View;
         MonitorSensorComboBox.SelectedValue = primary;
         }
         finally { _updatingInspector = previous; }
@@ -3044,35 +3381,60 @@ public partial class VirtualDeckEditor : Window
 
     private static IEnumerable<MonitorSensorChoice> DefaultMonitorSensors()
     {
-        yield return new("cpu.usage", "CPU · Usage (%)", "%", 0, 100);
-        yield return new("cpu.temperature", "CPU · Temperature (°C)", "°C", 0, 100);
-        yield return new("cpu.power", "CPU · Power (W)", " W", 0, 250);
-        yield return new("cpu.clock", "CPU · Clock (MHz)", " MHz", 0, 6000);
-        yield return new("gpu.usage", "GPU · Usage (%)", "%", 0, 100);
-        yield return new("gpu.temperature", "GPU · Temperature (°C)", "°C", 0, 100);
-        yield return new("gpu.power", "GPU · Power (W)", " W", 0, 600);
-        yield return new("gpu.clock", "GPU · Clock (MHz)", " MHz", 0, 3500);
-        yield return new("gpu.memory.usage", "GPU · VRAM usage (%)", "%", 0, 100);
-        yield return new("memory.usage", "Memory · Usage (%)", "%", 0, 100);
-        yield return new("memory.used", "Memory · Used (GB)", " GB", 0, 64);
-        yield return new("memory.available", "Memory · Available (GB)", " GB", 0, 64);
-        yield return new("storage.temperature", "Storage · Temperature (°C)", "°C", 0, 100);
-        yield return new("storage.usage", "Storage · Usage (%)", "%", 0, 100);
-        yield return new("network.download", "Network · Download (Mbps)", " Mbps", 0, 1000);
-        yield return new("network.upload", "Network · Upload (Mbps)", " Mbps", 0, 1000);
+        yield return DefaultMonitorSensor("cpu.usage", "CPU · Usage (%)");
+        yield return DefaultMonitorSensor("cpu.temperature", "CPU · Temperature (°C)");
+        yield return DefaultMonitorSensor("cpu.power", "CPU · Power (W)");
+        yield return DefaultMonitorSensor("cpu.clock", "CPU · Clock (MHz)");
+        yield return DefaultMonitorSensor("gpu.usage", "GPU · Usage (%)");
+        yield return DefaultMonitorSensor("gpu.temperature", "GPU · Temperature (°C)");
+        yield return DefaultMonitorSensor("gpu.power", "GPU · Power (W)");
+        yield return DefaultMonitorSensor("gpu.clock", "GPU · Clock (MHz)");
+        yield return DefaultMonitorSensor("gpu.memory.usage", "GPU · VRAM usage (%)");
+        yield return DefaultMonitorSensor("memory.usage", "Memory · Usage (%)");
+        yield return DefaultMonitorSensor("memory.used", "Memory · Used (GB)");
+        yield return DefaultMonitorSensor("memory.available", "Memory · Available (GB)");
+        yield return DefaultMonitorSensor("storage.temperature", "Storage · Temperature (°C)");
+        yield return DefaultMonitorSensor("storage.usage", "Storage · Usage (%)");
+        yield return DefaultMonitorSensor("network.download", "Network · Download (Mbps)");
+        yield return DefaultMonitorSensor("network.upload", "Network · Upload (Mbps)");
     }
 
+    private static MonitorSensorChoice DefaultMonitorSensor(
+        string metric,
+        string caption) => new(
+            metric,
+            caption,
+            VirtualDeckMonitorIdentity.Unit(metric),
+            0,
+            MonitorMaximum(metric));
+
+    /// <summary>
+    /// The top of a sensor's scale. Memory is the one reading whose ceiling
+    /// is a property of this machine rather than of the kind of sensor.
+    /// </summary>
+    private static double MonitorMaximum(string metric) => metric switch
+    {
+        "memory.used" or "memory.available" => MachineMemory.Gigabytes,
+        _ => VirtualDeckMonitorIdentity.Maximum(metric),
+    };
+
+    /// <summary>
+    /// The settings a monitoring key needs whatever it ends up watching.
+    /// </summary>
+    /// <remarks>
+    /// This used to put "gpu.usage" into an empty key, which is how a key
+    /// dropped from the library arrived already watching something nobody
+    /// had chosen. An empty sensor is a question for the inspector, not a
+    /// gap to fill in.
+    /// </remarks>
     private static void InitializeMonitorSettings(VirtualDeckAction action)
     {
-        action.Value = string.IsNullOrWhiteSpace(action.Value)
-            ? "gpu.usage" : action.Value;
         SetDefault(action, "visualization", "circle");
         SetDefault(action, "statistic", "current");
         SetDefault(action, "minimum", "0");
-        SetDefault(action, "maximum", "100");
-        bool temperature = action.Value.Contains(
-            "temperature", StringComparison.OrdinalIgnoreCase);
-        SetDefault(action, "unit", temperature ? "°C" : "%");
+        SetDefault(action, "maximum", MonitorMaximum(action.Value)
+            .ToString(CultureInfo.InvariantCulture));
+        SetDefault(action, "unit", VirtualDeckMonitorIdentity.Unit(action.Value));
         SetDefault(action, "decimals", "0");
         SetDefault(action, "label", VirtualDeckMonitorIdentity.Label(action.Value,
             LocalizationManager.CurrentLanguage != LocalizationManager.English));
@@ -3110,8 +3472,7 @@ public partial class VirtualDeckEditor : Window
     private static string Setting(
         VirtualDeckAction action,
         string key,
-        string fallback = "") =>
-        action.Settings.TryGetValue(key, out string? value) ? value : fallback;
+        string fallback = "") => action.GetSetting(key, fallback);
 
     private static ActionChoice[] ObsActionChoices() =>
     [
@@ -3153,6 +3514,11 @@ public partial class VirtualDeckEditor : Window
 
     private void UpdateObsEditor(VirtualDeckAction? action)
     {
+        // A shut section that says nothing is a section you have to open to
+        // find out whether you need it.
+        ObsConnectionSection.Tag = string.IsNullOrWhiteSpace(ObsUrlTextBox.Text)
+            ? LocalizationManager.Text("ws://127.0.0.1:4455", "ws://127.0.0.1:4455")
+            : ObsUrlTextBox.Text.Trim();
         bool obs = action?.Type.Equals(
             "obs",
             StringComparison.OrdinalIgnoreCase) == true;
@@ -3228,6 +3594,11 @@ public partial class VirtualDeckEditor : Window
             _ => string.Empty,
         };
         SetEditableChoices(ObsSceneComboBox, _obsCatalog?.Scenes ?? [], selectedScene);
+        ObsSceneComboBox.Tag = _obsCatalog == null
+            ? LocalizationManager.Text("OBS Studio · 尚未掃描", "OBS Studio · not scanned")
+            : LocalizationManager.Text(
+                $"OBS Studio · {_obsCatalog.Scenes.Length} 個場景",
+                $"OBS Studio · {_obsCatalog.Scenes.Length} scenes");
 
         IEnumerable<string> sourceChoices = [];
         if (_obsCatalog != null)
@@ -3492,10 +3863,10 @@ public partial class VirtualDeckEditor : Window
     {
         Visibility rows = owned ? Visibility.Collapsed : Visibility.Visible;
         if (_selected?.Control == VirtualDeckButton.TrackListControl) rows = Visibility.Collapsed;
-        TitleRow.Visibility = rows;
+        ButtonTitleTextBox.Visibility = rows;
         ShowTitleRow.Visibility = rows;
         bool drawnControl = _selected != null && _selected.Control != VirtualDeckButton.KeyControl;
-        IconRow.Visibility = drawnControl ? Visibility.Collapsed : rows;
+        KeyIconButton.Visibility = drawnControl ? Visibility.Collapsed : rows;
         KeyImageRow.Visibility = drawnControl ? Visibility.Collapsed : rows;
         ActiveIconRow.Visibility = drawnControl || _selected?.Toggle != true ? Visibility.Collapsed : rows;
         IconColourRow.Visibility = _selected != null && VirtualDeckColor.Mode(_selected).Length > 0
@@ -3595,7 +3966,7 @@ public partial class VirtualDeckEditor : Window
             return;
         }
         string search = ActionSearchTextBox?.Text.Trim() ?? string.Empty;
-        SoundLibraryItems.ItemsSource = _layout.Assets
+        SoundTile[] tiles = _layout.Assets
             .Where(IsAudio)
             .Where(sound => search.Length == 0
                 || AssetDisplayName(sound).Contains(
@@ -3603,6 +3974,8 @@ public partial class VirtualDeckEditor : Window
                     StringComparison.OrdinalIgnoreCase))
             .Select(BuildSoundTile)
             .ToArray();
+        SoundLibraryItems.ItemsSource = tiles;
+        ShowLibraryGroupState(SoundLibraryGroup, "sounds", SoundLibraryItems, tiles.Length, search.Length > 0);
     }
 
     private SoundTile BuildSoundTile(VirtualDeckAsset sound)
@@ -3613,7 +3986,7 @@ public partial class VirtualDeckEditor : Window
             AssetDisplayName(sound),
             SoundMeta(sound),
             image,
-            "",
+            VirtualDeckGlyphs.For("soundboard-play"),
             new SolidColorBrush(Color.FromRgb(0x17, 0x1E, 0x24)),
             new SolidColorBrush(Color.FromRgb(0x66, 0xE3, 0xFF)),
             image == null ? Visibility.Collapsed : Visibility.Visible,
@@ -3717,11 +4090,6 @@ public partial class VirtualDeckEditor : Window
                 LocalizationManager.Text("系統預設輸出", "System default output"),
                 _soundDevices.OutputDeviceId);
             SoundOutputComboBox.SelectedValue = _soundDevices.OutputDeviceId;
-            SoundMonitorComboBox.ItemsSource = Endpoints(
-                playback,
-                LocalizationManager.Text("不播給自己聽", "Do not monitor"),
-                _soundDevices.MonitorDeviceId);
-            SoundMonitorComboBox.SelectedValue = _soundDevices.MonitorDeviceId;
             SoundMicrophoneComboBox.ItemsSource = Endpoints(
                 capture,
                 LocalizationManager.Text("系統預設麥克風", "System default mic"),
@@ -3743,24 +4111,24 @@ public partial class VirtualDeckEditor : Window
                 ? Visibility.Collapsed
                 : Visibility.Visible;
 
-        List<SoundChoice> Endpoints(
+        List<AudioEndpointChoice> Endpoints(
             IReadOnlyList<AudioEndpoint> endpoints,
             string blankLabel,
             string selectedId)
         {
-            var choices = new List<SoundChoice>
+            var choices = new List<AudioEndpointChoice>
             {
                 new(string.Empty, blankLabel),
             };
             choices.AddRange(endpoints.Select(endpoint =>
-                new SoundChoice(endpoint.Id, endpoint.Name)));
+                new AudioEndpointChoice(endpoint.Id, endpoint.Name)));
             if (selectedId.Length > 0
                 && !endpoints.Any(endpoint => string.Equals(
                     endpoint.Id,
                     selectedId,
                     StringComparison.OrdinalIgnoreCase)))
             {
-                choices.Add(new SoundChoice(
+                choices.Add(new AudioEndpointChoice(
                     selectedId,
                     LocalizationManager.Text(
                         "(裝置未連接)",
@@ -3804,8 +4172,6 @@ public partial class VirtualDeckEditor : Window
         // Remember that the choice was deliberate, so a cable installed later
         // does not silently take over an output the user picked.
         _soundDevices.OutputChosen = true;
-        _soundDevices.MonitorDeviceId =
-            SoundMonitorComboBox.SelectedValue as string ?? string.Empty;
         _soundDevices.MixMicrophone =
             SoundMixMicrophoneCheckBox.IsChecked == true;
         _soundDevices.MicrophoneDeviceId =
@@ -3973,17 +4339,17 @@ public partial class VirtualDeckEditor : Window
         KeyInspectorScroll.Visibility = sound == null
             ? Visibility.Visible
             : Visibility.Collapsed;
-        if (sound == null)
-        {
-            return;
-        }
+        SoundEntryOverlay.Visibility = sound == null ? Visibility.Collapsed : Visibility.Visible;
+        if (sound == null) return;
+        _sheetReturnFocus = Keyboard.FocusedElement;
+        KeyActionsOverlay.Visibility = Visibility.Collapsed;
         PopulateSoundDevices();
         bool previous = _updatingInspector;
         _updatingInspector = true;
         try
         {
             SoundboardTitleTextBox.Text = AssetDisplayName(sound);
-            SoundboardImageTextBox.Text = SoundImageDescription(sound);
+            SoundboardImageNameText.Text = SoundImageDescription(sound);
             int uses = SoundUsageCount(sound);
             SoundEntryUsageText.Text = uses == 0
                 ? LocalizationManager.Text(
@@ -3993,7 +4359,7 @@ public partial class VirtualDeckEditor : Window
                     CultureInfo.CurrentCulture,
                     LocalizationManager.Text(
                         "使用中 · {0} 顆按鍵",
-                        "Used by {0} key(s)"),
+                        uses == 1 ? "Used by 1 key" : "Used by {0} keys"),
                     uses);
         }
         finally
@@ -4087,7 +4453,6 @@ public partial class VirtualDeckEditor : Window
                 FilePath = sound.Path,
                 Volume = 1,
                 OutputDeviceId = _soundDevices.OutputDeviceId,
-                MonitorDeviceId = _soundDevices.MonitorDeviceId,
             });
         }
         catch (Exception error) when (
@@ -4181,7 +4546,7 @@ public partial class VirtualDeckEditor : Window
             return;
         }
         ApplySoundToKeys(_selectedSound);
-        SoundboardImageTextBox.Text = SoundImageDescription(_selectedSound);
+        SoundboardImageNameText.Text = SoundImageDescription(_selectedSound);
         RefreshSoundLibrary();
         RenderDeck();
     }
@@ -4198,7 +4563,7 @@ public partial class VirtualDeckEditor : Window
         // built-in sound glyph rather than leaving a stale picture behind.
         _selectedSound.Icon = string.Empty;
         ApplySoundToKeys(_selectedSound);
-        SoundboardImageTextBox.Text = SoundImageDescription(_selectedSound);
+        SoundboardImageNameText.Text = SoundImageDescription(_selectedSound);
         RefreshSoundLibrary();
         RenderDeck();
     }
@@ -4310,17 +4675,30 @@ public partial class VirtualDeckEditor : Window
             MonitorMaximumTextBox.Text = Setting(action, "maximum");
             MonitorLabelTextBox.Text = Setting(action, "label");
             MonitorUnitTextBox.Text = Setting(action, "unit");
-            MonitorThreshold1TextBox.Text = Setting(action, "threshold1");
-            MonitorThresholdColor1TextBox.Text = Setting(action, "thresholdColor1");
-            MonitorThreshold2TextBox.Text = Setting(action, "threshold2");
-            MonitorThresholdColor2TextBox.Text = Setting(action, "thresholdColor2");
-            MonitorThreshold3TextBox.Text = Setting(action, "threshold3");
-            MonitorThresholdColor3TextBox.Text = Setting(action, "thresholdColor3");
+            LoadThresholds(action);
         }
         finally
         {
             _updatingInspector = previous;
         }
+    }
+
+    /// <summary>
+    /// Writes the delay and the condition onto the Advanced header, so a
+    /// shut section still reports what it is doing to the key.
+    /// </summary>
+    private void ShowAdvancedSummary(VirtualDeckAction? action)
+    {
+        int delay = action?.DelayMs ?? 0;
+        string condition = action?.Condition?.Type ?? "always";
+        string says = condition.Equals("always", StringComparison.OrdinalIgnoreCase)
+            ? LocalizationManager.Text("總是執行", "always runs")
+            : ConditionComboBox.Items.OfType<ComboBoxItem>()
+                .FirstOrDefault(item => Equals(item.Tag, condition))?.Content?.ToString()
+              ?? condition;
+        AdvancedActionExpander.Tag = LocalizationManager.Text(
+            $"延遲 {delay} 毫秒 · {says}",
+            $"{delay} ms delay · {says}");
     }
 
     private void MonitorEditor_Changed(object sender, RoutedEventArgs eventArgs)
@@ -4373,12 +4751,7 @@ public partial class VirtualDeckEditor : Window
         action.Settings["maximum"] = MonitorMaximumTextBox.Text.Trim();
         action.Settings["label"] = MonitorLabelTextBox.Text.Trim();
         action.Settings["unit"] = MonitorUnitTextBox.Text;
-        action.Settings["threshold1"] = MonitorThreshold1TextBox.Text.Trim();
-        action.Settings["thresholdColor1"] = MonitorThresholdColor1TextBox.Text.Trim();
-        action.Settings["threshold2"] = MonitorThreshold2TextBox.Text.Trim();
-        action.Settings["thresholdColor2"] = MonitorThresholdColor2TextBox.Text.Trim();
-        action.Settings["threshold3"] = MonitorThreshold3TextBox.Text.Trim();
-        action.Settings["thresholdColor3"] = MonitorThresholdColor3TextBox.Text.Trim();
+        SaveThresholds(action);
         if (_selected != null)
         {
             _selected.Title = action.Settings["label"];
@@ -4387,7 +4760,7 @@ public partial class VirtualDeckEditor : Window
             if (VirtualDeckAsset.ReferencedId(_selected.Icon) == null)
             {
                 _selected.Icon = MonitorButtonIcon(metric);
-                SelectTag(IconComboBox, _selected.Icon);
+                SelectIconTag(_selected.Icon);
             }
         }
         SyncLegacyAction();
@@ -4409,24 +4782,70 @@ public partial class VirtualDeckEditor : Window
             || label == _monitorSensors.FirstOrDefault(item => item.Key == action.Value)?.Caption;
     }
 
-    private static string MonitorButtonIcon(string metric) => VirtualDeckMonitorIdentity.Icon(metric) switch
+    /// <summary>
+    /// The drawing a monitoring key wears, from what it watches.
+    /// </summary>
+    /// <remarks>
+    /// Everything that was not a processor or memory used to fall through to
+    /// the display icon, so a GPU key, a disk key and a network key all wore
+    /// a screen. The shared icon set has a drawing for each of them now, and
+    /// the key follows the sensor it is pointed at.
+    /// </remarks>
+    /// <summary>The ways a reading can be drawn.</summary>
+    private static readonly string[] MonitorVisualizations =
+        ["text", "circle", "linear-bar", "sparkline"];
+
+    /// <summary>
+    /// A monitoring key that knows how it should look and not yet what it
+    /// watches.
+    /// </summary>
+    private static VirtualDeckButton NewMonitorStyleButton(string visualization)
     {
-        "cpu" => "chip", "memory" => "memory", _ => "monitor",
-    };
+        VirtualDeckButton button = NewButton(
+            LocalizationManager.Text("選擇感測器", "Choose a sensor"),
+            "gauge",
+            "monitor",
+            string.Empty);
+        var action = new VirtualDeckAction { Type = "monitor", Value = string.Empty };
+        button.Actions.Add(action);
+        InitializeMonitorSettings(action);
+        action.Settings["visualization"] = visualization;
+        return button;
+    }
+
+    private static string MonitorButtonIcon(string metric) =>
+        VirtualDeckMonitorIdentity.DeckIcon(metric);
 
 
+    /// <summary>
+    /// One thing a monitoring key can watch.
+    /// </summary>
+    /// <remarks>
+    /// There are two kinds and they used to be poured into one flat list:
+    /// the readings ScreenBridge works out itself, which exist on every
+    /// machine, and the sensors this particular machine turns out to have.
+    /// The same reading appeared twice under two names, and which one was
+    /// picked decided whether the key kept working -- so the list says which
+    /// is which now.
+    /// </remarks>
     private sealed record MonitorSensorChoice(
         string Key,
         string DisplayName,
         string Unit,
         double Minimum,
         double Maximum,
-        string Label = "")
+        string Label = "",
+        bool Discovered = false)
     {
         public string Caption => Label.Length > 0 ? Label
             : HardwareMetricKeys.IsDynamic(Key) ? DisplayName.Split('(')[0].Trim()
             : VirtualDeckMonitorIdentity.Label(Key,
                 LocalizationManager.CurrentLanguage != LocalizationManager.English);
+
+        /// <summary>The heading this choice sits under.</summary>
+        public string GroupName => Discovered
+            ? LocalizationManager.Text("這台機器的感測器", "Sensors on this machine")
+            : LocalizationManager.Text("通用讀數", "Standard readings");
     }
 
     private sealed record ActionChoice(string Name, string Value);
@@ -4434,15 +4853,25 @@ public partial class VirtualDeckEditor : Window
     private sealed class ActionListEntry(VirtualDeckAction action)
     {
         internal VirtualDeckAction Action { get; } = action;
-        public string Name
+
+        /// <summary>What kind of action this is.</summary>
+        public string Name => ActionDisplayName(Action);
+
+        /// <summary>The thing it acts on: the scene, the file, the keys.</summary>
+        public string Target => ActionListTarget(Action);
+
+        public Visibility TargetVisibility =>
+            Target.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
+        /// <summary>Double press, long press, or only when the key is on.</summary>
+        public string Chip
         {
             get
             {
-                string name = ActionDisplayName(Action);
                 string branch = Action.Condition?.Type.ToLowerInvariant() switch
                 {
-                    "active" => LocalizationManager.Text("開啟", "On"),
-                    "inactive" => LocalizationManager.Text("關閉", "Off"),
+                    "active" => LocalizationManager.Text("開啟時", "When on"),
+                    "inactive" => LocalizationManager.Text("關閉時", "When off"),
                     _ => string.Empty,
                 };
                 string press = Action.Press?.ToLowerInvariant() switch
@@ -4453,13 +4882,48 @@ public partial class VirtualDeckEditor : Window
                         LocalizationManager.Text("長按", "Long press"),
                     _ => string.Empty,
                 };
-                string suffix = string.Join(
+                return string.Join(
                     " · ",
                     new[] { branch, press }.Where(value => value.Length > 0));
-                return suffix.Length == 0 ? name : $"{name} · {suffix}";
             }
         }
+
+        public Visibility ChipVisibility =>
+            Chip.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+
         public string Icon => ActionIcon(Action);
+    }
+
+    /// <summary>
+    /// The subtitle of a row in the action list. Each action type has one
+    /// thing it is pointed at; this is that thing, in the words the editor
+    /// above uses for it.
+    /// </summary>
+    private static string ActionListTarget(VirtualDeckAction action)
+    {
+        string Setting(string key) =>
+            action.Settings.TryGetValue(key, out string? value) ? value.Trim() : string.Empty;
+
+        string target = action.Type.ToLowerInvariant() switch
+        {
+            "obs" => Setting("scene").Length > 0 ? Setting("scene") : Setting("source"),
+            "smarthome" => ScreenBridge.Host.SmartHome.SmartHome
+                .Find(Setting("device"))?.Name ?? string.Empty,
+            "soundboard" => Setting("file").Length > 0
+                ? Path.GetFileNameWithoutExtension(Setting("file")) : string.Empty,
+            "monitor" => Setting("label").Length > 0 ? Setting("label") : action.Value,
+            "launch" => action.Value.Length > 0
+                ? Path.GetFileName(action.Value.TrimEnd('\\', '/')) : string.Empty,
+            "plugin" => action.Value,
+            "spotify" => Setting("playlistName").Length > 0
+                ? Setting("playlistName") : action.Value,
+            "delay" => action.Value.Length > 0
+                ? LocalizationManager.Text($"{action.Value} 毫秒", $"{action.Value} ms")
+                : string.Empty,
+            _ => action.Value,
+        };
+        target = target.Replace("\r", " ").Replace("\n", " ").Trim();
+        return target.Length <= 60 ? target : target[..60] + "…";
     }
 
     private VirtualDeckAction? SelectedAction()
@@ -4685,7 +5149,7 @@ public partial class VirtualDeckEditor : Window
             if (_selected != null)
             {
                 VirtualDeckAsset? icon =
-                    VirtualDeckIconRenderer.EnsureIcon(_layout, _selected);
+                    VirtualDeckIconRenderer.EnsureIcon(_layout, _selected, _storage.Icons);
                 if (icon != null)
                 {
                     _selected.Icon = VirtualDeckAsset.ReferenceFor(icon.Id);
@@ -4755,6 +5219,20 @@ public partial class VirtualDeckEditor : Window
         Keyboard.Focus(DeckCanvas);
     }
 
+    /// <summary>
+    /// Opens the browse menu under the button. One button, because the row
+    /// is about the field; two entries, because Windows cannot offer a file
+    /// and a folder in the same dialog.
+    /// </summary>
+    private void BrowseAction_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        if (sender is not Button button || button.ContextMenu is not ContextMenu menu) return;
+        menu.PlacementTarget = button;
+        menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom;
+        menu.IsOpen = true;
+    }
+
     private void UpdateActionHint(string type)
     {
         ActionHintText.Text = type.ToLowerInvariant() switch
@@ -4764,15 +5242,12 @@ public partial class VirtualDeckEditor : Window
             "hotkey" => LocalizationManager.Text(
                 "按下「錄製」後直接輸入快捷鍵。",
                 "Select Record, then press the shortcut."),
-            "launch" => LocalizationManager.Text(
-                "使用右側按鈕選擇程式、檔案或資料夾。",
-                "Use the buttons on the right to choose an app, file, or folder."),
+            // The two buttons beside the field already say this.
+            "launch" => string.Empty,
             "url" => LocalizationManager.Text(
                 "輸入完整網址，例如 https://example.com。",
                 "Enter a full address, such as https://example.com."),
-            "text" => LocalizationManager.Text(
-                "按下後輸入這段文字。",
-                "Types this text when pressed."),
+            "text" => string.Empty,
             "media" => string.Empty,
             "volume" => string.Empty,
             "microphone" => string.Empty,
@@ -4781,22 +5256,16 @@ public partial class VirtualDeckEditor : Window
             "obs" => LocalizationManager.Text(
                 "先開啟 OBS，再按「掃描 OBS」選擇場景與來源。",
                 "Open OBS, then select Scan OBS to load scenes and sources."),
-            "delay" => LocalizationManager.Text(
-                "值欄也可直接填毫秒數。",
-                "The value may also contain milliseconds."),
-            "page" => LocalizationManager.Text(
-                "選擇要開啟的 Virtual Deck 資料夾。",
-                "Choose the Virtual Deck folder to open."),
-            "plugin" => LocalizationManager.Text(
-                "從上方清單選擇已安裝的外掛動作。",
-                "Choose an installed plugin action above."),
+            "delay" => string.Empty,
+            "page" => string.Empty,
+            "plugin" => string.Empty,
             _ => string.Empty,
         };
     }
 
     private void RefreshPluginChoices(string selected)
     {
-        DeckPluginChoice[] choices = VirtualDeckPluginStore.LoadAll()
+        DeckPluginChoice[] choices = VirtualDeckPluginStore.LoadAll(_storage.Plugins)
             .SelectMany(plugin => plugin.Actions.Select(action =>
                 new DeckPluginChoice(
                     $"{plugin.Name} · {action.Name}",
@@ -4804,9 +5273,15 @@ public partial class VirtualDeckEditor : Window
                     ResolvePluginIcon(plugin.Directory, action.Icon),
                     !string.IsNullOrWhiteSpace(action.PropertyInspector))))
             .ToArray();
-        PluginActionComboBox.ItemsSource = choices;
-        PluginActionComboBox.SelectedValue = selected;
-        UpdatePluginConfigurationButton();
+        bool previous = _updatingInspector;
+        _updatingInspector = true;
+        try
+        {
+            PluginActionComboBox.ItemsSource = choices;
+            PluginActionComboBox.SelectedValue = selected;
+            UpdatePluginConfigurationButton();
+        }
+        finally { _updatingInspector = previous; }
     }
 
     private void PluginActionComboBox_SelectionChanged(
@@ -4908,7 +5383,12 @@ public partial class VirtualDeckEditor : Window
                         _layout,
                         _selected),
                     CancellationToken.None);
-            var window = new StreamDeckPropertyInspectorWindow(info)
+            string[] names = (PluginActionComboBox.SelectedItem as DeckPluginChoice)
+                ?.DisplayName.Split(" · ", 2) ?? [];
+            var window = new StreamDeckPropertyInspectorWindow(
+                info,
+                actionName: names.Length == 2 ? names[1] : string.Empty,
+                pluginName: names.Length == 2 ? names[0] : string.Empty)
             {
                 Owner = this,
             };
@@ -4934,39 +5414,36 @@ public partial class VirtualDeckEditor : Window
     {
         _ = eventArgs;
         if (_selected == null
-            || _selected.Actions.Count >= 32
+            || _selected.Actions.Count >= 32 && SelectedAction()?.Type != "none"
             || sender is not Button source)
         {
             return;
         }
         var menu = new ContextMenu
         {
-            Background = (Brush)FindResource("PanelBrush"),
-            BorderBrush = (Brush)FindResource("BorderBrush"),
+            Background = (Brush)FindResource("EditorPanelBrush"),
+            BorderBrush = (Brush)FindResource("EditorRuleBrush"),
             BorderThickness = new Thickness(1),
-            Foreground = (Brush)FindResource("TextBrush"),
+            Foreground = (Brush)FindResource("EditorInkBrush"),
             Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
             PlacementTarget = source,
         };
-        foreach (IGrouping<string, LibraryActionDefinition> group
-            in _libraryActions.GroupBy(action => action.Group))
+        foreach (var group in _libraryActions.GroupBy(action => action.Group))
         {
-            var groupItem = new MenuItem
-            {
-                Header = LibraryGroupName(group.Key),
-            };
+            var category = new MenuItem { Header = LibraryGroupName(group.Key) };
             foreach (LibraryActionDefinition preset in group)
             {
                 var item = new MenuItem
                 {
                     Header = preset.Name,
-                    Tag = preset,
+                    Tag = new ActionPresetChoice(preset, VirtualDeckAction.SinglePress),
                 };
                 item.Click += AddActionPreset_Click;
-                groupItem.Items.Add(item);
+                category.Items.Add(item);
             }
-            menu.Items.Add(groupItem);
+            menu.Items.Add(category);
         }
+        source.ContextMenu = menu;
         menu.IsOpen = true;
     }
 
@@ -4991,12 +5468,12 @@ public partial class VirtualDeckEditor : Window
             || _selected.Actions.Count >= 32
             || sender is not MenuItem
             {
-                Tag: LibraryActionDefinition preset,
+                Tag: ActionPresetChoice choice,
             })
         {
             return;
         }
-        VirtualDeckButton source = CreateButton(preset.Id);
+        VirtualDeckButton source = CreateButton(choice.Preset.Id);
         VirtualDeckAction action = source.Actions.FirstOrDefault()
             ?? new VirtualDeckAction
             {
@@ -5007,13 +5484,14 @@ public partial class VirtualDeckEditor : Window
         {
             int index = _selected.Actions.IndexOf(placeholder);
             action.Condition = placeholder.Condition;
-            action.Press = placeholder.Press;
+            action.Press = choice.Press;
             action.DelayMs = placeholder.DelayMs;
             _selected.Actions[index] = action;
             RefreshActions(index);
             SyncLegacyAction();
             return;
         }
+        action.Press = choice.Press;
         if (_selected.ExecutionMode.Equals(
                 VirtualDeckButton.SwitchMode,
                 StringComparison.OrdinalIgnoreCase))
@@ -5101,138 +5579,9 @@ public partial class VirtualDeckEditor : Window
         _selected.Value = action.Value;
     }
 
-    private void ButtonColorTextBox_TextChanged(
-        object sender,
-        TextChangedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        if (_updatingInspector || _selected == null)
-        {
-            return;
-        }
-        string value = NormalizedHexColor(ButtonColorTextBox.Text);
-        if (value.Length == 0)
-        {
-            return;
-        }
-        _selected.Color = value;
-        ButtonColorSwatch.Background = new SolidColorBrush(ParseColor(value));
-        if (string.IsNullOrWhiteSpace(_selected.ActiveColor))
-        {
-            ActiveButtonColorSwatch.Background =
-                new SolidColorBrush(ParseColor(value));
-        }
-        RenderDeck();
-    }
+    private void ChooseButtonColor_Click(object sender, RoutedEventArgs args) => SetColorTarget(active: false);
+    private void ChooseActiveButtonColor_Click(object sender, RoutedEventArgs args) => SetColorTarget(active: true);
 
-    private void ActiveButtonColorTextBox_TextChanged(
-        object sender,
-        TextChangedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        if (_updatingInspector || _selected == null)
-        {
-            return;
-        }
-        string entered = ActiveButtonColorTextBox.Text.Trim();
-        if (entered.Length == 0)
-        {
-            _selected.ActiveColor = string.Empty;
-            ActiveButtonColorSwatch.Background =
-                new SolidColorBrush(ParseColor(_selected.Color));
-            RenderDeck();
-            return;
-        }
-        string value = NormalizedHexColor(entered);
-        if (value.Length == 0)
-        {
-            return;
-        }
-        _selected.ActiveColor = value;
-        ActiveButtonColorSwatch.Background =
-            new SolidColorBrush(ParseColor(value));
-        RenderDeck();
-    }
-
-    private void ChooseButtonColor_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        if (_selected != null
-            && ChooseColor(_selected.Color) is string selected)
-        {
-            ButtonColorTextBox.Text = selected;
-        }
-    }
-
-    private void ChooseActiveButtonColor_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        if (_selected == null)
-        {
-            return;
-        }
-        string current = string.IsNullOrWhiteSpace(_selected.ActiveColor)
-            ? _selected.Color
-            : _selected.ActiveColor;
-        if (ChooseColor(current) is string selected)
-        {
-            ActiveButtonColorTextBox.Text = selected;
-        }
-    }
-
-    private void PickButtonColor_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        if (PickScreenColor() is string selected)
-        {
-            ButtonColorTextBox.Text = selected;
-        }
-    }
-
-    private void PickActiveButtonColor_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        if (PickScreenColor() is string selected)
-        {
-            ActiveButtonColorTextBox.Text = selected;
-        }
-    }
-
-    private string? PickScreenColor()
-    {
-        try
-        {
-            return MediaScreenColorPicker.Pick(this)?.ToUpperInvariant();
-        }
-        catch (Exception error) when (error is
-            System.ComponentModel.Win32Exception or
-            System.Runtime.InteropServices.ExternalException)
-        {
-            MessageBox.Show(
-                this,
-                LocalizationManager.Text(
-                    "無法擷取螢幕顏色。",
-                    "Unable to sample the screen color."),
-                LocalizationManager.Text("吸管", "Eyedropper"),
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-            return null;
-        }
-    }
 
     private static string? ChooseColor(string value)
     {
@@ -5769,129 +6118,29 @@ public partial class VirtualDeckEditor : Window
 
     private void PopulateIconChoices()
     {
-        if (IconComboBox.Items.Count > 0)
-        {
-            return;
-        }
+        if (IconChoicesListBox.Items.Count > 0) return;
         foreach (string name in IconChoices)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new TextBlock
+            var item = new ListBoxItem
             {
-                Width = 28,
-                FontFamily = new FontFamily("Segoe Fluent Icons"),
-                FontSize = 17,
-                Text = VirtualDeckGlyphs.For(name),
-            });
-            row.Children.Add(new TextBlock { Text = FriendlyIconName(name) });
-            IconComboBox.Items.Add(new ComboBoxItem
-            {
-                Tag = name,
-                Content = row,
-            });
+                Tag = name, Width = 44, Height = 44, Padding = new Thickness(9), Margin = new Thickness(2),
+                ToolTip = FriendlyIconName(name),
+                Content = new System.Windows.Shapes.Path
+                {
+                    Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For(name)),
+                    Fill = (Brush)FindResource("EditorInkBrush"), Stretch = Stretch.Uniform,
+                },
+            };
+            System.Windows.Automation.AutomationProperties.SetName(item, FriendlyIconName(name));
+            IconChoicesListBox.Items.Add(item);
         }
     }
-
-
 
     private static VirtualDeckLayout Clone(VirtualDeckLayout source)
     {
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(source);
         return JsonSerializer.Deserialize<VirtualDeckLayout>(json)
             ?? VirtualDeckSettingsStore.CreateDefaultLayout();
-    }
-
-    private void ExportButton_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        var dialog = new SaveFileDialog
-        {
-            Filter = "ScreenBridge Virtual Deck|*.sbdeck",
-            FileName = string.IsNullOrWhiteSpace(_layout.Name)
-                ? "Virtual Deck.sbdeck"
-                : _layout.Name + ".sbdeck",
-            AddExtension = true,
-        };
-        if (dialog.ShowDialog(this) != true)
-        {
-            return;
-        }
-        try
-        {
-            VirtualDeckPackage.Export(dialog.FileName, _layout);
-        }
-        catch (Exception error) when (error is IOException
-            or UnauthorizedAccessException
-            or InvalidDataException
-            or JsonException)
-        {
-            MessageBox.Show(
-                this,
-                error.Message,
-                (string)FindResource("Common.Export"),
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
-    }
-
-    private void PluginsButton_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        var window = new VirtualDeckPluginManagerWindow
-        {
-            Owner = this,
-        };
-        _ = ModalBlur.ShowDialog(window, (UIElement)Content);
-    }
-
-    private void ImportButton_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        var dialog = new OpenFileDialog
-        {
-            Filter = "Virtual Deck profiles|*.sbdeck;*.streamDeckProfile|ScreenBridge Virtual Deck|*.sbdeck|Stream Deck profile|*.streamDeckProfile",
-            CheckFileExists = true,
-        };
-        if (dialog.ShowDialog(this) != true)
-        {
-            return;
-        }
-        try
-        {
-            _layout = VirtualDeckPackage.Import(dialog.FileName);
-            EnsureProfiles();
-            _selected = null;
-            _page = null;
-            ProfileComboBox.ItemsSource = null;
-            ProfileComboBox.ItemsSource = _layout.Profiles;
-            ProfileComboBox.SelectedItem = _layout.Profiles.First(profile =>
-                profile.Id.Equals(
-                    _layout.DefaultProfileId,
-                    StringComparison.OrdinalIgnoreCase));
-            UpdateInspector();
-            RenderDeck();
-        }
-        catch (Exception error) when (error is IOException
-            or UnauthorizedAccessException
-            or InvalidDataException
-            or JsonException)
-        {
-            MessageBox.Show(
-                this,
-                error.Message,
-                (string)FindResource("Common.Import"),
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
     }
 
     private void SaveButton_Click(object sender, RoutedEventArgs eventArgs)
@@ -5923,7 +6172,7 @@ public partial class VirtualDeckEditor : Window
             try
             {
                 VirtualDeckAsset? asset =
-                    VirtualDeckIconRenderer.EnsureIcon(_layout, button);
+                    VirtualDeckIconRenderer.EnsureIcon(_layout, button, _storage.Icons);
                 if (asset != null)
                 {
                     button.Icon = VirtualDeckAsset.ReferenceFor(asset.Id);
@@ -5950,28 +6199,6 @@ public partial class VirtualDeckEditor : Window
     /// so a smaller layout keeps as many as fit and the rest reappear when a
     /// larger one is chosen.
     /// </summary>
-    private void KeypadLayoutComboBox_SelectionChanged(
-        object sender,
-        SelectionChangedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        if (_updatingInspector
-            || KeypadLayoutComboBox.SelectedItem is not ComboBoxItem
-                { Tag: string tag })
-        {
-            return;
-        }
-        string[] parts = tag.Split(',');
-        if (parts.Length != 2
-            || !int.TryParse(parts[0], out int columns)
-            || !int.TryParse(parts[1], out int rows))
-        {
-            return;
-        }
-        ApplyGrid(columns, rows);
-    }
-
     private void ApplyGrid(int columns, int rows)
     {
         var placements = new Dictionary<
@@ -6045,6 +6272,7 @@ public partial class VirtualDeckEditor : Window
         SyncGridSizeSelectors();
         RefreshButtonSizeChoices();
         UpdateDevicePreview();
+        ResetView();
         RenderDeck();
         UpdateInspector();
     }
@@ -6152,6 +6380,7 @@ public partial class VirtualDeckEditor : Window
 
     private void SyncDeckAppearanceControls()
     {
+        bool previous = _updatingInspector;
         _updatingInspector = true;
         try
         {
@@ -6164,7 +6393,7 @@ public partial class VirtualDeckEditor : Window
         }
         finally
         {
-            _updatingInspector = false;
+            _updatingInspector = previous;
         }
     }
 
@@ -6217,6 +6446,10 @@ public partial class VirtualDeckEditor : Window
         }
         _layout.FrameColor = value.ToUpperInvariant();
         UpdateDevicePreview();
+        // The panel behind the keys is drawn by RenderDeck, which is the only
+        // thing that reads FrameColor. Refreshing the device around it left
+        // the colour stored and never shown.
+        RenderDeck();
     }
 
     private void HideEmptyKeysCheckBox_Changed(
@@ -6262,32 +6495,21 @@ public partial class VirtualDeckEditor : Window
     /// </summary>
     private void SyncGridSizeSelectors()
     {
+        bool previous = _updatingInspector, previousGrid = _updatingGridSize;
         _updatingInspector = true;
         try
         {
             _updatingGridSize = true;
-            ColumnCountComboBox.SelectedItem =
-                Math.Clamp(
-                    _layout.Columns,
-                    1,
-                    VirtualDeckLayout.MaximumColumns);
-            RowCountComboBox.SelectedItem = Math.Clamp(
-                _layout.Rows,
-                1,
-                VirtualDeckLayout.MaximumRows);
+            ShowGridDimensions();
             _updatingGridSize = false;
-            // Leaves the picker blank for a grid that matches no named
-            // layout, which is honest: the user is on a custom shape.
-            SelectTag(
-                KeypadLayoutComboBox,
-                $"{_layout.Columns},{_layout.Rows}");
             SelectTag(
                 DeviceOrientationComboBox,
                 _layout.Orientation);
         }
         finally
         {
-            _updatingInspector = false;
+            _updatingInspector = previous;
+            _updatingGridSize = previousGrid;
         }
     }
 
@@ -6306,12 +6528,15 @@ internal sealed record LibraryActionDefinition(
     string Group,
     string Color = "#FFD7E2EA",
     int Columns = 1,
-    int Rows = 1)
+    int Rows = 1,
+    ImageSource? PreviewImage = null)
 {
     /// <summary>
     /// Library tiles and deck keys share the same glyph mapping.
     /// </summary>
     public string TileGlyph => VirtualDeckGlyphs.For(Icon);
+    public Visibility ImageVisibility => PreviewImage == null ? Visibility.Collapsed : Visibility.Visible;
+    public Visibility GlyphVisibility => PreviewImage == null ? Visibility.Visible : Visibility.Collapsed;
     public string TileName => Group == "spotify" && Name.StartsWith("Spotify ", StringComparison.OrdinalIgnoreCase)
         ? Name[8..] : Name;
 }

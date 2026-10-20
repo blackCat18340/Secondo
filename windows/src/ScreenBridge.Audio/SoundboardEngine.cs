@@ -10,6 +10,7 @@ public sealed class SoundboardEngine : IDisposable
     private readonly Dictionary<string, ISoundboardOutputBus> _buses =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly Func<string, bool, ISoundboardOutputBus> _createBus;
+    private readonly Func<string> _defaultPlaybackDeviceId;
     private readonly Dictionary<string, CacheEntry> _cache =
         new(StringComparer.OrdinalIgnoreCase);
     private long _cacheBytes;
@@ -17,13 +18,16 @@ public sealed class SoundboardEngine : IDisposable
     private MicrophoneBridge? _microphoneBridge;
     private ISoundboardOutputBus? _microphoneBus;
 
-    public SoundboardEngine() : this(CreateOutputBus)
+    public SoundboardEngine()
+        : this(CreateOutputBus, AudioEndpointCatalog.DefaultPlaybackDeviceId)
     {
     }
 
-    internal SoundboardEngine(Func<string, bool, ISoundboardOutputBus> createBus)
+    internal SoundboardEngine(Func<string, bool, ISoundboardOutputBus> createBus,
+        Func<string> defaultPlaybackDeviceId)
     {
         _createBus = createBus;
+        _defaultPlaybackDeviceId = defaultPlaybackDeviceId;
     }
 
     public async Task PlayAsync(
@@ -46,14 +50,17 @@ public sealed class SoundboardEngine : IDisposable
             requireVirtualCable: true);
         output.AddClip(clip, request.Volume);
 
-        if (!string.IsNullOrWhiteSpace(request.MonitorDeviceId)
+        // Resolve on every playback: a cached "default" bus would stay bound
+        // to the previous speakers after Windows changes its default device.
+        string monitorDeviceId = _defaultPlaybackDeviceId();
+        if (!string.IsNullOrWhiteSpace(monitorDeviceId)
             && !string.Equals(
-                request.MonitorDeviceId,
-                request.OutputDeviceId,
+                monitorDeviceId,
+                output.DeviceId,
                 StringComparison.OrdinalIgnoreCase))
         {
             ISoundboardOutputBus monitor = GetBus(
-                request.MonitorDeviceId,
+                monitorDeviceId,
                 requireVirtualCable: false);
             monitor.AddClip(clip, request.Volume);
         }

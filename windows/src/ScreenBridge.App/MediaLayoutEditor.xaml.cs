@@ -59,7 +59,7 @@ public partial class MediaLayoutEditor : Window
     private bool _updatingPicker;
     private bool _draggingFromTray;
     private bool _updatingProperties;
-    private bool _advanced;
+    private string _backgroundColor = "#000000";
     private string? _layoutId;
 
     private Drag? _drag;
@@ -69,8 +69,11 @@ public partial class MediaLayoutEditor : Window
         MediaLibraryStore store,
         MediaLayout layout,
         int deviceWidth,
-        int deviceHeight)
+        int deviceHeight,
+        VirtualDeckStorage? editorStorage = null)
     {
+        _librarySettings = new(editorStorage ?? new());
+        _collapsedCategories = _librarySettings.LoadCollapsedCategories();
         InitializeComponent();
         _store = store;
         bool known = deviceWidth > 0 && deviceHeight > 0;
@@ -85,12 +88,10 @@ public partial class MediaLayoutEditor : Window
             ? null
             : layout.LayoutId;
         InitializeMonitorEditor();
-        _advanced = layout.Widgets.Count > 0 || layout.Layers.Count > 1
-            || layout.Layers.Any(entry => !entry.Cover);
         Apply(layout);
         _dirty = false;
         RefreshLayoutPicker();
-        ApplyMode();
+        InitializeWorkspace();
     }
 
     /// <summary>The composition the caller should store on the panel.</summary>
@@ -100,10 +101,8 @@ public partial class MediaLayoutEditor : Window
 
     private void Apply(MediaLayout layout)
     {
-        _advanced = _advanced
-            || layout.Widgets.Count > 0
-            || layout.Layers.Count > 1
-            || layout.Layers.Any(entry => !entry.Cover);
+        _backgroundColor = layout.BackgroundColor;
+        CanvasFrame.Background = (Brush)new BrushConverter().ConvertFromString(_backgroundColor)!;
         _portrait = layout.IsPortrait;
         _flipped = layout.IsFlipped;
         _layers.Clear();
@@ -117,8 +116,9 @@ public partial class MediaLayoutEditor : Window
             }
         }
         SelectOnly(_layers.LastOrDefault());
+        _editingBackground = _layers.Count == 0 && _widgets.Count == 0 || _selected?.Cover == true;
         Render();
-        ApplyMode();
+        InitializeWorkspace();
     }
 
     private MediaLayout Current()
@@ -127,6 +127,7 @@ public partial class MediaLayoutEditor : Window
         {
             Orientation = MediaLayout.ComposeOrientation(_portrait, _flipped),
             LayoutId = _layoutId ?? string.Empty,
+            BackgroundColor = _backgroundColor,
             Layers = _layers.Select(layer => layer.ToModel()).ToArray(),
             Widgets = _widgets.ToArray(),
         };
@@ -145,6 +146,7 @@ public partial class MediaLayoutEditor : Window
     {
         ClearSelection();
         _selected = layer;
+        if (layer != null) _editingBackground = layer.Cover;
         if (layer != null)
         {
             _selection.Add(layer);
@@ -165,6 +167,7 @@ public partial class MediaLayoutEditor : Window
 
     private void SizeCanvas()
     {
+        LayerRail.MaxHeight = Math.Max(160, EditorWorkspace.ActualHeight - 48);
         double availableWidth = Math.Max(80, StageViewport.ActualWidth - 40);
         double availableHeight = Math.Max(80, StageViewport.ActualHeight - 40);
         double scale = Math.Min(
@@ -257,9 +260,7 @@ public partial class MediaLayoutEditor : Window
             }
         }
         RenderWidgets(width, height);
-        foreach (EditorLayer layer in _advanced
-                     ? _selection
-                     : Enumerable.Empty<EditorLayer>())
+        foreach (EditorLayer layer in _selection)
         {
             AddSelectionAdorner(
                 layer,
@@ -278,18 +279,10 @@ public partial class MediaLayoutEditor : Window
         RenderWidgetList();
         RenderProperties();
         RenderWidgetProperties();
-        RenderSimplePane();
-        // Simple mode has no layers as far as the user is concerned, so it
-        // names the image instead of counting internals.
-        LayerCountText.Text = _advanced
-            ? LocalizationManager.Text(
-                $"{_layers.Count + _widgets.Count} 個圖層",
-                _layers.Count + _widgets.Count == 1
-                    ? "1 layer" : $"{_layers.Count + _widgets.Count} layers")
-            : SimpleLayer?.Asset.FileName ?? string.Empty;
-        if (_advanced && SelectedItemCount > 1)
-            LayerCountText.Text += LocalizationManager.Text($" · 已選取 {SelectedItemCount} 個",
-                $" · {SelectedItemCount} selected");
+        RenderBackgroundTools();
+        int layerCount = _layers.Count + _widgets.Count;
+        LayerCountText.Text = LocalizationManager.Text($"{layerCount} 個圖層", layerCount == 1 ? "1 layer" : $"{layerCount} layers");
+        if (SelectedItemCount > 1) LayerCountText.Text += LocalizationManager.Text($" · 已選取 {SelectedItemCount} 個", $" · {SelectedItemCount} selected");
         // Only meaningful against a loaded layout. Without one there is
         // nothing to be unsaved from, and saying so implied the panel would
         // lose the composition, which it never does.
@@ -298,20 +291,7 @@ public partial class MediaLayoutEditor : Window
                 "· 與已儲存的版面不同",
                 "· differs from the saved layout")
             : string.Empty;
-        // Saved layouts only exist in advanced mode, so only mention them
-        // there. Simple mode just needs to say that Apply is the commit.
-        FooterHintText.Text = _layers.Count == 0 && _widgets.Count == 0
-            ? LocalizationManager.Text(
-                "從左側素材庫選一個。",
-                "Choose one from the library on the left.")
-            : _advanced
-                ? LocalizationManager.Text(
-                    "按「套用」即可用在這個面板；只有想在其他面板重複使用時才需要儲存版面。",
-                    "Apply uses this on the panel. Saving a layout is only "
-                        + "for reusing it elsewhere.")
-                : LocalizationManager.Text(
-                    "按「套用」用在這個面板。",
-                    "Apply uses this on the panel.");
+
     }
 
     private Border CreateVideoBadge(Rect box, double width, double height)
@@ -755,13 +735,13 @@ public partial class MediaLayoutEditor : Window
     {
         OverlayCanvas.Focus();
         Point point = eventArgs.GetPosition(OverlayCanvas);
-        if (_advanced && TryStartWidgetDrag(point, eventArgs))
+        if (!_editingBackground && TryStartWidgetDrag(point, eventArgs))
         {
             return;
         }
-        if (!_advanced)
+        if (_editingBackground)
         {
-            if (SimpleLayer is EditorLayer simple && simple.Fit != "fill")
+            if (BackgroundLayer is EditorLayer simple && simple.Fit != "fill")
             {
                 _drag = new Drag(simple, null, point, BoxOf(simple));
                 OverlayCanvas.CaptureMouse();
@@ -873,7 +853,7 @@ public partial class MediaLayoutEditor : Window
         double dy = (point.Y - _drag.Start.Y) / CanvasFrame.Height;
         EditorLayer layer = _drag.Layer;
         _guides.Clear();
-        if (!_advanced)
+        if (_editingBackground)
         {
             // Track the pointer one to one. How far the focal point has to
             // move for a given drag depends on the free travel, and its sign
@@ -1020,6 +1000,16 @@ public partial class MediaLayoutEditor : Window
         object sender,
         KeyEventArgs eventArgs)
     {
+        if (PanelSettingsOverlay.Visibility == Visibility.Visible)
+        {
+            if (eventArgs.Key == Key.Escape) ClosePanelSettings_Click(this, eventArgs);
+            return;
+        }
+        if (LayerDisplayPopup.IsOpen)
+        {
+            if (eventArgs.Key == Key.Escape) { LayerDisplayPopup.IsOpen = false; LayerDisplayButton.Focus(); eventArgs.Handled = true; }
+            return;
+        }
         if (TryHandleCanvasZoom(eventArgs.Key, Keyboard.Modifiers))
         {
             eventArgs.Handled = true;
@@ -1030,7 +1020,7 @@ public partial class MediaLayoutEditor : Window
             eventArgs.Handled = true;
             return;
         }
-        if (!_advanced || IsWidgetTextInput(eventArgs.OriginalSource) || IsWidgetTextInput(Keyboard.FocusedElement))
+        if (IsWidgetTextInput(eventArgs.OriginalSource) || IsWidgetTextInput(Keyboard.FocusedElement))
         {
             return;
         }
@@ -1072,7 +1062,7 @@ public partial class MediaLayoutEditor : Window
             AlignSelectedWidget(HorizontalAlignment.Center, VerticalAlignment.Center);
             return;
         }
-        if (_selected is not { Cover: false })
+        if (_selected == null)
         {
             return;
         }
@@ -1090,7 +1080,10 @@ public partial class MediaLayoutEditor : Window
         {
             return;
         }
+        if (!_selected.Cover)
+            foreach (EditorLayer other in _layers.Where(layer => layer.Cover)) other.Cover = false;
         _selected.Cover = !_selected.Cover;
+        _editingBackground = _selected.Cover;
         if (!_selected.Cover)
         {
             _selected.CenterX = 0.5;

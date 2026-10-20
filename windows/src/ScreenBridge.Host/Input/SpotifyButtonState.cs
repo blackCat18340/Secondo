@@ -71,7 +71,7 @@ internal static partial class SpotifyClient
                 VirtualDeckAction? action = key.Actions.FirstOrDefault(action =>
                     action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase));
                 string? uri = action == null ? null : PlayableUri(action.GetSetting("uri"));
-                state.Active = snapshot.Playing && uri != null
+                state.Active = uri != null
                     && uri.Equals(snapshot.Context, StringComparison.OrdinalIgnoreCase);
                 break;
             case "volume":

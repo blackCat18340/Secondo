@@ -9,8 +9,9 @@ internal static class StreamDeckProfileImporter
     private const long MaximumEntrySize = 16L * 1024 * 1024;
     private const long MaximumPackageSize = 128L * 1024 * 1024;
 
-    internal static VirtualDeckLayout Import(string path)
+    internal static VirtualDeckLayout Import(string path, VirtualDeckStorage? storage = null, bool extract = true)
     {
+        storage ??= new();
         if (new FileInfo(path).Length is < 1 or > MaximumPackageSize)
         {
             throw new InvalidDataException("The Stream Deck profile is too large.");
@@ -87,7 +88,7 @@ internal static class StreamDeckProfileImporter
                 rootDirectory,
                 pageIds[0],
                 name,
-                layout));
+                layout, storage, extract));
         }
         else
         {
@@ -104,7 +105,7 @@ internal static class StreamDeckProfileImporter
                         ? pageIds[index]
                         : Guid.NewGuid().ToString("N"),
                     $"Page {index + 1}",
-                    layout));
+                    layout, storage, extract));
             }
         }
 
@@ -152,7 +153,7 @@ internal static class StreamDeckProfileImporter
         string directory,
         string id,
         string name,
-        VirtualDeckLayout layout)
+        VirtualDeckLayout layout, VirtualDeckStorage storage, bool extract)
     {
         var page = new VirtualDeckPage { Id = id, Name = name };
         if (!TryActions(manifest, out JsonElement actions))
@@ -182,7 +183,7 @@ internal static class StreamDeckProfileImporter
                 positioned.Name,
                 positioned.Value,
                 button,
-                layout);
+                layout, storage, extract);
             page.Buttons.Add(button);
         }
         return page;
@@ -418,13 +419,13 @@ internal static class StreamDeckProfileImporter
         string coordinate,
         JsonElement source,
         VirtualDeckButton button,
-        VirtualDeckLayout layout)
+        VirtualDeckLayout layout, VirtualDeckStorage storage, bool extract)
     {
         string normal = ImportImage(
-            archive, pageDirectory, coordinate, StateText(source, 0, "Image"), layout);
+            archive, pageDirectory, coordinate, StateText(source, 0, "Image"), layout, storage, extract);
         if (normal.Length > 0) button.Icon = normal;
         string active = ImportImage(
-            archive, pageDirectory, coordinate, StateText(source, 1, "Image"), layout);
+            archive, pageDirectory, coordinate, StateText(source, 1, "Image"), layout, storage, extract);
         if (active.Length > 0) button.ActiveIcon = active;
     }
 
@@ -433,7 +434,7 @@ internal static class StreamDeckProfileImporter
         string pageDirectory,
         string coordinate,
         string image,
-        VirtualDeckLayout layout)
+        VirtualDeckLayout layout, VirtualDeckStorage storage, bool extract)
     {
         if (image.Length == 0)
         {
@@ -477,17 +478,12 @@ internal static class StreamDeckProfileImporter
             ".svg" => "image/svg+xml",
             _ => "image/png",
         };
-        string imageRoot = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "ScreenBridge",
-            "deck-images");
-        Directory.CreateDirectory(imageRoot);
         string destination = Path.Combine(
-            imageRoot,
+            storage.Images,
             hash + (extension.Length is > 1 and <= 5 ? extension : ".png"));
-        if (!File.Exists(destination))
+        if (extract && !File.Exists(destination))
         {
-            File.WriteAllBytes(destination, content);
+            VirtualDeckPackage.WriteAtomic(destination, output => output.Write(content));
         }
         var asset = new VirtualDeckAsset
         {

@@ -5,6 +5,7 @@
 **/obj/
 **/.gradle/
 **/build/
+**/target/
 **/.cxx/
 **/.idea/
 **/.vs/
@@ -12,6 +13,8 @@ windows/driver/**/x64/
 windows/native/**/x64/
 windows/native/**/ScreenBr.*/
 artifacts/
+/err/
+/trash/
 .verify/
 *.user
 *.suo
@@ -48,7 +51,21 @@ secrets/
 *.log
 *.etl
 
+# Local probe output
+/rust/**/err.txt
+/rust/**/lib.json
+/rust/**/liberr.txt
+/rust/**/out.json
+
 # Local reference screenshots
 /image.png
 /android_icon.png
 /win_icon.png
+
+# Scenario output that leaked into the repository root when a harness was
+# given a relative path instead of a scratch directory.
+/editor-audit
+/*.png
+
+# Tool caches
+/.better-design/

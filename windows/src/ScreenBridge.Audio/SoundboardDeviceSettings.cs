@@ -15,9 +15,6 @@ public sealed class SoundboardDeviceSettings
     [JsonPropertyName("output")]
     public string OutputDeviceId { get; set; } = string.Empty;
 
-    [JsonPropertyName("monitor")]
-    public string MonitorDeviceId { get; set; } = string.Empty;
-
     [JsonPropertyName("mixMicrophone")]
     public bool MixMicrophone { get; set; } = true;
 

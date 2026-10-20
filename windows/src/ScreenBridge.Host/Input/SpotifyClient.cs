@@ -374,7 +374,7 @@ internal static partial class SpotifyClient
                     || playback.Context.Contains(":episode:", StringComparison.Ordinal);
                 SpotifySnapshot confirmed = await ConfirmPlaybackAsync(single ? playback.Context : null, token,
                     cancellationToken, single ? null : playback.Context, playback.Playing, previousTrack).ConfigureAwait(false);
-                return new VirtualDeckState { Enabled = true, Active = confirmed.Playing,
+                return new VirtualDeckState { Enabled = true, Active = true,
                     StateKnown = true, Quality = "confirmed", Source = confirmed.Source, ObservedAt = confirmed.ObservedAt };
             default:
                 commanded = await PlayPauseAsync(token, cancellationToken)
@@ -398,7 +398,6 @@ internal static partial class SpotifyClient
         _last = snapshot;
         var key = new VirtualDeckButton { Action = "spotify", Value = operation, Actions = [action] };
         VirtualDeckState state = StateForButton(key, snapshot, false);
-        if (operation == "play" && commanded is bool contextPlaying) state.Active = contextPlaying;
         return state;
     }
 
@@ -577,6 +576,15 @@ internal static partial class SpotifyClient
         if (SpotifyBroker.UseRemote)
             return await SpotifyBroker.CallAsync<List<SpotifyPlaylist>>("library", null, cancellationToken).ConfigureAwait(false);
         using var usage = SpotifyUsage.Observe("read:playlists");
+        // The client protocol knows the account's own playlists, so the
+        // picker costs no Web API call at all when the pairing is there --
+        // this listing used to be read on every start of the app and every
+        // open of the editor, and was empty whenever the quota was spent.
+        if (await ReadProtocolLibraryAsync(cancellationToken).ConfigureAwait(false)
+            is { Count: > 0 } paired)
+        {
+            return paired;
+        }
         string token = await TokenAsync(cancellationToken).ConfigureAwait(false);
         var found = new List<SpotifyPlaylist>();
         await CollectAsync(
@@ -759,7 +767,7 @@ internal static partial class SpotifyClient
         // quota. The read below needs one API request per key every time a
         // cover expires, and answers 403 for a playlist belonging to
         // somebody else, which was then cached as "no cover" for an hour.
-        if (await ReadEmbedCoverAsync(context).ConfigureAwait(false) is { Length: > 0 } published)
+        if (await ReadEmbedCoverAsync(context, cancellationToken).ConfigureAwait(false) is { Length: > 0 } published)
         {
             string art = await DownloadArtworkAsync(published, cancellationToken).ConfigureAwait(false);
             if (art.Length > 0)
@@ -1812,12 +1820,22 @@ internal static class SpotifyStore
     private const uint GenericCredential = 1;
     private const uint PersistLocalMachine = 2;
 
-    internal static SpotifySettings Load()
+    internal static SpotifySettings Load() => LoadAt<SpotifySettings>(TargetName) ?? new SpotifySettings();
+
+    /// <summary>
+    /// Another login's tokens, in a credential of their own.
+    /// </summary>
+    /// <remarks>
+    /// The account connection and the client-protocol pairing are two
+    /// different logins with two different lifetimes: reconnecting one must
+    /// not throw the other away, which sharing a single blob would do.
+    /// </remarks>
+    internal static T? LoadAt<T>(string target) where T : class
     {
-        if (!CredRead(TargetName, GenericCredential, 0, out nint pointer)
+        if (!CredRead(target, GenericCredential, 0, out nint pointer)
             || pointer == 0)
         {
-            return new SpotifySettings();
+            return null;
         }
         try
         {
@@ -1825,16 +1843,15 @@ internal static class SpotifyStore
             if (credential.CredentialBlob == 0
                 || credential.CredentialBlobSize == 0)
             {
-                return new SpotifySettings();
+                return null;
             }
             byte[] data = new byte[credential.CredentialBlobSize];
             Marshal.Copy(credential.CredentialBlob, data, 0, data.Length);
-            return JsonSerializer.Deserialize<SpotifySettings>(data)
-                ?? new SpotifySettings();
+            return JsonSerializer.Deserialize<T>(data);
         }
         catch (JsonException)
         {
-            return new SpotifySettings();
+            return null;
         }
         finally
         {
@@ -1842,9 +1859,11 @@ internal static class SpotifyStore
         }
     }
 
-    internal static void Save(SpotifySettings settings)
+    internal static void Save(SpotifySettings settings) => SaveAt(TargetName, settings);
+
+    internal static void SaveAt<T>(string target, T value)
     {
-        byte[] data = JsonSerializer.SerializeToUtf8Bytes(settings);
+        byte[] data = JsonSerializer.SerializeToUtf8Bytes(value);
         nint blob = Marshal.AllocHGlobal(data.Length);
         try
         {
@@ -1852,7 +1871,7 @@ internal static class SpotifyStore
             var credential = new Credential
             {
                 Type = GenericCredential,
-                TargetName = TargetName,
+                TargetName = target,
                 CredentialBlobSize = checked((uint)data.Length),
                 CredentialBlob = blob,
                 Persist = PersistLocalMachine,
@@ -1871,9 +1890,11 @@ internal static class SpotifyStore
     }
 
     /// <summary>Forget the account, so nothing half-valid is left behind.</summary>
-    internal static void Clear()
+    internal static void Clear() => ClearAt(TargetName);
+
+    internal static void ClearAt(string target)
     {
-        _ = CredDelete(TargetName, GenericCredential, 0);
+        _ = CredDelete(target, GenericCredential, 0);
     }
 
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]

@@ -13,8 +13,11 @@ import java.util.Set;
 final class VirtualDeckLayout {
     static final int PROTOCOL_VERSION = 3;
     static final int MAXIMUM_ASSETS = 256;
-    static final int MAXIMUM_COLUMNS = 12;
-    static final int MAXIMUM_ROWS = 12;
+    // Kept in step with VirtualDeckLayout.MaximumColumns on Windows: the
+    // editor zooms and pans now, so the grid is no longer limited to what
+    // fits on a workbench at once.
+    static final int MAXIMUM_COLUMNS = 100;
+    static final int MAXIMUM_ROWS = 100;
     final String name;
     boolean english = true;
     boolean reportVisibility;
@@ -332,7 +335,8 @@ final class VirtualDeckLayout {
                     source.optDouble("minimum", 2700),
                     source.optDouble("maximum", 6500),
                     source.optBoolean("hasDouble", false),
-                    source.optBoolean("hasLong", false)
+                    source.optBoolean("hasLong", false),
+                    source.optBoolean("litWhenActive", false)
                 );
                 if (button.id.isEmpty()
                     || !buttonIds.add(button.id.toLowerCase(Locale.ROOT))
@@ -434,6 +438,8 @@ final class VirtualDeckLayout {
         final double minimum, maximum;
         final boolean hasDouble;
         final boolean hasLong;
+        /** Lights when it is the one playing, and has no off state to draw. */
+        final boolean litWhenActive;
         int trackFontSize = 18;
         int trackCoverSize = 40;
         boolean trackShowArtist = true;
@@ -466,7 +472,8 @@ final class VirtualDeckLayout {
             double minimum,
             double maximum,
             boolean hasDouble,
-            boolean hasLong
+            boolean hasLong,
+            boolean litWhenActive
         ) {
             this.id = id;
             this.column = column;
@@ -491,6 +498,12 @@ final class VirtualDeckLayout {
             this.maximum = Double.isFinite(maximum) && maximum > this.minimum ? maximum : this.minimum + 3800;
             this.hasDouble = hasDouble;
             this.hasLong = hasLong;
+            this.litWhenActive = litWhenActive;
+        }
+
+        boolean showsStateFace(boolean active, boolean known, String quality) {
+            return toggle && (known || litWhenActive && "stale".equals(quality))
+                && (active || !litWhenActive);
         }
     }
 }

@@ -36,12 +36,16 @@ internal static partial class Program
         string[] ids = definitions.Select(item => (string)item.GetType().GetProperty("Id")!.GetValue(item)!).ToArray();
         if (ids.Any(id => id.StartsWith("dial.") || id.StartsWith("fader."))) throw new InvalidOperationException("Library still exposes control shapes.");
         var operations = (ComboBox)editor.FindName("ControlOperationComboBox");
-        ((TabControl)editor.FindName("WorkspaceTabs")).SelectedIndex = 1;
+        // Components are always visible; there is no workspace tab.
         VirtualDeckButton Add(string id)
         {
+            if (((Grid)editor.FindName("KeyActionsOverlay")).IsVisible)
+                type.GetMethod("CloseEditorSheet_Click", flags)!.Invoke(editor, [editor, new RoutedEventArgs(Button.ClickEvent)]);
             page.Buttons.Clear();
             if (!(bool)add.Invoke(editor, [id, null, null])!) throw new InvalidOperationException("Cannot add " + id);
-            Pump(); return page.Buttons[0];
+            Pump();
+            ((Button)editor.FindName("KeyActionsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
+            return page.Buttons[0];
         }
         int checkedOperations = 0;
         foreach (string id in new[] { "appvolume.set", "brightness.set", "spotify.volume", "midi.cc" })

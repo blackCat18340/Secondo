@@ -1,5 +1,8 @@
 ﻿using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -16,15 +19,21 @@ namespace ScreenBridge.App;
 public partial class VirtualDeckPlaylistWindow : Window
 {
     private readonly Row[] _all;
+    private Row? _selected;
+    private bool _filtering;
+    private readonly CancellationTokenSource _coversLifetime = new();
+    private readonly SemaphoreSlim _coversGate = new(3, 3);
+    internal Func<string, CancellationToken, Task<string>> CoverReader { get; set; } = SpotifyClient.CoverAsync;
 
     internal VirtualDeckPlaylistWindow(
-        IReadOnlyList<SpotifyClient.SpotifyPlaylist> playlists)
+        IReadOnlyList<SpotifyClient.SpotifyPlaylist> playlists,
+        string? current = null)
     {
         _all = playlists.Select(Row.From).ToArray();
         InitializeComponent();
         ConfigureWindow();
         PlaylistList.ItemsSource = _all;
-        PlaylistList.SelectedIndex = _all.Length > 0 ? 0 : -1;
+        Select(current);
         UpdateState();
     }
 
@@ -36,7 +45,8 @@ public partial class VirtualDeckPlaylistWindow : Window
     internal VirtualDeckPlaylistWindow(
         string title,
         IReadOnlyList<(string Name, string Detail, string Glyph, string Value)> rows,
-        bool valuesArePictures = false)
+        bool valuesArePictures = false,
+        string? current = null)
     {
         _all = rows
             .Select(row => new Row(
@@ -52,8 +62,28 @@ public partial class VirtualDeckPlaylistWindow : Window
         HeadingText.Text = title;
         ConfigureWindow();
         PlaylistList.ItemsSource = _all;
-        PlaylistList.SelectedIndex = _all.Length > 0 ? 0 : -1;
+        Select(current);
         UpdateState();
+    }
+
+    /// <summary>
+    /// Opens on what the key is already set to, and on nothing when it is
+    /// set to nothing.
+    /// </summary>
+    /// <remarks>
+    /// This used to tick the first row whatever the key held, so a dialog
+    /// opened to change one playlist reported a different one as the choice,
+    /// and pressing Enter or OK quietly replaced it.
+    /// </remarks>
+    private void Select(string? current)
+    {
+        string wanted = current?.Trim() ?? string.Empty;
+        if (_all.Any(row => row.Source != null)) wanted = SpotifyClient.PlayableUri(wanted) ?? wanted;
+        Row? chosen = wanted.Length == 0 ? null : _all.FirstOrDefault(row =>
+            string.Equals(row.Value ?? row.Source?.Uri, wanted, StringComparison.OrdinalIgnoreCase));
+        PlaylistList.SelectedItem = chosen;
+        _selected = chosen;
+        if (chosen != null) Loaded += (_, _) => PlaylistList.ScrollIntoView(chosen);
     }
 
     protected override void OnSourceInitialized(EventArgs eventArgs)
@@ -77,6 +107,7 @@ public partial class VirtualDeckPlaylistWindow : Window
             "雙擊即可選取",
             "Double-click to select");
         Loaded += (_, _) => SearchBox.Focus();
+        Closed += (_, _) => _coversLifetime.Cancel();
     }
 
     internal SpotifyClient.SpotifyPlaylist? Chosen { get; private set; }
@@ -84,15 +115,72 @@ public partial class VirtualDeckPlaylistWindow : Window
     /// <summary>What was picked, when the list was not of playlists.</summary>
     internal string? ChosenValue { get; private set; }
 
-    /// <summary>One row, with the cover fetched by WPF as it scrolls into view.</summary>
-    internal sealed record Row(
-        string Name,
-        string Detail,
-        string Glyph,
-        BitmapImage? Cover,
-        SpotifyClient.SpotifyPlaylist? Source,
-        string? Value = null)
+    /// <summary>
+    /// One row. Its cover is fetched the first time the row is drawn, so a
+    /// list of seventy playlists costs the covers of the eight on screen.
+    /// </summary>
+    /// <remarks>
+    /// The account's playlists are read over the client protocol now, and
+    /// that listing carries no artwork, so every row showed the same grey
+    /// list glyph. The cover comes from the published oEmbed answer the deck
+    /// keys already use: no token, no Web API quota, and kept on disk, so the
+    /// second time this dialog opens the covers are there at once.
+    /// </remarks>
+    internal sealed class Row : INotifyPropertyChanged
     {
+        private BitmapImage? _cover;
+        private Task? _loading;
+
+        internal Row(string name, string detail, string glyph, BitmapImage? cover,
+            SpotifyClient.SpotifyPlaylist? source, string? value = null)
+        {
+            Name = name;
+            Detail = detail;
+            Glyph = glyph;
+            _cover = cover;
+            Source = source;
+            Value = value;
+        }
+
+        public event PropertyChangedEventHandler? PropertyChanged;
+
+        public string Name { get; }
+
+        public string Detail { get; }
+
+        public string Glyph { get; }
+
+        internal SpotifyClient.SpotifyPlaylist? Source { get; }
+
+        internal string? Value { get; }
+
+        public BitmapImage? Cover => _cover;
+
+        internal Task EnsureCoverAsync(Func<string, CancellationToken, Task<string>> read, CancellationToken cancellationToken)
+        {
+            if (_cover != null || Source is not { Uri.Length: > 0 }) return Task.CompletedTask;
+            return _loading ??= FillAsync(read, cancellationToken);
+        }
+
+        private async Task FillAsync(Func<string, CancellationToken, Task<string>> read, CancellationToken cancellationToken)
+        {
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                try
+                {
+                    if (attempt > 0) await Task.Delay(TimeSpan.FromSeconds(attempt), cancellationToken);
+                    string art = await read(Source!.Uri, cancellationToken);
+                    if (art.Length == 0 || VirtualDeckOverlayWindow.StateImage(art) is not { } picture) continue;
+                    _cover = picture;
+                    PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Cover)));
+                    return;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
+                catch (Exception error) when (error is System.Net.Http.HttpRequestException or TaskCanceledException
+                    or InvalidOperationException or System.IO.IOException) { }
+            }
+        }
+
         internal static Row From(SpotifyClient.SpotifyPlaylist item)
         {
             bool album = item.Kind.Equals(
@@ -167,6 +255,19 @@ public partial class VirtualDeckPlaylistWindow : Window
         }
     }
 
+    private async void PlaylistCover_Loaded(object sender, RoutedEventArgs eventArgs)
+    {
+        if (sender is not FrameworkElement { DataContext: Row row }) return;
+        CancellationToken token = _coversLifetime.Token;
+        try
+        {
+            await _coversGate.WaitAsync(token);
+            try { await row.EnsureCoverAsync(CoverReader, token); }
+            finally { _coversGate.Release(); }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+    }
+
     private void Search_TextChanged(object sender, TextChangedEventArgs e)
     {
         _ = sender;
@@ -179,18 +280,20 @@ public partial class VirtualDeckPlaylistWindow : Window
         ClearSearchButton.Visibility = empty
             ? Visibility.Collapsed
             : Visibility.Visible;
-        PlaylistList.ItemsSource = search.Length == 0
-            ? _all
-            : _all.Where(item => item.Name.Contains(
-                    search,
-                    StringComparison.CurrentCultureIgnoreCase)
-                || item.Detail.Contains(
-                    search,
-                    StringComparison.CurrentCultureIgnoreCase)).ToArray();
-        if (PlaylistList.Items.Count > 0)
+        _filtering = true;
+        try
         {
-            PlaylistList.SelectedIndex = 0;
+            PlaylistList.ItemsSource = search.Length == 0
+                ? _all
+                : _all.Where(item => item.Name.Contains(
+                        search,
+                        StringComparison.CurrentCultureIgnoreCase)
+                    || item.Detail.Contains(
+                        search,
+                        StringComparison.CurrentCultureIgnoreCase)).ToArray();
+            PlaylistList.SelectedItem = PlaylistList.Items.Contains(_selected) ? _selected : null;
         }
+        finally { _filtering = false; }
         UpdateState();
     }
 
@@ -208,6 +311,7 @@ public partial class VirtualDeckPlaylistWindow : Window
     {
         _ = sender;
         _ = eventArgs;
+        if (!_filtering && PlaylistList.SelectedItem is Row selected) _selected = selected;
         UpdateState();
     }
 

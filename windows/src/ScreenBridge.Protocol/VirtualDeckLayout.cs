@@ -1,12 +1,23 @@
 ﻿using System.Text.Json.Serialization;
 
+using System.Globalization;
+
 namespace ScreenBridge.Protocol;
 
 public sealed class VirtualDeckLayout
 {
     public const int CurrentVersion = 3;
-    public const int MaximumColumns = 12;
-    public const int MaximumRows = 12;
+    /// <summary>
+    /// The largest grid a deck can have.
+    /// </summary>
+    /// <remarks>
+    /// Twelve was the limit while the whole deck had to fit on the
+    /// workbench at once. It does not any more -- the editor zooms and
+    /// pans -- so the limit is now about what stays workable to draw and
+    /// to use, not about what fits on screen.
+    /// </remarks>
+    public const int MaximumColumns = 100;
+    public const int MaximumRows = 100;
     public int Version { get; set; } = CurrentVersion;
     public string Name { get; set; } = "Virtual Deck";
     public string DisplayLanguage { get; set; } = "en-US";
@@ -124,6 +135,16 @@ public sealed class VirtualDeckButton
     public string ActiveColor { get; set; } = string.Empty;
     public List<VirtualDeckAction> Actions { get; set; } = [];
 
+    /// <summary>
+    /// Returns the actions used at runtime. Version-one layouts stored one
+    /// action directly on the button, so normalization belongs to the model
+    /// instead of being reimplemented by every consumer.
+    /// </summary>
+    public IReadOnlyList<VirtualDeckAction> EffectiveActions() =>
+        Actions.Count > 0
+            ? Actions
+            : [new VirtualDeckAction { Type = Action, Value = Value }];
+
     public const string SequenceMode = "sequence";
     public const string RandomMode = "random";
     public const string SwitchMode = "switch";
@@ -152,6 +173,25 @@ public sealed class VirtualDeckAction
     public string GetSetting(string key, string fallback = "") =>
         Settings.TryGetValue(key, out string? value) && !string.IsNullOrWhiteSpace(value)
             ? value.Trim()
+            : fallback;
+
+    public double GetNumber(string key, double fallback) =>
+        double.TryParse(
+            GetSetting(key),
+            NumberStyles.Float,
+            CultureInfo.InvariantCulture,
+            out double value)
+        && double.IsFinite(value)
+            ? value
+            : fallback;
+
+    public int GetInteger(string key, int fallback) =>
+        int.TryParse(
+            GetSetting(key),
+            NumberStyles.Integer,
+            CultureInfo.InvariantCulture,
+            out int value)
+            ? value
             : fallback;
 }
 
@@ -312,7 +352,7 @@ public static class VirtualDeckTrackListOptions
     public static VirtualDeckAction? Action(VirtualDeckButton button) =>
         button.Actions.FirstOrDefault(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase));
     public static string Setting(VirtualDeckButton button, string name, string defaultValue = "") =>
-        Action(button)?.Settings.GetValueOrDefault(name, defaultValue) ?? defaultValue;
+        Action(button)?.GetSetting(name, defaultValue) ?? defaultValue;
     public static double FontSize(VirtualDeckButton button) => Number(button, "fontSize", 18, 10, 36);
     public static double CoverSize(VirtualDeckButton button) => Number(button, "coverSize", 40, 24, 80);
     public static bool ShowArtist(VirtualDeckButton button) => Setting(button, "showArtist", "true") != "false";

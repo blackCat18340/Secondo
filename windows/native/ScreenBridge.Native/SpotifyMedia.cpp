@@ -59,6 +59,7 @@ namespace
     // climbs from there, so a caller that sees the same number twice knows
     // the track, the play state and the controls have not moved.
     std::atomic<unsigned long long> revision{0};
+    std::atomic<HRESULT> watchStatus{E_PENDING};
     std::mutex changeGate;
     std::condition_variable changed;
     std::mutex watchGate;
@@ -123,7 +124,13 @@ namespace
         // loader lock, and the host process outlives the watch either way.
         std::thread([]
         {
-            CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+            Apartment apartment;
+            if (FAILED(apartment.result))
+            {
+                watchStatus.store(apartment.result);
+                changed.notify_all();
+                return;
+            }
             try
             {
                 auto watch = new Watch();
@@ -131,9 +138,15 @@ namespace
                 watch->manager.SessionsChanged([watch](auto&&, auto&&) { watch->Bump(); watch->Follow(); });
                 watch->manager.CurrentSessionChanged([watch](auto&&, auto&&) { watch->Bump(); watch->Follow(); });
                 watch->Follow();
+                watchStatus.store(S_OK);
                 ReportChange();
             }
-            catch (...) { return; }
+            catch (...)
+            {
+                watchStatus.store(winrt::to_hresult());
+                changed.notify_all();
+                return;
+            }
             // MTA callbacks arrive on pool threads, so there is nothing to
             // pump. The thread only has to stay alive to hold the apartment.
             SleepEx(INFINITE, FALSE);
@@ -271,7 +284,8 @@ extern "C" __declspec(dllexport) HRESULT WINAPI ScreenBridgeSpotifyRevision(unsi
     if (!value) return E_POINTER;
     std::call_once(watchStarted, StartWatch);
     *value = revision.load(std::memory_order_relaxed);
-    return S_OK;
+    HRESULT status = watchStatus.load();
+    return status == E_PENDING ? S_FALSE : status;
 }
 
 // A bounded event wait, not a Spotify/network poll. Each waiter sees the
@@ -283,9 +297,11 @@ extern "C" __declspec(dllexport) HRESULT WINAPI ScreenBridgeSpotifyWaitForChange
     std::call_once(watchStarted, StartWatch);
     std::unique_lock<std::mutex> lock(changeGate);
     changed.wait_for(lock, std::chrono::milliseconds(250), [previous]
-        { return revision.load(std::memory_order_relaxed) != previous; });
+        { return revision.load(std::memory_order_relaxed) != previous
+            || (FAILED(watchStatus.load()) && watchStatus.load() != E_PENDING); });
     *value = revision.load(std::memory_order_relaxed);
-    return S_OK;
+    HRESULT status = watchStatus.load();
+    return status == E_PENDING ? S_FALSE : status;
 }
 
 extern "C" __declspec(dllexport) HRESULT WINAPI ScreenBridgeSpotifyArtwork(const wchar_t* expectedKey, void** bytes, int* length)

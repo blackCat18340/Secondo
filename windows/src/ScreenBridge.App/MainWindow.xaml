@@ -12,7 +12,8 @@
         WindowStartupLocation="CenterScreen"
         Closing="Window_Closing"
         StateChanged="Window_StateChanged"
-        Loaded="Window_Loaded">
+        Loaded="Window_Loaded"
+        UseLayoutRounding="True">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="52"
                       ResizeBorderThickness="6"
@@ -651,65 +652,9 @@
                                     </Grid>
                                     <ComboBox x:Name="DeviceComboBox"
                                               Margin="0,7,0,0"
-                                              SelectionChanged="DeviceComboBox_SelectionChanged">
-                                        <ComboBox.ItemContainerStyle>
-                                            <Style TargetType="ComboBoxItem"
-                                                   BasedOn="{StaticResource DarkComboBoxItem}">
-                                                <Setter Property="IsEnabled"
-                                                        Value="{Binding IsSelectable}"/>
-                                            </Style>
-                                        </ComboBox.ItemContainerStyle>
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate>
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock x:Name="DeviceName"
-                                                               Text="{Binding Model}"/>
-                                                    <TextBlock x:Name="TransportDetail"
-                                                               Margin="8,0,0,0"
-                                                               VerticalAlignment="Center"
-                                                               Foreground="{StaticResource MutedTextBrush}"
-                                                               FontSize="{StaticResource TextCaption}"
-                                                               Text="{Binding TransportDetail}"/>
-                                                    <TextBlock x:Name="StreamingStatus"
-                                                               Margin="8,0,0,0"
-                                                               VerticalAlignment="Center"
-                                                               Foreground="#FFFFB14A"
-                                                               FontSize="{StaticResource TextCaption}"
-                                                               FontWeight="SemiBold"
-                                                               Text="{DynamicResource Main.DeviceStreaming}"
-                                                               Visibility="Collapsed"/>
-                                                    <TextBlock x:Name="UpdateStatus"
-                                                               Margin="8,0,0,0"
-                                                               VerticalAlignment="Center"
-                                                               Foreground="#FFFFB14A"
-                                                               FontSize="{StaticResource TextCaption}"
-                                                               FontWeight="SemiBold"
-                                                               Text="{DynamicResource Main.DeviceUpdateRequired}"
-                                                               Visibility="Collapsed"/>
-                                                </StackPanel>
-                                                <DataTemplate.Triggers>
-                                                    <DataTrigger Binding="{Binding IsStreaming}"
-                                                                 Value="True">
-                                                        <Setter TargetName="DeviceName"
-                                                                Property="Foreground"
-                                                                Value="#FFFFB14A"/>
-                                                        <Setter TargetName="TransportDetail"
-                                                                Property="Foreground"
-                                                                Value="#FFFFB14A"/>
-                                                        <Setter TargetName="StreamingStatus"
-                                                                Property="Visibility"
-                                                                Value="Visible"/>
-                                                    </DataTrigger>
-                                                    <DataTrigger Binding="{Binding RequiresUpdate}"
-                                                                 Value="True">
-                                                        <Setter TargetName="UpdateStatus"
-                                                                Property="Visibility"
-                                                                Value="Visible"/>
-                                                    </DataTrigger>
-                                                </DataTemplate.Triggers>
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                    </ComboBox>
+                                              ItemContainerStyle="{StaticResource DeviceChoiceItem}"
+                                              ItemTemplate="{StaticResource DeviceChoiceTemplate}"
+                                              SelectionChanged="DeviceComboBox_SelectionChanged"/>
                                     <Grid Margin="0,16,0,0">
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*"/>
@@ -755,34 +700,35 @@
                                                        Text="&#xE72C;"/>
                                         </Button>
                                     </Grid>
+                                    <Grid Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Main.AndroidDevice}"/>
+                                        <Border Grid.Column="1"
+                                                Padding="2"
+                                                CornerRadius="{StaticResource RadiusCard}"
+                                                Background="#14FFFFFF">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="TouchpadUsbTransportButton"
+                                                        Style="{StaticResource SegmentButton}"
+                                                        Click="TouchpadTransportButton_Click"
+                                                        Content="USB"/>
+                                                <Button x:Name="TouchpadNetworkTransportButton"
+                                                        Style="{StaticResource SegmentButton}"
+                                                        Click="TouchpadTransportButton_Click"
+                                                        Content="Wi-Fi"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
                                     <ComboBox x:Name="TouchpadDeviceComboBox"
                                               Margin="0,7,0,0"
-                                              SelectedValuePath="Serial">
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding DisplayName}">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground"
-                                                                    Value="{StaticResource TextBrush}"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsStreaming}"
-                                                                             Value="True">
-                                                                    <Setter Property="Foreground"
-                                                                            Value="#FFD8A25E"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding IsSelectable}"
-                                                                             Value="False">
-                                                                    <Setter Property="Opacity"
-                                                                            Value="0.62"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                     </ComboBox>
+                                              SelectedValuePath="Serial"
+                                              ItemContainerStyle="{StaticResource DeviceChoiceItem}"
+                                              ItemTemplate="{StaticResource DeviceChoiceTemplate}"/>
                                  </StackPanel>
                              </Border>
 
@@ -1082,43 +1028,43 @@
                                                        FontSize="11" Text="&#xE72C;"/>
                                         </Button>
                                     </Grid>
-                                    <TextBlock Style="{StaticResource SettingsLabel}"
-                                               Text="{DynamicResource Main.AndroidDevice}"/>
+                                    <Grid Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock VerticalAlignment="Center"
+                                                   Style="{StaticResource SettingsLabel}"
+                                                   Text="{DynamicResource Main.AndroidDevice}"/>
+                                        <Border Grid.Column="1"
+                                                Padding="2"
+                                                CornerRadius="{StaticResource RadiusCard}"
+                                                Background="#14FFFFFF">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Button x:Name="VirtualDeckUsbTransportButton"
+                                                        Style="{StaticResource SegmentButton}"
+                                                        Click="VirtualDeckTransportButton_Click"
+                                                        Content="USB"/>
+                                                <Button x:Name="VirtualDeckNetworkTransportButton"
+                                                        Style="{StaticResource SegmentButton}"
+                                                        Click="VirtualDeckTransportButton_Click"
+                                                        Content="Wi-Fi"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
                                     <ComboBox x:Name="VirtualDeckDeviceComboBox"
                                               Margin="0,7,0,0"
-                                              SelectedValuePath="Serial">
-                                        <ComboBox.ItemTemplate>
-                                            <DataTemplate>
-                                                <TextBlock Text="{Binding DisplayName}">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsStreaming}" Value="True">
-                                                                    <Setter Property="Foreground" Value="#FFD8A25E"/>
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding IsSelectable}" Value="False">
-                                                                    <Setter Property="Opacity" Value="0.62"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </DataTemplate>
-                                        </ComboBox.ItemTemplate>
-                                    </ComboBox>
+                                              SelectedValuePath="Serial"
+                                              ItemContainerStyle="{StaticResource DeviceChoiceItem}"
+                                              ItemTemplate="{StaticResource DeviceChoiceTemplate}"/>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource SettingsSection}"
                                     BorderThickness="0">
                                 <StackPanel>
                                     <TextBlock Style="{StaticResource SettingsSectionTitle}"
+                                               Margin="0,0,0,10"
                                                Text="{DynamicResource VirtualDeck.Title}"/>
-                                    <TextBlock Style="{StaticResource SettingsLabel}"
-                                               Text="{DynamicResource VirtualDeck.Name}"/>
-                                    <TextBox x:Name="VirtualDeckNameTextBox"
-                                             Margin="0,7,0,14"
-                                             MaxLength="80"/>
                                     <Button HorizontalContentAlignment="Center"
                                             Style="{StaticResource RoundedButton}"
                                             Click="EditVirtualDeckButton_Click">

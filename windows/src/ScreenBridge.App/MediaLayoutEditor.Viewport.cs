@@ -1,4 +1,4 @@
-namespace ScreenBridge.App;
+﻿namespace ScreenBridge.App;
 
 public partial class MediaLayoutEditor
 {
@@ -90,5 +90,33 @@ public partial class MediaLayoutEditor
         {
             Render();
         }
+    }
+
+    /// <summary>
+    /// Puts the media library away, and brings it back.
+    /// </summary>
+    /// <remarks>
+    /// The same handle, the same 240 ms, the same curve as the deck editor:
+    /// the two editors are one tool, so putting a panel away works the same
+    /// way in both.
+    /// </remarks>
+    private bool _libraryShut;
+    private EditorLibraryMotion? _libraryMotion;
+
+    private void LibraryHandle_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        _libraryShut = !_libraryShut;
+        if (_libraryShut && DropSurface.IsKeyboardFocusWithin) LibraryHandle.Focus();
+        ShowLibrary(animate: true);
+    }
+
+    private void ShowLibrary(bool animate)
+    {
+        LibraryHandleGlyph.Data = Geometry.Parse(_libraryShut ? "M 1,1 L 9,9 L 1,17" : "M 9,1 L 1,9 L 9,17");
+        DropSurface.IsEnabled = !_libraryShut;
+        _libraryMotion ??= new EditorLibraryMotion(DropSurface, LibraryHandleOffset);
+        _libraryMotion.SetOpen(!_libraryShut, animate);
     }
 }

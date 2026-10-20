@@ -49,8 +49,17 @@ internal static partial class Program
             Check("tracks follows an externally changed song even while paused", changed.TrackList!.Rows.Count == 1
                 && changed.TrackList.Rows[0] is { Current: true, Playing: false });
 
-            // Third-party playlists can return 403 under Spotify's current
-            // development-mode rules. Their live queue must replace old rows.
+            // Someone else's playlist is refused by the Web API. It is read
+            // over Spotify's client protocol instead -- and when that is not
+            // paired, Tracks shows no list rather than a stand-in.
+            //
+            // There used to be two stand-ins here. The playback queue, which
+            // is twenty songs from wherever playback happens to be, and the
+            // public embed page, which stops at a hundred songs and returns
+            // a different order than the listener sees for a playlist
+            // Spotify assembles for them. Both put the playlist's own songs
+            // on screen in an order that was not the playlist's, which
+            // cannot be told apart from a list that works.
             await SpotifyClient.SaveUserConnectionAsync(SpotifyStore.Load(), default);
             _trackPlaybackContext = TrackPlaylist; _trackTitle = "Restricted playlist song"; _paused = false;
             fake.Reading = fake.Reading with { Title = _trackTitle, Artist = "Daft Punk", Playing = true };
@@ -60,28 +69,18 @@ internal static partial class Program
             Seen.Clear();
             var restricted = await SpotifyClient.ReadTrackListAsync(key, default);
             SpotifyClient.PlaylistReadMaxAge = previousPlaylistAge;
-            Check("a restricted playlist shows its real queue instead of the previous playlist", restricted is { StateKnown: true }
-                && restricted.TrackList is { Rows.Count: 3, HasMore: false }
-                && restricted.TrackList.Rows.Select(row => row.Uri).SequenceEqual(["spotify:track:track2", "spotify:track:track3", "spotify:track:track4"])
-                && restricted.TrackList.Rows[0] is { Current: true, Playing: true });
+            Check("a refused playlist shows no stand-in list",
+                restricted.TrackList is { Rows.Count: 0 },
+                Describe(restricted));
+            Check("and does not leave the playlist before it on screen either",
+                restricted.TrackList!.Rows.All(row => row.Uri != "spotify:track:track2"),
+                Describe(restricted));
+            Check("the queue is not read for it at all",
+                !Seen.Any(path => path.Contains("/me/player/queue", StringComparison.Ordinal)),
+                string.Join(", ", Seen));
             Seen.Clear();
             _ = await SpotifyClient.ReadTrackListAsync(key, default);
             Check("restricted playlist access is not retried on every poll", Seen.Count == 0);
-            Seen.Clear();
-            // Not being allowed to list the playlist does not stop a song
-            // inside it being started: the offset names the track's URI and
-            // Spotify resolves it. This is the same request the listable
-            // path already sends, so refusing it here was an asymmetry, not
-            // a safeguard.
-            _body = string.Empty; string? failed = null;
-            try { await SpotifyClient.SelectTrackAsync(key, restricted.TrackList!.Rows[1].Id, default); }
-            catch (InvalidOperationException error) { failed = error.Message; }
-            Check("a row in a playlist Spotify will not list is still selectable",
-                failed == null && _body.Contains("\"context_uri\":\"" + TrackPlaylist + "\"", StringComparison.Ordinal)
-                && _body.Contains("spotify:track:track3", StringComparison.Ordinal), failed ?? _body);
-            Check("selecting it never replaces the queue with a bare track list",
-                !_body.Contains("\"uris\"", StringComparison.Ordinal)
-                && !Seen.Any(path => path.Contains("/me/player/next", StringComparison.Ordinal)), _body);
         }
         finally
         {

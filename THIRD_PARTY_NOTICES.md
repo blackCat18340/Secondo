@@ -122,3 +122,26 @@ mark were not used here can have it removed: the setup screen falls back to a
 plain tile for any maker with no artwork, so removing a file is the whole change.
 
 Source: <https://github.com/home-assistant/brands>
+
+## librespot
+
+The Spotify client-protocol helper in `rust/screenbridge-spotify` is built
+on librespot (<https://github.com/librespot-org/librespot>), licensed under
+the MIT License. librespot is an independent reimplementation of the Spotify
+client protocol and is not affiliated with or endorsed by Spotify AB.
+
+## Phosphor Icons
+
+The deck key icons in `assets/deck-icons.json` are Phosphor Icons in the fill
+weight (<https://github.com/phosphor-icons/core>), licensed under the MIT
+License. The `displayoff` drawing is Phosphor’s monitor with a slash composed
+on the same grid, because the set has no monitor-off icon.
+
+## Noto Sans TC (editor typography)
+
+Copyright 2014–2021 Adobe. Licensed under the SIL Open Font License 1.1.
+The bundled Regular (400) and Bold (700) static instances are generated from
+Noto Sans TC's variable font using fontTools. Reserved Font Name: Source.
+The full license is distributed in `Assets/Fonts/OFL-NotoSansTC.txt`.
+Source: https://github.com/google/fonts/tree/main/ofl/notosanstc
+

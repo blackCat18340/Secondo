@@ -44,6 +44,7 @@ public partial class MediaLayoutEditor
         ClearSelection();
         _widgetSelection.Add(widget.Id);
         _selectedWidgetId = widget.Id;
+        _editingBackground = false;
     }
 
     private void RefreshSelectionPrimary()
@@ -83,6 +84,7 @@ public partial class MediaLayoutEditor
         if (!extend && !(preserve && _selection.Contains(layer))) ClearSelection();
         _selection.Add(layer);
         _selected = layer;
+        _editingBackground = layer.Cover;
         _selectedWidgetId = null;
         return true;
     }
@@ -190,7 +192,6 @@ public partial class MediaLayoutEditor
 
     private bool TryHandleSelectionKey(Key key, ModifierKeys modifiers)
     {
-        if (!_advanced) return false;
         if (key == Key.A && modifiers == ModifierKeys.Control)
         {
             ClearSelection();

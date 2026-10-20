@@ -102,7 +102,7 @@ public partial class MediaLayoutEditor
                 Text = threshold.Value.ToString("0.###", CultureInfo.CurrentCulture),
                 Padding = new Thickness(7, 6, 7, 6), MinHeight = 34, FontSize = 12,
                 Foreground = (Brush)FindResource("TextBrush"),
-                Background = new SolidColorBrush(Color.FromRgb(14, 21, 23)),
+                Background = (Brush)FindResource("EditorRailBrush"),
                 BorderBrush = new SolidColorBrush(Color.FromRgb(53, 69, 74)),
             };
             string id = widget.Id;

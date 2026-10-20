@@ -42,7 +42,10 @@ public sealed class VirtualDeckTrackListFace : UserControl
         ScrollViewer.SetCanContentScroll(_rows, true);
         VirtualizingPanel.SetIsVirtualizing(_rows, true);
         VirtualizingPanel.SetVirtualizationMode(_rows, VirtualizationMode.Recycling);
-        VirtualizingPanel.SetScrollUnit(_rows, ScrollUnit.Pixel);
+        // A row at a time, so the list never comes to rest halfway through
+        // one: the song cut off by the edge is the song someone means to
+        // click. The phone's list settles onto a row the same way.
+        VirtualizingPanel.SetScrollUnit(_rows, ScrollUnit.Item);
         var viewport = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ScrollViewer");
         viewport.SetValue(ScrollViewer.CanContentScrollProperty, true);
         viewport.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
@@ -111,8 +114,8 @@ public sealed class VirtualDeckTrackListFace : UserControl
         _ballDiameter = Math.Clamp(12 * scale, 12, 16);
         ConfigureScrollBall();
         _corner = Math.Max(0, cell * VirtualDeckStyle.CornerRatio - Math.Max(1, cell * VirtualDeckStyle.BorderRatio));
-        double font = Math.Max(10, VirtualDeckTrackListOptions.FontSize(key) * scale);
-        double cover = Math.Max(24, VirtualDeckTrackListOptions.CoverSize(key) * scale);
+        double font = Math.Max(1, VirtualDeckTrackListOptions.FontSize(key) * scale);
+        double cover = Math.Max(1, VirtualDeckTrackListOptions.CoverSize(key) * scale);
         bool artist = VirtualDeckTrackListOptions.ShowArtist(key);
         _updating = true;
         var faces = new System.Collections.ObjectModel.ObservableCollection<Func<UIElement>>();
@@ -139,14 +142,21 @@ public sealed class VirtualDeckTrackListFace : UserControl
             art.Unloaded += (_, _) => _artworks.Remove(art);
             BitmapImage? image = Cover(row.ImageUrl);
             art.Child = image != null ? new Image { Source = image, Stretch = Stretch.UniformToFill }
-                : new TextBlock { Text = "\uE8D6", FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = cover * .45,
-                    Foreground = Muted, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+                // A song with no cover yet: the shared drawing, so the row
+                // looks the same here as it does on the phone.
+                : new System.Windows.Shapes.Path {
+                    Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For("spotify")),
+                    Fill = Muted, Stretch = Stretch.Uniform,
+                    Width = cover * .45 * VirtualDeckGlyphs.InkRatio,
+                    Height = cover * .45 * VirtualDeckGlyphs.InkRatio,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    HorizontalAlignment = HorizontalAlignment.Center };
             grid.Children.Add(art);
             var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             text.Children.Add(new TextBlock { Text = row.Title, FontSize = font, Foreground = playing ? Green : Ink,
                 FontWeight = FontWeights.Medium, TextTrimming = TextTrimming.CharacterEllipsis });
             if (artist && row.Artist.Length > 0) text.Children.Add(new TextBlock { Text = row.Artist,
-                FontSize = Math.Max(10, font * .78), Foreground = Muted, TextTrimming = TextTrimming.CharacterEllipsis,
+                FontSize = Math.Max(1, font * .78), Foreground = Muted, TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 2 * scale, 0, 0) });
             Grid.SetColumn(text, 2); grid.Children.Add(text);
             var button = RowButton(grid);
@@ -217,8 +227,11 @@ public sealed class VirtualDeckTrackListFace : UserControl
     {
         if (_updating || _scroll == null || _select == null || !_hasMore || _rows.Items.Count == 0
             || _scroll.ViewportHeight <= 0) return;
+        // Rows, not pixels: the list scrolls a row at a time so it never
+        // rests halfway through one, and these numbers count rows with it.
+        // Two rows from the end, or half a screen for a tall key.
         double remaining = _scroll.ScrollableHeight - _scroll.VerticalOffset;
-        if (remaining > Math.Max(96, _scroll.ViewportHeight * .5))
+        if (remaining > Math.Max(2, _scroll.ViewportHeight * .5))
         {
             if (!_paging) _requestedPage = "";
             return;

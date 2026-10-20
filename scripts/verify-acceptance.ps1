@@ -28,9 +28,12 @@ function Invoke-Check($Name, $Scope, [scriptblock]$Work) {
 Invoke-Check 'Delivery integrity negative cases' 'synthetic package; no application/runtime execution' {
     & (Join-Path $PSScriptRoot 'test-delivery-integrity.ps1')
 }
-foreach ($project in @('ScreenBridge.SpotifyCheck', 'ScreenBridge.DeckPreview', 'ScreenBridge.DisplayCheck')) {
+foreach ($project in @('ScreenBridge.SpotifyCheck', 'ScreenBridge.DeckPreview', 'ScreenBridge.DisplayCheck', 'ScreenBridge.AudioCheck')) {
     Invoke-Check "Build $project" 'build' {
-        & dotnet build (Join-Path $projectRoot "windows/tests/$project/$project.csproj") -c Release --no-restore -m:1 -nr:false -p:UseSharedCompilation=false
+        $projectPath = Join-Path $projectRoot "windows/tests/$project/$project.csproj"
+        & dotnet restore $projectPath --ignore-failed-sources -m:1 -nr:false -p:NuGetAudit=false -p:RestoreIgnoreFailedSources=true
+        if ($LASTEXITCODE -ne 0) { throw "Restore failed: $project" }
+        & dotnet build $projectPath -c Release --no-restore -m:1 -nr:false -p:UseSharedCompilation=false
         if ($LASTEXITCODE -ne 0) { throw "Build failed: $project" }
     }
 }
@@ -44,6 +47,16 @@ Invoke-Check 'Display topology preservation' 'synthetic CCD configurations; no m
     }
     $results[-1]
 }
+Invoke-Check 'Soundboard routing and microphone lifecycle' 'fake audio buses; no real playback or microphone capture' {
+    $logPath = Join-Path $output 'soundboard.txt'
+    $results = @(& dotnet (Join-Path $projectRoot 'windows/tests/ScreenBridge.AudioCheck/bin/Release/net10.0-windows/ScreenBridge.AudioCheck.dll'))
+    $code = $LASTEXITCODE
+    $results | Out-File -LiteralPath $logPath -Encoding utf8
+    if ($code -ne 0 -or @($results | Where-Object { $_ -match '^PASS:' }).Count -eq 0) {
+        throw "Soundboard routing checks failed; see $logPath"
+    }
+    $results[-1]
+}
 Invoke-Check 'Windows offline contracts' 'fake-providers; no real Spotify account' {
     $reportPath = Join-Path $output 'windows.json'
     & dotnet (Join-Path $projectRoot 'windows/tests/ScreenBridge.SpotifyCheck/bin/Release/net10.0-windows/ScreenBridge.SpotifyCheck.dll') --report $reportPath |
@@ -54,8 +67,24 @@ Invoke-Check 'Windows offline contracts' 'fake-providers; no real Spotify accoun
     if ($result.Blocked -gt 0) { Add-Result 'Broker cross-process integration' 'Blocked' 'named-pipe IPC' ("$($result.Blocked) checks; see windows.txt") }
     "$($result.Checks) assertions passed. Scope: $($result.Scope)"
 }
-foreach ($scenario in @('spotify-follow', 'spotify-seek', 'state-contract', 'spotify-clicks', 'spotify-responsive')) {
-    $scope = if ($scenario -eq 'spotify-clicks') { 'real WPF and native pointer; fake playback' } else { 'real WPF; scripted handlers and fake playback' }
+Invoke-Check 'Windows native media integration' 'real Windows media manager; read-only; no playback commands' {
+    $reportPath = Join-Path $output 'native-media.json'
+    $probeOutput = @(& dotnet (Join-Path $projectRoot 'windows/tests/ScreenBridge.SpotifyCheck/bin/Release/net10.0-windows/ScreenBridge.SpotifyCheck.dll') --native-media-check $reportPath)
+    $probeCode = $LASTEXITCODE
+    $probeOutput | Out-File -LiteralPath (Join-Path $output 'native-media.txt') -Encoding utf8
+    if (-not (Test-Path -LiteralPath $reportPath)) { throw 'Native media check produced no report.' }
+    $probe = Get-Content -LiteralPath $reportPath -Raw -Encoding utf8 | ConvertFrom-Json
+    if ($probeCode -eq 2 -and $probe.Status -eq 'Blocked') { throw "BLOCKED: $($probe.Detail) HRESULT $($probe.HResult); see native-media.json" }
+    if ($probeCode -ne 0 -or $probe.Status -ne 'Pass') { throw "Native media check failed: $($probe.Detail) HRESULT $($probe.HResult)" }
+    $probeOutput
+}
+foreach ($scenario in @('spotify-follow', 'spotify-seek', 'state-contract', 'spotify-clicks', 'spotify-responsive', 'playlist-controls', 'en-playlist-controls', 'layout-panel-ui', 'en-layout-panel-ui', 'header-toolbar-ui', 'en-header-toolbar-ui', 'transfers', 'footer-actions', 'en-footer-actions', 'zoom-clipping')) {
+    $scope = switch ($scenario) {
+        'spotify-clicks' { 'real WPF and native pointer; fake playback' }
+        'transfers' { 'ZIP/filesystem/merge contracts; isolated fixtures' }
+        { $_ -in @('footer-actions', 'en-footer-actions') } { 'real WPF/native file dialogs; isolated component and plugin stores; no third-party plugin execution' }
+        default { 'real WPF; scripted handlers and fake playback' }
+    }
     Invoke-Check "Desktop $scenario" $scope {
         $renderOutput = Join-Path $output $scenario
         & dotnet (Join-Path $projectRoot 'windows/tests/ScreenBridge.DeckPreview/bin/Release/net10.0-windows/ScreenBridge.DeckPreview.dll') $renderOutput $scenario |

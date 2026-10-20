@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -36,7 +36,7 @@ internal static partial class Program
         var editor = new VirtualDeckEditor(Layout(), "Preview", 2400, 1080)
             { Width = 1120, Height = 700, ShowInTaskbar = false, ShowActivated = false, Left = -4000, Top = -4000 };
         editor.Show(); Pump();
-        ((TabControl)editor.FindName("WorkspaceTabs")).SelectedIndex = 1; Pump();
+        Pump();
         var state = typeof(VirtualDeckEditor).GetMethod("SetSpotifyConnectionState", flags)!;
         var spotify = (StackPanel)editor.FindName("SpotifyLibraryGroup");
         ((Panel)spotify.Parent).Children.Remove(spotify);

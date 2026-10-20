@@ -1,301 +1,601 @@
-<Window x:Class="ScreenBridge.App.MediaLayoutEditor"
-        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="{DynamicResource MediaLibrary.Title}"
-        Width="1080"
-        Height="660"
-        MinWidth="1030"
-        MinHeight="600"
-        Icon="Assets/ScreenBridge-Windows.ico"
-        WindowStyle="None"
-        ResizeMode="CanResize"
-        WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False"
-        AllowDrop="True"
-        DragOver="Window_DragOver"
-        DragLeave="Window_DragLeave"
-        Drop="Window_Drop"
-        PreviewKeyDown="Window_PreviewKeyDown">
+﻿<Window
+    x:Class="ScreenBridge.App.MediaLayoutEditor" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:ScreenBridge.App" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+    FontFamily="{StaticResource EditorFontFamily}"
+    Title="{DynamicResource MediaLibrary.Title}"
+    Width="1080"
+    Height="660"
+    MinWidth="1030"
+    MinHeight="600"
+    Icon="Assets/ScreenBridge-Windows.ico"
+    WindowStyle="None"
+    ResizeMode="CanResize"
+    WindowStartupLocation="CenterOwner"
+    ShowInTaskbar="False"
+    AllowDrop="True"
+    DragOver="Window_DragOver"
+    DragLeave="Window_DragLeave"
+    Drop="Window_Drop"
+    PreviewKeyDown="Window_PreviewKeyDown">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="52"
-                            ResizeBorderThickness="6"
-                            GlassFrameThickness="-1"
-                            UseAeroCaptionButtons="False"/>
+        <shell:WindowChrome
+            CaptionHeight="52"
+            ResizeBorderThickness="6"
+            GlassFrameThickness="-1"
+            UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
-
     <Window.Resources>
-        <Style x:Key="MediaImportButton" TargetType="Button">
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="HorizontalContentAlignment" Value="Center"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Template">
+        <SolidColorBrush
+            x:Key="FieldFocusBrush"
+            Color="#8C847A" />
+        <SolidColorBrush
+            x:Key="ListPopupBrush"
+            Color="#262320" />
+        <SolidColorBrush
+            x:Key="ListPopupBorderBrush"
+            Color="#3A3531" />
+        <Style
+            TargetType="TextBlock"
+            BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter
+                Property="Foreground"
+                Value="{StaticResource EditorInkBrush}" />
+        </Style>
+        <Style
+            x:Key="MediaImportButton"
+            TargetType="Button">
+            <Setter
+                Property="Cursor"
+                Value="Hand" />
+            <Setter
+                Property="Foreground"
+                Value="{StaticResource TextBrush}" />
+            <Setter
+                Property="HorizontalContentAlignment"
+                Value="Center" />
+            <Setter
+                Property="VerticalContentAlignment"
+                Value="Center" />
+            <Setter
+                Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Surface"
-                                Background="#19252A"
-                                BorderBrush="#354B53"
-                                BorderThickness="1"
-                                CornerRadius="{StaticResource RadiusCard}"
-                                Padding="{TemplateBinding Padding}">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
+                    <ControlTemplate
+                        TargetType="Button">
+                        <Border
+                            x:Name="Surface"
+                            Background="#19252A"
+                            BorderBrush="#354B53"
+                            BorderThickness="1"
+                            CornerRadius="{StaticResource RadiusCard}"
+                            Padding="{TemplateBinding Padding}">
+                            <ContentPresenter
+                                HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Surface" Property="Background" Value="#20353D"/>
-                                <Setter TargetName="Surface" Property="BorderBrush" Value="#6A9EAA"/>
+                            <Trigger
+                                Property="IsMouseOver"
+                                Value="True">
+                                <Setter
+                                    TargetName="Surface"
+                                    Property="Background"
+                                    Value="#20353D" />
+                                <Setter
+                                    TargetName="Surface"
+                                    Property="BorderBrush"
+                                    Value="#6A9EAA" />
                             </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Surface" Property="Background" Value="#26434D"/>
+                            <Trigger
+                                Property="IsPressed"
+                                Value="True">
+                                <Setter
+                                    TargetName="Surface"
+                                    Property="Background"
+                                    Value="#26434D" />
                             </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Surface" Property="BorderBrush" Value="#86BDCA"/>
+                            <Trigger
+                                Property="IsKeyboardFocused"
+                                Value="True">
+                                <Setter
+                                    TargetName="Surface"
+                                    Property="BorderBrush"
+                                    Value="#86BDCA" />
                             </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Surface" Property="Opacity" Value="0.4"/>
+                            <Trigger
+                                Property="IsEnabled"
+                                Value="False">
+                                <Setter
+                                    TargetName="Surface"
+                                    Property="Opacity"
+                                    Value="0.4" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="InspectorAction" TargetType="Button" BasedOn="{StaticResource MediaImportButton}">
-            <Setter Property="FontSize" Value="{StaticResource TextCaption}"/>
-            <Setter Property="Padding" Value="8,6"/>
-            <Setter Property="MinHeight" Value="32"/>
+        <Style
+            x:Key="InspectorAction"
+            TargetType="Button"
+            BasedOn="{StaticResource MediaImportButton}">
+            <Setter
+                Property="FontSize"
+                Value="{StaticResource TextCaption}" />
+            <Setter
+                Property="Padding"
+                Value="8,6" />
+            <Setter
+                Property="MinHeight"
+                Value="32" />
         </Style>
-        <DataTemplate x:Key="InspectorChoiceItem">
-            <TextBlock Text="{Binding Label}" TextTrimming="CharacterEllipsis"/>
+        <DataTemplate
+            x:Key="InspectorChoiceItem">
+            <TextBlock
+                Text="{Binding Label}"
+                TextTrimming="CharacterEllipsis" />
         </DataTemplate>
-        <Style x:Key="InspectorChoice" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
-            <Setter Property="ItemTemplate" Value="{StaticResource InspectorChoiceItem}"/>
-            <Setter Property="Template">
+        <Style
+            x:Key="InspectorChoice"
+            TargetType="ComboBox"
+            BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter
+                Property="ItemTemplate"
+                Value="{StaticResource InspectorChoiceItem}" />
+            <Setter
+                Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="ComboBox">
-                        <Grid x:Name="ChoiceRoot">
-                            <ToggleButton Focusable="False" ClickMode="Press"
-                                          IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                    <ControlTemplate
+                        TargetType="ComboBox">
+                        <Grid
+                            x:Name="ChoiceRoot">
+                            <ToggleButton
+                                Focusable="False"
+                                ClickMode="Press"
+                                IsChecked="{Binding IsDropDownOpen, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                                 <ToggleButton.Template>
-                                    <ControlTemplate TargetType="ToggleButton">
-                                        <Border x:Name="ChoiceSurface" Background="{StaticResource PageBrush}" BorderBrush="#35454A"
-                                                BorderThickness="1" CornerRadius="{StaticResource RadiusCard}"/>
+                                    <ControlTemplate
+                                        TargetType="ToggleButton">
+                                        <Border
+                                            x:Name="ChoiceSurface"
+                                            Background="{StaticResource PageBrush}"
+                                            BorderBrush="#35454A"
+                                            BorderThickness="1"
+                                            CornerRadius="{StaticResource RadiusCard}" />
                                         <ControlTemplate.Triggers>
-                                            <Trigger Property="IsMouseOver" Value="True">
-                                                <Setter TargetName="ChoiceSurface" Property="BorderBrush" Value="#648188"/>
+                                            <Trigger
+                                                Property="IsMouseOver"
+                                                Value="True">
+                                                <Setter
+                                                    TargetName="ChoiceSurface"
+                                                    Property="BorderBrush"
+                                                    Value="#648188" />
                                             </Trigger>
-                                            <Trigger Property="IsChecked" Value="True">
-                                                <Setter TargetName="ChoiceSurface" Property="BorderBrush" Value="#34BEB6"/>
+                                            <Trigger
+                                                Property="IsChecked"
+                                                Value="True">
+                                                <Setter
+                                                    TargetName="ChoiceSurface"
+                                                    Property="BorderBrush"
+                                                    Value="#34BEB6" />
                                             </Trigger>
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </ToggleButton.Template>
                             </ToggleButton>
-                            <ContentPresenter Margin="8,6,30,6" HorizontalAlignment="Stretch" VerticalAlignment="Center"
-                                              IsHitTestVisible="False" ClipToBounds="True"
-                                              Content="{TemplateBinding SelectionBoxItem}"
-                                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"/>
-                            <Path Width="8" Height="5" Margin="0,0,12,0" HorizontalAlignment="Right"
-                                  VerticalAlignment="Center" IsHitTestVisible="False"
-                                  Data="M0,0 L4,4 L8,0" Stroke="#9CB0B2" StrokeThickness="1.4"/>
-                            <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
-                                   IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade">
-                                <Border MinWidth="{Binding ActualWidth, ElementName=ChoiceRoot}" Margin="0,4,0,0"
-                                        MaxHeight="{TemplateBinding MaxDropDownHeight}" Padding="3" CornerRadius="{StaticResource RadiusCard}"
-                                        Background="{StaticResource CardBrush}" BorderBrush="#35454A" BorderThickness="1">
-                                    <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
-                                                  CanContentScroll="True">
-                                        <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Contained"/>
+                            <ContentPresenter
+                                Margin="8,6,30,6"
+                                HorizontalAlignment="Stretch"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False"
+                                ClipToBounds="True"
+                                Content="{TemplateBinding SelectionBoxItem}"
+                                ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
+                            <Path
+                                Width="8"
+                                Height="5"
+                                Margin="0,0,12,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False"
+                                Data="M0,0 L4,4 L8,0"
+                                Stroke="#9CB0B2"
+                                StrokeThickness="1.4" />
+                            <Popup
+                                x:Name="PART_Popup"
+                                Placement="Bottom"
+                                AllowsTransparency="True"
+                                Focusable="False"
+                                IsOpen="{TemplateBinding IsDropDownOpen}"
+                                PopupAnimation="Fade">
+                                <Border
+                                    MinWidth="{Binding ActualWidth, ElementName=ChoiceRoot}"
+                                    Margin="0,4,0,0"
+                                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                    Padding="3"
+                                    CornerRadius="{StaticResource RadiusCard}"
+                                    Background="{StaticResource CardBrush}"
+                                    BorderBrush="#35454A"
+                                    BorderThickness="1">
+                                    <ScrollViewer
+                                        HorizontalScrollBarVisibility="Disabled"
+                                        VerticalScrollBarVisibility="Auto"
+                                        CanContentScroll="True">
+                                        <ItemsPresenter
+                                            KeyboardNavigation.DirectionalNavigation="Contained" />
                                     </ScrollViewer>
                                 </Border>
                             </Popup>
                         </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4"/>
+                            <Trigger
+                                Property="IsEnabled"
+                                Value="False">
+                                <Setter
+                                    Property="Opacity"
+                                    Value="0.4" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="InspectorToggle" TargetType="CheckBox">
-            <Setter Property="Foreground" Value="#D5E1DF"/>
-            <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
+        <Style
+            x:Key="InspectorToggle"
+            TargetType="CheckBox">
+            <Setter
+                Property="Foreground"
+                Value="#D5E1DF" />
+            <Setter
+                Property="FontSize"
+                Value="{StaticResource TextBody}" />
+            <Setter
+                Property="Cursor"
+                Value="Hand" />
+            <Setter
+                Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="CheckBox">
-                        <StackPanel Orientation="Horizontal" Background="Transparent">
-                            <Grid Width="34" Height="18" Margin="0,0,9,0">
-                                <Border x:Name="SwitchTrack" CornerRadius="{StaticResource RadiusCard}" Background="{StaticResource PageBrush}"
-                                        BorderBrush="#526268" BorderThickness="1"/>
-                                <Ellipse x:Name="SwitchThumb" Width="12" Height="12" Margin="3"
-                                         HorizontalAlignment="Left" Fill="#9AA8AB"/>
+                    <ControlTemplate
+                        TargetType="CheckBox">
+                        <StackPanel
+                            Orientation="Horizontal"
+                            Background="Transparent">
+                            <Grid
+                                Width="34"
+                                Height="18"
+                                Margin="0,0,9,0">
+                                <Border
+                                    x:Name="SwitchTrack"
+                                    CornerRadius="{StaticResource RadiusCard}"
+                                    Background="{StaticResource PageBrush}"
+                                    BorderBrush="#526268"
+                                    BorderThickness="1" />
+                                <Ellipse
+                                    x:Name="SwitchThumb"
+                                    Width="12"
+                                    Height="12"
+                                    Margin="3"
+                                    HorizontalAlignment="Left"
+                                    Fill="#9AA8AB" />
                             </Grid>
-                            <ContentPresenter VerticalAlignment="Center"/>
+                            <ContentPresenter
+                                VerticalAlignment="Center" />
                         </StackPanel>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="SwitchTrack" Property="Background" Value="#233E40"/>
-                                <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="#34BEB6"/>
-                                <Setter TargetName="SwitchThumb" Property="Fill" Value="#34BEB6"/>
-                                <Setter TargetName="SwitchThumb" Property="HorizontalAlignment" Value="Right"/>
+                            <Trigger
+                                Property="IsChecked"
+                                Value="True">
+                                <Setter
+                                    TargetName="SwitchTrack"
+                                    Property="Background"
+                                    Value="#233E40" />
+                                <Setter
+                                    TargetName="SwitchTrack"
+                                    Property="BorderBrush"
+                                    Value="#34BEB6" />
+                                <Setter
+                                    TargetName="SwitchThumb"
+                                    Property="Fill"
+                                    Value="#34BEB6" />
+                                <Setter
+                                    TargetName="SwitchThumb"
+                                    Property="HorizontalAlignment"
+                                    Value="Right" />
                             </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="#7D9297"/>
+                            <Trigger
+                                Property="IsMouseOver"
+                                Value="True">
+                                <Setter
+                                    TargetName="SwitchTrack"
+                                    Property="BorderBrush"
+                                    Value="#7D9297" />
                             </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="SwitchTrack" Property="BorderBrush" Value="#34BEB6"/>
+                            <Trigger
+                                Property="IsKeyboardFocused"
+                                Value="True">
+                                <Setter
+                                    TargetName="SwitchTrack"
+                                    Property="BorderBrush"
+                                    Value="#34BEB6" />
                             </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter Property="Opacity" Value="0.4"/>
+                            <Trigger
+                                Property="IsEnabled"
+                                Value="False">
+                                <Setter
+                                    Property="Opacity"
+                                    Value="0.4" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="InspectorSectionHeader" TargetType="ToggleButton">
-            <Setter Property="Foreground" Value="#CCDAD6"/>
-            <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="Template">
+        <Style
+            x:Key="InspectorSectionHeader"
+            TargetType="ToggleButton">
+            <Setter
+                Property="Foreground"
+                Value="#CCDAD6" />
+            <Setter
+                Property="FontSize"
+                Value="{StaticResource TextBody}" />
+            <Setter
+                Property="FontWeight"
+                Value="SemiBold" />
+            <Setter
+                Property="Cursor"
+                Value="Hand" />
+            <Setter
+                Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="ToggleButton">
-                        <DockPanel Background="Transparent" MinHeight="24">
-                            <TextBlock x:Name="Chevron" DockPanel.Dock="Right" Width="16" Text="›"
-                                       FontSize="{StaticResource TextSubhead}" Foreground="#879C9E" TextAlignment="Center"
-                                       RenderTransformOrigin="0.5,0.5"/>
-                            <ContentPresenter VerticalAlignment="Center"/>
+                    <ControlTemplate
+                        TargetType="ToggleButton">
+                        <DockPanel
+                            Background="Transparent"
+                            MinHeight="24">
+                            <TextBlock
+                                x:Name="Chevron"
+                                DockPanel.Dock="Right"
+                                Width="16"
+                                Text="›"
+                                FontSize="{StaticResource TextSubhead}"
+                                Foreground="#879C9E"
+                                TextAlignment="Center"
+                                RenderTransformOrigin="0.5,0.5" />
+                            <ContentPresenter
+                                VerticalAlignment="Center" />
                         </DockPanel>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="Chevron" Property="RenderTransform">
-                                    <Setter.Value><RotateTransform Angle="90"/></Setter.Value>
+                            <Trigger
+                                Property="IsChecked"
+                                Value="True">
+                                <Setter
+                                    TargetName="Chevron"
+                                    Property="RenderTransform">
+                                    <Setter.Value>
+                                        <RotateTransform
+                                            Angle="90" />
+                                    </Setter.Value>
                                 </Setter>
                             </Trigger>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter Property="Foreground" Value="#F1F5F6"/>
+                            <Trigger
+                                Property="IsMouseOver"
+                                Value="True">
+                                <Setter
+                                    Property="Foreground"
+                                    Value="#F1F5F6" />
                             </Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Chevron" Property="Foreground" Value="#34BEB6"/>
+                            <Trigger
+                                Property="IsKeyboardFocused"
+                                Value="True">
+                                <Setter
+                                    TargetName="Chevron"
+                                    Property="Foreground"
+                                    Value="#34BEB6" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="InspectorSection" TargetType="Expander">
-            <Setter Property="Margin" Value="0,0,0,12"/>
-            <Setter Property="Template">
+        <Style
+            x:Key="InspectorSection"
+            TargetType="Expander">
+            <Setter
+                Property="Margin"
+                Value="0,0,0,12" />
+            <Setter
+                Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="Expander">
-                        <Border Padding="0,0,0,12" BorderBrush="#2A353A" BorderThickness="0,0,0,1">
+                    <ControlTemplate
+                        TargetType="Expander">
+                        <Border
+                            Padding="0,0,0,12"
+                            BorderBrush="#2A353A"
+                            BorderThickness="0,0,0,1">
                             <StackPanel>
-                                <ToggleButton Content="{TemplateBinding Header}"
-                                              Style="{StaticResource InspectorSectionHeader}"
-                                              IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"/>
-                                <ContentPresenter x:Name="SectionContent" Margin="0,10,0,0" Visibility="Collapsed"/>
+                                <ToggleButton
+                                    Content="{TemplateBinding Header}"
+                                    Style="{StaticResource InspectorSectionHeader}"
+                                    IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}" />
+                                <ContentPresenter
+                                    x:Name="SectionContent"
+                                    Margin="0,10,0,0"
+                                    Visibility="Collapsed" />
                             </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsExpanded" Value="True">
-                                <Setter TargetName="SectionContent" Property="Visibility" Value="Visible"/>
+                            <Trigger
+                                Property="IsExpanded"
+                                Value="True">
+                                <Setter
+                                    TargetName="SectionContent"
+                                    Property="Visibility"
+                                    Value="Visible" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="InspectorSliderTrack" TargetType="RepeatButton">
-            <Setter Property="Focusable" Value="False"/>
-            <Setter Property="Template">
+        <Style
+            x:Key="InspectorSliderTrack"
+            TargetType="RepeatButton">
+            <Setter
+                Property="Focusable"
+                Value="False" />
+            <Setter
+                Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="RepeatButton">
-                        <Border Height="3" VerticalAlignment="Center" CornerRadius="{StaticResource RadiusPill}"
-                                Background="{TemplateBinding Background}"/>
+                    <ControlTemplate
+                        TargetType="RepeatButton">
+                        <Border
+                            Height="3"
+                            VerticalAlignment="Center"
+                            CornerRadius="{StaticResource RadiusPill}"
+                            Background="{TemplateBinding Background}" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="InspectorSlider" TargetType="Slider">
-            <Setter Property="Height" Value="20"/>
-            <Setter Property="Template">
+        <Style
+            x:Key="InspectorSlider"
+            TargetType="Slider">
+            <Setter
+                Property="Height"
+                Value="20" />
+            <Setter
+                Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="Slider">
-                        <Track x:Name="PART_Track" Orientation="Horizontal"
-                               Minimum="{TemplateBinding Minimum}" Maximum="{TemplateBinding Maximum}"
-                               Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                    <ControlTemplate
+                        TargetType="Slider">
+                        <Track
+                            x:Name="PART_Track"
+                            Orientation="Horizontal"
+                            Minimum="{TemplateBinding Minimum}"
+                            Maximum="{TemplateBinding Maximum}"
+                            Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
                             <Track.DecreaseRepeatButton>
-                                <RepeatButton Command="{x:Static Slider.DecreaseLarge}" Background="#34BEB6"
-                                              Style="{StaticResource InspectorSliderTrack}"/>
+                                <RepeatButton
+                                    Command="{x:Static Slider.DecreaseLarge}"
+                                    Background="#34BEB6"
+                                    Style="{StaticResource InspectorSliderTrack}" />
                             </Track.DecreaseRepeatButton>
                             <Track.Thumb>
-                                <Thumb Width="12" Height="12">
+                                <Thumb
+                                    Width="12"
+                                    Height="12">
                                     <Thumb.Template>
-                                        <ControlTemplate TargetType="Thumb">
-                                            <Ellipse Fill="#D5E1DF" Stroke="#34BEB6" StrokeThickness="2"/>
+                                        <ControlTemplate
+                                            TargetType="Thumb">
+                                            <Ellipse
+                                                Fill="#D5E1DF"
+                                                Stroke="#34BEB6"
+                                                StrokeThickness="2" />
                                         </ControlTemplate>
                                     </Thumb.Template>
                                 </Thumb>
                             </Track.Thumb>
                             <Track.IncreaseRepeatButton>
-                                <RepeatButton Command="{x:Static Slider.IncreaseLarge}" Background="#334147"
-                                              Style="{StaticResource InspectorSliderTrack}"/>
+                                <RepeatButton
+                                    Command="{x:Static Slider.IncreaseLarge}"
+                                    Background="#334147"
+                                    Style="{StaticResource InspectorSliderTrack}" />
                             </Track.IncreaseRepeatButton>
                         </Track>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="EditorScrollPageButton" TargetType="RepeatButton">
-            <Setter Property="Focusable" Value="False"/>
-            <Setter Property="Template">
+        <Style
+            x:Key="EditorScrollPageButton"
+            TargetType="RepeatButton">
+            <Setter
+                Property="Focusable"
+                Value="False" />
+            <Setter
+                Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="RepeatButton">
-                        <Border Background="Transparent"/>
+                    <ControlTemplate
+                        TargetType="RepeatButton">
+                        <Border
+                            Background="Transparent" />
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style TargetType="ScrollBar">
-            <Setter Property="Width" Value="12"/>
-            <Setter Property="Margin" Value="6,0,0,0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Template">
+        <Style
+            TargetType="ScrollBar">
+            <Setter
+                Property="Width"
+                Value="12" />
+            <Setter
+                Property="Margin"
+                Value="6,0,0,0" />
+            <Setter
+                Property="Background"
+                Value="Transparent" />
+            <Setter
+                Property="Template">
                 <Setter.Value>
-                    <ControlTemplate TargetType="ScrollBar">
-                        <Grid Background="Transparent">
-                            <Border x:Name="Rail" Margin="3,0" CornerRadius="{StaticResource RadiusControl}" Background="#2B353B"/>
-                            <Track x:Name="PART_Track"
-                                   Orientation="{TemplateBinding Orientation}"
-                                   Minimum="{TemplateBinding Minimum}"
-                                   Maximum="{TemplateBinding Maximum}"
-                                   ViewportSize="{TemplateBinding ViewportSize}"
-                                   Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
-                                   IsDirectionReversed="True">
+                    <ControlTemplate
+                        TargetType="ScrollBar">
+                        <Grid
+                            Background="Transparent">
+                            <Border
+                                x:Name="Rail"
+                                Margin="3,0"
+                                CornerRadius="{StaticResource RadiusControl}"
+                                Background="#2B353B" />
+                            <Track
+                                x:Name="PART_Track"
+                                Orientation="{TemplateBinding Orientation}"
+                                Minimum="{TemplateBinding Minimum}"
+                                Maximum="{TemplateBinding Maximum}"
+                                ViewportSize="{TemplateBinding ViewportSize}"
+                                Value="{Binding Value, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                IsDirectionReversed="True">
                                 <Track.DecreaseRepeatButton>
-                                    <RepeatButton x:Name="PageBefore" Command="{x:Static ScrollBar.PageUpCommand}"
-                                                  Style="{StaticResource EditorScrollPageButton}"/>
+                                    <RepeatButton
+                                        x:Name="PageBefore"
+                                        Command="{x:Static ScrollBar.PageUpCommand}"
+                                        Style="{StaticResource EditorScrollPageButton}" />
                                 </Track.DecreaseRepeatButton>
                                 <Track.Thumb>
-                                    <Thumb x:Name="GripThumb" MinHeight="28" Background="#657982">
+                                    <Thumb
+                                        x:Name="GripThumb"
+                                        MinHeight="28"
+                                        Background="#657982">
                                         <Thumb.Template>
-                                            <ControlTemplate TargetType="Thumb">
-                                                <Border x:Name="Grip" Margin="3,0" CornerRadius="{StaticResource RadiusControl}"
-                                                        Background="{TemplateBinding Background}"/>
+                                            <ControlTemplate
+                                                TargetType="Thumb">
+                                                <Border
+                                                    x:Name="Grip"
+                                                    Margin="3,0"
+                                                    CornerRadius="{StaticResource RadiusControl}"
+                                                    Background="{TemplateBinding Background}" />
                                                 <ControlTemplate.Triggers>
-                                                    <DataTrigger Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="Horizontal">
-                                                        <Setter TargetName="Grip" Property="Margin" Value="0,3"/>
+                                                    <DataTrigger
+                                                        Binding="{Binding Orientation, RelativeSource={RelativeSource AncestorType=ScrollBar}}"
+                                                        Value="Horizontal">
+                                                        <Setter
+                                                            TargetName="Grip"
+                                                            Property="Margin"
+                                                            Value="0,3" />
                                                     </DataTrigger>
-                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Grip" Property="Background" Value="#94B6C0"/>
+                                                    <Trigger
+                                                        Property="IsMouseOver"
+                                                        Value="True">
+                                                        <Setter
+                                                            TargetName="Grip"
+                                                            Property="Background"
+                                                            Value="#94B6C0" />
                                                     </Trigger>
-                                                    <Trigger Property="IsDragging" Value="True">
-                                                        <Setter TargetName="Grip" Property="Background" Value="#86C3D0"/>
+                                                    <Trigger
+                                                        Property="IsDragging"
+                                                        Value="True">
+                                                        <Setter
+                                                            TargetName="Grip"
+                                                            Property="Background"
+                                                            Value="#86C3D0" />
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>
@@ -303,641 +603,837 @@
                                     </Thumb>
                                 </Track.Thumb>
                                 <Track.IncreaseRepeatButton>
-                                    <RepeatButton x:Name="PageAfter" Command="{x:Static ScrollBar.PageDownCommand}"
-                                                  Style="{StaticResource EditorScrollPageButton}"/>
+                                    <RepeatButton
+                                        x:Name="PageAfter"
+                                        Command="{x:Static ScrollBar.PageDownCommand}"
+                                        Style="{StaticResource EditorScrollPageButton}" />
                                 </Track.IncreaseRepeatButton>
                             </Track>
                         </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="Orientation" Value="Horizontal">
-                                <Setter TargetName="PART_Track" Property="IsDirectionReversed" Value="False"/>
-                                <Setter TargetName="Rail" Property="Margin" Value="0,3"/>
-                                <Setter TargetName="GripThumb" Property="MinHeight" Value="0"/>
-                                <Setter TargetName="GripThumb" Property="MinWidth" Value="28"/>
-                                <Setter TargetName="PageBefore" Property="Command" Value="{x:Static ScrollBar.PageLeftCommand}"/>
-                                <Setter TargetName="PageAfter" Property="Command" Value="{x:Static ScrollBar.PageRightCommand}"/>
+                            <Trigger
+                                Property="Orientation"
+                                Value="Horizontal">
+                                <Setter
+                                    TargetName="PART_Track"
+                                    Property="IsDirectionReversed"
+                                    Value="False" />
+                                <Setter
+                                    TargetName="Rail"
+                                    Property="Margin"
+                                    Value="0,3" />
+                                <Setter
+                                    TargetName="GripThumb"
+                                    Property="MinHeight"
+                                    Value="0" />
+                                <Setter
+                                    TargetName="GripThumb"
+                                    Property="MinWidth"
+                                    Value="28" />
+                                <Setter
+                                    TargetName="PageBefore"
+                                    Property="Command"
+                                    Value="{x:Static ScrollBar.PageLeftCommand}" />
+                                <Setter
+                                    TargetName="PageAfter"
+                                    Property="Command"
+                                    Value="{x:Static ScrollBar.PageRightCommand}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
             <Style.Triggers>
-                <Trigger Property="Orientation" Value="Horizontal">
-                    <Setter Property="Width" Value="Auto"/>
-                    <Setter Property="Height" Value="12"/>
-                    <Setter Property="Margin" Value="0,6,0,0"/>
+                <Trigger
+                    Property="Orientation"
+                    Value="Horizontal">
+                    <Setter
+                        Property="Width"
+                        Value="Auto" />
+                    <Setter
+                        Property="Height"
+                        Value="12" />
+                    <Setter
+                        Property="Margin"
+                        Value="0,6,0,0" />
                 </Trigger>
             </Style.Triggers>
         </Style>
         <!-- Tiles and rows need a hover that is actually visible. The shared
              RoundedButton only dims, which reads as no feedback at all. -->
-        <Style x:Key="HoverSurface" TargetType="Button">
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Surface"
-                                Padding="{TemplateBinding Padding}"
-                                CornerRadius="{StaticResource RadiusCard}"
-                                Background="{StaticResource CardBrush}"
-                                BorderBrush="{StaticResource BorderBrush}"
-                                BorderThickness="1">
-                            <ContentPresenter/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Surface"
-                                        Property="Background"
-                                        Value="#22282C"/>
-                                <Setter TargetName="Surface"
-                                        Property="BorderBrush"
-                                        Value="#3A4348"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Surface"
-                                        Property="Background"
-                                        Value="#2B3338"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key="WidgetLibraryButton" TargetType="Button">
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Row"
-                                Padding="10,6"
-                                CornerRadius="{StaticResource RadiusCard}"
-                                Background="Transparent"
-                                BorderBrush="Transparent"
-                                BorderThickness="1">
-                            <ContentPresenter/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Row" Property="Background" Value="#20282C"/>
-                                <Setter TargetName="Row" Property="BorderBrush" Value="#33454B"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Row" Property="Background" Value="#253B42"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Row" Property="Opacity" Value="0.35"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </Window.Resources>
-
-    <Border TextElement.Foreground="{StaticResource TextBrush}"
-            Background="{StaticResource PanelBrush}"
-            BorderBrush="{StaticResource BorderBrush}"
-            BorderThickness="1"
-            CornerRadius="{StaticResource RadiusCard}">
+    <Border
+        TextElement.Foreground="{StaticResource TextBrush}"
+        Background="{StaticResource PanelBrush}"
+        BorderBrush="{StaticResource BorderBrush}"
+        BorderThickness="1"
+        CornerRadius="{StaticResource RadiusCard}">
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="52"/>
-                <RowDefinition Height="Auto"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
+                <RowDefinition
+                    Height="52" />
+                <RowDefinition
+                    Height="Auto" />
+                <RowDefinition
+                    Height="*" />
+                <RowDefinition
+                    Height="Auto" />
             </Grid.RowDefinitions>
-
             <!-- Title bar: what the panel is, and the canvas shape. -->
-            <Border BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="0,0,0,1">
-                <Grid Margin="20,0,10,0">
-                    <StackPanel VerticalAlignment="Center"
-                                Orientation="Horizontal">
-                        <TextBlock VerticalAlignment="Center"
-                                   FontSize="{StaticResource TextSubhead}"
-                                   FontWeight="SemiBold"
-                                   Text="{DynamicResource MediaLibrary.Title}"/>
-                        <TextBlock x:Name="LayerCountText"
-                                   Margin="12,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Foreground="{StaticResource MutedTextBrush}"
-                                   FontSize="{StaticResource TextBody}"/>
+            <Border
+                Background="{StaticResource EditorRailBrush}"
+                BorderBrush="{StaticResource BorderBrush}"
+                BorderThickness="0,0,0,1">
+                <Grid
+                    Margin="20,0,10,0">
+                    <StackPanel
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal">
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            FontSize="{StaticResource TextSubhead}"
+                            FontWeight="SemiBold"
+                            Text="{DynamicResource MediaLibrary.Title}" />
+                        <TextBlock
+                            x:Name="LayerCountText"
+                            Margin="12,0,0,0"
+                            VerticalAlignment="Center"
+                            Foreground="{StaticResource MutedTextBrush}"
+                            FontSize="{StaticResource TextBody}" />
                     </StackPanel>
-                    <StackPanel HorizontalAlignment="Right"
-                                VerticalAlignment="Center"
-                                Orientation="Horizontal"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                    <StackPanel
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Center"
+                        Orientation="Horizontal"
+                        shell:WindowChrome.IsHitTestVisibleInChrome="True">
                         <!-- Layers, saved layouts, and the canvas are all
                              behind this. The common case is one image. -->
-                        <Button x:Name="AdvancedButton"
-                                Margin="0,0,10,0"
-                                Padding="12,6"
-                                FontSize="{StaticResource TextBody}"
-                                Style="{StaticResource RoundedButton}"
-                                Click="AdvancedButton_Click"/>
-                        <Border Padding="2"
-                                CornerRadius="{StaticResource RadiusCard}"
-                                Background="#14FFFFFF">
-                            <StackPanel Orientation="Horizontal">
-                                <Button x:Name="PortraitButton"
-                                        Style="{StaticResource SegmentButton}"
-                                        Click="OrientationButton_Click"
-                                        Content="{DynamicResource Main.Portrait}"/>
-                                <Button x:Name="LandscapeButton"
-                                        Style="{StaticResource SegmentButton}"
-                                        Click="OrientationButton_Click"
-                                        Content="{DynamicResource Main.Landscape}"/>
-                                <Rectangle Width="1"
-                                           Margin="4,6,4,6"
-                                           Fill="{StaticResource BorderBrush}"/>
-                                <Button x:Name="FlipButton"
-                                        Width="32"
-                                        Padding="0,6"
-                                        Style="{StaticResource SegmentButton}"
-                                        Click="FlipButton_Click"
-                                        ToolTip="{DynamicResource MediaPanel.FlipHint}">
-                                    <TextBlock FontFamily="Segoe Fluent Icons"
-                                               FontSize="13"
-                                               Text="&#xE7AD;"/>
-                                </Button>
-                            </StackPanel>
-                        </Border>
-                        <Button Width="34"
-                                Height="34"
-                                Margin="10,0,0,0"
-                                Padding="0"
-                                ToolTip="{DynamicResource Common.Close}"
-                                Style="{StaticResource IconButton}"
-                                Click="CancelButton_Click">
-                            <TextBlock FontFamily="Segoe Fluent Icons"
-                                       FontSize="11"
-                                       Text="&#xE711;"/>
-                        </Button>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <!-- Saved layouts, so a composition can be reused on any panel. -->
-            <Border x:Name="LayoutBar"
-                    Grid.Row="1"
-                    Padding="20,8,16,8"
-                    Background="{StaticResource PageBrush}"
-                    BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="0,0,0,1">
-                <Grid>
-                    <StackPanel VerticalAlignment="Center"
-                                Orientation="Horizontal">
-                        <TextBlock VerticalAlignment="Center"
-                                   Style="{StaticResource SettingsLabel}"
-                                   Text="{DynamicResource MediaLayout.Label}"/>
-                        <ComboBox x:Name="LayoutPicker"
-                                  Width="200"
-                                  Margin="10,0,0,0"
-                                  SelectionChanged="LayoutPicker_SelectionChanged"/>
-                        <TextBlock x:Name="DirtyText"
-                                   Margin="10,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Foreground="{StaticResource MutedTextBrush}"
-                                   FontSize="{StaticResource TextCaption}"/>
-                    </StackPanel>
-                    <StackPanel HorizontalAlignment="Right"
-                                Orientation="Horizontal">
-                        <Button x:Name="SaveLayoutButton"
-                                Padding="12,6"
-                                Style="{StaticResource RoundedButton}"
-                                FontSize="{StaticResource TextBody}"
-                                Click="SaveLayout_Click"
-                                Content="{DynamicResource MediaLayout.Save}"/>
-                        <Button x:Name="SaveLayoutAsButton"
-                                Margin="8,0,0,0"
-                                Padding="12,6"
-                                Style="{StaticResource RoundedButton}"
-                                FontSize="{StaticResource TextBody}"
-                                Click="SaveLayoutAs_Click"
-                                Content="{DynamicResource MediaLayout.SaveAs}"/>
-                        <Button x:Name="DeleteLayoutButton"
-                                Margin="8,0,0,0"
-                                Padding="12,6"
-                                Style="{StaticResource DangerTextButton}"
-                                FontSize="{StaticResource TextBody}"
-                                Click="DeleteLayout_Click"
-                                Content="{DynamicResource MediaLayout.Delete}"/>
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <Grid Grid.Row="2">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition x:Name="LibraryColumn" Width="320"/>
-                    <ColumnDefinition x:Name="StageColumn" Width="*"/>
-                    <ColumnDefinition x:Name="RailColumn" Width="320"/>
-                </Grid.ColumnDefinitions>
-                <!-- The simple controls get their own row so they never sit
-                     on top of the image they are adjusting. -->
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="*"/>
-                    <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
-
-                <!-- The library stays on the left at a size you can actually
-                     recognise a sticker at. A thin strip of small thumbnails
-                     saves space you do not need and costs legibility you do. -->
-                <Border x:Name="DropSurface"
-                        Grid.RowSpan="2"
-                        Background="{StaticResource PageBrush}"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="0,0,1,0">
-                    <Grid Margin="14,16,14,16">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-                        <Border Margin="0,0,0,12"
-                                Padding="3"
-                                CornerRadius="{StaticResource RadiusCard}"
-                                Background="{StaticResource PageBrush}">
-                            <UniformGrid Columns="2">
-                                <Button x:Name="MediaTabButton"
-                                        Padding="8,8"
-                                        FontSize="{StaticResource TextBody}"
-                                        Style="{StaticResource SegmentButton}"
-                                        Click="LibraryTab_Click"/>
-                                <Button x:Name="MonitorTabButton"
-                                        Margin="3,0,0,0"
-                                        Padding="8,8"
-                                        FontSize="{StaticResource TextBody}"
-                                        Style="{StaticResource SegmentButton}"
-                                        Click="LibraryTab_Click"/>
-                            </UniformGrid>
-                        </Border>
-                        <Button x:Name="UploadButton"
-                                Grid.Row="1"
-                                HorizontalAlignment="Left"
-                                MinWidth="144"
-                                Height="38"
-                                Margin="0,0,0,14"
-                                Padding="14,0"
-                                FontSize="{StaticResource TextBody}"
-                                Style="{StaticResource MediaImportButton}"
-                                Click="Upload_Click">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Width="14" Height="14" Margin="0,0,10,0"
-                                      VerticalAlignment="Center"
-                                      Data="M7,1 L7,13 M1,7 L13,7"
-                                      Stretch="Uniform"
-                                      Stroke="#94C5D0" StrokeThickness="1.6"
-                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                <TextBlock VerticalAlignment="Center"
-                                           Text="{DynamicResource MediaLibrary.Upload}"/>
-                            </StackPanel>
-                        </Button>
-                        <ScrollViewer x:Name="TrayScroll"
-                                      Grid.Row="2"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      PanningMode="VerticalOnly"
-                                      VerticalScrollBarVisibility="Auto"
-                                      ScrollChanged="TrayScroll_ScrollChanged">
-                            <WrapPanel x:Name="TrayPanel"/>
-                        </ScrollViewer>
-                        <ScrollViewer x:Name="MonitorTrayScroll"
-                                      Grid.Row="2"
-                                      Visibility="Collapsed"
-                                      HorizontalScrollBarVisibility="Disabled"
-                                      PanningMode="VerticalOnly"
-                                      VerticalScrollBarVisibility="Auto">
-                            <StackPanel x:Name="MonitorTrayPanel"/>
-                        </ScrollViewer>
-                        <TextBlock x:Name="TrayEmptyText"
-                                   Grid.Row="2"
-                                   Margin="16"
-                                   HorizontalAlignment="Center"
-                                   VerticalAlignment="Center"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap"
-                                   Foreground="{StaticResource MutedTextBrush}"
-                                   FontSize="{StaticResource TextBody}"
-                                   Visibility="Collapsed"
-                                   Text="{DynamicResource MediaLibrary.Empty}"/>
-                    </Grid>
-                </Border>
-
-                <!-- The canvas is the hero: everything else serves it. -->
-                <!-- A recessed well, so the canvas reads as a device sitting
-                     on a work surface rather than a rectangle on a panel. -->
-                <Border x:Name="StagePane"
-                        Grid.Column="1"
-                        Grid.Row="0"
-                        Grid.RowSpan="2"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="1,0,0,0"/>
-                <Grid x:Name="StageHost"
-                      Grid.Column="1"
-                      Grid.Row="0"
-                      Margin="16,16,16,8">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="*"/>
-                        <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-                    <Grid x:Name="StageViewport" SizeChanged="StageHost_SizeChanged"
-                          PreviewMouseWheel="StageViewport_PreviewMouseWheel">
-                        <ScrollViewer x:Name="CanvasScroller" HorizontalScrollBarVisibility="Auto"
-                                      VerticalScrollBarVisibility="Auto" ScrollChanged="CanvasScroller_ScrollChanged">
-                        <Grid x:Name="CanvasWorkspace">
-                        <Grid x:Name="CanvasHost"
-                          HorizontalAlignment="Center"
-                          VerticalAlignment="Center">
-                        <Border x:Name="CanvasFrame"
-                                CornerRadius="{StaticResource RadiusCard}"
-                                Background="{StaticResource WellBrush}"
-                                BorderBrush="{StaticResource BorderBrush}"
-                                BorderThickness="1"
-                                ClipToBounds="True">
-                            <Border.Effect>
-                                <DropShadowEffect BlurRadius="28"
-                                                  Opacity="0.55"
-                                                  ShadowDepth="0"
-                                                  Color="#000000"/>
-                            </Border.Effect>
-                            <Canvas x:Name="LayerCanvas"
-                                    IsHitTestVisible="False"/>
-                        </Border>
-                        <!-- Handles live outside the clipped frame, so a
-                             layer at the edge is still resizable. -->
-                        <Canvas x:Name="OverlayCanvas"
-                                Focusable="True"
-                                Background="Transparent"
-                                ClipToBounds="False"
-                                AllowDrop="True"
-                                MouseLeftButtonDown="Canvas_MouseLeftButtonDown"
-                                MouseMove="Canvas_MouseMove"
-                                MouseLeftButtonUp="Canvas_MouseLeftButtonUp"
-                                LostMouseCapture="Canvas_LostMouseCapture"
-                                DragOver="Canvas_DragOver"
-                                Drop="Canvas_Drop"/>
-                        </Grid>
-                        </Grid>
-                        </ScrollViewer>
-                    </Grid>
-                    <Border x:Name="CanvasInfo"
-                            Grid.Row="1" Margin="0,10,0,0"
-                            HorizontalAlignment="Center"
-                            Padding="8,3"
-                            Background="{StaticResource CardBrush}" BorderBrush="#2D3B42"
-                            BorderThickness="1" CornerRadius="{StaticResource RadiusControl}">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock x:Name="CanvasHintText" VerticalAlignment="Center"
-                                       Foreground="#9CB0BA" FontSize="{StaticResource TextCaption}" Margin="0,0,12,0"/>
-                            <Button Content="−" Width="26" Padding="0" MinHeight="24"
-                                    Style="{StaticResource InspectorAction}" Click="ZoomOut_Click"
-                                    ToolTip="{DynamicResource MediaLayout.ZoomOut}"/>
-                            <Button x:Name="ZoomValueButton" Content="100%" Width="50" Padding="0"
-                                    MinHeight="24" Margin="3,0" Style="{StaticResource InspectorAction}"
-                                    Click="ZoomFit_Click" ToolTip="{DynamicResource MediaLayout.ZoomFit}"/>
-                            <Button Content="+" Width="26" Padding="0" MinHeight="24"
-                                    Style="{StaticResource InspectorAction}" Click="ZoomIn_Click"
-                                    ToolTip="{DynamicResource MediaLayout.ZoomIn}"/>
-                        </StackPanel>
-                    </Border>
-                </Grid>
-
-                <!-- Simple mode: one image, how it fills, where it sits. -->
-                <Border x:Name="SimpleBar"
-                        Grid.Column="1"
-                        Grid.Row="1"
-                        Margin="16,0,16,16">
-                    <StackPanel>
-                        <TextBlock Style="{StaticResource SettingsLabel}"
-                                   Text="{DynamicResource MediaLayout.Scaling}"/>
-                        <Border Margin="0,7,0,0"
-                                Padding="2"
-                                HorizontalAlignment="Stretch"
-                                CornerRadius="{StaticResource RadiusCard}"
-                                Background="#14FFFFFF">
-                            <UniformGrid Columns="3" Rows="1">
-                                <Button x:Name="CropButton"
-                                        Tag="crop"
-                                        Padding="0,6"
-                                        Style="{StaticResource SegmentButton}"
-                                        Click="FitButton_Click"
-                                        Content="{DynamicResource MediaLayout.Crop}"/>
-                                <Button x:Name="FitButton"
-                                        Tag="fit"
-                                        Padding="0,6"
-                                        Style="{StaticResource SegmentButton}"
-                                        Click="FitButton_Click"
-                                        Content="{DynamicResource MediaLayout.FitMode}"/>
-                                <Button x:Name="FillButton"
-                                        Tag="fill"
-                                        Padding="0,6"
-                                        Style="{StaticResource SegmentButton}"
-                                        Click="FitButton_Click"
-                                        Content="{DynamicResource MediaLayout.FillMode}"/>
-                            </UniformGrid>
-                        </Border>
-                        <TextBlock x:Name="SimpleHintText"
-                                   Margin="0,10,0,0"
-                                   TextWrapping="Wrap"
-                                   Foreground="{StaticResource MutedTextBrush}"
-                                   FontSize="{StaticResource TextCaption}"/>
-                        <Button x:Name="SimpleCentreButton"
-                                Margin="0,10,0,0"
-                                Padding="0,7"
-                                FontSize="{StaticResource TextBody}"
-                                Style="{StaticResource RoundedButton}"
-                                Click="CentreLayer_Click"
-                                Content="{DynamicResource MediaPanel.Centre}"/>
-                        <Button x:Name="SimpleClearButton"
-                                Margin="0,8,0,0"
-                                Padding="0,7"
-                                FontSize="{StaticResource TextBody}"
-                                Style="{StaticResource DangerTextButton}"
-                                Click="SimpleClear_Click"
-                                Content="{DynamicResource MediaLayout.Clear}"/>
-                    </StackPanel>
-                </Border>
-
-                <Border x:Name="LayerRail"
-                        Grid.Column="2"
-                        Grid.RowSpan="2"
-                        Background="{StaticResource PageBrush}"
-                        BorderBrush="{StaticResource BorderBrush}"
-                        BorderThickness="1,0,0,0">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-
-                        <TextBlock Margin="16,16,16,12" FontSize="{StaticResource TextBody}" FontWeight="SemiBold"
-                                   Foreground="{StaticResource TextBrush}"
-                                   Text="{DynamicResource MediaLayout.Properties}"/>
-                        <ScrollViewer x:Name="InspectorScroll" Grid.Row="1" Padding="16,0,12,16"
-                                      HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,8">
-                                <TextBlock Style="{StaticResource SettingsLabel}"
-                                           Text="{DynamicResource MediaLayout.Layers}"/>
-                                <TextBlock HorizontalAlignment="Right" Style="{StaticResource SettingsLabel}"
-                                           Text="{DynamicResource MediaLayout.TopFirst}"/>
-                            </Grid>
-                            <ScrollViewer MaxHeight="170" HorizontalScrollBarVisibility="Disabled"
-                                          VerticalScrollBarVisibility="Auto" Margin="0,0,0,14">
-                                <StackPanel x:Name="LayerListPanel"/>
-                            </ScrollViewer>
-                            <Border BorderBrush="#2A353A" BorderThickness="0,1,0,0" Padding="0,14,0,0">
-                            <Grid>
-                            <StackPanel x:Name="MediaProperties">
-                                <TextBlock Style="{StaticResource SettingsLabel}"
-                                           Text="{DynamicResource MediaLayout.Geometry}"/>
-                                <UniformGrid Margin="0,8,0,0"
-                                             Columns="4"
-                                             Rows="1">
-                                    <StackPanel Margin="0,0,4,0">
-                                        <TextBlock Foreground="{StaticResource MutedTextBrush}"
-                                                   FontSize="{StaticResource TextCaption}"
-                                                   Text="X"/>
-                                        <Border Margin="0,4,0,0"
-                                                Padding="7,5"
-                                                CornerRadius="{StaticResource RadiusCard}"
-                                                Background="{StaticResource CardBrush}"
-                                                BorderBrush="{StaticResource BorderBrush}"
-                                                BorderThickness="1">
-                                            <TextBlock x:Name="GeometryXText"
-                                                       FontSize="{StaticResource TextBody}"
-                                                       Text="—"/>
-                                        </Border>
-                                    </StackPanel>
-                                    <StackPanel Margin="4,0">
-                                        <TextBlock Foreground="{StaticResource MutedTextBrush}"
-                                                   FontSize="{StaticResource TextCaption}"
-                                                   Text="Y"/>
-                                        <Border Margin="0,4,0,0"
-                                                Padding="7,5"
-                                                CornerRadius="{StaticResource RadiusCard}"
-                                                Background="{StaticResource CardBrush}"
-                                                BorderBrush="{StaticResource BorderBrush}"
-                                                BorderThickness="1">
-                                            <TextBlock x:Name="GeometryYText"
-                                                       FontSize="{StaticResource TextBody}"
-                                                       Text="—"/>
-                                        </Border>
-                                    </StackPanel>
-                                    <StackPanel Margin="4,0">
-                                        <TextBlock Foreground="{StaticResource MutedTextBrush}"
-                                                   FontSize="{StaticResource TextCaption}"
-                                                   Text="{DynamicResource MediaLayout.Size}"/>
-                                        <Border Margin="0,4,0,0"
-                                                Padding="7,5"
-                                                CornerRadius="{StaticResource RadiusCard}"
-                                                Background="{StaticResource CardBrush}"
-                                                BorderBrush="{StaticResource BorderBrush}"
-                                                BorderThickness="1">
-                                            <TextBlock x:Name="GeometryWidthText"
-                                                       FontSize="{StaticResource TextBody}"
-                                                       Text="—"/>
-                                        </Border>
-                                    </StackPanel>
-                                    <StackPanel Margin="4,0,0,0">
-                                        <TextBlock Foreground="{StaticResource MutedTextBrush}"
-                                                   FontSize="{StaticResource TextCaption}"
-                                                   Text="{DynamicResource MediaLayout.Rotation}"/>
-                                        <Border Margin="0,4,0,0"
-                                                Padding="7,5"
-                                                CornerRadius="{StaticResource RadiusCard}"
-                                                Background="{StaticResource CardBrush}"
-                                                BorderBrush="{StaticResource BorderBrush}"
-                                                BorderThickness="1">
-                                            <TextBlock x:Name="RotationValueText"
-                                                       FontSize="{StaticResource TextBody}"
-                                                       Text="—"/>
-                                        </Border>
-                                    </StackPanel>
-                                </UniformGrid>
-                                <Grid Margin="0,12,0,0">
-                                    <TextBlock VerticalAlignment="Center"
-                                               Foreground="{StaticResource MutedTextBrush}"
-                                               FontSize="{StaticResource TextCaption}"
-                                               Text="{DynamicResource MediaLayout.Opacity}"/>
-                                    <TextBlock x:Name="OpacityValueText"
-                                               HorizontalAlignment="Right"
-                                               VerticalAlignment="Center"
-                                               Foreground="{StaticResource MutedTextBrush}"
-                                               FontSize="{StaticResource TextCaption}"/>
-                                </Grid>
-                                <Slider x:Name="OpacitySlider"
-                                        Margin="0,4,0,0"
-                                        Minimum="0"
-                                        Maximum="1"
-                                        SmallChange="0.05"
-                                        LargeChange="0.1"
-                                        ValueChanged="OpacitySlider_ValueChanged"/>
-
-                                <Grid Margin="0,12,0,0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <Button x:Name="CentreButton"
-                                            Margin="0,0,4,0"
-                                            Padding="0,7"
-                                            FontSize="{StaticResource TextBody}"
-                                            Style="{StaticResource RoundedButton}"
-                                            Click="CentreLayer_Click"
-                                            Content="{DynamicResource MediaPanel.Centre}"/>
-                                    <Button x:Name="CoverButton"
-                                            Grid.Column="1"
-                                            Margin="4,0,0,0"
-                                            Padding="0,7"
-                                            FontSize="{StaticResource TextBody}"
-                                            Style="{StaticResource RoundedButton}"
-                                            Click="CoverLayer_Click"
-                                            Content="{DynamicResource MediaLayout.Cover}"/>
-                                </Grid>
-                            </StackPanel>
-                            <Border x:Name="WidgetPropertiesHost" Visibility="Collapsed">
-                                <StackPanel x:Name="WidgetProperties"/>
-                            </Border>
-                            </Grid>
-                            </Border>
-                        </StackPanel>
-                        </ScrollViewer>
-                    </Grid>
-                </Border>
-            </Grid>
-
-            <!-- Closing applies the layout, so say so. Saving a layout is a
-                 separate, optional act for reusing it on another panel. -->
-            <Border Grid.Row="3"
-                    Padding="20,12,16,14"
-                    BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="0,1,0,0">
-                <Grid>
-                    <TextBlock x:Name="FooterHintText"
-                               VerticalAlignment="Center"
-                               Foreground="{StaticResource MutedTextBrush}"
-                               FontSize="{StaticResource TextCaption}"
-                               TextTrimming="CharacterEllipsis"/>
-                    <StackPanel HorizontalAlignment="Right"
-                                Orientation="Horizontal">
-                        <Button Padding="18,7"
+                        <Button
+                            x:Name="PanelSettingsButton"
+                            Padding="12,6"
+                            Style="{StaticResource RoundedButton}"
+                            Click="PanelSettings_Click"
+                            Content="{DynamicResource MediaLayout.PanelSettings}" />
+                        <StackPanel
+                            VerticalAlignment="Center"
+                            Margin="12,0,0,0"
+                            Orientation="Horizontal">
+                            <Button
+                                Padding="18,7"
                                 FontSize="{StaticResource TextBody}"
                                 Style="{StaticResource RoundedButton}"
                                 Click="CancelButton_Click"
-                                Content="{DynamicResource Common.Cancel}"/>
-                        <Button Margin="8,0,0,0"
+                                Content="{DynamicResource Common.Cancel}" />
+                            <Button
+                                Margin="8,0,0,0"
                                 Padding="22,7"
                                 FontSize="{StaticResource TextBody}"
                                 Style="{StaticResource AccentButton}"
                                 Click="AcceptButton_Click"
-                                Content="{DynamicResource MediaLayout.Apply}"/>
+                                Content="{DynamicResource MediaLayout.Apply}" />
+                        </StackPanel>
+                        <Button
+                            Width="34"
+                            Height="34"
+                            Margin="10,0,0,0"
+                            Padding="0"
+                            ToolTip="{DynamicResource Common.Close}"
+                            Style="{StaticResource IconButton}"
+                            Click="CancelButton_Click">
+                            <TextBlock
+                                FontFamily="Segoe Fluent Icons"
+                                FontSize="11"
+                                Text="" />
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>
+            <!-- Saved layouts, so a composition can be reused on any panel. -->
+            <Grid
+                x:Name="EditorWorkspace"
+                Grid.Row="2">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition
+                        x:Name="LibraryColumn"
+                        Width="Auto" />
+                    <ColumnDefinition
+                        x:Name="StageColumn"
+                        Width="*" />
+                </Grid.ColumnDefinitions>
+                <!-- Contextual tools stay below the canvas rather than covering its content. -->
+                <Grid.RowDefinitions>
+                    <RowDefinition
+                        Height="*" />
+                    <RowDefinition
+                        Height="Auto" />
+                </Grid.RowDefinitions>
+                <!-- The library stays on the left at a size you can actually
+                     recognise a sticker at. A thin strip of small thumbnails
+                     saves space you do not need and costs legibility you do. -->
+                <Border
+                    x:Name="DropSurface"
+                    Width="292"
+                    Grid.RowSpan="2"
+                    ClipToBounds="True"
+                    Background="{StaticResource PageBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="0,0,1,0">
+                    <Border
+                        x:Name="LibraryContent"
+                        Width="292"
+                        Padding="14,16,14,16">
+                        <ScrollViewer
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel>
+                                <Expander
+                                    x:Name="MediaCategory"
+                                    IsExpanded="True"
+                                    Style="{StaticResource EditorLibraryCategory}"
+                                    Expanded="LibraryCategory_Changed"
+                                    Collapsed="LibraryCategory_Changed">
+                                    <StackPanel>
+                                        <Button
+                                            x:Name="UploadButton"
+                                            Height="36"
+                                            Margin="0,8,0,12"
+                                            Padding="12,0"
+                                            Style="{StaticResource MediaImportButton}"
+                                            Click="Upload_Click"
+                                            Content="{DynamicResource MediaLibrary.Upload}" />
+                                        <ScrollViewer
+                                            x:Name="TrayScroll"
+                                            HorizontalScrollBarVisibility="Disabled"
+                                            VerticalScrollBarVisibility="Disabled"
+                                            ScrollChanged="TrayScroll_ScrollChanged">
+                                            <WrapPanel
+                                                x:Name="TrayPanel" />
+                                        </ScrollViewer>
+                                        <TextBlock
+                                            x:Name="TrayEmptyText"
+                                            Margin="8,16"
+                                            TextWrapping="Wrap"
+                                            Foreground="{StaticResource MutedTextBrush}"
+                                            FontSize="{StaticResource TextBody}"
+                                            Text="{DynamicResource MediaLibrary.Empty}" />
+                                    </StackPanel>
+                                </Expander>
+                                <Expander
+                                    x:Name="WidgetCategory"
+                                    IsExpanded="True"
+                                    Margin="0,16,0,0"
+                                    Style="{StaticResource EditorLibraryCategory}"
+                                    Expanded="LibraryCategory_Changed"
+                                    Collapsed="LibraryCategory_Changed">
+                                    <ScrollViewer
+                                        x:Name="MonitorTrayScroll"
+                                        HorizontalScrollBarVisibility="Disabled"
+                                        VerticalScrollBarVisibility="Disabled">
+                                        <StackPanel
+                                            x:Name="MonitorTrayPanel"
+                                            Margin="0,8,0,0" />
+                                    </ScrollViewer>
+                                </Expander>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </Border>
+                <!-- The canvas is the hero: everything else serves it. -->
+                <!-- A recessed well, so the canvas reads as a device sitting
+                     on a work surface rather than a rectangle on a panel. -->
+                <Border
+                    x:Name="StagePane"
+                    Grid.Column="1"
+                    Grid.Row="0"
+                    Grid.RowSpan="2"
+                    Background="{StaticResource EditorCanvasBrush}"
+                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderThickness="1,0,0,0" />
+                <!-- The same handle the deck editor has: it stands on the
+                     library's edge and rides it as the panel closes. -->
+                <Button
+                    x:Name="LibraryHandle"
+                    Grid.ColumnSpan="2"
+                    Grid.Row="0"
+                    Grid.RowSpan="2"
+                    Width="34"
+                    Height="68"
+                    Padding="0"
+                    Panel.ZIndex="4"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Center"
+                    Background="Transparent"
+                    BorderThickness="0"
+                    Style="{StaticResource IconButton}"
+                    Click="LibraryHandle_Click"
+                    AutomationProperties.Name="{DynamicResource VirtualDeck.ToggleLibrary}"
+                    ToolTip="{DynamicResource VirtualDeck.ToggleLibrary}">
+                    <Button.RenderTransform>
+                        <TranslateTransform
+                            x:Name="LibraryHandleOffset"
+                            X="292" />
+                    </Button.RenderTransform>
+                    <Path
+                        x:Name="LibraryHandleGlyph"
+                        Width="13"
+                        Height="22"
+                        Stretch="Uniform"
+                        Stroke="{StaticResource MutedTextBrush}"
+                        StrokeThickness="1.6"
+                        StrokeStartLineCap="Round"
+                        StrokeEndLineCap="Round"
+                        StrokeLineJoin="Round"
+                        Data="M 9,1 L 1,9 L 9,17" />
+                </Button>
+                <Grid
+                    x:Name="StageHost"
+                    Grid.Column="1"
+                    Grid.Row="0"
+                    Margin="52,16,16,8">
+                    <Grid.RowDefinitions>
+                        <RowDefinition
+                            Height="*" />
+                        <RowDefinition
+                            Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <Grid
+                        x:Name="StageViewport"
+                        SizeChanged="StageHost_SizeChanged"
+                        PreviewMouseWheel="StageViewport_PreviewMouseWheel">
+                        <ScrollViewer
+                            x:Name="CanvasScroller"
+                            HorizontalScrollBarVisibility="Auto"
+                            VerticalScrollBarVisibility="Auto"
+                            ScrollChanged="CanvasScroller_ScrollChanged">
+                            <Grid
+                                x:Name="CanvasWorkspace">
+                                <Grid
+                                    x:Name="CanvasHost"
+                                    HorizontalAlignment="Center"
+                                    VerticalAlignment="Center">
+                                    <Border
+                                        x:Name="CanvasFrame"
+                                        CornerRadius="{StaticResource RadiusCard}"
+                                        Background="{StaticResource WellBrush}"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="1"
+                                        ClipToBounds="True">
+                                        <Border.Effect>
+                                            <DropShadowEffect
+                                                BlurRadius="28"
+                                                Opacity="0.55"
+                                                ShadowDepth="0"
+                                                Color="#000000" />
+                                        </Border.Effect>
+                                        <Canvas
+                                            x:Name="LayerCanvas"
+                                            IsHitTestVisible="False" />
+                                    </Border>
+                                    <!-- Handles live outside the clipped frame, so a
+                             layer at the edge is still resizable. -->
+                                    <Canvas
+                                        x:Name="OverlayCanvas"
+                                        Focusable="True"
+                                        Background="Transparent"
+                                        ClipToBounds="False"
+                                        AllowDrop="True"
+                                        MouseLeftButtonDown="Canvas_MouseLeftButtonDown"
+                                        MouseMove="Canvas_MouseMove"
+                                        MouseLeftButtonUp="Canvas_MouseLeftButtonUp"
+                                        LostMouseCapture="Canvas_LostMouseCapture"
+                                        DragOver="Canvas_DragOver"
+                                        Drop="Canvas_Drop" />
+                                </Grid>
+                            </Grid>
+                        </ScrollViewer>
+                    </Grid>
+                    <Border
+                        x:Name="CanvasInfo"
+                        Grid.Row="1"
+                        Margin="0,10,0,0"
+                        HorizontalAlignment="Center"
+                        Padding="8,3"
+                        Background="{StaticResource CardBrush}"
+                        BorderBrush="#2D3B42"
+                        BorderThickness="1"
+                        CornerRadius="{StaticResource RadiusControl}">
+                        <StackPanel
+                            Orientation="Horizontal">
+                            <TextBlock
+                                x:Name="CanvasHintText"
+                                VerticalAlignment="Center"
+                                Foreground="#9CB0BA"
+                                FontSize="{StaticResource TextCaption}"
+                                Margin="0,0,12,0" />
+                            <Button
+                                Content="−"
+                                Width="26"
+                                Padding="0"
+                                MinHeight="24"
+                                Style="{StaticResource InspectorAction}"
+                                Click="ZoomOut_Click"
+                                ToolTip="{DynamicResource MediaLayout.ZoomOut}" />
+                            <Button
+                                x:Name="ZoomValueButton"
+                                Content="100%"
+                                Width="50"
+                                Padding="0"
+                                MinHeight="24"
+                                Margin="3,0"
+                                Style="{StaticResource InspectorAction}"
+                                Click="ZoomFit_Click"
+                                ToolTip="{DynamicResource MediaLayout.ZoomFit}" />
+                            <Button
+                                Content="+"
+                                Width="26"
+                                Padding="0"
+                                MinHeight="24"
+                                Style="{StaticResource InspectorAction}"
+                                Click="ZoomIn_Click"
+                                ToolTip="{DynamicResource MediaLayout.ZoomIn}" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <!-- Context follows the selected background, media layer or widget. -->
+                <Border
+                    x:Name="LayerTools"
+                    Grid.Column="1"
+                    Grid.Row="1"
+                    Padding="20,12"
+                    BorderBrush="{StaticResource EditorRuleBrush}"
+                    BorderThickness="0,1,0,0"
+                    Background="{StaticResource EditorPanelBrush}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition
+                                Width="Auto" />
+                            <ColumnDefinition
+                                Width="*" />
+                            <ColumnDefinition
+                                Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel
+                            Orientation="Horizontal">
+                            <Button
+                                x:Name="BackgroundModeButton"
+                                Style="{StaticResource SegmentButton}"
+                                Click="BackgroundMode_Click"
+                                Content="{DynamicResource MediaLayout.Background}" />
+                            <Button
+                                x:Name="ForegroundModeButton"
+                                Margin="4,0,0,0"
+                                Style="{StaticResource SegmentButton}"
+                                Click="ForegroundMode_Click"
+                                Content="{DynamicResource MediaLayout.Elements}" />
+                        </StackPanel>
+                        <StackPanel
+                            x:Name="BackgroundFitPanel"
+                            Grid.Column="1"
+                            Margin="20,0"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal">
+                            <TextBlock
+                                x:Name="SelectedLayerNameText"
+                                MaxWidth="150"
+                                Margin="0,0,16,0"
+                                VerticalAlignment="Center"
+                                Foreground="{StaticResource EditorMutedBrush}"
+                                TextTrimming="CharacterEllipsis" />
+                            <!-- What a background does all day: how it fills
+                                 the screen, where it sits, and taking it off
+                                 again. The rest is behind "顯示". -->
+                            <Button
+                                x:Name="CropButton"
+                                Tag="crop"
+                                Padding="12,6"
+                                Style="{StaticResource SegmentButton}"
+                                Click="FitButton_Click"
+                                Content="{DynamicResource MediaLayout.Crop}" />
+                            <Button
+                                x:Name="FitButton"
+                                Tag="fit"
+                                Padding="12,6"
+                                Style="{StaticResource SegmentButton}"
+                                Click="FitButton_Click"
+                                Content="{DynamicResource MediaLayout.FitMode}" />
+                            <Button
+                                x:Name="FillButton"
+                                Tag="fill"
+                                Padding="12,6"
+                                Style="{StaticResource SegmentButton}"
+                                Click="FitButton_Click"
+                                Content="{DynamicResource MediaLayout.FillMode}" />
+                            <Border
+                                Width="1"
+                                Margin="12,4"
+                                Background="{StaticResource EditorRuleBrush}" />
+                            <Button
+                                x:Name="SimpleCentreButton"
+                                Padding="12,6"
+                                Style="{StaticResource SegmentButton}"
+                                Click="CentreLayer_Click"
+                                Content="{DynamicResource MediaPanel.Centre}" />
+                            <Button
+                                x:Name="SimpleClearButton"
+                                Padding="12,6"
+                                Style="{StaticResource DangerTextButton}"
+                                Click="ClearBackground_Click"
+                                Content="{DynamicResource MediaLayout.Clear}" />
+                            <TextBlock
+                                x:Name="SimpleHintText"
+                                Margin="12,0,0,0"
+                                VerticalAlignment="Center"
+                                FontSize="11"
+                                Foreground="{StaticResource EditorMutedBrush}"
+                                TextTrimming="CharacterEllipsis" />
+                        </StackPanel>
+                        <Button
+                            x:Name="LayerDisplayButton"
+                            Grid.Column="2"
+                            Style="{StaticResource RoundedButton}"
+                            Padding="12,6"
+                            Click="LayerDisplay_Click"
+                            Content="{DynamicResource MediaLayout.Display}" />
+                    </Grid>
+                </Border>
+                <Popup
+                    Opened="EditorPopover_Opened"
+                    x:Name="LayerDisplayPopup"
+                    PlacementTarget="{Binding ElementName=LayerDisplayButton}"
+                    Placement="Top"
+                    StaysOpen="False"
+                    AllowsTransparency="True"
+                    PopupAnimation="Fade">
+                    <Border
+                        Width="400"
+                        MaxHeight="520"
+                        Padding="20"
+                        Margin="0,0,0,8"
+                        CornerRadius="8"
+                        Background="{StaticResource EditorPanelBrush}"
+                        BorderBrush="{StaticResource EditorRuleBrush}"
+                        BorderThickness="1">
+                        <ScrollViewer
+                            x:Name="InspectorScroll"
+                            VerticalScrollBarVisibility="Auto"
+                            HorizontalScrollBarVisibility="Disabled">
+                            <Grid>
+                                <StackPanel>
+                                    <StackPanel
+                                        x:Name="MediaProperties">
+                                        <TextBlock
+                                            Style="{StaticResource SettingsLabel}"
+                                            Text="{DynamicResource MediaLayout.Geometry}" />
+                                        <UniformGrid
+                                            Margin="0,8,0,0"
+                                            Columns="4"
+                                            Rows="1">
+                                            <StackPanel
+                                                Margin="0,0,4,0">
+                                                <TextBlock
+                                                    Foreground="{StaticResource MutedTextBrush}"
+                                                    FontSize="{StaticResource TextCaption}"
+                                                    Text="X" />
+                                                <Border
+                                                    Margin="0,4,0,0"
+                                                    Padding="7,5"
+                                                    CornerRadius="{StaticResource RadiusCard}"
+                                                    Background="{StaticResource CardBrush}"
+                                                    BorderBrush="{StaticResource BorderBrush}"
+                                                    BorderThickness="1">
+                                                    <TextBlock
+                                                        x:Name="GeometryXText"
+                                                        FontSize="{StaticResource TextBody}"
+                                                        Text="—" />
+                                                </Border>
+                                            </StackPanel>
+                                            <StackPanel
+                                                Margin="4,0">
+                                                <TextBlock
+                                                    Foreground="{StaticResource MutedTextBrush}"
+                                                    FontSize="{StaticResource TextCaption}"
+                                                    Text="Y" />
+                                                <Border
+                                                    Margin="0,4,0,0"
+                                                    Padding="7,5"
+                                                    CornerRadius="{StaticResource RadiusCard}"
+                                                    Background="{StaticResource CardBrush}"
+                                                    BorderBrush="{StaticResource BorderBrush}"
+                                                    BorderThickness="1">
+                                                    <TextBlock
+                                                        x:Name="GeometryYText"
+                                                        FontSize="{StaticResource TextBody}"
+                                                        Text="—" />
+                                                </Border>
+                                            </StackPanel>
+                                            <StackPanel
+                                                Margin="4,0">
+                                                <TextBlock
+                                                    Foreground="{StaticResource MutedTextBrush}"
+                                                    FontSize="{StaticResource TextCaption}"
+                                                    Text="{DynamicResource MediaLayout.Size}" />
+                                                <Border
+                                                    Margin="0,4,0,0"
+                                                    Padding="7,5"
+                                                    CornerRadius="{StaticResource RadiusCard}"
+                                                    Background="{StaticResource CardBrush}"
+                                                    BorderBrush="{StaticResource BorderBrush}"
+                                                    BorderThickness="1">
+                                                    <TextBlock
+                                                        x:Name="GeometryWidthText"
+                                                        FontSize="{StaticResource TextBody}"
+                                                        Text="—" />
+                                                </Border>
+                                            </StackPanel>
+                                            <StackPanel
+                                                Margin="4,0,0,0">
+                                                <TextBlock
+                                                    Foreground="{StaticResource MutedTextBrush}"
+                                                    FontSize="{StaticResource TextCaption}"
+                                                    Text="{DynamicResource MediaLayout.Rotation}" />
+                                                <Border
+                                                    Margin="0,4,0,0"
+                                                    Padding="7,5"
+                                                    CornerRadius="{StaticResource RadiusCard}"
+                                                    Background="{StaticResource CardBrush}"
+                                                    BorderBrush="{StaticResource BorderBrush}"
+                                                    BorderThickness="1">
+                                                    <TextBlock
+                                                        x:Name="RotationValueText"
+                                                        FontSize="{StaticResource TextBody}"
+                                                        Text="—" />
+                                                </Border>
+                                            </StackPanel>
+                                        </UniformGrid>
+                                        <Grid
+                                            Margin="0,12,0,0">
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                Foreground="{StaticResource MutedTextBrush}"
+                                                FontSize="{StaticResource TextCaption}"
+                                                Text="{DynamicResource MediaLayout.Opacity}" />
+                                            <TextBlock
+                                                x:Name="OpacityValueText"
+                                                HorizontalAlignment="Right"
+                                                VerticalAlignment="Center"
+                                                Foreground="{StaticResource MutedTextBrush}"
+                                                FontSize="{StaticResource TextCaption}" />
+                                        </Grid>
+                                        <Slider
+                                            x:Name="OpacitySlider"
+                                            Margin="0,4,0,0"
+                                            Minimum="0"
+                                            Maximum="1"
+                                            SmallChange="0.05"
+                                            LargeChange="0.1"
+                                            ValueChanged="OpacitySlider_ValueChanged" />
+                                        <Grid
+                                            Margin="0,12,0,0">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition
+                                                    Width="*" />
+                                                <ColumnDefinition
+                                                    Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Button
+                                                x:Name="CentreButton"
+                                                Margin="0,0,4,0"
+                                                Padding="0,7"
+                                                FontSize="{StaticResource TextBody}"
+                                                Style="{StaticResource RoundedButton}"
+                                                Click="CentreLayer_Click"
+                                                Content="{DynamicResource MediaPanel.Centre}" />
+                                            <Button
+                                                x:Name="CoverButton"
+                                                Grid.Column="1"
+                                                Margin="4,0,0,0"
+                                                Padding="0,7"
+                                                FontSize="{StaticResource TextBody}"
+                                                Style="{StaticResource RoundedButton}"
+                                                Click="CoverLayer_Click"
+                                                Content="{DynamicResource MediaLayout.Cover}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Border
+                                    x:Name="WidgetPropertiesHost"
+                                    Visibility="Collapsed">
+                                    <StackPanel
+                                        x:Name="WidgetProperties" />
+                                </Border>
+                            </Grid>
+                        </ScrollViewer>
+                    </Border>
+                </Popup>
+                <Grid
+                    x:Name="PanelSettingsOverlay"
+                    Grid.ColumnSpan="2"
+                    Grid.RowSpan="2"
+                    Visibility="Collapsed"
+                    Panel.ZIndex="20"
+                    Background="#80000000"
+                    MouseLeftButtonDown="PanelSettingsBackdrop_MouseDown"
+                    KeyboardNavigation.TabNavigation="Cycle">
+                    <Border
+                        x:Name="LayerRail"
+                        Width="690"
+                        MaxHeight="540"
+                        Margin="24"
+                        Padding="24"
+                        VerticalAlignment="Center"
+                        Background="{StaticResource EditorPanelBrush}"
+                        BorderBrush="{StaticResource EditorRuleBrush}"
+                        BorderThickness="1"
+                        CornerRadius="10">
+                        <DockPanel>
+                            <Grid
+                                DockPanel.Dock="Top"
+                                Margin="0,0,0,20">
+                                <TextBlock
+                                    FontSize="20"
+                                    FontWeight="SemiBold"
+                                    Text="{DynamicResource MediaLayout.PanelSettings}" />
+                                <Button
+                                    Width="32"
+                                    Height="32"
+                                    Padding="0"
+                                    HorizontalAlignment="Right"
+                                    Style="{StaticResource IconButton}"
+                                    Click="ClosePanelSettings_Click"
+                                    ToolTip="{DynamicResource Common.Close}">
+                                    <TextBlock
+                                        FontFamily="Segoe Fluent Icons"
+                                        Text="" />
+                                </Button>
+                            </Grid>
+                            <ScrollViewer
+                                VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <Border
+                                        x:Name="LayoutBar"
+                                        Padding="0,0,0,16"
+                                        Background="{StaticResource PageBrush}"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="0,0,0,1">
+                                        <Grid>
+                                            <StackPanel
+                                                VerticalAlignment="Center"
+                                                Orientation="Horizontal">
+                                                <TextBlock
+                                                    VerticalAlignment="Center"
+                                                    Style="{StaticResource SettingsLabel}"
+                                                    Text="{DynamicResource MediaLayout.Label}" />
+                                                <ComboBox
+                                                    x:Name="LayoutPicker"
+                                                    Width="200"
+                                                    Margin="10,0,0,0"
+                                                    SelectionChanged="LayoutPicker_SelectionChanged" />
+                                                <TextBlock
+                                                    x:Name="DirtyText"
+                                                    Margin="10,0,0,0"
+                                                    VerticalAlignment="Center"
+                                                    Foreground="{StaticResource MutedTextBrush}"
+                                                    FontSize="{StaticResource TextCaption}" />
+                                            </StackPanel>
+                                            <StackPanel
+                                                HorizontalAlignment="Right"
+                                                Orientation="Horizontal">
+                                                <Button
+                                                    x:Name="SaveLayoutButton"
+                                                    Padding="12,6"
+                                                    Style="{StaticResource RoundedButton}"
+                                                    FontSize="{StaticResource TextBody}"
+                                                    Click="SaveLayout_Click"
+                                                    Content="{DynamicResource MediaLayout.Save}" />
+                                                <Button
+                                                    x:Name="SaveLayoutAsButton"
+                                                    Margin="8,0,0,0"
+                                                    Padding="12,6"
+                                                    Style="{StaticResource RoundedButton}"
+                                                    FontSize="{StaticResource TextBody}"
+                                                    Click="SaveLayoutAs_Click"
+                                                    Content="{DynamicResource MediaLayout.SaveAs}" />
+                                                <Button
+                                                    x:Name="DeleteLayoutButton"
+                                                    Margin="8,0,0,0"
+                                                    Padding="12,6"
+                                                    Style="{StaticResource DangerTextButton}"
+                                                    FontSize="{StaticResource TextBody}"
+                                                    Click="DeleteLayout_Click"
+                                                    Content="{DynamicResource MediaLayout.Delete}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <Grid
+                                        Margin="0,0,0,20">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition
+                                                Width="*" />
+                                            <ColumnDefinition
+                                                Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Text="{DynamicResource VirtualDeck.DeviceOrientation}" />
+                                        <Border
+                                            Grid.Column="1"
+                                            Padding="2"
+                                            CornerRadius="{StaticResource RadiusCard}"
+                                            Background="#14FFFFFF">
+                                            <StackPanel
+                                                Orientation="Horizontal">
+                                                <Button
+                                                    x:Name="PortraitButton"
+                                                    Style="{StaticResource SegmentButton}"
+                                                    Click="OrientationButton_Click"
+                                                    Content="{DynamicResource Main.Portrait}" />
+                                                <Button
+                                                    x:Name="LandscapeButton"
+                                                    Style="{StaticResource SegmentButton}"
+                                                    Click="OrientationButton_Click"
+                                                    Content="{DynamicResource Main.Landscape}" />
+                                                <Rectangle
+                                                    Width="1"
+                                                    Margin="4,6,4,6"
+                                                    Fill="{StaticResource BorderBrush}" />
+                                                <Button
+                                                    x:Name="FlipButton"
+                                                    Width="32"
+                                                    Padding="0,6"
+                                                    Style="{StaticResource SegmentButton}"
+                                                    Click="FlipButton_Click"
+                                                    ToolTip="{DynamicResource MediaPanel.FlipHint}">
+                                                    <TextBlock
+                                                        FontFamily="Segoe Fluent Icons"
+                                                        FontSize="13"
+                                                        Text="" />
+                                                </Button>
+                                            </StackPanel>
+                                        </Border>
+                                    </Grid>
+                                    <Expander
+                                        Header="{DynamicResource MediaLayout.BackgroundColor}"
+                                        IsExpanded="False"
+                                        Style="{StaticResource EditorLibraryCategory}">
+                                        <local:EditorColorPicker
+                                            x:Name="PanelBackgroundPicker"
+                                            Margin="0,12,0,18"
+                                            ColorChanged="PanelBackground_Changed" />
+                                    </Expander>
+                                    <TextBlock
+                                        Margin="0,12,0,8"
+                                        Foreground="{StaticResource EditorMutedBrush}"
+                                        Text="{DynamicResource MediaLayout.Layers}" />
+                                    <StackPanel
+                                        x:Name="LayerListPanel" />
+                                </StackPanel>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+            <!-- Closing applies the layout, so say so. Saving a layout is a
+                 separate, optional act for reusing it on another panel. -->
         </Grid>
     </Border>
 </Window>

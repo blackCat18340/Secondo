@@ -1,0 +1,82 @@
+; ScreenBridge microphone pass-through probe, packaged the way Windows 11
+; actually attaches an APO.
+;
+; Writing the effect CLSID straight into the endpoint's FxProperties does
+; not work on this OS: four trials wrote the legacy values, restarted the
+; endpoint, restarted the audio service, and audiodg never once called
+; CoCreateInstance on the class. Code Integrity logged nothing either --
+; across 388 events covering every trial it never saw the DLL, while it
+; blocked another process's DLL 194 times in the same window. The engine
+; was not refusing the file; it was never asking for it.
+;
+; What it does honour, on this machine, is a software component of setup
+; class AudioProcessingObject. Every loadable APO here has that shape:
+;
+;   SWC\VEN_MSFT&AUDIO_EFFECTPACK_VOICECLARITY   oem175.inf   Voice Clarity
+;   SWC\VEN_THX&CID_THXAPO                       oem188.inf   THX
+;
+; and all 48 registered APOs live in System32, none anywhere else. So the
+; DLL is copied there and declared from here rather than registered in
+; place.
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = AudioProcessingObject
+ClassGuid   = {5989fce8-9cd0-467d-8a6a-5419e31529d4}
+Provider    = %Manufacturer%
+CatalogFile = ScreenBridge.MicApo.cat
+DriverVer   = 10/20/2026,1.0.0.0
+PnpLockdown = 1
+
+[Manufacturer]
+%Manufacturer% = Models, NTamd64.10.0...25000
+
+[Models.NTamd64.10.0...25000]
+%ComponentDesc% = MicApo_Install, SWC\VEN_SBRG&AUDIO_EFFECTPACK_MICPROBE
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+ScreenBridge.MicApo.dll = 1
+
+[DestinationDirs]
+MicApo_CopyFiles = 11            ; %SystemRoot%\System32
+
+[MicApo_CopyFiles]
+ScreenBridge.MicApo.dll
+
+[MicApo_Install]
+CopyFiles = MicApo_CopyFiles
+
+[MicApo_Install.HW]
+AddReg = MicApo_Registration
+
+; The class registration the audio engine reads when it builds a capture
+; graph. The CLSID entry is what CoCreateInstance resolves; the
+; AudioProcessingObjects entry is what makes the engine consider it at all.
+[MicApo_Registration]
+HKCR,CLSID\%MicApoClsid%,,,%ComponentDesc%
+HKCR,CLSID\%MicApoClsid%\InprocServer32,,%REG_EXPAND_SZ%,"%%SystemRoot%%\System32\ScreenBridge.MicApo.dll"
+HKCR,CLSID\%MicApoClsid%\InprocServer32,ThreadingModel,,"Both"
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,,,%ComponentDesc%
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,FriendlyName,,%ComponentDesc%
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,Copyright,,%Manufacturer%
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MajorVersion,%REG_DWORD%,1
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MinorVersion,%REG_DWORD%,0
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,APOInterfaceFlags,%REG_DWORD%,0x00000005
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MinInputConnections,%REG_DWORD%,1
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MaxInputConnections,%REG_DWORD%,1
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MinOutputConnections,%REG_DWORD%,1
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MaxOutputConnections,%REG_DWORD%,1
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MaxInstances,%REG_DWORD%,0xFFFFFFFF
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,NumAPOInterfaces,%REG_DWORD%,1
+HKCR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,APOInterface0,,"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}"
+
+[Strings]
+Manufacturer   = "ScreenBridge"
+DiskName       = "ScreenBridge microphone effect package"
+ComponentDesc  = "ScreenBridge microphone pass-through probe"
+MicApoClsid    = "{E892F20B-A0FE-4292-B5D6-7E4C322976A1}"
+REG_DWORD      = 0x00010001
+REG_EXPAND_SZ  = 0x00020000

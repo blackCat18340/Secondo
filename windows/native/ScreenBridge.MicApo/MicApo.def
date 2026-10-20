@@ -1,0 +1,4 @@
+LIBRARY "ScreenBridge.MicApo.dll"
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

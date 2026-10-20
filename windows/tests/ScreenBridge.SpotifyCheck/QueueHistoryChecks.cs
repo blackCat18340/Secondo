@@ -40,7 +40,10 @@ internal static partial class Program
             {
                 string origin = fromButton ? "deck button" : "Spotify app";
                 // A playlist Spotify will not enumerate: 403 when it is
-                // someone else's, 404 when it is one of Spotify's own.
+                // someone else's, 404 when it is one of Spotify's own. Both
+                // are read over the client protocol instead, and when that
+                // is not paired there is no list -- the playback queue is
+                // not one, however much it looks like one.
                 _trackPageFailure = fromButton ? 403 : 404;
                 _trackPlaybackContext = fromButton ? TrackPlaylist : OtherTrackPlaylist;
                 _trackCurrentId = "track1"; _selectionQueueCurrentId = "track1";
@@ -48,43 +51,21 @@ internal static partial class Program
                 SpotifyClient.NotifyPlaybackChanged();
 
                 var key = ListKey(); key.Id = "history-" + origin;
+                Seen.Clear();
                 var first = await SpotifyClient.ReadTrackListAsync(key, default);
-                Check(origin + ": an unlistable playlist still shows its queue",
-                    first.TrackList is { Rows.Count: 3 } && first.TrackList.Rows[0].Current,
-                    Describe(first));
+                Check(origin + ": an unlistable playlist shows no list rather than its queue",
+                    first.TrackList is { Rows.Count: 0 }, Describe(first));
+                Check(origin + ": and nothing asks for that queue",
+                    !Seen.Any(path => path.Contains("/me/player/queue", StringComparison.Ordinal)),
+                    string.Join(", ", Seen));
 
+                // The song moving on does not conjure a list either.
                 _trackCurrentId = "track2"; _selectionQueueCurrentId = "track2";
                 _selectionQueue = ["track3"];
                 SpotifyClient.NotifyPlaybackChanged();
                 var advanced = await SpotifyClient.ReadTrackListAsync(key, default);
-                Check(origin + ": a song that scrolled past stays above the one playing",
-                    advanced.TrackList!.Rows.Select(row => row.Uri).SequenceEqual(
-                        ["spotify:track:track1", "spotify:track:track2", "spotify:track:track3"]),
-                    Describe(advanced));
-                Check(origin + ": the song that scrolled past is numbered below the one playing",
-                    advanced.TrackList.Rows[0].Position < -1
-                    && !advanced.TrackList.Rows[0].Current && !advanced.TrackList.Rows[0].Next,
-                    Describe(advanced));
-                Check(origin + ": exactly one row is current and it is the song playing",
-                    advanced.TrackList.Rows.Count(row => row.Current) == 1
-                    && advanced.TrackList.Rows.Single(row => row.Current).Uri == "spotify:track:track2",
-                    Describe(advanced));
-
-                // Still selectable: the offset names the track's URI, so the
-                // playlist does not have to be listable for Spotify to find
-                // the song inside it.
-                _body = string.Empty; Seen.Clear();
-                string? failed = null;
-                try { await SpotifyClient.SelectTrackAsync(key, advanced.TrackList.Rows[^1].Id, default); }
-                catch (InvalidOperationException error) { failed = error.Message; }
-                Check(origin + ": a song in an unlistable playlist is started inside that playlist",
-                    failed == null
-                    && _body.Contains("\"context_uri\":\"" + _trackPlaybackContext + "\"", StringComparison.Ordinal)
-                    && _body.Contains("\"uri\":\"spotify:track:track3\"", StringComparison.Ordinal),
-                    failed ?? _body);
-                Check(origin + ": starting it sends no bare track list and no skip",
-                    !_body.Contains("\"uris\"", StringComparison.Ordinal)
-                    && !Seen.Any(path => path.Contains("/me/player/next", StringComparison.Ordinal)), _body);
+                Check(origin + ": it stays empty as playback moves through the playlist",
+                    advanced.TrackList is { Rows.Count: 0 }, Describe(advanced));
             }
 
             // Spotify's player lags the media session. The read taken the
@@ -133,29 +114,6 @@ internal static partial class Program
             SpotifyClient.LocalMedia = new FakeLocalMedia();
             SpotifyClient.NotifyPlaybackChanged();
 
-            // A song can be behind the current one and still ahead of it:
-            // short contexts loop, and Spotify re-queues.
-            _trackPageFailure = 404; _trackPlaybackContext = TrackPlaylist;
-            _trackCurrentId = "track1"; _selectionQueueCurrentId = "track1";
-            _selectionQueue = ["track2"];
-            SpotifyClient.NotifyPlaybackChanged();
-            var loopKey = ListKey(); loopKey.Id = "looping-queue";
-            await SpotifyClient.ReadTrackListAsync(loopKey, default);
-            _trackCurrentId = "track2"; _selectionQueueCurrentId = "track2";
-            _selectionQueue = ["track1"];
-            SpotifyClient.NotifyPlaybackChanged();
-            var looped = await SpotifyClient.ReadTrackListAsync(loopKey, default);
-            // A short context comes round again, so the song just heard is
-            // also the one coming next. Both are true, and each row says
-            // which it is: only one can be the song playing, and a row that
-            // has gone past is numbered below it.
-            Check("a looping queue separates the play that happened from the one coming",
-                looped.TrackList!.Rows.Count(row => row.Current) == 1
-                && looped.TrackList.Rows.Count(row => row.Position < -1) >= 1
-                && looped.TrackList.Rows.Select(row => row.Position).Distinct().Count()
-                    == looped.TrackList.Rows.Count,
-                Describe(looped));
-
             // An album is a context in exactly the way a playlist is, and its
             // songs are still readable — the 2024 restriction was on
             // Spotify's own playlists. Treating one as "no context" sent
@@ -199,76 +157,19 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// Reading a playlist off the page Spotify publishes for embedding it.
+    /// What a deck key's cover costs.
     /// </summary>
     /// <remarks>
-    /// The page itself is checked live, against the account's own playlists
-    /// Spotify refuses over the API. What is checked here is the part that
-    /// has to be right whatever the page says: the whole list, in the
-    /// playlist's order, numbered from the top, with the unplayable songs
-    /// marked and anything that is not a song left out.
+    /// Whole playlists used to be read off Spotify's embed page when the Web
+    /// API refused them. That is gone: the page stops at a hundred songs,
+    /// has no cover for any of them, and hands back a different order than
+    /// the listener sees for a playlist Spotify assembles for them. What is
+    /// left of that route is the one thing it is good at -- a single cover,
+    /// for a key, in a few hundred bytes with no API quota.
     /// </remarks>
     private static void EmbedPageChecks()
     {
-        Console.WriteLine("-- a playlist read from its public page --");
-        const string page = """
-            <!DOCTYPE html><html><head><title>x</title></head><body>
-            <script id="__NEXT_DATA__" type="application/json">
-            {"props":{"pageProps":{"state":{"data":{"entity":{"name":"Someone else's list",
-            "coverArt":{"sources":[{"url":"https://image-cdn.spotifycdn.com/image/small"},{"url":"https://image-cdn.spotifycdn.com/image/large"}]},
-            "trackList":[
-              {"uri":"spotify:track:aaa","uid":"1","title":"Tangerine","subtitle":"Glass Animals","duration":215000,"isPlayable":true},
-              {"uri":"spotify:track:bbb","uid":"2","title":"Gooey","subtitle":"Glass Animals","duration":291000,"isPlayable":true},
-              {"uri":"spotify:track:ccc","uid":"3","title":"Not here","subtitle":"Nobody","duration":0,"isPlayable":false},
-              {"uri":"spotify:local:x","uid":"4","title":"A local file","subtitle":"","duration":1000},
-              {"uri":"spotify:episode:ddd","uid":"5","title":"An episode","subtitle":"A show","duration":60000},
-              {"uri":"spotify:track:eee","uid":"6","title":"Daddy's Little Monsters","subtitle":"Tryhardninja, Jordan LaCore","duration":200000}
-            ]}}}}},"page":"/embed/playlist/[id]"}
-            </script></body></html>
-            """;
-        var rows = SpotifyClient.ParseEmbedPage(page, "spotify:playlist:abc");
-        Check("a published playlist gives every song it lists",
-            rows is { Count: 5 }, rows == null ? "(nothing)" : rows.Count.ToString());
-        if (rows is not { Count: 5 }) return;
-        Check("the songs keep the playlist's order and are numbered from the top",
-            rows.Select(row => row.Position).SequenceEqual([0, 1, 2, 3, 4])
-            && rows[0].Title == "Tangerine" && rows[1].Title == "Gooey",
-            string.Join(", ", rows.Select(row => row.Position + ":" + row.Title)));
-        Check("a song's artist comes across with it",
-            rows[0].Artist == "Glass Animals", rows[0].Artist);
-        Check("a song Spotify will not play here is marked, not dropped",
-            !rows[2].Enabled && rows[0].Enabled && rows[3].Enabled,
-            string.Join(", ", rows.Select(row => row.Title + "=" + row.Enabled)));
-        Check("what is not a song is left out, and an episode is one",
-            rows.All(row => !row.Uri.StartsWith("spotify:local:", StringComparison.Ordinal))
-            && rows[3].Uri == "spotify:episode:ddd",
-            string.Join(", ", rows.Select(row => row.Uri)));
-        Check("each row has an id of its own",
-            rows.Select(row => row.Id).Distinct().Count() == 5 && rows.All(row => row.Id.Length > 0),
-            string.Join(", ", rows.Select(row => row.Id)));
-        // The page joins performers with a non-breaking space. The song
-        // playing is matched by name and artist, so a row carrying a
-        // different space is a row the green marker never lands on.
-        Check("several performers are written the way the rest of Spotify writes them",
-            rows[4].Artist == "Tryhardninja, Jordan LaCore", rows[4].Artist);
-        // And the Windows session names only the first of them.
-        Check("the song playing is recognised when the session names one performer",
-            SpotifyClient.SameSong(rows[4].Artist, "Tryhardninja")
-            && SpotifyClient.SameSong(rows[0].Artist, "Glass Animals")
-            && !SpotifyClient.SameSong(rows[4].Artist, "Jordan LaCore"),
-            rows[4].Artist);
-        // The page has no cover for any song -- not even a wrong one -- so
-        // the rows arrive bare and each song's own album cover is read
-        // behind them. A row showing the playlist's picture instead would be
-        // the wrong picture on every row.
-        Check("the page itself carries no cover for any song",
-            rows.All(row => row.ImageUrl.Length == 0),
-            string.Join(", ", rows.Select(row => row.ImageUrl)));
-        // Each song's own album cover comes from Spotify's public oEmbed
-        // answer for that song: a few hundred bytes, no token, and no API
-        // quota -- reading the same covers from /v1/tracks/{id} exhausted
-        // the account's daily quota and produced none. The request is live;
-        // what it answers is checked here.
+        Console.WriteLine("-- a cover from the published oEmbed answer --");
         Check("a song's album cover is taken from its oEmbed answer",
             SpotifyClient.ParseOembedCover(
                 """{"title":"Tangerine","thumbnail_url":"https://image-cdn-ak.spotifycdn.com/image/ab67616d","thumbnail_width":300}""")
@@ -277,9 +178,13 @@ internal static partial class Program
             SpotifyClient.ParseOembedCover("""{"title":"Tangerine"}""").Length == 0
             && SpotifyClient.ParseOembedCover("""{"thumbnail_url":"javascript:alert(1)"}""").Length == 0
             && SpotifyClient.ParseOembedCover("not json at all").Length == 0);
-        Check("a page without the payload is no list at all, not an empty one",
-            SpotifyClient.ParseEmbedPage("<html><body>nope</body></html>", "spotify:playlist:abc") == null,
-            "parsed something");
+        Check("the published name and cover are read from the same answer",
+            SpotifyClient.ParseOembedMetadata("""{"title":"  夜晚 · Focus  ","thumbnail_url":"https://i.scdn.co/image/cover"}""")
+                is { Title: "夜晚 · Focus", Cover: "https://i.scdn.co/image/cover" });
+        Check("a missing or malformed name never becomes a Spotify URI",
+            SpotifyClient.ParseOembedMetadata("""{"title":null}""") is { Title.Length: 0 }
+            && SpotifyClient.ParseOembedMetadata("""{"title":123}""") is { Title.Length: 0 }
+            && SpotifyClient.ParseOembedMetadata("not json at all") == null);
     }
 
     private static string Describe(VirtualDeckState state) =>

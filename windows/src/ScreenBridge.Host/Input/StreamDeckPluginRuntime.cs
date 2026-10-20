@@ -1,5 +1,4 @@
 ﻿using System.Collections.Concurrent;
-using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
@@ -7,6 +6,8 @@ using System.Text.Json;
 using ScreenBridge.Windows.Diagnostics;
 using ScreenBridge.Protocol;
 using System.Diagnostics;
+using PluginManifest = ScreenBridge.Protocol.VirtualDeckPluginManifest;
+using PluginAction = ScreenBridge.Protocol.VirtualDeckPluginManifestAction;
 
 namespace ScreenBridge.Host.Input;
 
@@ -16,7 +17,9 @@ internal sealed record StreamDeckPropertyInspectorInfo(
     string Uuid,
     string RegistrationEvent,
     string RegistrationInfo,
-    string ActionInfo);
+    string ActionInfo,
+    string UserDataFolder = "",
+    Task? Registration = null);
 
 internal sealed record StreamDeckPluginContext(
     string DeviceId,
@@ -98,7 +101,7 @@ internal static class StreamDeckPluginRuntime
             actionId,
             action,
             pluginContext,
-            _ => Task.CompletedTask,
+            null,
             cancellationToken).ConfigureAwait(false);
         return await host.PropertyInspectorAsync(
             context,
@@ -129,14 +132,8 @@ internal static class StreamDeckPluginRuntime
         {
             context = "screenbridge-" + Guid.NewGuid().ToString("N");
             action.Settings["screenBridgeContext"] = context;
-            await host.RegisterAsync(
-                context,
-                actionId,
-                action,
-                pluginContext,
-                _ => Task.CompletedTask,
-                cancellationToken).ConfigureAwait(false);
         }
+        await host.RegisterAsync(context, actionId, action, pluginContext, null, cancellationToken).ConfigureAwait(false);
         await host.PressAsync(context, actionId, action, cancellationToken)
             .ConfigureAwait(false);
         return host.State(context);
@@ -253,10 +250,29 @@ internal static class StreamDeckPluginRuntime
         return (pluginId, actionId);
     }
 
-    private static readonly string PluginRoot = Path.Combine(
+    private static string StorageRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "ScreenBridge",
-        "DeckPlugins");
+        "ScreenBridge");
+    private static string PluginRoot => Path.Combine(StorageRoot, "DeckPlugins");
+
+    // Only changes file locations, not the plugin protocol or executable.
+    // Diagnostic processes must not install into or overwrite a user's store.
+    internal static IDisposable UseStorage(string root)
+    {
+        if (!Hosts.IsEmpty) throw new InvalidOperationException("Stop plugin hosts before changing storage.");
+        string previous = StorageRoot;
+        StorageRoot = Path.GetFullPath(root);
+        return new StorageScope(previous);
+    }
+
+    private sealed class StorageScope(string previous) : IDisposable
+    {
+        public void Dispose()
+        {
+            if (!Hosts.IsEmpty) throw new InvalidOperationException("Stop plugin hosts before restoring storage.");
+            StorageRoot = previous;
+        }
+    }
 
     private static PluginManifest ReadManifest(string pluginId)
     {
@@ -292,13 +308,11 @@ internal static class StreamDeckPluginRuntime
         }
         try
         {
-            PluginManifest? parsed = JsonSerializer.Deserialize<PluginManifest>(
-                File.ReadAllText(path),
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            PluginManifest parsed = PluginManifest.Parse(File.ReadAllText(path), directory);
             if (parsed == null
                 || !parsed.Uuid.Equals(pluginId, StringComparison.OrdinalIgnoreCase)
                 || parsed.Actions.Count == 0
-                || string.IsNullOrWhiteSpace(parsed.Executable))
+                || string.IsNullOrWhiteSpace(parsed.EntryPoint))
             {
                 return false;
             }
@@ -306,17 +320,14 @@ internal static class StreamDeckPluginRuntime
             manifest = parsed;
             return true;
         }
-        catch (Exception error) when (error is IOException or JsonException)
+        catch (Exception error) when (error is IOException or JsonException or InvalidDataException)
         {
             DiagnosticLog.Warning("StreamDeckPluginManifestInvalid", error.Message);
             return false;
         }
     }
 
-    private static bool ValidId(string value) =>
-        value.Length is > 0 and <= 160
-        && value.All(character => char.IsAsciiLetterOrDigit(character)
-            || character is '.' or '-' or '_');
+    private static bool ValidId(string value) => PluginManifest.ValidId(value);
 
     private sealed class PluginHost
     {
@@ -330,9 +341,16 @@ internal static class StreamDeckPluginRuntime
         private readonly Dictionary<string, VirtualDeckState> _states =
             new(StringComparer.Ordinal);
         private readonly CancellationTokenSource _lifetime = new();
-        private HttpListener? _listener;
+        private PluginWebSocketListener? _listener;
         private Process? _process;
         private WebSocket? _socket;
+        private Task? _receiveTask;
+        private Task? _acceptTask;
+        private readonly string _registrationUuid = Guid.NewGuid().ToString("N");
+        private sealed record InspectorRegistration(string Context, TaskCompletionSource Ready);
+        private readonly ConcurrentDictionary<string, InspectorRegistration> _inspectorContexts = new(StringComparer.Ordinal);
+        private readonly ConcurrentDictionary<WebSocket, byte> _connections = new();
+        private readonly Dictionary<string, int> _selectedStates = new(StringComparer.Ordinal);
         private readonly ConcurrentDictionary<string, WebSocket> _inspectors =
             new(StringComparer.Ordinal);
         private int _port;
@@ -354,6 +372,7 @@ internal static class StreamDeckPluginRuntime
         /// </summary>
         internal async Task StopAsync()
         {
+            using var goodbye = new CancellationTokenSource(TimeSpan.FromSeconds(1));
             try
             {
                 if (_socket is { State: WebSocketState.Open })
@@ -364,12 +383,12 @@ internal static class StreamDeckPluginRuntime
                                 @event = "deviceDidDisconnect",
                                 device = _device.DeviceId,
                             },
-                            CancellationToken.None)
+                            goodbye.Token)
                         .ConfigureAwait(false);
-                    await _socket.CloseAsync(
+                    await _socket.CloseOutputAsync(
                             WebSocketCloseStatus.NormalClosure,
                             "deck closed",
-                            CancellationToken.None)
+                            goodbye.Token)
                         .ConfigureAwait(false);
                 }
             }
@@ -383,10 +402,10 @@ internal static class StreamDeckPluginRuntime
             _lifetime.Cancel();
             try
             {
-                _listener?.Stop();
+                _listener?.Dispose();
             }
             catch (Exception error) when (
-                error is ObjectDisposedException or HttpListenerException)
+                error is ObjectDisposedException or SocketException)
             {
                 // Already stopped.
             }
@@ -395,15 +414,20 @@ internal static class StreamDeckPluginRuntime
                 if (_process is { HasExited: false })
                 {
                     // Give it a moment to leave on its own before insisting.
-                    if (!_process.WaitForExit(1500))
+                    try
+                    {
+                        await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromMilliseconds(1500)).ConfigureAwait(false);
+                    }
+                    catch (TimeoutException)
                     {
                         _process.Kill(entireProcessTree: true);
+                        await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false);
                     }
                 }
             }
             catch (Exception error) when (error is InvalidOperationException
                 or System.ComponentModel.Win32Exception
-                or NotSupportedException)
+                or NotSupportedException or TimeoutException)
             {
                 // It had already ended.
             }
@@ -411,6 +435,18 @@ internal static class StreamDeckPluginRuntime
             _process = null;
             _socket?.Dispose();
             _socket = null;
+            foreach (WebSocket inspector in _inspectors.Values) inspector.Dispose();
+            _inspectors.Clear();
+            foreach (WebSocket connection in _connections.Keys) connection.Dispose();
+            foreach (InspectorRegistration registration in _inspectorContexts.Values) registration.Ready.TrySetCanceled();
+            _inspectorContexts.Clear();
+            foreach (Task? task in new[] { _receiveTask, _acceptTask })
+            {
+                if (task == null) continue;
+                try { await task.WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); }
+                catch (Exception error) when (error is OperationCanceledException or TimeoutException or IOException or WebSocketException or ObjectDisposedException)
+                { DiagnosticLog.Debug("StreamDeckPluginShutdown", error.Message); }
+            }
         }
 
         internal VirtualDeckState? State(string context)
@@ -427,7 +463,7 @@ internal static class StreamDeckPluginRuntime
             string actionId,
             VirtualDeckAction action,
             StreamDeckPluginContext pluginContext,
-            Func<VirtualDeckState, Task> onState,
+            Func<VirtualDeckState, Task>? onState,
             CancellationToken cancellationToken)
         {
             await EnsureStartedAsync(cancellationToken).ConfigureAwait(false);
@@ -438,12 +474,20 @@ internal static class StreamDeckPluginRuntime
             }
             lock (_registrations)
             {
+                if (_registrations.TryGetValue(context, out Registration? existing))
+                {
+                    // Opening settings must not replace the live deck's observer
+                    // or reinitialize a running timer through another willAppear.
+                    _registrations[context] = existing with { Action = action, Context = pluginContext, OnState = onState ?? existing.OnState };
+                    return;
+                }
                 _registrations[context] = new Registration(
                     actionId,
                     action,
                     pluginContext,
-                    onState);
+                    onState ?? (_ => Task.CompletedTask));
             }
+            await SetSelectedStateAsync(context, actionId, 0).ConfigureAwait(false);
             await SendAsync(new
             {
                 action = actionId,
@@ -553,13 +597,21 @@ internal static class StreamDeckPluginRuntime
                 device = pluginContext.DeviceId,
                 payload = Payload(action, pluginContext),
             });
+            string inspectorUuid = Guid.NewGuid().ToString("N");
+            // Only an inspector launched by this host may attach to a context.
+            foreach (var entry in _inspectorContexts.Where(entry => entry.Value.Context == context))
+                if (_inspectorContexts.TryRemove(entry.Key, out InspectorRegistration? previous)) previous.Ready.TrySetCanceled();
+            var pending = new InspectorRegistration(context, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+            _inspectorContexts[inspectorUuid] = pending;
             return new StreamDeckPropertyInspectorInfo(
                 path,
                 _port,
-                context,
+                inspectorUuid,
                 "registerPropertyInspector",
                 info,
-                actionInfo);
+                actionInfo,
+                Path.Combine(StorageRoot, "PluginWebView", _manifest.Uuid, "inspector"),
+                pending.Ready.Task);
         }
 
         private async Task EnsureStartedAsync(CancellationToken cancellationToken)
@@ -575,32 +627,53 @@ internal static class StreamDeckPluginRuntime
                 {
                     return;
                 }
-                int port = FreePort();
-                _port = port;
-                _listener = new HttpListener();
-                _listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-                _listener.Start();
-                _process = StartPlugin(port);
+                _listener?.Dispose();
+                _listener = new PluginWebSocketListener();
+                _port = _listener.Port;
+                _process = StartPlugin(_port);
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
                     cancellationToken,
                     _lifetime.Token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(15));
-                HttpListenerContext request = await _listener.GetContextAsync()
-                    .WaitAsync(timeout.Token).ConfigureAwait(false);
-                if (!request.Request.IsWebSocketRequest)
+                while (true)
                 {
-                    request.Response.StatusCode = 400;
-                    request.Response.Close();
-                    throw new InvalidDataException(
-                        "The Stream Deck plugin did not open a WebSocket connection.");
+                    Task<WebSocket> accept = _listener.AcceptAsync(timeout.Token);
+                    Task exited = _process.WaitForExitAsync(timeout.Token);
+                    if (await Task.WhenAny(accept, exited).ConfigureAwait(false) == exited)
+                    {
+                        await exited.ConfigureAwait(false);
+                        timeout.Cancel();
+                        try { (await accept.ConfigureAwait(false)).Dispose(); }
+                        catch (OperationCanceledException) { }
+                        string errorPath = Path.Combine(StorageRoot, "PluginWebView", _manifest.Uuid, "runtime", "host-error.txt");
+                        string detail = File.Exists(errorPath) ? File.ReadAllText(errorPath) : "No diagnostic was supplied by the plugin.";
+                        throw new InvalidOperationException($"The Stream Deck plugin exited before registration (exit {_process.ExitCode}). {detail}");
+                    }
+                    WebSocket candidate = await accept.ConfigureAwait(false);
+                    try
+                    {
+                        using var registrationTimeout = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
+                        registrationTimeout.CancelAfter(TimeSpan.FromSeconds(3));
+                        byte[] buffer = new byte[4096];
+                        ValueWebSocketReceiveResult first = await candidate.ReceiveAsync(buffer.AsMemory(), registrationTimeout.Token).ConfigureAwait(false);
+                        using JsonDocument registration = JsonDocument.Parse(buffer.AsMemory(0, first.Count));
+                        if (!first.EndOfMessage || first.MessageType != WebSocketMessageType.Text
+                            || Text(registration.RootElement, "event") != "registerPlugin"
+                            || Text(registration.RootElement, "uuid") != _registrationUuid)
+                            throw new InvalidDataException("Invalid plugin registration.");
+                        _socket = candidate;
+                        break;
+                    }
+                    catch (Exception error) when (error is JsonException or InvalidDataException or WebSocketException or OperationCanceledException)
+                    {
+                        candidate.Dispose();
+                        timeout.Token.ThrowIfCancellationRequested();
+                    }
                 }
-                HttpListenerWebSocketContext accepted =
-                    await request.AcceptWebSocketAsync(null).ConfigureAwait(false);
-                _socket = accepted.WebSocket;
                 // Both run for the life of the plugin and are never waited
                 // on; the cancellation source is what stops them.
-                _ = ReceiveAsync(_lifetime.Token);
-                _ = AcceptInspectorsAsync(_lifetime.Token);
+                _receiveTask = ReceiveAsync(_socket!, _lifetime.Token);
+                _acceptTask = AcceptInspectorsAsync(_lifetime.Token);
                 await SendAsync(new
                 {
                     @event = "deviceDidConnect",
@@ -620,6 +693,18 @@ internal static class StreamDeckPluginRuntime
                     "StreamDeckPluginStarted",
                     $"Started Stream Deck plugin '{_manifest.Name}'.");
             }
+            catch
+            {
+                _socket?.Dispose(); _socket = null;
+                _listener?.Dispose(); _listener = null;
+                if (_process != null)
+                {
+                    try { if (!_process.HasExited) _process.Kill(entireProcessTree: true); }
+                    catch (Exception error) when (error is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+                    _process.Dispose(); _process = null;
+                }
+                throw;
+            }
             finally
             {
                 _startLock.Release();
@@ -628,10 +713,7 @@ internal static class StreamDeckPluginRuntime
 
         private Process StartPlugin(int port)
         {
-            string codePath = _manifest.Executable.Replace(
-                "%arch%",
-                Environment.Is64BitProcess ? "x64" : "x86",
-                StringComparison.OrdinalIgnoreCase);
+            string codePath = _manifest.EntryPoint;
             string target = Path.GetFullPath(Path.Combine(_manifest.Directory, codePath));
             string directoryPrefix = Path.GetFullPath(_manifest.Directory)
                 + Path.DirectorySeparatorChar;
@@ -649,6 +731,21 @@ internal static class StreamDeckPluginRuntime
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
+            if (Path.GetExtension(target).Equals(".html", StringComparison.OrdinalIgnoreCase))
+            {
+                // Reuse the packaged WPF/WebView2 application as a dedicated
+                // worker. This path bypasses the normal app and its singleton,
+                // accounts, devices and preferences entirely.
+                string executable = new[] { Path.Combine(AppContext.BaseDirectory, "ScreenBridge.App.exe"),
+                    Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "ScreenBridge.App.exe")) }
+                    .FirstOrDefault(File.Exists)
+                    ?? throw new FileNotFoundException("The ScreenBridge HTML plugin host is missing. Repair the ScreenBridge installation.");
+                start.FileName = executable;
+                foreach (string argument in new[] { "--stream-deck-plugin", target, port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    _registrationUuid, RegistrationInfo(), Path.Combine(StorageRoot, "PluginWebView", _manifest.Uuid, "runtime"),
+                    Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture) }) start.ArgumentList.Add(argument);
+                return Process.Start(start) ?? throw new InvalidOperationException("The HTML plugin host did not start.");
+            }
             if (Path.GetExtension(target).Equals(".js", StringComparison.OrdinalIgnoreCase))
             {
                 start.FileName = ResolveNode(_manifest.Directory);
@@ -657,7 +754,7 @@ internal static class StreamDeckPluginRuntime
             start.ArgumentList.Add("-port");
             start.ArgumentList.Add(port.ToString(System.Globalization.CultureInfo.InvariantCulture));
             start.ArgumentList.Add("-pluginUUID");
-            start.ArgumentList.Add(_manifest.Uuid);
+            start.ArgumentList.Add(_registrationUuid);
             start.ArgumentList.Add("-registerEvent");
             start.ArgumentList.Add("registerPlugin");
             start.ArgumentList.Add("-info");
@@ -748,28 +845,20 @@ internal static class StreamDeckPluginRuntime
         {
             try
             {
-                while (!cancellationToken.IsCancellationRequested
-                    && _listener?.IsListening == true)
+                while (!cancellationToken.IsCancellationRequested && _listener != null)
                 {
-                    HttpListenerContext request = await _listener.GetContextAsync()
-                        .WaitAsync(cancellationToken).ConfigureAwait(false);
-                    if (!request.Request.IsWebSocketRequest)
-                    {
-                        request.Response.StatusCode = 400;
-                        request.Response.Close();
-                        continue;
-                    }
-                    HttpListenerWebSocketContext accepted =
-                        await request.AcceptWebSocketAsync(null).ConfigureAwait(false);
+                    WebSocket accepted = await _listener.AcceptAsync(cancellationToken).ConfigureAwait(false);
+                    if (_connections.Count >= 32) { accepted.Dispose(); continue; }
+                    _connections.TryAdd(accepted, 0);
                     _ = ReceiveInspectorAsync(
-                        accepted.WebSocket,
+                        accepted,
                         cancellationToken);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
             }
-            catch (Exception error) when (error is HttpListenerException
+            catch (Exception error) when (error is SocketException
                 or WebSocketException or ObjectDisposedException)
             {
                 DiagnosticLog.Debug("PropertyInspectorListenerStopped", error.Message);
@@ -781,7 +870,10 @@ internal static class StreamDeckPluginRuntime
             CancellationToken cancellationToken)
         {
             string context = string.Empty;
+            InspectorRegistration? inspectorRegistration = null;
             byte[] buffer = new byte[1024 * 1024];
+            using var registrationTimeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            registrationTimeout.CancelAfter(TimeSpan.FromSeconds(5));
             try
             {
                 while (socket.State == WebSocketState.Open
@@ -798,7 +890,7 @@ internal static class StreamDeckPluginRuntime
                         }
                         result = await socket.ReceiveAsync(
                             buffer.AsMemory(length, buffer.Length - length),
-                            cancellationToken).ConfigureAwait(false);
+                            context.Length == 0 ? registrationTimeout.Token : cancellationToken).ConfigureAwait(false);
                         length += result.Count;
                     }
                     while (!result.EndOfMessage);
@@ -819,12 +911,13 @@ internal static class StreamDeckPluginRuntime
                             "registerPropertyInspector",
                             StringComparison.Ordinal))
                     {
-                        context = Text(root, "uuid");
-                        if (context.Length == 0)
+                        if (context.Length > 0 || !_inspectorContexts.TryRemove(Text(root, "uuid"), out inspectorRegistration))
                         {
                             throw new InvalidDataException(
                                 "The property inspector registration is invalid.");
                         }
+                        context = inspectorRegistration.Context;
+                        if (_inspectors.TryGetValue(context, out WebSocket? previous)) previous.Dispose();
                         _inspectors[context] = socket;
                         Registration? registration;
                         lock (_registrations)
@@ -833,6 +926,7 @@ internal static class StreamDeckPluginRuntime
                         }
                         if (registration != null)
                         {
+                            await SendAsync(new { @event = "propertyInspectorDidAppear", action = registration.ActionId, context, device = registration.Context.DeviceId }, cancellationToken).ConfigureAwait(false);
                             await SendInspectorSettingsAsync(
                                 socket,
                                 context,
@@ -843,6 +937,7 @@ internal static class StreamDeckPluginRuntime
                                 @event = "didReceiveGlobalSettings",
                                 payload = new { settings = _globalSettings },
                             }, cancellationToken).ConfigureAwait(false);
+                            inspectorRegistration.Ready.TrySetResult();
                         }
                         continue;
                     }
@@ -858,7 +953,7 @@ internal static class StreamDeckPluginRuntime
                         cancellationToken).ConfigureAwait(false);
                 }
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (registrationTimeout.IsCancellationRequested)
             {
             }
             catch (Exception error) when (error is WebSocketException
@@ -868,10 +963,23 @@ internal static class StreamDeckPluginRuntime
             }
             finally
             {
+                inspectorRegistration?.Ready.TrySetCanceled();
                 if (context.Length > 0)
                 {
-                    _inspectors.TryRemove(context, out _);
+                    if (_inspectors.TryGetValue(context, out WebSocket? current) && ReferenceEquals(current, socket))
+                    {
+                        _inspectors.TryRemove(context, out _);
+                        Registration? registration;
+                        lock (_registrations) { _registrations.TryGetValue(context, out registration); }
+                        if (registration != null && _socket?.State == WebSocketState.Open)
+                        {
+                            using var goodbye = new CancellationTokenSource(TimeSpan.FromMilliseconds(500));
+                            try { await SendAsync(new { @event = "propertyInspectorDidDisappear", action = registration.ActionId, context, device = registration.Context.DeviceId }, goodbye.Token).ConfigureAwait(false); }
+                            catch (Exception error) when (error is IOException or WebSocketException or OperationCanceledException or ObjectDisposedException) { }
+                        }
+                    }
                 }
+                _connections.TryRemove(socket, out _);
                 socket.Dispose();
             }
         }
@@ -898,8 +1006,8 @@ internal static class StreamDeckPluginRuntime
             switch (eventName)
             {
                 case "setSettings":
-                    if (payload.TryGetProperty("settings", out JsonElement settings))
                     {
+                        JsonElement settings = payload;
                         registration.Action.Settings["streamDeckSettings"] =
                             settings.GetRawText();
                         await SaveJsonAsync(
@@ -922,13 +1030,14 @@ internal static class StreamDeckPluginRuntime
                         cancellationToken).ConfigureAwait(false);
                     return;
                 case "setGlobalSettings":
-                    if (payload.TryGetProperty("settings", out JsonElement global))
                     {
+                        JsonElement global = payload;
                         _globalSettings = global.Clone();
                         await SaveJsonAsync(
                             SettingsPath("global"),
                             global,
                             cancellationToken).ConfigureAwait(false);
+                        await SendAsync(new { @event = "didReceiveGlobalSettings", payload = new { settings = _globalSettings } }, cancellationToken).ConfigureAwait(false);
                     }
                     return;
                 case "getGlobalSettings":
@@ -1013,12 +1122,12 @@ internal static class StreamDeckPluginRuntime
             }
         }
 
-        private async Task ReceiveAsync(CancellationToken cancellationToken)
+        private async Task ReceiveAsync(WebSocket socket, CancellationToken cancellationToken)
         {
             byte[] buffer = new byte[1024 * 1024];
             try
             {
-                while (_socket?.State == WebSocketState.Open
+                while (socket.State == WebSocketState.Open
                     && !cancellationToken.IsCancellationRequested)
                 {
                     int length = 0;
@@ -1030,7 +1139,7 @@ internal static class StreamDeckPluginRuntime
                             throw new InvalidDataException(
                                 "Stream Deck plugin message is too large.");
                         }
-                        result = await _socket.ReceiveAsync(
+                        result = await socket.ReceiveAsync(
                             buffer.AsMemory(length, buffer.Length - length),
                             cancellationToken).ConfigureAwait(false);
                         length += result.Count;
@@ -1055,7 +1164,7 @@ internal static class StreamDeckPluginRuntime
             {
             }
             catch (Exception error) when (error is WebSocketException
-                or IOException or JsonException or InvalidDataException)
+                or IOException or JsonException or InvalidDataException or ObjectDisposedException)
             {
                 DiagnosticLog.Warning(
                     "StreamDeckPluginStopped",
@@ -1118,10 +1227,9 @@ internal static class StreamDeckPluginRuntime
                     }
                     return;
                 case "setState":
-                    await UpdateStateAsync(context, registration, state =>
-                        state.Active = payload.TryGetProperty("state", out JsonElement stateValue)
-                            && stateValue.TryGetInt32(out int selected)
-                            && selected > 0).ConfigureAwait(false);
+                    if (registration != null && payload.TryGetProperty("state", out JsonElement stateValue)
+                        && stateValue.TryGetInt32(out int selected) && selected >= 0)
+                        await SetSelectedStateAsync(context, registration.ActionId, selected).ConfigureAwait(false);
                     return;
                 case "showAlert":
                     await UpdateStateAsync(context, registration, state =>
@@ -1173,15 +1281,17 @@ internal static class StreamDeckPluginRuntime
                     }
                     return;
                 case "setSettings":
-                    if (registration != null
-                        && payload.TryGetProperty("settings", out JsonElement settings))
+                    if (registration != null)
                     {
+                        JsonElement settings = payload;
                         registration.Action.Settings["streamDeckSettings"] =
                             settings.GetRawText();
                         await SaveJsonAsync(
                             SettingsPath(context),
                             settings,
                             cancellationToken).ConfigureAwait(false);
+                        if (_inspectors.TryGetValue(context, out WebSocket? settingsInspector))
+                            await SendInspectorSettingsAsync(settingsInspector, context, registration, cancellationToken).ConfigureAwait(false);
                     }
                     return;
                 case "getSettings":
@@ -1196,13 +1306,15 @@ internal static class StreamDeckPluginRuntime
                     }
                     return;
                 case "setGlobalSettings":
-                    if (payload.TryGetProperty("settings", out JsonElement global))
                     {
+                        JsonElement global = payload;
                         _globalSettings = global.Clone();
                         await SaveJsonAsync(
                             SettingsPath("global"),
                             global,
                             cancellationToken).ConfigureAwait(false);
+                        foreach (WebSocket globalInspector in _inspectors.Values)
+                            await SendInspectorAsync(globalInspector, new { @event = "didReceiveGlobalSettings", payload = new { settings = _globalSettings } }, cancellationToken).ConfigureAwait(false);
                     }
                     return;
                 case "getGlobalSettings":
@@ -1254,6 +1366,33 @@ internal static class StreamDeckPluginRuntime
             await registration.OnState(result).ConfigureAwait(false);
         }
 
+        private async Task SetSelectedStateAsync(string context, string actionId, int selected)
+        {
+            var definition = _manifest.Actions.FirstOrDefault(action => action.Uuid == actionId);
+            if (definition == null || selected >= Math.Max(1, definition.States.Count)) return;
+            Registration? registration;
+            lock (_registrations) { _registrations.TryGetValue(context, out registration); }
+            lock (_selectedStates) { _selectedStates[context] = selected; }
+            string image = definition.States.Count > selected ? definition.States[selected].Image : definition.Icon;
+            string encoded = "";
+            if (!string.IsNullOrWhiteSpace(image))
+            {
+                string root = Path.GetFullPath(_manifest.Directory) + Path.DirectorySeparatorChar;
+                string file = Path.GetFullPath(Path.Combine(_manifest.Directory, image));
+                if (file.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                {
+                    string? asset = new[] { file + "@2x.png", file + ".png", file + "@2x.gif", file + ".gif", file + ".jpg", file + ".svg", file }.FirstOrDefault(File.Exists);
+                    if (asset != null && new FileInfo(asset).Length <= 1536 * 1024)
+                        encoded = Convert.ToBase64String(await File.ReadAllBytesAsync(asset).ConfigureAwait(false));
+                }
+            }
+            await UpdateStateAsync(context, registration, state =>
+            {
+                state.Active = selected > 0;
+                state.IconData = encoded;
+            }).ConfigureAwait(false);
+        }
+
         private async Task SendSettingsAsync(
             string context,
             string actionId,
@@ -1302,10 +1441,14 @@ internal static class StreamDeckPluginRuntime
             }
         }
 
-        private static object Payload(
+        private object Payload(
             VirtualDeckAction action,
-            StreamDeckPluginContext pluginContext) => new
+            StreamDeckPluginContext pluginContext)
         {
+            int selected;
+            lock (_selectedStates) { _selectedStates.TryGetValue(action.GetSetting("screenBridgeContext"), out selected); }
+            return new
+            {
             settings = PluginSettings(action),
             coordinates = new
             {
@@ -1314,9 +1457,10 @@ internal static class StreamDeckPluginRuntime
             },
             controller = "Keypad",
             isInMultiAction = pluginContext.IsInMultiAction,
-            state = 0,
-            userDesiredState = 0,
-        };
+            state = selected,
+            userDesiredState = selected,
+            };
+        }
 
         private static JsonElement PluginSettings(VirtualDeckAction action)
         {
@@ -1337,13 +1481,6 @@ internal static class StreamDeckPluginRuntime
                 }
             }
             return EmptyObject();
-        }
-
-        private static int FreePort()
-        {
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            return ((IPEndPoint)listener.LocalEndpoint).Port;
         }
 
         private static string Text(JsonElement value, string name) =>
@@ -1385,8 +1522,7 @@ internal static class StreamDeckPluginRuntime
                     ? character : '_').ToArray());
             safe = safe.Length > 180 ? safe[..180] : safe;
             return Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                "ScreenBridge",
+                StorageRoot,
                 "DeckPluginSettings",
                 _manifest.Uuid,
                 safe + ".json");
@@ -1419,12 +1555,13 @@ internal static class StreamDeckPluginRuntime
             CancellationToken cancellationToken)
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            string temporary = path + ".tmp";
-            await File.WriteAllTextAsync(
-                temporary,
-                value.GetRawText(),
-                cancellationToken).ConfigureAwait(false);
-            File.Move(temporary, path, true);
+            string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                await File.WriteAllTextAsync(temporary, value.GetRawText(), cancellationToken).ConfigureAwait(false);
+                File.Move(temporary, path, true);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
 
         private static VirtualDeckState Clone(VirtualDeckState state) =>
@@ -1438,22 +1575,4 @@ internal static class StreamDeckPluginRuntime
             Func<VirtualDeckState, Task> OnState);
     }
 
-    private sealed class PluginManifest
-    {
-        public string Uuid { get; set; } = string.Empty;
-        public string Name { get; set; } = string.Empty;
-        public string Version { get; set; } = string.Empty;
-        public string CodePath { get; set; } = string.Empty;
-        public string CodePathWin { get; set; } = string.Empty;
-        public string Directory { get; set; } = string.Empty;
-        public List<PluginAction> Actions { get; set; } = [];
-        public string Executable => !string.IsNullOrWhiteSpace(CodePathWin)
-            ? CodePathWin : CodePath;
-    }
-
-    private sealed class PluginAction
-    {
-        public string Uuid { get; set; } = string.Empty;
-        public string PropertyInspectorPath { get; set; } = string.Empty;
-    }
 }

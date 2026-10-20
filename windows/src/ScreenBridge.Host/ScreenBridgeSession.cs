@@ -830,6 +830,7 @@ internal static class ScreenBridgeSession
         {
             name = MediaPanelName(options),
             orientation = layout.Orientation,
+            backgroundColor = layout.BackgroundColor,
             layers = layout.Layers.Select(layer => new
             {
                 mime = layer.Mime,
@@ -966,7 +967,7 @@ internal static class ScreenBridgeSession
     {
         VirtualDeckButton[] allKeys = buttons.ToArray();
         VirtualDeckButton[] audioKeys = allKeys
-            .Where(button => VirtualDeckActions(button).Any(action =>
+            .Where(button => button.EffectiveActions().Any(action =>
                 action.Type.Equals("volume", StringComparison.OrdinalIgnoreCase)
                 || action.Type.Equals(
                     "microphone",
@@ -976,14 +977,14 @@ internal static class ScreenBridgeSession
             .Select(button => new
             {
                 Button = button,
-                Action = VirtualDeckActions(button).FirstOrDefault(action =>
+                Action = button.EffectiveActions().FirstOrDefault(action =>
                     action.Type.Equals("monitor", StringComparison.OrdinalIgnoreCase)),
             })
             .Where(item => item.Action != null)
             .Select(item => (item.Button, Action: item.Action!))
             .ToArray();
         var pluginKeys = allKeys
-            .SelectMany(button => VirtualDeckActions(button)
+            .SelectMany(button => button.EffectiveActions()
                 .Where(action => action.Type.Equals(
                     "plugin",
                     StringComparison.OrdinalIgnoreCase))
@@ -992,12 +993,12 @@ internal static class ScreenBridgeSession
                 && StreamDeckPluginRuntime.IsStreamDeckPlugin(id))
             .ToArray();
         var obsKeys = allKeys
-            .SelectMany(button => VirtualDeckActions(button)
+            .SelectMany(button => button.EffectiveActions()
                 .Where(action => action.Type.Equals(
                     "obs",
                     StringComparison.OrdinalIgnoreCase))
                 .Select(action => (Button: button, Action: action)))
-            .Where(item => Setting(item.Action, "operation", item.Action.Value)
+            .Where(item => item.Action.GetSetting("operation", item.Action.Value)
                 .ToLowerInvariant() is "togglestream" or "togglerecord"
                     or "togglerecordpause" or "togglereplaybuffer"
                     or "studiomode" or "virtualcamera" or "scene"
@@ -1005,13 +1006,13 @@ internal static class ScreenBridgeSession
                     or "sourcevisibility" or "filter")
             .ToArray();
         VirtualDeckButton[] spotifyKeys = allKeys
-            .Where(button => VirtualDeckActions(button).Any(action =>
+            .Where(button => button.EffectiveActions().Any(action =>
                 action.Type.Equals(
                     "spotify",
                     StringComparison.OrdinalIgnoreCase)))
             .ToArray();
         VirtualDeckButton[] smartHomeKeys = allKeys
-            .Where(button => VirtualDeckActions(button).Any(action =>
+            .Where(button => button.EffectiveActions().Any(action =>
                 action.Type.Equals(
                     "smarthome",
                     StringComparison.OrdinalIgnoreCase)))
@@ -1044,7 +1045,7 @@ internal static class ScreenBridgeSession
             state => PublishDeckStateAsync(writer, stateFlow, state, "spotify", cancellationToken),
             smartHomeLifetime.Token, spotifyVisible);
         Task smartHomeWatcher = SmartHome.SmartHome.ObserveAsync(
-            smartHomeKeys.Select(key => (key.Id, Action: VirtualDeckActions(key).First(action =>
+            smartHomeKeys.Select(key => (key.Id, Action: key.EffectiveActions().First(action =>
                 action.Type.Equals("smarthome", StringComparison.OrdinalIgnoreCase)))),
             state => PublishDeckStateAsync(writer, stateFlow, state, "smarthome", cancellationToken),
             smartHomeLifetime.Token);
@@ -1112,7 +1113,7 @@ internal static class ScreenBridgeSession
                 SystemAudioState.TryReadCapture();
             foreach (VirtualDeckButton key in audioKeys)
             {
-                VirtualDeckAction action = VirtualDeckActions(key).First(item =>
+                VirtualDeckAction action = key.EffectiveActions().First(item =>
                     item.Type.Equals("volume", StringComparison.OrdinalIgnoreCase)
                     || item.Type.Equals(
                         "microphone",
@@ -1153,10 +1154,10 @@ internal static class ScreenBridgeSession
                     double? current = monitorValues.TryGetValue(metric, out double value)
                         ? value : null;
                     double[] history = AddHistory(histories, metric, current);
-                    string statistic = Setting(action, "statistic", "current");
-                    current = Statistic(history, current, statistic);
-                    int decimals = Math.Clamp(IntSetting(action, "decimals", 0), 0, 3);
-                    string unit = Setting(action, "unit", MetricUnit(metric));
+                    string statistic = action.GetSetting("statistic", "current");
+                    current = VirtualDeckMonitorIdentity.Statistic(history, current, statistic);
+                    int decimals = Math.Clamp(action.GetInteger("decimals", 0), 0, 3);
+                    string unit = action.GetSetting("unit", VirtualDeckMonitorIdentity.Unit(metric));
                     string label = VirtualDeckMonitorIdentity.ResolveLabel(action, key.Title,
                         layout.DisplayLanguage == "zh-TW");
                     var state = new VirtualDeckState
@@ -1167,19 +1168,21 @@ internal static class ScreenBridgeSession
                             ? Math.Round(current.Value, decimals).ToString(
                                 $"F{decimals}", CultureInfo.InvariantCulture) + unit
                             : "—",
-                        Color = ThresholdColor(action, current, key.Color),
+                        Color = current.HasValue
+                            ? VirtualDeckColor.Threshold(action, current, key.Color)
+                            : key.Color,
                         Monitor = new VirtualDeckMonitorState
                         {
                             Metric = metric,
-                            Visualization = Setting(action, "visualization", "text"),
+                            Visualization = action.GetSetting("visualization", "text"),
                             Value = current,
-                            Minimum = DoubleSetting(action, "minimum", 0),
-                            Maximum = DoubleSetting(action, "maximum", MetricMaximum(metric)),
+                            Minimum = action.GetNumber("minimum", 0),
+                            Maximum = action.GetNumber("maximum", VirtualDeckMonitorIdentity.Maximum(metric)),
                             Unit = unit,
                             Label = label,
                             Decimals = decimals,
                             History = history,
-                            TrackColor = Setting(action, "trackColor", "#2B393F"),
+                            TrackColor = action.GetSetting("trackColor", "#2B393F"),
                         },
                     };
                     await PublishDeckStateAsync(writer, stateFlow, state, "monitor", cancellationToken, monitorReads[key.Id]).ConfigureAwait(false);
@@ -1294,10 +1297,10 @@ internal static class ScreenBridgeSession
 
     private static string? PluginId(VirtualDeckAction action)
     {
-        if (action.Settings.TryGetValue("pluginId", out string? configured)
-            && !string.IsNullOrWhiteSpace(configured))
+        string configured = action.GetSetting("pluginId");
+        if (configured.Length > 0)
         {
-            return configured.Trim();
+            return configured;
         }
         string[] parts = action.Value.Split(
             '/',
@@ -1305,35 +1308,6 @@ internal static class ScreenBridgeSession
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         return parts.Length == 2 ? parts[0] : null;
     }
-
-    private static string Setting(
-        VirtualDeckAction action,
-        string name,
-        string fallback = "") =>
-        action.Settings.TryGetValue(name, out string? value)
-            && !string.IsNullOrWhiteSpace(value)
-                ? value.Trim() : fallback;
-
-    private static double DoubleSetting(
-        VirtualDeckAction action,
-        string name,
-        double fallback) =>
-        double.TryParse(
-            Setting(action, name),
-            NumberStyles.Float,
-            CultureInfo.InvariantCulture,
-            out double value)
-            && double.IsFinite(value) ? value : fallback;
-
-    private static int IntSetting(
-        VirtualDeckAction action,
-        string name,
-        int fallback) =>
-        int.TryParse(
-            Setting(action, name),
-            NumberStyles.Integer,
-            CultureInfo.InvariantCulture,
-            out int value) ? value : fallback;
 
     private static double[] AddHistory(
         Dictionary<string, Queue<double>> histories,
@@ -1358,79 +1332,6 @@ internal static class ScreenBridgeSession
             }
         }
         return history.ToArray();
-    }
-
-    private static double? Statistic(
-        double[] history,
-        double? current,
-        string statistic) => statistic.ToLowerInvariant() switch
-    {
-        "minimum" or "min" when history.Length > 0 => history.Min(),
-        "maximum" or "max" when history.Length > 0 => history.Max(),
-        "average" or "avg" when history.Length > 0 => history.Average(),
-        _ => current,
-    };
-
-    private static string ThresholdColor(
-        VirtualDeckAction action,
-        double? value,
-        string fallback)
-    {
-        if (!value.HasValue)
-        {
-            return fallback;
-        }
-        string color = Setting(action, "baseColor", fallback);
-        for (int index = 1; index <= 3; index++)
-        {
-            double threshold = DoubleSetting(action, $"threshold{index}", double.NaN);
-            string candidate = Setting(action, $"thresholdColor{index}");
-            if (double.IsFinite(threshold)
-                && value.Value >= threshold
-                && candidate.Length == 7
-                && candidate[0] == '#')
-            {
-                color = candidate;
-            }
-        }
-        return color;
-    }
-
-    private static string MetricUnit(string metric) => metric switch
-    {
-        "cpu.temperature" or "gpu.temperature" or "storage.temperature" => "°C",
-        "cpu.power" or "gpu.power" => " W",
-        "cpu.clock" or "gpu.clock" => " MHz",
-        "memory.used" or "memory.available" => " GB",
-        "network.download" or "network.upload" => " Mbps",
-        _ => metric.Length == 0 ? string.Empty : "%",
-    };
-
-    private static double MetricMaximum(string metric) => metric switch
-    {
-        "cpu.temperature" or "gpu.temperature" or "storage.temperature" => 100,
-        "cpu.power" => 250,
-        "gpu.power" => 600,
-        "cpu.clock" => 6000,
-        "gpu.clock" => 3500,
-        "memory.used" or "memory.available" => 64,
-        "network.download" or "network.upload" => 1000,
-        _ => 100,
-    };
-
-    private static IReadOnlyList<VirtualDeckAction> VirtualDeckActions(
-        VirtualDeckButton button)
-    {
-        return button.Actions.Count > 0
-            ? button.Actions
-            :
-            [
-                new VirtualDeckAction
-                {
-                    Type = button.Action,
-                    Value = button.Value,
-                },
-            ];
     }
 
     private static async Task PushVirtualDeckProfileAsync(
@@ -1695,9 +1596,9 @@ internal static class ScreenBridgeSession
                             cancellationToken)
                         .ConfigureAwait(false);
                     command.Dispose();
-                    if (VirtualDeckActions(button).Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)))
+                    if (button.EffectiveActions().Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)))
                         SpotifyClient.RequestObserverRefresh();
-                    if (state != null && !VirtualDeckActions(button).Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)))
+                    if (state != null && !button.EffectiveActions().Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)))
                     {
                         state.ButtonId = button.Id;
                         await PublishDeckStateAsync(writer, stateFlow, state, "command", cancellationToken).ConfigureAwait(false);
@@ -1743,7 +1644,7 @@ internal static class ScreenBridgeSession
         {
             if (lastSentAt != 0)
             {
-                double interval = VirtualDeckActions(button).Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase))
+                double interval = button.EffectiveActions().Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase))
                     ? (await SpotifyClient.ContinuousControlIntervalAsync(button, cancellationToken).ConfigureAwait(false)).TotalMilliseconds : 80;
                 double remaining = interval - Stopwatch.GetElapsedTime(lastSentAt).TotalMilliseconds;
                 if (remaining > 0) await Task.Delay(TimeSpan.FromMilliseconds(remaining), cancellationToken).ConfigureAwait(false);
@@ -1759,10 +1660,10 @@ internal static class ScreenBridgeSession
                     ? await VirtualDeckActionExecutor.ExecuteColorAsync(button, latest.Color, cancellationToken).ConfigureAwait(false)
                     : await VirtualDeckActionExecutor.ExecuteLevelAsync(button, latest.Level!.Value, null, cancellationToken).ConfigureAwait(false);
                 command.Dispose();
-                if (VirtualDeckActions(button).Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)))
+                if (button.EffectiveActions().Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)))
                     SpotifyClient.RequestObserverRefresh();
                 if (state == null || reader.TryPeek(out _)
-                    || VirtualDeckActions(button).Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase))) continue;
+                    || button.EffectiveActions().Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase))) continue;
                 state.ButtonId = button.Id;
                 await PublishDeckStateAsync(writer, stateFlow, state, "command", cancellationToken).ConfigureAwait(false);
             }
@@ -1862,6 +1763,9 @@ internal static class ScreenBridgeSession
                     ?? button.Value,
                 actions = button.Actions,
                 toggle = VirtualDeckButtonSemantics.HasToggleState(button),
+                // A playlist key lights when it is the one playing and is an
+                // ordinary key otherwise; it has no off state to draw.
+                litWhenActive = VirtualDeckButtonSemantics.LightsWhenActive(button),
                 // A knob or a fader is dragged, not pressed, so the receiver
                 // has to know before it can draw or handle one.
                 control = button.Control,

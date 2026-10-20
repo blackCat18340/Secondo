@@ -1,5 +1,6 @@
 using NAudio.Wave;
 using ScreenBridge.Audio;
+using System.Text.Json;
 
 string fixtures = Path.Combine(Path.GetTempPath(), "ScreenBridge-AudioCheck", Guid.NewGuid().ToString("N"));
 Directory.CreateDirectory(fixtures);
@@ -15,7 +16,7 @@ using var engine = new SoundboardEngine((id, _) =>
     var bus = new TestOutputBus(id);
     buses.Add(bus);
     return bus;
-});
+}, () => "headphones");
 var settings = new SoundboardDeviceSettings
 {
     OutputDeviceId = "cable",
@@ -30,7 +31,6 @@ var playback = new SoundboardPlaybackRequest
 {
     FilePath = clip,
     OutputDeviceId = settings.OutputDeviceId,
-    MonitorDeviceId = "headphones",
 };
 await engine.PlayAsync(playback);
 await engine.PlayAsync(playback);
@@ -74,14 +74,54 @@ catch (InvalidOperationException)
 engine.Dispose();
 Check(buses.All(bus => bus.Disposed), "App shutdown disposes all audio buses");
 
-TestOutputBus? hostOutput = null;
-using var host = new SoundboardEngine((id, _) => hostOutput = new TestOutputBus(id));
-await host.PlayAsync(playback with { MonitorDeviceId = string.Empty });
-Check(hostOutput is { MicrophoneEnabled: false, MicrophoneChanges: 0 },
+var hostBuses = new List<TestOutputBus>();
+using var host = new SoundboardEngine((id, _) =>
+{
+    var bus = new TestOutputBus(id);
+    hostBuses.Add(bus);
+    return bus;
+}, () => "headphones");
+await host.PlayAsync(playback);
+Check(hostBuses.Count == 2 && hostBuses.All(bus => !bus.MicrophoneEnabled && bus.MicrophoneChanges == 0),
     "Android Host playback does not capture a second microphone");
+
+string defaultDevice = "speakers";
+var routedBuses = new List<TestOutputBus>();
+using var routing = new SoundboardEngine((id, _) =>
+{
+    var bus = new TestOutputBus(id.Length > 0 ? id : "cable");
+    routedBuses.Add(bus);
+    return bus;
+}, () => defaultDevice);
+await routing.PlayAsync(playback);
+TestOutputBus speakers = routedBuses.Single(bus => bus.Id == "speakers");
+Check(speakers.ClipCount == 1 && !speakers.MicrophoneEnabled,
+    "Sound monitoring uses the Windows default playback device without a setting");
+defaultDevice = "headphones";
+await routing.PlayAsync(playback);
+TestOutputBus headphones = routedBuses.Single(bus => bus.Id == "headphones");
+Check(headphones.ClipCount == 1 && speakers.ClipCount == 1,
+    "The next sound follows a changed Windows default instead of a cached endpoint");
+defaultDevice = "CABLE";
+await routing.PlayAsync(playback);
+TestOutputBus cable = routedBuses.Single(bus => bus.Id == "cable");
+Check(cable.ClipCount == 3 && routedBuses.Count == 3,
+    "An output that is already the Windows default plays once, including case-insensitive endpoint IDs");
+await routing.PlayAsync(playback with { OutputDeviceId = string.Empty });
+Check(routedBuses.Last().Id == "cable" && routedBuses.Last().ClipCount == 1 && routedBuses.Count == 4,
+    "The resolved virtual cable is not monitored twice when it is also the default endpoint");
+defaultDevice = string.Empty;
+await routing.PlayAsync(playback);
+Check(cable.ClipCount == 4 && routedBuses.Count == 4,
+    "A missing Windows default leaves the chosen soundboard output working");
+SoundboardDeviceSettings legacy = JsonSerializer.Deserialize<SoundboardDeviceSettings>(
+    "{\"output\":\"cable\",\"monitor\":\"old-headphones\",\"mixMicrophone\":false}")!;
+Check(legacy.OutputDeviceId == "cable" && !legacy.MixMicrophone
+    && !JsonSerializer.Serialize(legacy).Contains("\"monitor\"", StringComparison.Ordinal),
+    "Legacy monitor selection is ignored without changing output or microphone preferences");
 File.Delete(clip);
 Directory.Delete(fixtures);
-Console.WriteLine("PASS: soundboard microphone lifecycle checks");
+Console.WriteLine("PASS: soundboard routing and microphone lifecycle checks");
 
 static void Check(bool condition, string description)
 {
@@ -95,6 +135,7 @@ static void Check(bool condition, string description)
 sealed class TestOutputBus(string id) : ISoundboardOutputBus
 {
     public string Id { get; } = id;
+    public string DeviceId => Id;
     public bool IsAvailable { get; set; } = true;
     public bool MicrophoneEnabled { get; private set; }
     public int MicrophoneChanges { get; private set; }

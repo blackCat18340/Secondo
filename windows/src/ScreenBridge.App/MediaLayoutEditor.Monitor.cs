@@ -1,4 +1,4 @@
-using System.Windows.Shapes;
+﻿using System.Windows.Shapes;
 using System.Windows.Controls.Primitives;
 using ScreenBridge.Monitoring;
 
@@ -14,7 +14,9 @@ public partial class MediaLayoutEditor
     private string? _selectedWidgetId;
     private string? _widgetPropertiesKey;
     private WidgetDrag? _widgetDrag;
-    private bool _monitorTab;
+    private readonly VirtualDeckComponentStore _librarySettings;
+    private readonly HashSet<string> _collapsedCategories;
+    private bool _restoringLibrary = true;
     private bool _monitorPreviewStarted;
 
     private MediaWidget? SelectedWidget =>
@@ -60,14 +62,17 @@ public partial class MediaLayoutEditor
 
     private void InitializeMonitorEditor()
     {
-        MediaTabButton.Content = LocalizationManager.Text("媒體", "Media");
-        MonitorTabButton.Content = LocalizationManager.Text("監控元件", "Widgets");
+        MediaCategory.Header = LocalizationManager.Text("媒體", "Media");
+        WidgetCategory.Header = LocalizationManager.Text("監控元件", "Widgets");
         foreach (MonitorChoice kind in WidgetKinds)
         {
             MonitorTrayPanel.Children.Add(CreateWidgetLibraryRow(kind));
         }
         Closed += (_, _) => _monitorLifetime.Cancel();
-        UpdateLibraryTab();
+        MediaCategory.IsExpanded = !_collapsedCategories.Contains("media.assets");
+        WidgetCategory.IsExpanded = !_collapsedCategories.Contains("media.widgets");
+        _restoringLibrary = false;
+        UpdateLibraryAvailability();
     }
 
     private Button CreateWidgetLibraryRow(MonitorChoice kind)
@@ -141,7 +146,7 @@ public partial class MediaLayoutEditor
         {
             Height = 54,
             Margin = new Thickness(0, 0, 0, 4),
-            Style = (Style)FindResource("WidgetLibraryButton"),
+            Style = (Style)FindResource("EditorLibraryRow"),
             Content = content,
             ToolTip = LocalizationManager.Text($"加入{kind.Label}", $"Add {kind.Label}"),
         };
@@ -149,30 +154,31 @@ public partial class MediaLayoutEditor
         return button;
     }
 
-    private void LibraryTab_Click(object sender, RoutedEventArgs eventArgs)
+    private void LibraryCategory_Changed(object sender, RoutedEventArgs eventArgs)
     {
         eventArgs.Handled = true;
-        _monitorTab = ReferenceEquals(sender, MonitorTabButton);
-        UpdateLibraryTab();
+        if (_restoringLibrary || sender is not Expander category) return;
+        string key = ReferenceEquals(category, MediaCategory) ? "media.assets" : "media.widgets";
+        if (category.IsExpanded) _collapsedCategories.Remove(key); else _collapsedCategories.Add(key);
+        try { _librarySettings.SaveCollapsedCategories(_collapsedCategories, mediaCategories: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { System.Diagnostics.Trace.TraceWarning("Cannot save media library preferences: {0}", error.Message); }
     }
 
-    private void UpdateLibraryTab()
+    private void UpdateLibraryAvailability()
     {
         if (MonitorTrayScroll == null)
         {
             return;
         }
-        MonitorTrayScroll.Visibility = _monitorTab
+        MonitorTrayScroll.Visibility = Visibility.Visible;
+        TrayScroll.Visibility = _assets.Count > 0
             ? Visibility.Visible : Visibility.Collapsed;
-        TrayScroll.Visibility = !_monitorTab && _assets.Count > 0
+        TrayEmptyText.Visibility = _assets.Count == 0
             ? Visibility.Visible : Visibility.Collapsed;
-        TrayEmptyText.Visibility = !_monitorTab && _assets.Count == 0
-            ? Visibility.Visible : Visibility.Collapsed;
-        UploadButton.Visibility = _monitorTab
-            ? Visibility.Collapsed : Visibility.Visible;
-        Brush selected = (Brush)FindResource("SegmentSelectedBrush");
-        MediaTabButton.Background = _monitorTab ? Brushes.Transparent : selected;
-        MonitorTabButton.Background = _monitorTab ? selected : Brushes.Transparent;
+        UploadButton.Visibility = Visibility.Visible;
+        MediaCategory.Tag = _assets.Count;
+        WidgetCategory.Tag = WidgetKinds.Count();
         foreach (Button button in MonitorTrayPanel.Children.OfType<Button>())
         {
             button.IsEnabled = _widgets.Count < MediaLayout.MaximumWidgets;
@@ -190,7 +196,7 @@ public partial class MediaLayoutEditor
         {
             return;
         }
-        _advanced = true;
+        _editingBackground = false;
         string source = kind switch
         {
             "ring" or "dual-ring" => "gpu.usage",
@@ -236,7 +242,6 @@ public partial class MediaLayoutEditor
             StartMonitorPreview();
         }
         Touch();
-        ApplyMode();
         Render();
     }
 
@@ -267,7 +272,7 @@ public partial class MediaLayoutEditor
             try
             {
                 await using var collector = await HardwareMetricsSession.OpenAsync(
-                    metrics, _monitorLifetime.Token);
+                    metrics, _monitorLifetime.Token, mayElevate: false);
                 using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
                 do
                 {
@@ -332,7 +337,7 @@ public partial class MediaLayoutEditor
             Canvas.SetTop(preview, box.Y);
             LayerCanvas.Children.Add(preview);
         }
-        UpdateLibraryTab();
+        UpdateLibraryAvailability();
     }
 
     private void RenderWidgetSelection(double width, double height)

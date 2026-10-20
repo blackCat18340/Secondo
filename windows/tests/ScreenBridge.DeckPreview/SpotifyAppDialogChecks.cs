@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Automation;
@@ -7,6 +7,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
 using ScreenBridge.App;
+using ScreenBridge.Host.Input;
 
 namespace ScreenBridge.DeckPreview;
 
@@ -14,8 +15,34 @@ internal static partial class Program
 {
     private static SpotifyAppDialog CreateSpotifyAppPreview(string scenario)
     {
-        var dialog = new SpotifyAppDialog(scenario == "spotify-app-filled"
+        // The pairing card reads a credential this machine may or may not
+        // have, so both faces of it are rendered against a credential of
+        // this preview's own rather than against whoever is logged in.
+        if (scenario is "spotify-app-unpaired" or "spotify-app-paired" or "spotify-app-pairing")
+        {
+            SpotifyClient.ProtocolCredential = "ScreenBridge/Preview/" + Guid.NewGuid().ToString("N");
+            if (scenario == "spotify-app-paired")
+                SpotifyClient.SaveProtocolPairing(new SpotifyClient.ProtocolPairing
+                {
+                    AccessToken = "preview",
+                    RefreshToken = "preview",
+                    ExpiresAt = DateTimeOffset.UtcNow.AddHours(1),
+                });
+        }
+        var dialog = new SpotifyAppDialog(scenario is "spotify-app-filled"
+            or "spotify-app-unpaired" or "spotify-app-paired" or "spotify-app-pairing"
             ? "0123456789abcdef0123456789abcdef" : string.Empty);
+        if (scenario == "spotify-app-paired")
+            dialog.Closed += (_, _) => SpotifyClient.ForgetProtocolPairing();
+        // The waiting face: the code to type, and no settled dot yet.
+        if (scenario == "spotify-app-pairing")
+        {
+            typeof(SpotifyAppDialog).GetMethod("ShowPairStatus",
+                BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(dialog, ["SpotifyApp.PairWaiting", false, "BZQK4T"]);
+            ((Button)dialog.FindName("PairButton")).SetResourceReference(
+                ContentControl.ContentProperty, "Common.Cancel");
+        }
         if (scenario == "spotify-app-error")
         {
             ((TextBox)dialog.FindName("ClientIdTextBox")).Text = "invalid";
@@ -61,6 +88,11 @@ internal static partial class Program
                 Require(setup.IsExpanded == (current != valid), "First-time setup is hidden or returning users cannot skip it.");
                 Require(redirect.IsReadOnly && redirect.Text == "http://127.0.0.1:28187/spotify/",
                     "The redirect address is editable or incorrect.");
+                Require((string?)((Button)dialog.FindName("PairButton")).Content
+                    == (string)Application.Current.FindResource(
+                        ScreenBridge.Host.Input.SpotifyClient.ProtocolPaired
+                            ? "SpotifyApp.Unpair" : "SpotifyApp.Pair"),
+                    "The pairing button opens without its caption.");
                 Layout();
                 var toggle = (ToggleButton)setup.Template.FindName("SetupToggle", setup);
                 var setupBody = (ContentPresenter)setup.Template.FindName("SetupBody", setup);

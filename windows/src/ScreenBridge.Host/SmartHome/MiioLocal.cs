@@ -17,13 +17,40 @@ namespace ScreenBridge.Host.SmartHome;
 /// Every packet is a 32-byte header followed by the command encrypted under a
 /// key derived from the token, and the header carries the device's own clock
 /// reading. That reading is not optional: a device rejects, in silence, any
-/// packet whose stamp has drifted from its own, so each exchange starts with a
-/// fresh handshake to read the clock rather than reusing a remembered one.
+/// packet whose stamp has drifted from its own.
+///
+/// Reading it costs a round trip, so doing it before every command made each
+/// key press two round trips instead of one — the difference between a light
+/// that answers and a light that thinks about it. The clock is a second
+/// counter, so once read it can be carried forward by the time elapsed since.
+/// The reading is kept for a minute and thrown away the moment a command goes
+/// unanswered, which is also what a device looks like when its clock has moved
+/// out from under us.
 /// </remarks>
 internal static class MiioLocal
 {
     private const int Port = 54321;
     private static int _requestId = (int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() % 100000);
+
+    /// <summary>How long a remembered clock reading stays usable.</summary>
+    private static readonly TimeSpan ClockLifetime = TimeSpan.FromSeconds(60);
+
+    private sealed record DeviceClock(uint DeviceId, uint Stamp, long ReadAt);
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DeviceClock> Clocks = new();
+
+    /// <summary>The device's clock now, if we read it recently enough.</summary>
+    private static DeviceClock? KnownClock(string address)
+    {
+        if (!Clocks.TryGetValue(address, out DeviceClock? clock)) return null;
+        TimeSpan age = TimeSpan.FromMilliseconds(Environment.TickCount64 - clock.ReadAt);
+        if (age < TimeSpan.Zero || age > ClockLifetime)
+        {
+            Clocks.TryRemove(address, out _);
+            return null;
+        }
+        return clock;
+    }
 
     private static (byte[] Key, byte[] Iv) Derive(byte[] token)
     {
@@ -122,38 +149,73 @@ internal static class MiioLocal
             return null;
         }
 
+        // A remembered clock saves a round trip. If the command it is used
+        // for goes unanswered, the reading is stale: forget it and say the
+        // whole thing again from the handshake.
+        string? answered = await ExchangeAsync(
+            parsed, key, method, parameters, KnownClock(address), cancellationToken)
+            .ConfigureAwait(false);
+        if (answered != null) return answered;
+        if (KnownClock(address) == null) return null;
+        Clocks.TryRemove(address, out _);
+        return await ExchangeAsync(
+            parsed, key, method, parameters, null, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<string?> ExchangeAsync(
+        IPAddress parsed,
+        byte[] key,
+        string method,
+        string parameters,
+        DeviceClock? known,
+        CancellationToken cancellationToken)
+    {
         using var socket = new Socket(
             AddressFamily.InterNetwork,
             SocketType.Dgram,
             ProtocolType.Udp);
         var endpoint = new IPEndPoint(parsed, Port);
         byte[] buffer = new byte[4096];
+        string address = parsed.ToString();
 
         try
         {
-            // Handshake first, purely to read the device's clock.
-            byte[] hello = new byte[32];
-            hello[0] = 0x21;
-            hello[1] = 0x31;
-            hello[3] = 0x20;
-            for (int index = 4; index < 32; index++)
+            uint deviceId;
+            uint stamp;
+            if (known != null)
             {
-                hello[index] = 0xFF;
+                deviceId = known.DeviceId;
+                // The device counts seconds, so carry the reading forward.
+                stamp = known.Stamp
+                    + (uint)((Environment.TickCount64 - known.ReadAt) / 1000);
             }
-            _ = await socket.SendToAsync(hello, endpoint, cancellationToken)
-                .ConfigureAwait(false);
+            else
+            {
+                byte[] hello = new byte[32];
+                hello[0] = 0x21;
+                hello[1] = 0x31;
+                hello[3] = 0x20;
+                for (int index = 4; index < 32; index++)
+                {
+                    hello[index] = 0xFF;
+                }
+                _ = await socket.SendToAsync(hello, endpoint, cancellationToken)
+                    .ConfigureAwait(false);
 
-            SocketReceiveFromResult greeting = await socket
-                .ReceiveFromAsync(buffer, SocketFlags.None, endpoint, cancellationToken)
-                .AsTask()
-                .WaitAsync(TimeSpan.FromSeconds(3), cancellationToken)
-                .ConfigureAwait(false);
-            if (greeting.ReceivedBytes < 32)
-            {
-                return null;
+                SocketReceiveFromResult greeting = await socket
+                    .ReceiveFromAsync(buffer, SocketFlags.None, endpoint, cancellationToken)
+                    .AsTask()
+                    .WaitAsync(TimeSpan.FromSeconds(3), cancellationToken)
+                    .ConfigureAwait(false);
+                if (greeting.ReceivedBytes < 32)
+                {
+                    return null;
+                }
+                deviceId = Read(buffer.AsSpan(8, 4));
+                stamp = Read(buffer.AsSpan(12, 4));
+                Clocks[address] = new DeviceClock(deviceId, stamp, Environment.TickCount64);
             }
-            uint deviceId = Read(buffer.AsSpan(8, 4));
-            uint stamp = Read(buffer.AsSpan(12, 4));
 
             string payload = "{\"id\":"
                 + Interlocked.Increment(ref _requestId)
@@ -166,7 +228,7 @@ internal static class MiioLocal
             SocketReceiveFromResult answer = await socket
                 .ReceiveFromAsync(buffer, SocketFlags.None, endpoint, cancellationToken)
                 .AsTask()
-                .WaitAsync(TimeSpan.FromSeconds(4), cancellationToken)
+                .WaitAsync(TimeSpan.FromSeconds(known != null ? 2 : 4), cancellationToken)
                 .ConfigureAwait(false);
             return answer.ReceivedBytes > 32
                 ? Decrypt(key, buffer[32..answer.ReceivedBytes])

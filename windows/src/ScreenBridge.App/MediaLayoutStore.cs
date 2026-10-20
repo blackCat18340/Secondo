@@ -135,6 +135,7 @@ internal sealed class MediaLayoutStore
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string Orientation { get; set; } = "portrait";
+        public string BackgroundColor { get; set; } = "#000000";
         public List<MediaLayerData>? Layers { get; set; }
         public List<MediaWidgetData>? Widgets { get; set; }
 
@@ -145,6 +146,7 @@ internal sealed class MediaLayoutStore
                 Id = saved.Id,
                 Name = saved.Name,
                 Orientation = saved.Layout.Orientation,
+                BackgroundColor = saved.Layout.BackgroundColor,
                 Layers = saved.Layout.Layers
                     .Select(MediaLayerData.From)
                     .ToList(),
@@ -164,6 +166,7 @@ internal sealed class MediaLayoutStore
                 new MediaLayout
                 {
                     Orientation = Orientation,
+                    BackgroundColor = BackgroundColor,
                     Layers = (Layers ?? [])
                         .Select(layer => layer.ToLayer())
                         .ToArray(),

@@ -1,7 +1,17 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param()
 
-# Library icons must exist in the shared Windows glyph table and Android renderer.
+# Deck icons must be one drawing per name, shared by the desktop and the phone.
+#
+# This check used to compare the two platforms' icon *names* and pass whenever
+# both sides knew a name. They did -- and drew completely different pictures,
+# because Windows looked up a Segoe Fluent code point and Android ran its own
+# hand-written Canvas routine. The deck looked like two different products
+# depending on which screen it was on, and this script was green throughout.
+#
+# So it now checks the thing that was actually wrong: there is one file of
+# drawings, both sides read it, neither keeps a table of its own, and every
+# name the deck can ask for is in it.
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -14,16 +24,26 @@ $renderer = Join-Path $app 'VirtualDeckIconRenderer.cs'
 $glyphs = Join-Path $app 'VirtualDeckGlyphs.cs'
 $android = Join-Path $projectRoot (
     'android\app\src\main\java\com\screenbridge\client\VirtualDeckView.java')
+$androidIcons = Join-Path $projectRoot (
+    'android\app\src\main\java\com\screenbridge\client\DeckIcons.java')
+$shared = Join-Path $projectRoot 'assets\deck-icons.json'
 
-foreach ($file in $editor, $overlay, $renderer, $glyphs, $android) {
+foreach ($file in $editor, $overlay, $renderer, $glyphs, $android, $androidIcons, $shared) {
     if (-not (Test-Path -LiteralPath $file)) {
         throw "Icon check cannot find $file"
     }
 }
 
-$editorText = Get-Content -LiteralPath $editor -Raw
+$drawings = (Get-Content -LiteralPath $shared -Raw | ConvertFrom-Json).icons
+$have = [System.Collections.Generic.HashSet[string]]::new()
+foreach ($name in $drawings.PSObject.Properties.Name) {
+    if (-not $drawings.$name) { throw "Icon check: '$name' has no drawing." }
+    [void]$have.Add($name)
+}
+if ($have.Count -eq 0) { throw 'Icon check found no drawings in assets\deck-icons.json.' }
 
-# The library lists: new("<id>", <name>, "<icon>", "<group>" ...)
+# Every icon the component library can put on a key.
+$editorText = Get-Content -LiteralPath $editor -Raw
 $start = $editorText.IndexOf('private void InitializeActionLibrary')
 $end = $editorText.IndexOf('private void ApplyActionLibraryFilter')
 if ($start -lt 0 -or $end -lt $start) {
@@ -37,80 +57,63 @@ foreach ($line in $library -split "`n") {
     $quoted = @([regex]::Matches($line, '"([^"]*)"') |
         ForEach-Object { $_.Groups[1].Value })
     if ($quoted.Count -lt 4) { continue }
-    # Positional, not by keyword: the entry ends with
-    # "<icon>", "<group>" and an optional "#colour", and an icon
-    # is allowed to share a name with its group.
     $icon = if ($quoted[-1].StartsWith('#')) { $quoted[-3] } else { $quoted[-2] }
     if ($icon -and $icon -notmatch '^#' -and $icon -match '^[a-z0-9-]+$') {
         [void]$wanted.Add($icon)
     }
 }
 
-if ($wanted.Count -eq 0) {
-    throw 'Icon check found no component icons; the parser needs updating.'
-}
-
 # The smart home tiles are built from whatever a scan found rather than written
-# into the library above, so the parser cannot see their icons. They need the
-# same drawings as everything else, and nothing else would notice if one
-# went missing.
-foreach ($dynamic in 'smarthome', 'smartplug', 'lightmode', 'pause', 'repeatone', 'power', 'settings', 'heart', 'repeat') {
+# into the library, so the parser cannot see their icons.
+foreach ($dynamic in 'smarthome', 'smartplug', 'lightmode', 'pause', 'repeatone',
+    'power', 'settings', 'heart', 'repeat') {
     [void]$wanted.Add($dynamic)
 }
 
-function Get-SwitchNames {
-    param([string]$Path, [string]$Signature)
-
-    $text = Get-Content -LiteralPath $Path -Raw
-    $at = if ($Signature) { $text.IndexOf($Signature) } else { 0 }
-    if ($at -lt 0) { throw "Icon check cannot find $Signature in $Path" }
-    $names = [System.Collections.Generic.HashSet[string]]::new()
-    # One arm can list several names ("a" or "b" => ...), so take every quoted
-    # name to the left of the arrow rather than just the one beside it.
-    foreach ($line in ($text.Substring($at) -split "`n")) {
-        $arrow = $line.IndexOf('=>')
-        if ($arrow -lt 0) { continue }
-        foreach ($m in [regex]::Matches(
-                $line.Substring(0, $arrow), '"([a-z0-9-]+)"')) {
-            [void]$names.Add($m.Groups[1].Value)
-        }
-    }
-    return $names
-}
-
-$tables = [ordered]@{
-    'shared Windows glyph table' =
-        Get-SwitchNames $glyphs 'internal static string For(string icon)'
-}
-
-foreach ($consumer in $editor, $overlay, $renderer) {
-    if ((Get-Content -LiteralPath $consumer -Raw) -notmatch 'VirtualDeckGlyphs\.For\(') {
-        throw "Icon check: $consumer must use the shared Windows glyph table."
-    }
-}
-
-$androidText = Get-Content -LiteralPath $android -Raw
-$androidNames = [System.Collections.Generic.HashSet[string]]::new()
-foreach ($m in [regex]::Matches($androidText, 'case "([a-z0-9-]+)":')) {
-    [void]$androidNames.Add($m.Groups[1].Value)
-}
-$tables['Android receiver'] = $androidNames
-
-$missing = @()
-foreach ($icon in ($wanted | Sort-Object)) {
-    foreach ($table in $tables.Keys) {
-        if (-not $tables[$table].Contains($icon)) {
-            $missing += "  $icon is missing from the $table"
-        }
-    }
-}
-
+$missing = @($wanted | Where-Object { -not $have.Contains($_) } | Sort-Object)
 if ($missing.Count -gt 0) {
-    throw ("Deck icons are not drawable everywhere:`n" +
-        ($missing -join "`n") +
-        "`nAdd the icon to every table, or the key falls back to the " +
-        'generic shortcut glyph without any error.')
+    throw ("Deck icons with no drawing in assets\deck-icons.json: " +
+        ($missing -join ', '))
 }
 
-Write-Host ("Deck icons: {0} names drawable in all {1} tables." -f
-    $wanted.Count, $tables.Count)
+# Neither side may grow a table of its own again.
+$glyphText = Get-Content -LiteralPath $glyphs -Raw
+if ($glyphText -notmatch 'deck-icons\.json') {
+    throw 'Icon check: VirtualDeckGlyphs must read assets\deck-icons.json.'
+}
+$androidText = Get-Content -LiteralPath $androidIcons -Raw
+if ($androidText -notmatch 'deck-icons\.json') {
+    throw 'Icon check: DeckIcons must read assets\deck-icons.json.'
+}
+foreach ($platform in @(
+        @{ Path = $glyphs; Pattern = '"\\u[0-9A-Fa-f]{4}"'; What = 'font code points' },
+        @{ Path = $android; Pattern = '(?m)^\s+case "[a-z0-9-]+":\s*$'; What = 'per-icon drawing arms' })) {
+    $text = Get-Content -LiteralPath $platform.Path -Raw
+    $found = [regex]::Matches($text, $platform.Pattern).Count
+    if ($found -gt 0) {
+        throw ("Icon check: {0} still has {1} {2}; the drawings come from " +
+            "assets\deck-icons.json now." -f
+            (Split-Path $platform.Path -Leaf), $found, $platform.What)
+    }
+}
+if ((Get-Content -LiteralPath $renderer -Raw) -match 'Segoe Fluent Icons') {
+    throw 'Icon check: the deck icon renderer must not draw from a font.'
+}
+foreach ($consumer in $editor, $overlay, $renderer) {
+    if ((Get-Content -LiteralPath $consumer -Raw) -notmatch 'VirtualDeckGlyphs\.') {
+        throw "Icon check: $consumer must use the shared drawings."
+    }
+}
+
+# The phone has to be given the file, not just told about it.
+$gradle = Get-Content -LiteralPath (
+    Join-Path $projectRoot 'android\app\build.gradle.kts') -Raw
+if ($gradle -notmatch 'assets\.srcDir') {
+    throw 'Icon check: the Android build must carry assets\deck-icons.json.'
+}
+$csproj = Get-Content -LiteralPath (Join-Path $app 'ScreenBridge.App.csproj') -Raw
+if ($csproj -notmatch 'deck-icons\.json') {
+    throw 'Icon check: the desktop build must embed assets\deck-icons.json.'
+}
+
+Write-Output ("Deck icons: {0} drawings, one set, read by both platforms." -f $have.Count)

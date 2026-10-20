@@ -69,6 +69,7 @@ final class VirtualDeckView extends View {
     private static final class KeyState {
         boolean stateKnown = true;
         boolean pending;
+        String quality = "confirmed";
         final boolean active;
         final boolean enabled;
         final String title;
@@ -216,6 +217,7 @@ final class VirtualDeckView extends View {
         );
         keyStates.get(buttonId).stateKnown = stateKnown;
         keyStates.get(buttonId).pending = quality.equals("pending");
+        keyStates.get(buttonId).quality = quality;
         if (previous != null && previous.image != null && previous.image != image) {
             previous.image.setCallback(null);
         }
@@ -348,6 +350,7 @@ final class VirtualDeckView extends View {
     VirtualDeckView(Context context, EventSink sink) {
         super(context);
         this.sink = sink;
+        DeckIcons.load(context);
         density = getResources().getDisplayMetrics().density;
         paint.setTypeface(android.graphics.Typeface.create(
             "sans-serif-medium",
@@ -558,33 +561,32 @@ final class VirtualDeckView extends View {
     }
 
     private void drawNavigationHome(Canvas canvas, RectF at, boolean pressed) {
-        float x = at.centerX(), y = navigationGlyphY;
-        android.graphics.Path home = new android.graphics.Path();
-        home.moveTo(x - dp(8), y - dp(1));
-        home.lineTo(x, y - dp(8)); home.lineTo(x + dp(8), y - dp(1));
-        home.moveTo(x - dp(6), y - dp(2)); home.lineTo(x - dp(6), y + dp(7));
-        home.lineTo(x - dp(2), y + dp(7)); home.lineTo(x - dp(2), y + dp(2));
-        home.lineTo(x + dp(2), y + dp(2)); home.lineTo(x + dp(2), y + dp(7));
-        home.lineTo(x + dp(6), y + dp(7)); home.lineTo(x + dp(6), y - dp(2));
-        stroke.setStyle(Paint.Style.STROKE);
-        stroke.setColor(pressed ? VirtualDeckStyle.NAVIGATION_PRESSED : VirtualDeckStyle.NAVIGATION_ICON);
-        stroke.setStrokeWidth(dp(1.5f)); stroke.setStrokeCap(Paint.Cap.ROUND);
-        canvas.drawPath(home, stroke);
-        stroke.setStrokeCap(Paint.Cap.BUTT);
+        // The ink the hand-drawn marks had: fifteen high, sitting seven
+        // below the baseline, which is what the render check measures.
+        drawNavigationGlyph(canvas, "home", at.centerX(), navigationGlyphY + dp(7), dp(15), pressed);
+    }
+
+    /**
+     * One of the shared drawings, centred on the navigation baseline.
+     *
+     * <p>Home, back and forward were drawn here by hand while the desktop
+     * drew Segoe Fluent code points for the same three controls, so the
+     * deck's navigation was two different sets of marks depending on the
+     * screen. They come from assets/deck-icons.json now, like every other
+     * mark on a key.
+     */
+    private void drawNavigationGlyph(Canvas canvas, String icon, float cx, float bottom,
+                                     float height, boolean pressed) {
+        Path shape = DeckIcons.onBaseline(icon, cx, bottom, height);
+        if (shape == null) return;
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(pressed ? VirtualDeckStyle.NAVIGATION_PRESSED : VirtualDeckStyle.NAVIGATION_ICON);
+        canvas.drawPath(shape, paint);
     }
 
     private void drawNavigationChevron(Canvas canvas, RectF at, boolean back, boolean pressed) {
-        float reach = dp(5);
-        float cx = at.centerX() + (back ? reach * 0.45f : -reach * 0.45f);
-        float cy = navigationGlyphY;
-        stroke.setColor(pressed ? VirtualDeckStyle.NAVIGATION_PRESSED : VirtualDeckStyle.NAVIGATION_ICON);
-        stroke.setStrokeWidth(dp(1.5f));
-        stroke.setStyle(Paint.Style.STROKE);
-        stroke.setStrokeCap(Paint.Cap.ROUND);
-        float tip = back ? cx - reach : cx + reach;
-        canvas.drawLine(tip, cy, cx, cy - reach, stroke);
-        canvas.drawLine(tip, cy, cx, cy + reach, stroke);
-        stroke.setStrokeCap(Paint.Cap.BUTT);
+        drawNavigationGlyph(canvas, back ? "caret-left" : "caret-right",
+            at.centerX(), navigationGlyphY + dp(5), dp(11), pressed);
     }
 
     /** Which control a touch landed on, or -1. */
@@ -748,6 +750,12 @@ final class VirtualDeckView extends View {
         boolean enabled = state == null || state.enabled;
         boolean knownToggle = !pendingToggleStates.containsKey(button.id)
             && state != null && state.enabled && state.stateKnown;
+        // A playlist key lights when it is the one playing and is an ordinary
+        // key otherwise: there is no "off" playlist to paint red.
+        String faceQuality = state != null && state.enabled && !pendingToggleStates.containsKey(button.id)
+            ? state.quality : "unknown";
+        if (button.litWhenActive && !knownToggle && !"stale".equals(faceQuality)) toggled = false;
+        boolean switchFace = button.showsStateFace(toggled, knownToggle, faceQuality);
         boolean mode = "mode".equals(button.colorMode);
         int accent = state != null && state.color != null
             ? state.color
@@ -768,7 +776,7 @@ final class VirtualDeckView extends View {
             top = VirtualDeckStyle.DISABLED_TOP;
             bottom = VirtualDeckStyle.DISABLED_BOTTOM;
             border = VirtualDeckStyle.DISABLED_BORDER;
-        } else if (button.toggle && knownToggle) {
+        } else if (switchFace) {
             top = toggled
                 ? VirtualDeckStyle.TOGGLE_ON_TOP
                 : VirtualDeckStyle.TOGGLE_OFF_TOP;
@@ -803,7 +811,7 @@ final class VirtualDeckView extends View {
             );
         }
 
-        if ((button.toggle && knownToggle || colored) && enabled) {
+        if ((switchFace || colored) && enabled) {
             int glowColor = colored ? accent : toggled
                 ? VirtualDeckStyle.TOGGLE_ON_BORDER
                 : VirtualDeckStyle.TOGGLE_OFF_BORDER;
@@ -1569,772 +1577,18 @@ final class VirtualDeckView extends View {
         float size,
         int color
     ) {
-        String name = icon == null ? "" : icon.toLowerCase(Locale.ROOT);
-        stroke.setColor(color);
-        stroke.setStrokeWidth(Math.max(dp(2.5f), size * 0.075f));
-        stroke.setStyle(Paint.Style.STROKE);
-        float half = size / 2f;
-        path.reset();
-        switch (name) {
-            case "play":
-            case "mediaplay":
-                paint.setColor(color);
-                path.moveTo(cx - half * 0.42f, cy - half * 0.62f);
-                path.lineTo(cx + half * 0.65f, cy);
-                path.lineTo(cx - half * 0.42f, cy + half * 0.62f);
-                path.close();
-                canvas.drawPath(path, paint);
-                break;
-            case "pause":
-                paint.setColor(color);
-                canvas.drawRoundRect(cx - half * 0.48f, cy - half * 0.65f,
-                    cx - half * 0.10f, cy + half * 0.65f, dp(3), dp(3), paint);
-                canvas.drawRoundRect(cx + half * 0.10f, cy - half * 0.65f,
-                    cx + half * 0.48f, cy + half * 0.65f, dp(3), dp(3), paint);
-                break;
-            case "micoff":
-                canvas.drawRoundRect(cx - half * 0.28f, cy - half * 0.70f,
-                    cx + half * 0.28f, cy + half * 0.20f,
-                    half * 0.28f, half * 0.28f, stroke);
-                canvas.drawArc(cx - half * 0.55f, cy - half * 0.10f,
-                    cx + half * 0.55f, cy + half * 0.62f,
-                    0, 180, false, stroke);
-                canvas.drawLine(cx, cy + half * 0.62f,
-                    cx, cy + half * 0.85f, stroke);
-                canvas.drawLine(cx - half * 0.78f, cy - half * 0.78f,
-                    cx + half * 0.78f, cy + half * 0.78f, stroke);
-                break;
-            case "micon":
-                paint.setColor(color);
-                canvas.drawRoundRect(cx - half * 0.28f, cy - half * 0.70f,
-                    cx + half * 0.28f, cy + half * 0.20f,
-                    half * 0.28f, half * 0.28f, paint);
-                canvas.drawArc(cx - half * 0.55f, cy - half * 0.10f,
-                    cx + half * 0.55f, cy + half * 0.62f,
-                    0, 180, false, stroke);
-                canvas.drawLine(cx, cy + half * 0.62f,
-                    cx, cy + half * 0.85f, stroke);
-                canvas.drawLine(cx - half * 0.35f, cy + half * 0.85f,
-                    cx + half * 0.35f, cy + half * 0.85f, stroke);
-                break;
-            case "mic":
-            case "microphone":
-                canvas.drawRoundRect(cx - half * 0.28f, cy - half * 0.70f,
-                    cx + half * 0.28f, cy + half * 0.20f,
-                    half * 0.28f, half * 0.28f, stroke);
-                canvas.drawArc(cx - half * 0.55f, cy - half * 0.10f,
-                    cx + half * 0.55f, cy + half * 0.62f,
-                    0, 180, false, stroke);
-                canvas.drawLine(cx, cy + half * 0.62f,
-                    cx, cy + half * 0.85f, stroke);
-                canvas.drawLine(cx - half * 0.35f, cy + half * 0.85f,
-                    cx + half * 0.35f, cy + half * 0.85f, stroke);
-                break;
-            case "volume":
-            case "volumeup":
-            case "volumedown":
-                paint.setColor(color);
-                path.moveTo(cx - half * 0.72f, cy - half * 0.24f);
-                path.lineTo(cx - half * 0.38f, cy - half * 0.24f);
-                path.lineTo(cx, cy - half * 0.58f);
-                path.lineTo(cx, cy + half * 0.58f);
-                path.lineTo(cx - half * 0.38f, cy + half * 0.24f);
-                path.lineTo(cx - half * 0.72f, cy + half * 0.24f);
-                path.close();
-                canvas.drawPath(path, paint);
-                canvas.drawArc(cx - half * 0.05f, cy - half * 0.48f,
-                    cx + half * 0.72f, cy + half * 0.48f,
-                    -55, 110, false, stroke);
-                break;
-            case "folder":
-                canvas.drawRoundRect(cx - half * 0.72f, cy - half * 0.36f,
-                    cx + half * 0.72f, cy + half * 0.58f,
-                    half * 0.12f, half * 0.12f, stroke);
-                path.moveTo(cx - half * 0.62f, cy - half * 0.36f);
-                path.lineTo(cx - half * 0.30f, cy - half * 0.66f);
-                path.lineTo(cx + half * 0.05f, cy - half * 0.66f);
-                path.lineTo(cx + half * 0.28f, cy - half * 0.36f);
-                canvas.drawPath(path, stroke);
-                break;
-            case "launch":
-            case "open":
-                canvas.drawRoundRect(cx - half * 0.66f, cy - half * 0.66f,
-                    cx + half * 0.42f, cy + half * 0.42f,
-                    half * 0.12f, half * 0.12f, stroke);
-                canvas.drawLine(cx - half * 0.05f, cy + half * 0.05f,
-                    cx + half * 0.68f, cy - half * 0.68f, stroke);
-                canvas.drawLine(cx + half * 0.26f, cy - half * 0.68f,
-                    cx + half * 0.68f, cy - half * 0.68f, stroke);
-                canvas.drawLine(cx + half * 0.68f, cy - half * 0.68f,
-                    cx + half * 0.68f, cy - half * 0.26f, stroke);
-                break;
-            case "url":
-            case "website":
-                canvas.drawCircle(cx, cy, half * 0.72f, stroke);
-                canvas.drawOval(cx - half * 0.35f, cy - half * 0.72f,
-                    cx + half * 0.35f, cy + half * 0.72f, stroke);
-                canvas.drawLine(cx - half * 0.70f, cy,
-                    cx + half * 0.70f, cy, stroke);
-                break;
-            case "home":
-                canvas.drawLine(cx - half * 0.78f, cy - half * 0.04f,
-                    cx, cy - half * 0.74f, stroke);
-                canvas.drawLine(cx, cy - half * 0.74f,
-                    cx + half * 0.78f, cy - half * 0.04f, stroke);
-                canvas.drawLine(cx - half * 0.54f, cy - half * 0.20f,
-                    cx - half * 0.54f, cy + half * 0.66f, stroke);
-                canvas.drawLine(cx + half * 0.54f, cy - half * 0.20f,
-                    cx + half * 0.54f, cy + half * 0.66f, stroke);
-                canvas.drawLine(cx - half * 0.54f, cy + half * 0.66f,
-                    cx + half * 0.54f, cy + half * 0.66f, stroke);
-                break;
-            case "hotkey":
-                canvas.drawRect(cx - half * 0.76f, cy - half * 0.44f,
-                    cx + half * 0.76f, cy + half * 0.44f, stroke);
-                canvas.drawLine(cx - half * 0.44f, cy - half * 0.14f,
-                    cx + half * 0.44f, cy - half * 0.14f, stroke);
-                canvas.drawLine(cx - half * 0.30f, cy + half * 0.18f,
-                    cx + half * 0.30f, cy + half * 0.18f, stroke);
-                break;
-            case "lock":
-                canvas.drawRect(cx - half * 0.52f, cy - half * 0.10f,
-                    cx + half * 0.52f, cy + half * 0.62f, stroke);
-                canvas.drawArc(cx - half * 0.34f, cy - half * 0.70f,
-                    cx + half * 0.34f, cy + half * 0.02f,
-                    180f, 180f, false, stroke);
-                break;
-            case "memory":
-                canvas.drawRect(cx - half * 0.78f, cy - half * 0.44f,
-                    cx + half * 0.78f, cy + half * 0.30f, stroke);
-                canvas.drawRect(cx - half * 0.52f, cy - half * 0.20f,
-                    cx - half * 0.14f, cy + half * 0.08f, stroke);
-                canvas.drawRect(cx + half * 0.14f, cy - half * 0.20f,
-                    cx + half * 0.52f, cy + half * 0.08f, stroke);
-                canvas.drawLine(cx - half * 0.50f, cy + half * 0.30f,
-                    cx - half * 0.50f, cy + half * 0.58f, stroke);
-                canvas.drawLine(cx, cy + half * 0.30f,
-                    cx, cy + half * 0.58f, stroke);
-                canvas.drawLine(cx + half * 0.50f, cy + half * 0.30f,
-                    cx + half * 0.50f, cy + half * 0.58f, stroke);
-                break;
-            case "sleep":
-                // a crescent
-                path.addArc(cx - half * 0.70f, cy - half * 0.70f,
-                    cx + half * 0.70f, cy + half * 0.70f, 60f, 240f);
-                path.addArc(cx - half * 0.34f, cy - half * 0.78f,
-                    cx + half * 0.86f, cy + half * 0.62f, 300f, -240f);
-                canvas.drawPath(path, stroke);
-                break;
-            case "displayoff":
-                canvas.drawRoundRect(cx - half * 0.76f, cy - half * 0.58f,
-                    cx + half * 0.76f, cy + half * 0.34f,
-                    half * 0.12f, half * 0.12f, stroke);
-                canvas.drawLine(cx - half * 0.30f, cy + half * 0.62f,
-                    cx + half * 0.30f, cy + half * 0.62f, stroke);
-                canvas.drawLine(cx - half * 0.58f, cy - half * 0.74f,
-                    cx + half * 0.58f, cy + half * 0.50f, stroke);
-                break;
-            case "restart":
-                canvas.drawArc(cx - half * 0.62f, cy - half * 0.62f,
-                    cx + half * 0.62f, cy + half * 0.62f,
-                    -40f, 290f, false, stroke);
-                canvas.drawLine(cx + half * 0.48f, cy - half * 0.40f,
-                    cx + half * 0.70f, cy - half * 0.04f, stroke);
-                canvas.drawLine(cx + half * 0.48f, cy - half * 0.40f,
-                    cx + half * 0.16f, cy - half * 0.30f, stroke);
-                break;
-            case "shutdown":
-                canvas.drawArc(cx - half * 0.62f, cy - half * 0.52f,
-                    cx + half * 0.62f, cy + half * 0.72f,
-                    -60f, 300f, false, stroke);
-                canvas.drawLine(cx, cy - half * 0.78f, cx, cy - half * 0.06f,
-                    stroke);
-                break;
-            case "shuffle":
-                canvas.drawLine(cx - half * 0.70f, cy - half * 0.38f,
-                    cx + half * 0.44f, cy + half * 0.38f, stroke);
-                canvas.drawLine(cx - half * 0.70f, cy + half * 0.38f,
-                    cx + half * 0.44f, cy - half * 0.38f, stroke);
-                canvas.drawLine(cx + half * 0.44f, cy - half * 0.38f,
-                    cx + half * 0.16f, cy - half * 0.44f, stroke);
-                canvas.drawLine(cx + half * 0.44f, cy + half * 0.38f,
-                    cx + half * 0.16f, cy + half * 0.44f, stroke);
-                break;
-            case "switch":
-                canvas.drawRoundRect(cx - half * 0.74f, cy - half * 0.34f,
-                    cx + half * 0.74f, cy + half * 0.34f,
-                    half * 0.34f, half * 0.34f, stroke);
-                paint.setColor(color);
-                canvas.drawCircle(cx + half * 0.36f, cy, half * 0.22f, paint);
-                break;
-            case "lightmode":
-                Path palette = new Path();
-                palette.moveTo(cx + half * 0.66f, cy + half * 0.05f);
-                palette.cubicTo(cx + half * 0.92f, cy - half * 0.75f,
-                    cx - half * 0.74f, cy - half * 0.94f, cx - half * 0.76f, cy);
-                palette.cubicTo(cx - half * 0.78f, cy + half * 0.82f,
-                    cx + half * 0.52f, cy + half * 0.89f, cx + half * 0.26f, cy + half * 0.37f);
-                palette.cubicTo(cx + half * 0.08f, cy + half * 0.08f,
-                    cx + half * 0.58f, cy + half * 0.34f, cx + half * 0.66f, cy + half * 0.05f);
-                palette.close();
-                canvas.drawPath(palette, stroke);
-                canvas.drawCircle(cx - half * .46f, cy - half * .09f, half * .09f, paint);
-                canvas.drawCircle(cx - half * .28f, cy - half * .43f, half * .09f, paint);
-                canvas.drawCircle(cx + half * .12f, cy - half * .49f, half * .09f, paint);
-                canvas.drawCircle(cx + half * .44f, cy - half * .22f, half * .09f, paint);
-                break;
-            case "brightness":
-                canvas.drawCircle(cx, cy, half * 0.34f, stroke);
-                for (int ray = 0; ray < 8; ray++) {
-                    double angle = Math.PI * ray / 4.0;
-                    float dx = (float) Math.cos(angle);
-                    float dy = (float) Math.sin(angle);
-                    canvas.drawLine(
-                        cx + dx * half * 0.54f, cy + dy * half * 0.54f,
-                        cx + dx * half * 0.78f, cy + dy * half * 0.78f,
-                        stroke);
-                }
-                break;
-            case "smarthome":
-                // A bulb over its base, matching the Lightbulb glyph the desktop
-                // side draws for the same icon name.
-                canvas.drawCircle(cx, cy - half * 0.18f, half * 0.48f, stroke);
-                canvas.drawLine(cx - half * 0.24f, cy + half * 0.36f,
-                    cx + half * 0.24f, cy + half * 0.36f, stroke);
-                canvas.drawLine(cx - half * 0.18f, cy + half * 0.58f,
-                    cx + half * 0.18f, cy + half * 0.58f, stroke);
-                break;
-            case "settings":
-                Path gear = new Path();
-                for (int tooth = 0; tooth < 32; tooth++) {
-                    double angle = Math.PI * tooth / 16;
-                    float radius = half * (tooth % 4 == 0 || tooth % 4 == 3 ? .60f : .78f);
-                    float gx = cx + (float) Math.cos(angle) * radius;
-                    float gy = cy + (float) Math.sin(angle) * radius;
-                    if (tooth == 0) gear.moveTo(gx, gy); else gear.lineTo(gx, gy);
-                }
-                gear.close();
-                canvas.drawPath(gear, stroke);
-                canvas.drawCircle(cx, cy, half * .23f, stroke);
-                break;
-            case "power":
-            case "smartplug":
-                // The power symbol: a ring broken at the top, with the stem
-                // rising through the gap.
-                canvas.drawArc(cx - half * 0.56f, cy - half * 0.44f,
-                    cx + half * 0.56f, cy + half * 0.68f,
-                    -60f, 300f, false, stroke);
-                canvas.drawLine(cx, cy - half * 0.76f, cx, cy - half * 0.06f,
-                    stroke);
-                break;
-            case "appvolume":
-                canvas.drawRoundRect(cx - half * 0.78f, cy - half * 0.56f,
-                    cx + half * 0.16f, cy + half * 0.40f,
-                    half * 0.12f, half * 0.12f, stroke);
-                canvas.drawArc(cx + half * 0.10f, cy - half * 0.44f,
-                    cx + half * 0.58f, cy + half * 0.28f,
-                    -70f, 140f, false, stroke);
-                canvas.drawArc(cx + half * 0.26f, cy - half * 0.66f,
-                    cx + half * 0.90f, cy + half * 0.50f,
-                    -70f, 140f, false, stroke);
-                break;
-            case "display":
-                canvas.drawRoundRect(cx - half * 0.80f, cy - half * 0.62f,
-                    cx + half * 0.18f, cy + half * 0.18f,
-                    half * 0.10f, half * 0.10f, stroke);
-                canvas.drawRoundRect(cx - half * 0.18f, cy - half * 0.18f,
-                    cx + half * 0.80f, cy + half * 0.62f,
-                    half * 0.10f, half * 0.10f, stroke);
-                break;
-            case "signout":
-                canvas.drawLine(cx - half * 0.20f, cy - half * 0.70f,
-                    cx - half * 0.70f, cy - half * 0.70f, stroke);
-                canvas.drawLine(cx - half * 0.70f, cy - half * 0.70f,
-                    cx - half * 0.70f, cy + half * 0.70f, stroke);
-                canvas.drawLine(cx - half * 0.70f, cy + half * 0.70f,
-                    cx - half * 0.20f, cy + half * 0.70f, stroke);
-                canvas.drawLine(cx - half * 0.10f, cy,
-                    cx + half * 0.72f, cy, stroke);
-                canvas.drawLine(cx + half * 0.72f, cy,
-                    cx + half * 0.40f, cy - half * 0.28f, stroke);
-                canvas.drawLine(cx + half * 0.72f, cy,
-                    cx + half * 0.40f, cy + half * 0.28f, stroke);
-                break;
-            case "midi":
-                canvas.drawLine(cx - half * 0.62f, cy - half * 0.46f,
-                    cx + half * 0.20f, cy - half * 0.62f, stroke);
-                canvas.drawLine(cx - half * 0.62f, cy - half * 0.46f,
-                    cx - half * 0.62f, cy + half * 0.34f, stroke);
-                canvas.drawLine(cx + half * 0.20f, cy - half * 0.62f,
-                    cx + half * 0.20f, cy + half * 0.18f, stroke);
-                canvas.drawCircle(cx - half * 0.62f, cy + half * 0.46f,
-                    half * 0.20f, stroke);
-                canvas.drawCircle(cx + half * 0.20f, cy + half * 0.30f,
-                    half * 0.20f, stroke);
-                canvas.drawLine(cx + half * 0.50f, cy - half * 0.30f,
-                    cx + half * 0.78f, cy - half * 0.30f, stroke);
-                canvas.drawLine(cx + half * 0.50f, cy + half * 0.06f,
-                    cx + half * 0.78f, cy + half * 0.06f, stroke);
-                canvas.drawLine(cx + half * 0.50f, cy + half * 0.42f,
-                    cx + half * 0.78f, cy + half * 0.42f, stroke);
-                break;
-            case "chip":
-                canvas.drawRect(cx - half * 0.46f, cy - half * 0.46f,
-                    cx + half * 0.46f, cy + half * 0.46f, stroke);
-                canvas.drawRect(cx - half * 0.18f, cy - half * 0.18f,
-                    cx + half * 0.18f, cy + half * 0.18f, stroke);
-                canvas.drawLine(cx - half * 0.24f, cy - half * 0.72f,
-                    cx - half * 0.24f, cy - half * 0.46f, stroke);
-                canvas.drawLine(cx + half * 0.24f, cy - half * 0.72f,
-                    cx + half * 0.24f, cy - half * 0.46f, stroke);
-                canvas.drawLine(cx - half * 0.24f, cy + half * 0.46f,
-                    cx - half * 0.24f, cy + half * 0.72f, stroke);
-                canvas.drawLine(cx + half * 0.24f, cy + half * 0.46f,
-                    cx + half * 0.24f, cy + half * 0.72f, stroke);
-                canvas.drawLine(cx - half * 0.72f, cy - half * 0.24f,
-                    cx - half * 0.46f, cy - half * 0.24f, stroke);
-                canvas.drawLine(cx - half * 0.72f, cy + half * 0.24f,
-                    cx - half * 0.46f, cy + half * 0.24f, stroke);
-                canvas.drawLine(cx + half * 0.46f, cy - half * 0.24f,
-                    cx + half * 0.72f, cy - half * 0.24f, stroke);
-                canvas.drawLine(cx + half * 0.46f, cy + half * 0.24f,
-                    cx + half * 0.72f, cy + half * 0.24f, stroke);
-                break;
-            case "mute":
-                canvas.drawLine(cx - half * 0.66f, cy - half * 0.24f,
-                    cx - half * 0.66f, cy + half * 0.24f, stroke);
-                canvas.drawLine(cx - half * 0.66f, cy - half * 0.24f,
-                    cx - half * 0.34f, cy - half * 0.24f, stroke);
-                canvas.drawLine(cx - half * 0.66f, cy + half * 0.24f,
-                    cx - half * 0.34f, cy + half * 0.24f, stroke);
-                canvas.drawLine(cx - half * 0.34f, cy - half * 0.24f,
-                    cx + half * 0.02f, cy - half * 0.62f, stroke);
-                canvas.drawLine(cx - half * 0.34f, cy + half * 0.24f,
-                    cx + half * 0.02f, cy + half * 0.62f, stroke);
-                canvas.drawLine(cx + half * 0.02f, cy - half * 0.62f,
-                    cx + half * 0.02f, cy + half * 0.62f, stroke);
-                canvas.drawLine(cx + half * 0.30f, cy - half * 0.28f,
-                    cx + half * 0.72f, cy + half * 0.28f, stroke);
-                canvas.drawLine(cx + half * 0.72f, cy - half * 0.28f,
-                    cx + half * 0.30f, cy + half * 0.28f, stroke);
-                break;
-            case "stop":
-                canvas.drawRect(cx - half * 0.46f, cy - half * 0.46f,
-                    cx + half * 0.46f, cy + half * 0.46f, stroke);
-                break;
-            case "text":
-                canvas.drawLine(cx - half * 0.56f, cy + half * 0.56f,
-                    cx - half * 0.06f, cy - half * 0.60f, stroke);
-                canvas.drawLine(cx - half * 0.06f, cy - half * 0.60f,
-                    cx + half * 0.44f, cy + half * 0.56f, stroke);
-                canvas.drawLine(cx - half * 0.34f, cy + half * 0.10f,
-                    cx + half * 0.22f, cy + half * 0.10f, stroke);
-                break;
-            case "soundboard-play":
-                canvas.drawLine(cx - half * 0.66f, cy - half * 0.22f,
-                    cx - half * 0.66f, cy + half * 0.22f, stroke);
-                canvas.drawLine(cx - half * 0.36f, cy - half * 0.52f,
-                    cx - half * 0.36f, cy + half * 0.52f, stroke);
-                canvas.drawLine(cx - half * 0.06f, cy - half * 0.34f,
-                    cx - half * 0.06f, cy + half * 0.34f, stroke);
-                canvas.drawLine(cx + half * 0.26f, cy - half * 0.44f,
-                    cx + half * 0.26f, cy + half * 0.44f, stroke);
-                canvas.drawLine(cx + half * 0.56f, cy - half * 0.20f,
-                    cx + half * 0.56f, cy + half * 0.20f, stroke);
-                break;
-            case "soundboard-stop":
-                canvas.drawLine(cx - half * 0.66f, cy - half * 0.22f,
-                    cx - half * 0.66f, cy + half * 0.22f, stroke);
-                canvas.drawLine(cx - half * 0.36f, cy - half * 0.44f,
-                    cx - half * 0.36f, cy + half * 0.44f, stroke);
-                canvas.drawRect(cx - half * 0.04f, cy - half * 0.40f,
-                    cx + half * 0.66f, cy + half * 0.40f, stroke);
-                break;
-            case "replay":
-                canvas.drawArc(cx - half * 0.60f, cy - half * 0.60f,
-                    cx + half * 0.60f, cy + half * 0.60f,
-                    120f, 260f, false, stroke);
-                canvas.drawLine(cx - half * 0.54f, cy + half * 0.18f,
-                    cx - half * 0.30f, cy + half * 0.56f, stroke);
-                canvas.drawLine(cx - half * 0.54f, cy + half * 0.18f,
-                    cx - half * 0.76f, cy + half * 0.50f, stroke);
-                break;
-            case "transition":
-                canvas.drawLine(cx - half * 0.70f, cy - half * 0.28f,
-                    cx + half * 0.54f, cy - half * 0.28f, stroke);
-                canvas.drawLine(cx + half * 0.54f, cy - half * 0.28f,
-                    cx + half * 0.20f, cy - half * 0.60f, stroke);
-                canvas.drawLine(cx + half * 0.70f, cy + half * 0.28f,
-                    cx - half * 0.54f, cy + half * 0.28f, stroke);
-                canvas.drawLine(cx - half * 0.54f, cy + half * 0.28f,
-                    cx - half * 0.20f, cy + half * 0.60f, stroke);
-                break;
-            case "filter":
-                canvas.drawLine(cx - half * 0.70f, cy - half * 0.52f,
-                    cx + half * 0.70f, cy - half * 0.52f, stroke);
-                canvas.drawLine(cx - half * 0.70f, cy - half * 0.52f,
-                    cx - half * 0.12f, cy + half * 0.10f, stroke);
-                canvas.drawLine(cx + half * 0.70f, cy - half * 0.52f,
-                    cx + half * 0.12f, cy + half * 0.10f, stroke);
-                canvas.drawLine(cx - half * 0.12f, cy + half * 0.10f,
-                    cx - half * 0.12f, cy + half * 0.62f, stroke);
-                canvas.drawLine(cx + half * 0.12f, cy + half * 0.10f,
-                    cx + half * 0.12f, cy + half * 0.40f, stroke);
-                canvas.drawLine(cx - half * 0.12f, cy + half * 0.62f,
-                    cx + half * 0.12f, cy + half * 0.40f, stroke);
-                break;
-            case "marker":
-                canvas.drawLine(cx - half * 0.44f, cy - half * 0.66f,
-                    cx - half * 0.44f, cy + half * 0.66f, stroke);
-                canvas.drawLine(cx - half * 0.44f, cy - half * 0.60f,
-                    cx + half * 0.58f, cy - half * 0.34f, stroke);
-                canvas.drawLine(cx + half * 0.58f, cy - half * 0.34f,
-                    cx - half * 0.44f, cy - half * 0.06f, stroke);
-                break;
-            case "delay":
-                canvas.drawCircle(cx, cy, half * 0.64f, stroke);
-                canvas.drawLine(cx, cy - half * 0.34f, cx, cy, stroke);
-                canvas.drawLine(cx, cy, cx + half * 0.32f, cy + half * 0.18f,
-                    stroke);
-                break;
-            case "plugin":
-                canvas.drawRect(cx - half * 0.40f, cy - half * 0.22f,
-                    cx + half * 0.46f, cy + half * 0.50f, stroke);
-                canvas.drawLine(cx - half * 0.18f, cy - half * 0.22f,
-                    cx - half * 0.18f, cy - half * 0.66f, stroke);
-                canvas.drawLine(cx + half * 0.24f, cy - half * 0.22f,
-                    cx + half * 0.24f, cy - half * 0.66f, stroke);
-                canvas.drawLine(cx - half * 0.40f, cy + half * 0.14f,
-                    cx - half * 0.72f, cy + half * 0.14f, stroke);
-                break;
-            case "spotifynow":
-                canvas.drawLine(cx - half * 0.66f, cy + half * 0.40f,
-                    cx - half * 0.66f, cy - half * 0.12f, stroke);
-                canvas.drawLine(cx - half * 0.34f, cy + half * 0.40f,
-                    cx - half * 0.34f, cy - half * 0.52f, stroke);
-                canvas.drawLine(cx - half * 0.02f, cy + half * 0.40f,
-                    cx - half * 0.02f, cy - half * 0.24f, stroke);
-                canvas.drawLine(cx + half * 0.30f, cy + half * 0.40f,
-                    cx + half * 0.30f, cy - half * 0.44f, stroke);
-                canvas.drawLine(cx + half * 0.62f, cy + half * 0.40f,
-                    cx + half * 0.62f, cy - half * 0.04f, stroke);
-                break;
-            case "repeat":
-            case "spotifyrepeat":
-            case "repeatone":
-                canvas.drawLine(cx - half * 0.50f, cy - half * 0.42f,
-                    cx + half * 0.50f, cy - half * 0.42f, stroke);
-                canvas.drawLine(cx + half * 0.50f, cy - half * 0.42f,
-                    cx + half * 0.50f, cy + half * 0.10f, stroke);
-                canvas.drawLine(cx + half * 0.50f, cy + half * 0.42f,
-                    cx - half * 0.50f, cy + half * 0.42f, stroke);
-                canvas.drawLine(cx - half * 0.50f, cy + half * 0.42f,
-                    cx - half * 0.50f, cy - half * 0.10f, stroke);
-                canvas.drawLine(cx - half * 0.50f, cy - half * 0.42f,
-                    cx - half * 0.24f, cy - half * 0.64f, stroke);
-                canvas.drawLine(cx + half * 0.50f, cy + half * 0.42f,
-                    cx + half * 0.24f, cy + half * 0.64f, stroke);
-                if (icon.equals("repeatone")) {
-                    paint.setStyle(Paint.Style.FILL);
-                    paint.setColor(color);
-                    paint.setTextAlign(Paint.Align.CENTER);
-                    paint.setTextSize(size * .38f);
-                    canvas.drawText("1", cx, cy - (paint.ascent() + paint.descent()) / 2f, paint);
-                }
-                break;
-            case "seekforward":
-                paint.setColor(color);
-                path.moveTo(cx - half * 0.74f, cy - half * 0.48f);
-                path.lineTo(cx - half * 0.06f, cy);
-                path.lineTo(cx - half * 0.74f, cy + half * 0.48f);
-                path.close();
-                path.moveTo(cx + half * 0.06f, cy - half * 0.48f);
-                path.lineTo(cx + half * 0.74f, cy);
-                path.lineTo(cx + half * 0.06f, cy + half * 0.48f);
-                path.close();
-                canvas.drawPath(path, paint);
-                break;
-            case "seekback":
-                paint.setColor(color);
-                path.moveTo(cx + half * 0.74f, cy - half * 0.48f);
-                path.lineTo(cx + half * 0.06f, cy);
-                path.lineTo(cx + half * 0.74f, cy + half * 0.48f);
-                path.close();
-                path.moveTo(cx - half * 0.06f, cy - half * 0.48f);
-                path.lineTo(cx - half * 0.74f, cy);
-                path.lineTo(cx - half * 0.06f, cy + half * 0.48f);
-                path.close();
-                canvas.drawPath(path, paint);
-                break;
-            case "spotifyvolume":
-                paint.setColor(color);
-                canvas.drawLine(cx - half * 0.74f, cy - half * 0.44f,
-                    cx + half * 0.74f, cy - half * 0.44f, stroke);
-                canvas.drawLine(cx - half * 0.74f, cy,
-                    cx + half * 0.74f, cy, stroke);
-                canvas.drawLine(cx - half * 0.74f, cy + half * 0.44f,
-                    cx + half * 0.74f, cy + half * 0.44f, stroke);
-                canvas.drawCircle(cx - half * 0.28f, cy - half * 0.44f,
-                    half * 0.17f, paint);
-                canvas.drawCircle(cx + half * 0.30f, cy, half * 0.17f, paint);
-                canvas.drawCircle(cx - half * 0.10f, cy + half * 0.44f,
-                    half * 0.17f, paint);
-                break;
-            case "spotifyseek":
-                canvas.drawLine(cx - half * 0.62f, cy - half * 0.42f,
-                    cx - half * 0.06f, cy, stroke);
-                canvas.drawLine(cx - half * 0.62f, cy + half * 0.42f,
-                    cx - half * 0.06f, cy, stroke);
-                canvas.drawLine(cx + half * 0.06f, cy - half * 0.42f,
-                    cx + half * 0.62f, cy, stroke);
-                canvas.drawLine(cx + half * 0.06f, cy + half * 0.42f,
-                    cx + half * 0.62f, cy, stroke);
-                break;
-            case "spotify":
-                canvas.drawCircle(cx, cy, half * 0.70f, stroke);
-                canvas.drawLine(cx - half * 0.40f, cy - half * 0.24f,
-                    cx + half * 0.40f, cy - half * 0.06f, stroke);
-                canvas.drawLine(cx - half * 0.34f, cy + half * 0.04f,
-                    cx + half * 0.32f, cy + half * 0.20f, stroke);
-                canvas.drawLine(cx - half * 0.26f, cy + half * 0.30f,
-                    cx + half * 0.24f, cy + half * 0.42f, stroke);
-                break;
-            case "heart":
-            case "spotifylike":
-                canvas.drawLine(cx, cy + half * 0.58f,
-                    cx - half * 0.62f, cy - half * 0.06f, stroke);
-                canvas.drawLine(cx - half * 0.62f, cy - half * 0.06f,
-                    cx - half * 0.30f, cy - half * 0.52f, stroke);
-                canvas.drawLine(cx - half * 0.30f, cy - half * 0.52f,
-                    cx, cy - half * 0.20f, stroke);
-                canvas.drawLine(cx, cy - half * 0.20f,
-                    cx + half * 0.30f, cy - half * 0.52f, stroke);
-                canvas.drawLine(cx + half * 0.30f, cy - half * 0.52f,
-                    cx + half * 0.62f, cy - half * 0.06f, stroke);
-                canvas.drawLine(cx + half * 0.62f, cy - half * 0.06f,
-                    cx, cy + half * 0.58f, stroke);
-                break;
-            case "spotifyshuffle":
-                canvas.drawLine(cx - half * 0.66f, cy - half * 0.34f,
-                    cx + half * 0.40f, cy + half * 0.34f, stroke);
-                canvas.drawLine(cx - half * 0.66f, cy + half * 0.34f,
-                    cx + half * 0.40f, cy - half * 0.34f, stroke);
-                canvas.drawLine(cx + half * 0.40f, cy - half * 0.34f,
-                    cx + half * 0.12f, cy - half * 0.44f, stroke);
-                canvas.drawLine(cx + half * 0.40f, cy + half * 0.34f,
-                    cx + half * 0.12f, cy + half * 0.44f, stroke);
-                break;
-            case "spotifylist":
-                canvas.drawLine(cx - half * 0.62f, cy - half * 0.44f,
-                    cx + half * 0.34f, cy - half * 0.44f, stroke);
-                canvas.drawLine(cx - half * 0.62f, cy,
-                    cx + half * 0.34f, cy, stroke);
-                canvas.drawLine(cx - half * 0.62f, cy + half * 0.44f,
-                    cx + half * 0.02f, cy + half * 0.44f, stroke);
-                canvas.drawCircle(cx + half * 0.44f, cy + half * 0.44f,
-                    half * 0.18f, stroke);
-                canvas.drawLine(cx + half * 0.62f, cy + half * 0.44f,
-                    cx + half * 0.62f, cy - half * 0.14f, stroke);
-                break;
-            case "close":
-                canvas.drawRect(cx - half * 0.64f, cy - half * 0.52f,
-                    cx + half * 0.64f, cy + half * 0.52f, stroke);
-                canvas.drawLine(cx - half * 0.20f, cy - half * 0.22f,
-                    cx + half * 0.30f, cy + half * 0.22f, stroke);
-                canvas.drawLine(cx + half * 0.30f, cy - half * 0.22f,
-                    cx - half * 0.20f, cy + half * 0.22f, stroke);
-                break;
-            case "windowmove":
-                canvas.drawRect(cx - half * 0.70f, cy - half * 0.50f,
-                    cx + half * 0.02f, cy + half * 0.50f, stroke);
-                canvas.drawLine(cx + half * 0.22f, cy,
-                    cx + half * 0.70f, cy, stroke);
-                canvas.drawLine(cx + half * 0.70f, cy,
-                    cx + half * 0.44f, cy - half * 0.26f, stroke);
-                canvas.drawLine(cx + half * 0.70f, cy,
-                    cx + half * 0.44f, cy + half * 0.26f, stroke);
-                break;
-            case "audiodevice":
-                canvas.drawLine(cx - half * 0.66f, cy - half * 0.22f,
-                    cx - half * 0.66f, cy + half * 0.22f, stroke);
-                canvas.drawLine(cx - half * 0.66f, cy - half * 0.22f,
-                    cx - half * 0.34f, cy - half * 0.22f, stroke);
-                canvas.drawLine(cx - half * 0.66f, cy + half * 0.22f,
-                    cx - half * 0.34f, cy + half * 0.22f, stroke);
-                canvas.drawLine(cx - half * 0.34f, cy - half * 0.22f,
-                    cx - half * 0.02f, cy - half * 0.58f, stroke);
-                canvas.drawLine(cx - half * 0.34f, cy + half * 0.22f,
-                    cx - half * 0.02f, cy + half * 0.58f, stroke);
-                canvas.drawLine(cx - half * 0.02f, cy - half * 0.58f,
-                    cx - half * 0.02f, cy + half * 0.58f, stroke);
-                canvas.drawLine(cx + half * 0.26f, cy - half * 0.30f,
-                    cx + half * 0.70f, cy - half * 0.30f, stroke);
-                canvas.drawLine(cx + half * 0.70f, cy - half * 0.30f,
-                    cx + half * 0.50f, cy - half * 0.50f, stroke);
-                canvas.drawLine(cx + half * 0.70f, cy + half * 0.30f,
-                    cx + half * 0.26f, cy + half * 0.30f, stroke);
-                canvas.drawLine(cx + half * 0.26f, cy + half * 0.30f,
-                    cx + half * 0.46f, cy + half * 0.50f, stroke);
-                break;
-            case "windowhotkey":
-                canvas.drawRect(cx - half * 0.72f, cy - half * 0.50f,
-                    cx + half * 0.34f, cy + half * 0.16f, stroke);
-                canvas.drawLine(cx - half * 0.44f, cy - half * 0.20f,
-                    cx + half * 0.06f, cy - half * 0.20f, stroke);
-                canvas.drawLine(cx + half * 0.10f, cy + half * 0.40f,
-                    cx + half * 0.70f, cy + half * 0.40f, stroke);
-                canvas.drawLine(cx + half * 0.70f, cy + half * 0.40f,
-                    cx + half * 0.46f, cy + half * 0.18f, stroke);
-                canvas.drawLine(cx + half * 0.70f, cy + half * 0.40f,
-                    cx + half * 0.46f, cy + half * 0.62f, stroke);
-                break;
-            case "script":
-                canvas.drawRect(cx - half * 0.70f, cy - half * 0.52f,
-                    cx + half * 0.70f, cy + half * 0.52f, stroke);
-                canvas.drawLine(cx - half * 0.46f, cy - half * 0.16f,
-                    cx - half * 0.18f, cy + half * 0.04f, stroke);
-                canvas.drawLine(cx - half * 0.18f, cy + half * 0.04f,
-                    cx - half * 0.46f, cy + half * 0.26f, stroke);
-                canvas.drawLine(cx + half * 0.02f, cy + half * 0.26f,
-                    cx + half * 0.44f, cy + half * 0.26f, stroke);
-                break;
-            case "jump":
-                canvas.drawLine(cx - half * 0.58f, cy,
-                    cx + half * 0.54f, cy, stroke);
-                canvas.drawLine(cx + half * 0.54f, cy,
-                    cx + half * 0.08f, cy - half * 0.46f, stroke);
-                canvas.drawLine(cx + half * 0.54f, cy,
-                    cx + half * 0.08f, cy + half * 0.46f, stroke);
-                break;
-            case "tasklist":
-                canvas.drawLine(cx - half * 0.62f, cy - half * 0.46f,
-                    cx - half * 0.40f, cy - half * 0.46f, stroke);
-                canvas.drawLine(cx - half * 0.62f, cy,
-                    cx - half * 0.40f, cy, stroke);
-                canvas.drawLine(cx - half * 0.62f, cy + half * 0.46f,
-                    cx - half * 0.40f, cy + half * 0.46f, stroke);
-                canvas.drawLine(cx - half * 0.16f, cy - half * 0.46f,
-                    cx + half * 0.66f, cy - half * 0.46f, stroke);
-                canvas.drawLine(cx - half * 0.16f, cy,
-                    cx + half * 0.66f, cy, stroke);
-                canvas.drawLine(cx - half * 0.16f, cy + half * 0.46f,
-                    cx + half * 0.66f, cy + half * 0.46f, stroke);
-                break;
-            case "cloud":
-                canvas.drawCircle(cx - half * 0.28f, cy, half * 0.34f, stroke);
-                canvas.drawCircle(cx + half * 0.22f, cy - half * 0.08f,
-                    half * 0.30f, stroke);
-                canvas.drawLine(cx - half * 0.56f, cy + half * 0.32f,
-                    cx + half * 0.50f, cy + half * 0.32f, stroke);
-                break;
-            case "layers":
-                canvas.drawLine(cx, cy - half * 0.62f,
-                    cx + half * 0.68f, cy - half * 0.24f, stroke);
-                canvas.drawLine(cx + half * 0.68f, cy - half * 0.24f,
-                    cx, cy + half * 0.14f, stroke);
-                canvas.drawLine(cx, cy + half * 0.14f,
-                    cx - half * 0.68f, cy - half * 0.24f, stroke);
-                canvas.drawLine(cx - half * 0.68f, cy - half * 0.24f,
-                    cx, cy - half * 0.62f, stroke);
-                canvas.drawLine(cx - half * 0.68f, cy + half * 0.22f,
-                    cx, cy + half * 0.60f, stroke);
-                canvas.drawLine(cx, cy + half * 0.60f,
-                    cx + half * 0.68f, cy + half * 0.22f, stroke);
-                break;
-            case "back":
-            case "disconnect":
-                canvas.drawLine(cx + half * 0.58f, cy,
-                    cx - half * 0.54f, cy, stroke);
-                canvas.drawLine(cx - half * 0.54f, cy,
-                    cx - half * 0.08f, cy - half * 0.46f, stroke);
-                canvas.drawLine(cx - half * 0.54f, cy,
-                    cx - half * 0.08f, cy + half * 0.46f, stroke);
-                break;
-            case "record":
-                paint.setColor(color);
-                canvas.drawCircle(cx, cy, half * 0.56f, paint);
-                stroke.setColor(withAlpha(color, 0x60));
-                canvas.drawCircle(cx, cy, half * 0.82f, stroke);
-                break;
-            case "broadcast":
-                paint.setColor(color);
-                canvas.drawCircle(cx, cy, half * 0.12f, paint);
-                canvas.drawArc(cx - half * 0.45f, cy - half * 0.45f,
-                    cx + half * 0.45f, cy + half * 0.45f,
-                    -52, 104, false, stroke);
-                canvas.drawArc(cx - half * 0.78f, cy - half * 0.78f,
-                    cx + half * 0.78f, cy + half * 0.78f,
-                    -52, 104, false, stroke);
-                break;
-            case "camera":
-                canvas.drawRoundRect(cx - half * 0.72f, cy - half * 0.50f,
-                    cx + half * 0.45f, cy + half * 0.50f,
-                    half * 0.12f, half * 0.12f, stroke);
-                path.moveTo(cx + half * 0.45f, cy - half * 0.25f);
-                path.lineTo(cx + half * 0.78f, cy - half * 0.48f);
-                path.lineTo(cx + half * 0.78f, cy + half * 0.48f);
-                path.lineTo(cx + half * 0.45f, cy + half * 0.25f);
-                canvas.drawPath(path, stroke);
-                break;
-            case "preview":
-                canvas.drawCircle(cx - half * 0.40f, cy + half * 0.08f,
-                    half * 0.32f, stroke);
-                canvas.drawCircle(cx + half * 0.40f, cy + half * 0.08f,
-                    half * 0.32f, stroke);
-                canvas.drawLine(cx - half * 0.08f, cy + half * 0.02f,
-                    cx + half * 0.08f, cy + half * 0.02f, stroke);
-                canvas.drawLine(cx - half * 0.72f, cy - half * 0.30f,
-                    cx - half * 0.56f, cy - half * 0.12f, stroke);
-                canvas.drawLine(cx + half * 0.72f, cy - half * 0.30f,
-                    cx + half * 0.56f, cy - half * 0.12f, stroke);
-                break;
-            case "visibility":
-                canvas.drawOval(cx - half * 0.78f, cy - half * 0.44f,
-                    cx + half * 0.78f, cy + half * 0.44f, stroke);
-                canvas.drawCircle(cx, cy, half * 0.23f, stroke);
-                break;
-            case "save":
-            case "screenshot":
-                canvas.drawRoundRect(cx - half * 0.65f, cy - half * 0.65f,
-                    cx + half * 0.65f, cy + half * 0.65f,
-                    half * 0.10f, half * 0.10f, stroke);
-                canvas.drawLine(cx, cy - half * 0.48f,
-                    cx, cy + half * 0.28f, stroke);
-                canvas.drawLine(cx - half * 0.28f, cy,
-                    cx, cy + half * 0.28f, stroke);
-                canvas.drawLine(cx + half * 0.28f, cy,
-                    cx, cy + half * 0.28f, stroke);
-                break;
-            case "next":
-            case "previous":
-                boolean previous = name.equals("previous");
-                float direction = previous ? -1f : 1f;
-                paint.setColor(color);
-                path.moveTo(cx - direction * half * 0.38f, cy - half * 0.56f);
-                path.lineTo(cx + direction * half * 0.38f, cy);
-                path.lineTo(cx - direction * half * 0.38f, cy + half * 0.56f);
-                path.close();
-                canvas.drawPath(path, paint);
-                canvas.drawLine(cx + direction * half * 0.52f,
-                    cy - half * 0.56f, cx + direction * half * 0.52f,
-                    cy + half * 0.56f, stroke);
-                break;
-            case "desktop":
-            case "monitor":
-            case "scene":
-            case "screenshare":
-                canvas.drawRoundRect(cx - half * 0.72f, cy - half * 0.55f,
-                    cx + half * 0.72f, cy + half * 0.38f,
-                    half * 0.09f, half * 0.09f, stroke);
-                canvas.drawLine(cx, cy + half * 0.38f,
-                    cx, cy + half * 0.67f, stroke);
-                canvas.drawLine(cx - half * 0.36f, cy + half * 0.67f,
-                    cx + half * 0.36f, cy + half * 0.67f, stroke);
-                break;
-            default:
-                drawShortcutIcon(canvas, cx, cy, half, color);
-                break;
+        // One drawing per name, from the file the desktop draws from, so a
+        // key looks the same on both. Eighty-four hand-written Canvas
+        // routines used to live here and were nobody's idea of the same
+        // artwork as Windows'.
+        Path shape = DeckIcons.fitted(icon == null ? "" : icon, cx, cy, size);
+        if (shape == null) {
+            drawShortcutIcon(canvas, cx, cy, size / 2f, color);
+            return;
         }
+        paint.setColor(color);
+        paint.setStyle(Paint.Style.FILL);
+        canvas.drawPath(shape, paint);
     }
 
     private void drawShortcutIcon(

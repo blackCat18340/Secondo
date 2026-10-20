@@ -171,6 +171,56 @@
                              TextChanged="ClientIdTextBox_TextChanged" LostKeyboardFocus="ClientIdTextBox_LostKeyboardFocus"/>
                     <TextBlock x:Name="ClientIdHint" Margin="0,8,0,0" Style="{StaticResource FieldHint}"
                                AutomationProperties.LiveSetting="Polite" Text="{DynamicResource SpotifyApp.Step3Hint}"/>
+
+                    <!-- The same shape as a setup step: what it is on the
+                         left, the one thing to press on the right. The button
+                         used to sit on a line of its own under the wording,
+                         with an empty line under that waiting for a status
+                         it only had while pairing. -->
+                    <Border Margin="0,24,0,0" Padding="18"
+                            Background="{StaticResource WellBrush}"
+                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                            CornerRadius="{StaticResource RadiusCard}">
+                        <StackPanel>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock FontSize="{StaticResource TextBody}" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextBrush}"
+                                                   Text="{DynamicResource SpotifyApp.Full}"/>
+                                        <Ellipse x:Name="PairDot" Width="7" Height="7" Margin="12,0,7,0"
+                                                 VerticalAlignment="Center" Visibility="Collapsed"
+                                                 Fill="#FF42F59E"/>
+                                        <TextBlock x:Name="PairStateText" VerticalAlignment="Center"
+                                                   Visibility="Collapsed" Style="{StaticResource FieldHint}"
+                                                   AutomationProperties.LiveSetting="Polite"/>
+                                        <Border x:Name="PairCodeChip" Visibility="Collapsed"
+                                                Margin="12,0,0,0" Padding="10,2" VerticalAlignment="Center"
+                                                Background="{StaticResource CardBrush}"
+                                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                                CornerRadius="{StaticResource RadiusControl}">
+                                            <TextBlock x:Name="PairCodeText" FontFamily="Consolas"
+                                                       FontWeight="SemiBold" FontSize="{StaticResource TextBody}"
+                                                       Foreground="{StaticResource TextBrush}"/>
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock x:Name="PairWhyText" Margin="0,4,0,0"
+                                               Style="{StaticResource FieldHint}"
+                                               AutomationProperties.LiveSetting="Polite"
+                                               Text="{DynamicResource SpotifyApp.FullWhy}"/>
+                                </StackPanel>
+                                <Button x:Name="PairButton" Grid.Column="2" MinHeight="40" MinWidth="88"
+                                        Padding="14,8" VerticalAlignment="Center"
+                                        FontSize="{StaticResource TextBody}" Style="{StaticResource RoundedButton}"
+                                        Click="PairButton_Click"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
             </ScrollViewer>
 
