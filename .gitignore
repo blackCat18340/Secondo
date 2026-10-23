@@ -65,7 +65,8 @@ secrets/
 # Local Marketplace downloads
 /*.streamDeckPlugin
 
-# Full-resolution recordings; optimized README demos remain versioned.
+# README assets: keep vid/sd.mp4, vid/mp.mp4, and vid/deck-demo.mp4 during cleanup.
+# Full-resolution local recordings are user assets, not disposable build output.
 /vid/originals/
 /vid/deck.mp4
 

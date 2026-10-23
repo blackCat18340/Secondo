@@ -4,7 +4,7 @@
 
 [English](README.md) | **繁體中文**
 
-**透過 USB 或區域 Wi-Fi，將 Android 裝置變成 Windows 延伸螢幕。**
+**將 Android 裝置變成 Windows 的延伸螢幕、觸控板、媒體面板或控制台。**
 
 [下載](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest)
 
@@ -17,8 +17,6 @@ Windows 的虛擬控制台。每個工作階段
 目前版本：**0.8.1**。變更內容見[版本說明](docs/RELEASE_NOTES.zh-TW.md)。
 
 ## 功能
-
-
 
 ### 虛擬顯示器
 
@@ -72,8 +70,6 @@ https://github.com/user-attachments/assets/eccb7b9c-550c-4de5-8dd1-5a535e92a41c
 
 https://github.com/user-attachments/assets/4a080853-7167-406a-865d-923138ac4a1a
 
-示範影片保存在 [`vid/`](vid/README.md)。
-
 ### 虛擬控制台
 
 把手機或桌面變成自己的快捷控制台。常用程式、音樂、音效與燈光操作集中在同一個
@@ -94,8 +90,6 @@ https://github.com/user-attachments/assets/4a080853-7167-406a-865d-923138ac4a1a
 **虛擬控制台示範**
 
 https://github.com/user-attachments/assets/95ac3f4b-d9eb-4d56-b945-5eaf241796b1
-
-
 
 ### 連線與 Android 接收端管理
 
@@ -223,14 +217,11 @@ cd ScreenBridge
 `build-installer.ps1` 會建立 Windows x64 安裝程式並清除建置中間檔。打包會檢查套件內容；
 回歸測試與實機驗證分開執行。
 
-## 開發者文件
+## 文件
 
 - [建置與簽署流程](docs/BUILDING.zh-TW.md)
 - [0.8.1 版本說明](docs/RELEASE_NOTES.zh-TW.md)
-- [元件職責與資料流程](docs/ARCHITECTURE.zh-TW.md)
-- [虛擬控制台外掛](docs/VIRTUAL_DECK_PLUGINS.zh-TW.md)
-- [編碼顯示卡的選擇](docs/ENCODER_GPU.zh-TW.md)
-- [示範影片與原檔](vid/README.md)
+- [系統架構](docs/ARCHITECTURE.zh-TW.md)
 
 
 

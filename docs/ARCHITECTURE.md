@@ -436,7 +436,7 @@ The Host executes actions from its trusted local layout rather than accepting
 commands or paths from Android. Virtual Deck shares the normal ScreenBridge
 pairing, USB/Wi-Fi transport, and physical-device assignment rules, so one
 Android device cannot be active in another ScreenBridge mode at the same time.
-Foreground-process, audio, hardware-sensor, and plugin watchers emit
+Foreground-process, audio, and hardware-sensor watchers emit
 `VirtualDeckState` updates
 through the same serialized packet writer as the input loop. The update can
 change the active profile or a key's title, enabled state, active state, icon,
@@ -451,17 +451,7 @@ unelevated. PNG, JPEG, SVG, animated GIF, and animated WebP assets share the
 media-panel cache and are verified by length and SHA-256 before activation.
 
 The desktop overlay consumes the same layout, monitoring state, and action
-executor without an Android connection. The plugin manager entry is hidden
-in 0.8.1. The retained store supports validated ScreenBridge `.sbplugin`
-archives and non-DRM `.streamDeckPlugin` packages with readable JSON manifests.
-Marketplace-protected manifests are not supported.
-ScreenBridge plugins use a bounded standard-input/standard-output request.
-Executable Stream Deck plugins use the local WebSocket registration,
-appearance, key, settings, title, image, and state messages. Declared property
-inspectors run in an embedded WebView2 surface and connect to the same loopback
-WebSocket using the standard property-inspector registration and settings
-events. The contracts are documented in
-`docs/VIRTUAL_DECK_PLUGINS.md`.
+executor without an Android connection.
 
 Spotify track lists follow the Windows player's reported playback context,
 reading its playlist or current queue through the Windows account connection.

@@ -1,24 +1,12 @@
-﻿<p align="center">
-  <img
-    src="windows/src/ScreenBridge.App/Assets/ScreenBridge-Windows.png"
-    alt="ScreenBridge"
-    width="160">
-</p>
+﻿![ScreenBridge](windows/src/ScreenBridge.App/Assets/ScreenBridge-Windows.png)
 
-<h1 align="center">ScreenBridge</h1>
+# ScreenBridge
 
-<p align="center">
-  <strong>Turn an Android device into a Windows external display over USB or local Wi-Fi.</strong>
-</p>
+**Turn your Android device into a second screen, touchpad, media panel, or control deck for Windows.**
 
-<p align="center">
-  <strong>English</strong> |
-  <a href="README.zh-TW.md">繁體中文</a>
-</p>
+**English** | [繁體中文](README.zh-TW.md)
 
-<p align="center">
-  <a href="https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest">Download</a>
-</p>
+[Download](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest)
 
 ScreenBridge creates independent virtual displays in Windows, sends the
 extended desktop to Android over USB or a local Wi-Fi network, and returns
@@ -31,6 +19,8 @@ Current version: **0.8.1**. See the [release notes](docs/RELEASE_NOTES.md).
 
 ## Features
 
+
+
 ### Virtual Displays
 
 Create up to four independent Windows displays and assign each one to a
@@ -39,9 +29,9 @@ codec, bitrate, transport, orientation, and touch configuration.
 
 - Native device resolution and landscape or portrait display modes
 - `50`, `60`, `90`, `120`, `144`, and `165 FPS` options, capped by the
-  receiver's native refresh rate
+receiver's native refresh rate
 - DXGI Desktop Duplication and D3D11 processing with H.264 or HEVC hardware
-  encoding
+encoding
 - Android MediaCodec hardware decoding with aspect-preserving presentation
 - Direct touch input with Windows cursor feedback
 - Independent USB or local Wi-Fi sessions
@@ -61,13 +51,15 @@ Use an Android touchscreen as a dedicated Windows touchpad without creating a
 virtual display.
 
 - Pointer acceleration, tap-to-click, tap-and-drag, and optional three-finger
-  drag
+drag
 - High-resolution two-finger scrolling, pinch zoom, and haptic feedback
 - Browser back and forward navigation
 - Three- and four-finger Windows gestures
 - Palm rejection, physical-size calibration, and adaptive pointer filtering
 - Virtual HID input on elevated Windows surfaces and secure confirmation
-  prompts
+prompts
+
+
 
 ### Media Panels
 
@@ -79,7 +71,7 @@ Windows display or run the desktop video encoder.
 - Managed image, animation, and video library
 - Layered layouts with position, size, rotation, opacity, crop, and fit controls
 - Hardware monitoring widgets for CPU, GPU, memory, storage, and network
-  readings, updated once a second alongside the artwork
+readings, updated once a second alongside the artwork
 - Automatic startup and USB reconnect
 - Independent content and layout for every panel
 
@@ -89,8 +81,6 @@ declined, show as a dash; a panel never stops because a sensor is unavailable.
 **Media panel demo**
 
 https://github.com/user-attachments/assets/4a080853-7167-406a-865d-923138ac4a1a
-
-Demo files are kept in [`vid/`](vid/README.md).
 
 ### Virtual Deck
 
@@ -103,10 +93,10 @@ tasks, and switch layouts automatically when you change Windows apps. Give
 one key different actions for a short press, a long press, and a double press.
 
 - **Work and streaming:** Launch apps, enter text, run shortcuts, or control
-  OBS scenes and recording.
+OBS scenes and recording.
 - **Music:** Browse Spotify tracks, skip songs, and adjust volume.
 - **Sound effects:** Play effects mixed with your voice while keeping your
-  original microphone selected in voice apps.
+original microphone selected in voice apps.
 - **Smart home:** Switch lights and adjust brightness, temperature, and colour.
 - **Hardware monitoring:** Keep CPU, GPU, and other sensor readings in view.
 
@@ -122,32 +112,36 @@ https://github.com/user-attachments/assets/95ac3f4b-d9eb-4d56-b945-5eaf241796b1
 
 - Direct USB transport and low-latency local Wi-Fi transport
 - Six-digit first-connection pairing with separate remember choices on
-  Windows and Android
+Windows and Android
 - Authenticated Wi-Fi pairing with encrypted control and video traffic
 - Receiver discovery and user-confirmed installation over USB
 - Local QR download for installing the Android receiver without a USB cable
 - Receiver version discovery and authenticated in-app updates over Wi-Fi
 - Persistent display, touchpad, media panel, and device assignments
 
+
+
 ### Performance and Diagnostics
 
 - Event-driven capture and a bounded shared GPU texture pool that avoid
-  duplicate idle frames and stale-frame backlogs
+duplicate idle frames and stale-frame backlogs
 - Paced Wi-Fi video transport with packet reordering and adaptive Reed-Solomon
-  packet-loss recovery
+packet-loss recovery
 - End-to-end Wi-Fi metrics that separate transport, MediaCodec decode, and
-  Android presentation latency
+Android presentation latency
 - Structured logs with severity, component, session, transport, time, and text
-  filters in the Windows settings dialog
+filters in the Windows settings dialog
+
+
 
 ## Requirements
 
 - Windows 11 x64
 - Android 11 or later
 - A GPU with hardware H.264 encoding support; HEVC requires hardware support
-  on both the Windows GPU and Android receiver
+on both the Windows GPU and Android receiver
 - A data-capable USB connection with Android USB debugging, or both endpoints
-  connected to the same local IPv4 network
+connected to the same local IPv4 network
 - Administrator access for driver installation
 
 For Wi-Fi, use a direct 5 GHz or 6 GHz local connection with low channel
@@ -157,23 +151,23 @@ available frame rate.
 ## Install and Start
 
 1. Download `ScreenBridge-0.8.1-win-x64-setup.exe` from
-   [ScreenBridge Releases](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest).
+  [ScreenBridge Releases](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest).
 2. Run the installer. Setup installs the ScreenBridge display and virtual
-   input drivers, the microphone APO and its audio service, then offers desktop
+  input drivers, the microphone APO and its audio service, then offers desktop
    and Start menu shortcuts.
 3. For Wi-Fi, open the Android receiver and keep it open while Windows
-   discovers or streams to it. Connect both endpoints to the same local
+  discovers or streams to it. Connect both endpoints to the same local
    network. For USB, enable Developer options and USB debugging, then connect
    the device to Windows with a data-capable cable. To install the receiver
    without USB, open **Settings > Android app > Get app** on Windows and scan
    the local QR code.
 4. Open ScreenBridge and select `+`, then choose **Display**, **Touchpad**,
-   **Media Panel**, or **Virtual Deck**.
+  **Media Panel**, or **Virtual Deck**.
 5. For a display, choose the Android device and transport, resolution, frame
-   rate, bitrate, codec, and touch setting. For a touchpad, choose the device
+  rate, bitrate, codec, and touch setting. For a touchpad, choose the device
    and configure pointer, scrolling, clicking, and gesture behavior.
 6. Start the display, touchpad, media panel, or Virtual Deck session.
-   ScreenBridge prompts
+  ScreenBridge prompts
    to install the receiver over USB when required. On the first connection,
    confirm the same pairing code on Windows and Android.
 
@@ -189,6 +183,8 @@ exit the application.
 > [!NOTE]
 > The installer uses test-signed ScreenBridge display and virtual input
 > drivers.
+
+
 
 ### Spotify setup
 
@@ -269,14 +265,13 @@ IddCx driver, and Android receiver. `build-installer.ps1` produces the Windows
 x64 setup executable and clears its build intermediates. Packaging verifies
 the payload; regression and live-device checks are run separately.
 
-## Developer Documentation
+## Documentation
 
 - [Build and signing workflow](docs/BUILDING.md)
 - [0.8.1 release notes](docs/RELEASE_NOTES.md)
-- [Component ownership and data flow](docs/ARCHITECTURE.md)
-- [Virtual Deck plugins](docs/VIRTUAL_DECK_PLUGINS.md)
-- [Encoder GPU design notes (Traditional Chinese)](docs/ENCODER_GPU.zh-TW.md)
-- [Demo videos and original files](vid/README.md)
+- [System architecture](docs/ARCHITECTURE.md)
+
+
 
 ## License
 
