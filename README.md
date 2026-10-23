@@ -1,12 +1,20 @@
-﻿![ScreenBridge](windows/src/ScreenBridge.App/Assets/ScreenBridge-Windows.png)
+﻿<p align="center">
+  <img src="windows/src/ScreenBridge.App/Assets/ScreenBridge-Windows.png" alt="ScreenBridge" width="160">
+</p>
 
-# ScreenBridge
+<h1 align="center">ScreenBridge</h1>
 
-**Turn your Android device into a second screen, touchpad, media panel, or control deck for Windows.**
+<p align="center">
+  <strong>Turn your Android device into a second screen, touchpad, media panel, or control deck for Windows.</strong>
+</p>
 
-**English** | [繁體中文](README.zh-TW.md)
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-TW.md">繁體中文</a>
+</p>
 
-[Download](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest)
+<p align="center">
+  <a href="https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest">Download</a>
+</p>
 
 ScreenBridge creates independent virtual displays in Windows, sends the
 extended desktop to Android over USB or a local Wi-Fi network, and returns

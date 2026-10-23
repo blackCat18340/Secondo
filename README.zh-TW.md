@@ -1,12 +1,20 @@
-﻿![ScreenBridge](windows/src/ScreenBridge.App/Assets/ScreenBridge-Windows.png)
+﻿<p align="center">
+  <img src="windows/src/ScreenBridge.App/Assets/ScreenBridge-Windows.png" alt="ScreenBridge" width="160">
+</p>
 
-# ScreenBridge
+<h1 align="center">ScreenBridge</h1>
 
-[English](README.md) | **繁體中文**
+<p align="center">
+  <strong>將 Android 裝置變成 Windows 的延伸螢幕、觸控板、媒體面板或控制台。</strong>
+</p>
 
-**將 Android 裝置變成 Windows 的延伸螢幕、觸控板、媒體面板或控制台。**
+<p align="center">
+  <a href="README.md">English</a> | <strong>繁體中文</strong>
+</p>
 
-[下載](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest)
+<p align="center">
+  <a href="https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest">下載</a>
+</p>
 
 ScreenBridge 會在 Windows 建立獨立的虛擬顯示器，透過 USB 或區域 Wi-Fi
 將延伸桌面傳送到 Android，並把觸控輸入送回 Windows。Android 裝置也能獨立
