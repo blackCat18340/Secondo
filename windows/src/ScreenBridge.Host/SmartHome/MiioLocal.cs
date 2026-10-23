@@ -35,6 +35,25 @@ internal static class MiioLocal
     /// <summary>How long a remembered clock reading stays usable.</summary>
     private static readonly TimeSpan ClockLifetime = TimeSpan.FromSeconds(60);
 
+    /// <summary>What one exchange waits for, by whether a clock is known.</summary>
+    internal static readonly TimeSpan RememberedWait = TimeSpan.FromSeconds(2);
+    internal static readonly TimeSpan GreetingWait = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan AnswerWait = TimeSpan.FromSeconds(4);
+
+    /// <summary>
+    /// Long enough for a remembered clock to fail and the handshake to be
+    /// said again.
+    /// </summary>
+    /// <remarks>
+    /// A bulb on a switched socket comes back with its clock restarted, so
+    /// the remembered reading is wrong and the retry from the handshake is
+    /// the only thing that reaches it. Given less than this the retry is
+    /// cancelled mid-handshake, the read comes back empty, and a bulb that
+    /// is powered and answering is reported offline on every poll.
+    /// </remarks>
+    internal static readonly TimeSpan RefreshBudget =
+        RememberedWait + GreetingWait + AnswerWait + TimeSpan.FromSeconds(1);
+
     private sealed record DeviceClock(uint DeviceId, uint Stamp, long ReadAt);
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DeviceClock> Clocks = new();
@@ -206,7 +225,7 @@ internal static class MiioLocal
                 SocketReceiveFromResult greeting = await socket
                     .ReceiveFromAsync(buffer, SocketFlags.None, endpoint, cancellationToken)
                     .AsTask()
-                    .WaitAsync(TimeSpan.FromSeconds(3), cancellationToken)
+                    .WaitAsync(GreetingWait, cancellationToken)
                     .ConfigureAwait(false);
                 if (greeting.ReceivedBytes < 32)
                 {
@@ -228,7 +247,7 @@ internal static class MiioLocal
             SocketReceiveFromResult answer = await socket
                 .ReceiveFromAsync(buffer, SocketFlags.None, endpoint, cancellationToken)
                 .AsTask()
-                .WaitAsync(TimeSpan.FromSeconds(known != null ? 2 : 4), cancellationToken)
+                .WaitAsync(known != null ? RememberedWait : AnswerWait, cancellationToken)
                 .ConfigureAwait(false);
             return answer.ReceivedBytes > 32
                 ? Decrypt(key, buffer[32..answer.ReceivedBytes])

@@ -7,42 +7,14 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-# Installing the probe the way Windows 11 actually attaches an APO.
-#
-# Four trials wrote the legacy effect CLSIDs straight into the endpoint's
-# FxProperties, restarted the endpoint, then restarted the audio service so
-# the graph was rebuilt from scratch -- and audiodg never once called
-# CoCreateInstance on the class. Code Integrity never saw the DLL either:
-# 388 events covering every trial, no mention of it, while it blocked an
-# unrelated DLL 194 times in the same window. Nothing was refusing the
-# file. Nothing was asking for it.
-#
-# Every APO that does load here is a software component of setup class
-# AudioProcessingObject, installed from an INF, with its DLL in System32:
-#
-#   SWC\VEN_MSFT&AUDIO_EFFECTPACK_VOICECLARITY   oem175.inf   Voice Clarity
-#   SWC\VEN_THX&CID_THXAPO                       oem188.inf   THX
-#
-# A driver package needs a signed catalog to install, so on a development
-# machine that means a self-signed catalog plus test signing. That proves
-# the probe on this machine and nowhere else: shipping to anyone else needs
-# an attestation-signed package, which is the part that costs money.
-#
-# Run in order, elevated:
-#   Enable   -> trust the test certificate, turn test signing on, reboot
-#   Install  -> add the driver package, check the component came up
-#   Remove   -> take the package back out
-#   Disable  -> untrust the certificate, turn test signing off, reboot
-#
-# Status needs no elevation and changes nothing.
+# Recovery only for the historical driver-package prototype. New audio
+# installations use ScreenBridge Setup and the original-microphone service.
+# Status is read-only; Remove and Disable retain their recovery behavior.
 
 $apoRoot = Split-Path -Parent $PSScriptRoot
 $apoStaging = [IO.Path]::GetFullPath((Join-Path $apoRoot $StagingDirectory))
-$apoInf = Join-Path $apoStaging 'ScreenBridge.MicApo.inf'
 $apoCatalog = Join-Path $apoStaging 'screenbridge.micapo.cat'
-$apoDll = Join-Path $apoStaging 'ScreenBridge.MicApo.dll'
 $apoHardwareId = 'SWC\VEN_SBRG&AUDIO_EFFECTPACK_MICPROBE'
-$apoClassGuid = '{5989fce8-9cd0-467d-8a6a-5419e31529d4}'
 $apoClsid = '{E892F20B-A0FE-4292-B5D6-7E4C322976A1}'
 $apoJournalFile = Join-Path $apoStaging 'package-journal.json'
 
@@ -110,66 +82,14 @@ function Show-Status {
 
 if ($Action -eq 'Status') { Show-Status | Format-List; return }
 
+# Retain Remove/Disable only for recovery of the historical prototype. Its
+# global registration had no parent extension and was never a load pass.
+if ($Action -in @('Enable','Install')) {
+    throw 'This legacy installer is superseded. Use ScreenBridge Setup to install the original-microphone audio service.'
+}
+
 Require-Administrator
 $apoJournal = Read-PackageJournal
-
-if ($Action -eq 'Enable') {
-    foreach ($apoRequired in @($apoInf, $apoCatalog, $apoDll)) {
-        if (-not (Test-Path -LiteralPath $apoRequired)) {
-            throw "Missing $apoRequired. Run scripts/build-mic-apo-probe.ps1 and stage the package first."
-        }
-    }
-    $apoCert = Get-ChildItem Cert:\CurrentUser\My |
-        Where-Object { $_.Subject -eq $CertificateSubject } | Select-Object -First 1
-    if (-not $apoCert) { throw "No signing certificate named $CertificateSubject was found." }
-    # Trusted Root makes the catalog verify; Trusted Publisher stops the
-    # driver installation prompting about an unknown publisher.
-    $apoStore = [Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
-    $apoStore.Open('ReadWrite'); try { $apoStore.Add($apoCert) } finally { $apoStore.Close() }
-    $apoStore = [Security.Cryptography.X509Certificates.X509Store]::new('TrustedPublisher', 'LocalMachine')
-    $apoStore.Open('ReadWrite'); try { $apoStore.Add($apoCert) } finally { $apoStore.Close() }
-    $apoJournal.CertificateTrusted = $true
-    $apoJournal.Thumbprint = $apoCert.Thumbprint
-    Save-PackageJournal $apoJournal
-
-    & bcdedit.exe /set '{current}' testsigning on
-    if ($LASTEXITCODE -ne 0) { throw 'Could not turn test signing on.' }
-    $apoJournal.TestSigningEnabled = $true
-    Save-PackageJournal $apoJournal
-
-    Write-Output 'Certificate trusted and test signing requested.'
-    Write-Output 'Reboot, then run: install-mic-apo-package.ps1 -Action Install'
-    Write-Output 'The desktop will show a test mode watermark until Disable.'
-    return
-}
-
-if ($Action -eq 'Install') {
-    if (-not (Get-TestSigning)) {
-        throw 'Test signing is not active yet. Run Enable, reboot, then Install.'
-    }
-    if ((Get-AuthenticodeSignature -LiteralPath $apoCatalog).Status -ne 'Valid') {
-        throw 'The catalog does not verify even with the certificate trusted; re-sign it.'
-    }
-    & pnputil.exe /add-driver $apoInf /install
-    if ($LASTEXITCODE -ne 0) { throw "pnputil refused the package: $LASTEXITCODE" }
-    # pnputil names the copy it keeps; Remove needs that name, not ours.
-    $apoPublished = (& pnputil.exe /enum-drivers | Select-String -Pattern 'Published Name|Original Name' -Context 0,1 |
-        Out-String) -split "`r?`n" | Where-Object { $_ -match 'ScreenBridge\.MicApo\.inf' }
-    $apoList = & pnputil.exe /enum-drivers
-    $apoCurrent = ''
-    foreach ($apoLine in $apoList) {
-        if ($apoLine -match 'Published Name\s*:\s*(oem\d+\.inf)') { $apoCurrent = $Matches[1] }
-        if ($apoLine -match 'Original Name\s*:\s*ScreenBridge\.MicApo\.inf' -and $apoCurrent) {
-            $apoJournal.PublishedInf = $apoCurrent; break
-        }
-    }
-    Save-PackageJournal $apoJournal
-    Write-Output 'Package installed.'
-    Show-Status | Format-List
-    Write-Output 'Next: attach it to an endpoint and run the trial:'
-    Write-Output '  test-mic-apo-device.ps1 -Action Prepare -UseEffectPackage -EndpointId ... -SnapshotPath ...'
-    return
-}
 
 if ($Action -eq 'Remove') {
     $apoInstance = Get-InstalledComponent

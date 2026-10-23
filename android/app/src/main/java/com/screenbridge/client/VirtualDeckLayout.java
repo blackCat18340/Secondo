@@ -24,6 +24,7 @@ final class VirtualDeckLayout {
     final int columns;
     final int rows;
     final String orientation;
+    // Desktop-only setting retained for layout compatibility; not a receiver scale.
     final float keyScale;
     final float panelOpacity;
     final int frameColor;

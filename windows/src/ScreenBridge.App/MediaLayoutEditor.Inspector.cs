@@ -7,21 +7,41 @@ namespace ScreenBridge.App;
 public partial class MediaLayoutEditor
 {
     private Panel? _widgetFieldPanel;
+    private bool _stripFields;
+    // Colour groups nest their own expanders inside a section; those remember
+    // being open across a rebuild.
     private readonly Dictionary<string, bool> _expandedWidgetSections = new();
-    private Panel WidgetFieldPanel => _widgetFieldPanel ?? WidgetProperties;
+    private Panel WidgetFieldPanel => _widgetFieldPanel ?? WidgetStripFields;
 
-    private void BeginWidgetSection(string chinese, string english, bool expanded = false)
+    /// <summary>Starts a group of widget fields. The first group lies along
+    /// the strip itself the way the deck's key strip carries title, icon and
+    /// colour; every later one becomes a link beside it.</summary>
+    private void BeginWidgetSection(string chinese, string english, bool onStrip = false)
     {
         var fields = new StackPanel();
-        var section = new Expander
+        _stripFields = onStrip;
+        if (onStrip)
         {
-            Header = LocalizationManager.Text(chinese, english), Content = fields, Tag = english,
-            Style = (Style)FindResource("InspectorSection"),
-            IsExpanded = _expandedWidgetSections.TryGetValue(english, out bool saved) ? saved : expanded,
-        };
-        section.Expanded += (_, args) => { if (ReferenceEquals(args.OriginalSource, section)) _expandedWidgetSections[english] = true; };
-        section.Collapsed += (_, args) => { if (ReferenceEquals(args.OriginalSource, section)) _expandedWidgetSections[english] = false; };
-        WidgetProperties.Children.Add(section);
+            fields.Orientation = Orientation.Horizontal;
+            fields.VerticalAlignment = VerticalAlignment.Center;
+            WidgetStripFields.Children.Add(fields);
+        }
+        else
+        {
+            var link = new Button
+            {
+                Content = LocalizationManager.Text(chinese, english),
+                Style = (Style)FindResource("MediaSectionLink"),
+                Height = 30, Padding = new Thickness(2, 0, 2, 0), Margin = new Thickness(0, 0, 16, 0),
+            };
+            link.Click += (_, _) =>
+            {
+                WidgetSectionBody.Content = fields;
+                WidgetSectionPopup.PlacementTarget = link;
+                WidgetSectionPopup.IsOpen = true;
+            };
+            WidgetStripLinks.Children.Add(link);
+        }
         _widgetFieldPanel = fields;
     }
 
@@ -54,23 +74,35 @@ public partial class MediaLayoutEditor
         string label = LocalizationManager.Text(chinese, english);
         AutomationProperties.SetName(control, label);
         control.Tag = english;
-        var field = new StackPanel { Margin = new Thickness(0, 0, 0, 11) };
+        // On the strip the label sits beside its control and the whole thing
+        // stays one line tall, the way the deck's key strip reads.
+        var field = new StackPanel
+        {
+            Orientation = _stripFields ? Orientation.Horizontal : Orientation.Vertical,
+            VerticalAlignment = _stripFields ? VerticalAlignment.Center : VerticalAlignment.Stretch,
+            Margin = _stripFields ? new Thickness(0, 0, 14, 0) : new Thickness(0, 0, 0, 11),
+        };
         field.Children.Add(new TextBlock
         {
-            Text = label, Foreground = (Brush)FindResource("MutedTextBrush"),
-            FontSize = 11, Margin = new Thickness(0, 0, 0, 5), TextWrapping = TextWrapping.Wrap,
+            Text = label, Foreground = (Brush)FindResource("MutedTextBrush"), FontSize = 11,
+            VerticalAlignment = _stripFields ? VerticalAlignment.Center : VerticalAlignment.Stretch,
+            Margin = _stripFields ? new Thickness(0, 0, 8, 0) : new Thickness(0, 0, 0, 5),
+            TextWrapping = _stripFields ? TextWrapping.NoWrap : TextWrapping.Wrap,
         });
+        if (_stripFields) control.Width = 130;
         field.Children.Add(control);
         WidgetFieldPanel.Children.Add(field);
     }
 
-    private void WidgetLabel(string chinese, string english)
+    private void WidgetLabel(string chinese, string english, bool heading = false)
     {
         WidgetFieldPanel.Children.Add(new TextBlock
         {
             Text = LocalizationManager.Text(chinese, english),
-            Foreground = (Brush)FindResource("MutedTextBrush"), FontSize = 11,
-            Margin = new Thickness(0, 0, 0, 7),
+            Foreground = (Brush)FindResource(heading ? "TextBrush" : "MutedTextBrush"),
+            FontSize = heading ? 12 : 11,
+            FontWeight = heading ? FontWeights.SemiBold : FontWeights.Normal,
+            Margin = new Thickness(0, heading ? 10 : 0, 0, 7),
         });
     }
 
@@ -79,9 +111,9 @@ public partial class MediaLayoutEditor
         AddWidgetField(chinese, english, new TextBox
         {
             Text = value, IsReadOnly = true, IsTabStop = false,
-            MinHeight = 34, Padding = new Thickness(8, 6, 8, 6), FontSize = 12,
-            Background = (Brush)FindResource("EditorRailBrush"),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0x35, 0x45, 0x4A)),
+            MinHeight = 38, Padding = new Thickness(8, 6, 8, 6), FontSize = 13,
+            Background = (Brush)FindResource("EditorWellBrush"),
+            BorderBrush = (Brush)FindResource("EditorRuleBrush"),
         });
     }
 
@@ -92,9 +124,9 @@ public partial class MediaLayoutEditor
         {
             ItemsSource = choices, Style = (Style)FindResource("InspectorChoice"),
             SelectedItem = choices.FirstOrDefault(choice => choice.Key == key),
-            MinHeight = 34, FontSize = 12, Padding = new Thickness(8, 6, 8, 6),
-            Background = (Brush)FindResource("EditorRailBrush"),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0x35, 0x45, 0x4A)),
+            MinHeight = 38, FontSize = 13, Padding = new Thickness(8, 6, 8, 6),
+            Background = (Brush)FindResource("EditorWellBrush"),
+            BorderBrush = (Brush)FindResource("EditorRuleBrush"),
         };
         combo.SelectionChanged += (_, _) =>
         {
@@ -108,13 +140,13 @@ public partial class MediaLayoutEditor
     {
         var text = new TextBox
         {
-            Text = value, Padding = new Thickness(8, 6, 8, 6), FontSize = 12,
+            Text = value, Padding = new Thickness(8, 6, 8, 6), FontSize = 13,
             Foreground = (Brush)FindResource("TextBrush"),
-            Background = (Brush)FindResource("EditorRailBrush"),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0x35, 0x45, 0x4A)),
+            Background = (Brush)FindResource("EditorWellBrush"),
+            BorderBrush = (Brush)FindResource("EditorRuleBrush"),
             MaxLength = multiline ? 300 : 80, AcceptsReturn = multiline,
             TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap,
-            MinHeight = multiline ? 70 : 34,
+            MinHeight = multiline ? 70 : 38,
         };
         string? widgetId = _selectedWidgetId;
         text.LostKeyboardFocus += (_, _) =>
@@ -161,6 +193,7 @@ public partial class MediaLayoutEditor
             SmallChange = (maximum - minimum) / 100,
             LargeChange = (maximum - minimum) / 10,
         };
+        AutomationProperties.SetName(slider, LocalizationManager.Text(chinese, english));
         slider.ValueChanged += (_, _) => { output.Text = Display(slider.Value); changed(slider.Value); };
         Grid.SetColumn(output, 1);
         row.Children.Add(slider); row.Children.Add(output);
@@ -188,15 +221,15 @@ public partial class MediaLayoutEditor
         var choose = new Button
         {
             Content = swatch, Style = (Style)FindResource("InspectorAction"), Padding = new Thickness(4),
-            ToolTip = LocalizationManager.Text("選擇顏色", "Choose color"), MinHeight = 34,
+            ToolTip = LocalizationManager.Text("選擇顏色", "Choose color"), MinHeight = 38,
         };
         var hex = new TextBox
         {
             Text = current.ToUpperInvariant(), MaxLength = 7, FontSize = 11.5,
-            FontFamily = new FontFamily("Cascadia Mono"), Padding = new Thickness(7, 6, 7, 6), MinHeight = 34,
+            FontFamily = new FontFamily("Cascadia Mono"), Padding = new Thickness(7, 6, 7, 6), MinHeight = 38,
             Margin = new Thickness(6, 0, 6, 0),
-            Background = (Brush)FindResource("EditorRailBrush"),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0x35, 0x45, 0x4A)),
+            Background = (Brush)FindResource("EditorWellBrush"),
+            BorderBrush = (Brush)FindResource("EditorRuleBrush"),
         };
         AutomationProperties.SetName(hex, LocalizationManager.Text("HEX 顏色", "HEX color"));
         void Commit(string selected)
@@ -228,13 +261,13 @@ public partial class MediaLayoutEditor
         };
         var pipette = new Button
         {
-            MinHeight = 34, Padding = new Thickness(7), Style = (Style)FindResource("InspectorAction"),
+            MinHeight = 38, Padding = new Thickness(7), Style = (Style)FindResource("InspectorAction"),
             ToolTip = LocalizationManager.Text("吸管：從螢幕取色", "Eyedropper: pick from the screen"),
             Content = new System.Windows.Shapes.Path
             {
                 Data = Geometry.Parse("M8,1 L13,6 M6,3 L11,8 M9,4 L3,10 L2,13 L5,12 L11,6"),
                 Width = 14, Height = 14, Stretch = Stretch.Uniform,
-                Stroke = new SolidColorBrush(Color.FromRgb(0x94, 0xC5, 0xD0)), StrokeThickness = 1.5,
+                Stroke = (Brush)FindResource("EditorInkBrush"), StrokeThickness = 1.5,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
             },
         };

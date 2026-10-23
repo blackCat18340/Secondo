@@ -2,6 +2,8 @@
 
 **English** | [繁體中文](ARCHITECTURE.zh-TW.md)
 
+Applies to **ScreenBridge 0.8.1**. See [release notes](RELEASE_NOTES.md).
+
 ScreenBridge presents Android devices to Windows as independent IddCx
 displays. Each active display has an isolated capture, encode, transport,
 decode, and input session. A stream can use either a direct ADB USB tunnel or
@@ -53,7 +55,9 @@ flowchart LR
 | Component | Responsibility |
 | --- | --- |
 | `ScreenBridge.App` | WPF user interface, device discovery, display layout, pairing, settings, media library, and session lifecycle |
-| `ScreenBridge.Audio` | Soundboard decoding, mixing, endpoint selection, microphone mixing, and output limiting |
+| `ScreenBridge.Audio` | Soundboard decoding, effect playback through the Windows default output, and communication with the original-microphone injection service |
+| `ScreenBridge.AudioAgent` | Windows service that transfers effect PCM to the microphone APO |
+| `ScreenBridge.MicApo` | Native APO that mixes effects into the selected physical microphone |
 | `ScreenBridge.DeckPluginSdk` | Public contracts used by managed Virtual Deck plugins |
 | `ScreenBridge.DisplayAgent` | Elevated creation and probing of the software display adapter |
 | `ScreenBridge.Monitoring` | Hardware sensor collection and the named-pipe contract used to reach the elevated agent |
@@ -61,7 +65,6 @@ flowchart LR
 | `ScreenBridge.Native` | Native bridge for software-device and driver control operations |
 | `ScreenBridgeIdd` | IddCx adapter, monitor connectors, EDID generation, and display mode publication |
 | `ScreenBridgeInput` | UMDF virtual HID mouse reports for touchpad pointer movement and buttons |
-| `ScreenBridgeAudio` | Development virtual audio kernel driver; excluded from the standard package until production signing is available |
 | `ScreenBridge.Capture` | DDA capture, cursor composition, D3D11 conversion, and hardware H.264 or HEVC encoding |
 | `ScreenBridge.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video and media transfer, transport feedback, display-touch injection, and touchpad input injection |
 | `ScreenBridge.Protocol` | Packet framing, network security, UDP video framing, Reed-Solomon recovery, display-touch definitions, and raw touchpad contact frames |
@@ -420,7 +423,10 @@ restart for the current application run.
 Virtual Deck is a separate accessory mode and does not create a Windows
 display or video stream. The Windows editor stores profiles containing paged
 grids of icon-first controls; each control can span multiple rows or columns,
-remain pinned across pages, and execute an ordered, conditional action list.
+remain pinned across pages, and execute conditional action lists grouped by
+short press, double press, and long press. An action's `press` field selects
+its group. Desktop **Key Size** scales the opening overlay and its keys
+together; editor zoom and the Android layout are independent of that setting.
 At connection time, the Host sends the complete layout plus content-addressed
 key images to Android. Android draws the glass control surface locally,
 performs folder, back, page, and toggle changes locally, and sends only stable
@@ -445,8 +451,10 @@ unelevated. PNG, JPEG, SVG, animated GIF, and animated WebP assets share the
 media-panel cache and are verified by length and SHA-256 before activation.
 
 The desktop overlay consumes the same layout, monitoring state, and action
-executor without an Android connection. The plugin store accepts validated
-ScreenBridge `.sbplugin` archives and standard `.streamDeckPlugin` packages.
+executor without an Android connection. The plugin manager entry is hidden
+in 0.8.1. The retained store supports validated ScreenBridge `.sbplugin`
+archives and non-DRM `.streamDeckPlugin` packages with readable JSON manifests.
+Marketplace-protected manifests are not supported.
 ScreenBridge plugins use a bounded standard-input/standard-output request.
 Executable Stream Deck plugins use the local WebSocket registration,
 appearance, key, settings, title, image, and state messages. Declared property
@@ -467,6 +475,32 @@ distinct background. Approaching the bottom requests the next playlist page;
 repainting or refreshing the same rows does not repeat that request.
 An opaque context ID resets scrolling on playlist changes. Cached selections
 are checked against current playback before an action can restart an old list.
+
+When Windows reports a new track or resumed playback, the shared player cache
+uses a bounded eight-second startup window. While the player response is
+empty, requests can refresh after 500 ms instead of retaining the usual
+30-second cache. Consumers still share one in-flight read and respect rate
+limits. A confirmed local player ends the window immediately; the track list
+shows its existing loading state while context is being fetched.
+
+## Soundboard audio
+
+`ScreenBridge.Audio` decodes sound assets and sends effect samples both to the
+Windows default playback device and, through the `ScreenBridgeAudio` service,
+to the selected microphone's endpoint APO. The EFX APO mixes effect samples
+with the microphone capture stream. Voice applications continue to select
+that physical microphone; no virtual cable or replacement input is required.
+
+Each sound action stores its own 0–200% gain. A separate 0–100% soundboard
+master is stored with the microphone selection in
+`%LOCALAPPDATA%\ScreenBridge\soundboard.json`, not in the shared deck layout.
+The effect contribution is `sample × key gain × master gain` on both output
+paths. The master also affects active sounds and leaves microphone voice gain
+unchanged. The APO clamps the final mixed samples to the valid output range.
+
+Deck settings contain the microphone and master controls. The sound action
+sheet contains per-action gain and play/stop choices; the Sounds library also
+offers **Stop all sounds**.
 
 ## Deck state contract
 

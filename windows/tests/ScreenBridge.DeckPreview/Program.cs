@@ -60,12 +60,18 @@ internal static partial class Program
                 }
                 // UI audits use an unconnected credential scope. Rendering must not
                 // spend the user's Spotify quota or start live playback observers.
-                if (Scenario is "scheme3" or "key-strip" or "media-panel-ui" or "editor-audit"
+                if (Scenario is "scheme3" or "key-strip" or "media-panel-ui" or "editor-audit" or "media-manual"
                     or "editor-shell" or "deck-settings" or "layout-panel-ui"
                     or "header-toolbar-ui" or "footer-actions" or "control-options"
-                    || Scenario == "zoom-clipping"
+                    || Scenario is "zoom-clipping" or "desktop-deck-scale" or "desktop-key-size" or "monitor-reconnect"
+                    || Scenario.StartsWith("spotify-startup", StringComparison.Ordinal)
                     || Scenario.StartsWith("editor-", StringComparison.Ordinal))
                     SpotifyStore.TargetName = "ScreenBridge/UIAudit/" + Guid.NewGuid().ToString("N");
+                // Saved layouts are a single file in the user's profile, not
+                // something the injected storage covers, so a render that
+                // saves one has to be pointed somewhere else first.
+                MediaLayoutStore.TargetPath = Path.Combine(output, "layout-store", "media-layouts.json");
+                ScreenBridge.Audio.SoundboardDeviceStore.TargetPath = Path.Combine(output, "audio-store", "soundboard.json");
                 LoadApplicationResources(app);
                 // Same strings the app shows, so a preview is not blank
                 // where the real window has words. The app loads these by a
@@ -97,6 +103,16 @@ internal static partial class Program
                 if (Scenario == "picker")
                 {
                     Picker(output);
+                    return;
+                }
+                if (Scenario == "media-style-review")
+                {
+                    RenderMediaStyleReview(output);
+                    return;
+                }
+                if (Scenario == "media-manual")
+                {
+                    RenderMediaManual(output);
                     return;
                 }
                 if (Scenario is "scheme3" or "key-strip" or "media-panel-ui")
@@ -216,6 +232,11 @@ internal static partial class Program
                     TestSpotifyResponsiveness(output);
                     return;
                 }
+                if (Scenario == "monitor-reconnect")
+                {
+                    TestMonitoringReconnect(output);
+                    return;
+                }
                 if (Scenario == "monitor-audit")
                 {
                     TestLiveMonitoring(output);
@@ -254,6 +275,16 @@ internal static partial class Program
                 if (Scenario == "zoom-real")
                 {
                     AuditRealSize(output);
+                    return;
+                }
+                if (Scenario == "desktop-key-size")
+                {
+                    CheckDesktopKeySizes(output);
+                    return;
+                }
+                if (Scenario == "desktop-deck-scale")
+                {
+                    CheckDesktopDeckScale(output);
                     return;
                 }
                 if (Scenario == "zoom-clipping")
@@ -1596,6 +1627,22 @@ internal static partial class Program
                     "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd", playing ? "track" : "off", 73);
                 state = SpotifyClient.StateForButton(key, snapshot, playing);
             }
+            if (Scenario.StartsWith("spotify-startup", StringComparison.Ordinal))
+            {
+                bool waiting = Scenario == "spotify-startup";
+                if (key.Value == "volume")
+                    state = SpotifyClient.StateForButton(key, new SpotifyClient.SpotifySnapshot(true,
+                        "Around the World", "Daft Punk", art, .42, false, false, "track1",
+                        Volume: waiting ? -1 : 72, VolumeQuality: waiting ? "unknown" : "confirmed",
+                        VolumeSupported: !waiting), false);
+                if (key.Control == VirtualDeckButton.TrackListControl)
+                    state = new VirtualDeckState { ButtonId = key.Id, Enabled = true, StateKnown = !waiting,
+                        TrackList = new VirtualDeckTrackListState { Message = waiting ? "loading" : "",
+                            Rows = waiting ? [] : [
+                                new() { Id = "one", Uri = "spotify:track:one", Title = "Around the World", Artist = "Daft Punk", Current = true, Playing = true },
+                                new() { Id = "two", Uri = "spotify:track:two", Title = "Digital Love", Artist = "Daft Punk" },
+                                new() { Id = "three", Uri = "spotify:track:three", Title = "Something About Us", Artist = "Daft Punk" } ] } };
+            }
             apply.Invoke(window, [state]);
         }
         Pump();
@@ -1679,6 +1726,20 @@ internal static partial class Program
 
     private static VirtualDeckLayout Layout()
     {
+        if (Scenario.StartsWith("spotify-startup", StringComparison.Ordinal))
+        {
+            var list = Key("Tracks", "spotifylist", "trackList", 3, 0, 3, 3);
+            list.Control = VirtualDeckButton.TrackListControl;
+            var volume = Key("volume", "spotifyvolume", "volume", 6, 0, 1, 3);
+            volume.Control = VirtualDeckButton.FaderControl;
+            var startupPage = new VirtualDeckPage { Name = "Spotify", Buttons = [
+                Key("Now playing", "spotifynow", "nowPlaying", 0, 0, 3, 2),
+                Key("Previous", "previous", "previous", 0, 2, 1, 1),
+                Key("Play / pause", "play", "playPause", 1, 2, 1, 1),
+                Key("Next", "next", "next", 2, 2, 1, 1), list, volume ] };
+            var startupProfile = new VirtualDeckProfile { Name = "Default", Pages = [startupPage] };
+            return new VirtualDeckLayout { Columns = 7, Rows = 3, Pages = [startupPage], Profiles = [startupProfile], DefaultProfileId = startupProfile.Id };
+        }
         if (Scenario.StartsWith("spotify-controls", StringComparison.Ordinal))
             return SpotifyControlsLayout();
         var page = new VirtualDeckPage { Name = "Spotify" };

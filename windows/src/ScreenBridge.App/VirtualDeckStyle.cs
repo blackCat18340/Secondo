@@ -1,7 +1,16 @@
+﻿using System.Windows.Media;
+
 namespace ScreenBridge.App;
 
 internal static class VirtualDeckStyle
 {
+    /// <summary>The base key size at 100%; grid counts do not change it.</summary>
+    internal const double DesktopCell = 96;
+
+    /// <summary>The colour a packed 0xAARRGGBB spec stands for.</summary>
+    internal static Color FromSpec(uint argb) => Color.FromArgb(
+        (byte)(argb >> 24), (byte)(argb >> 16), (byte)(argb >> 8), (byte)argb);
+
     // Measured from Elgato's 3 x 2 Virtual Stream Deck presentation:
     // an 80 px key uses an 18 px gutter and a 20 px frame inset.
     internal const double GapRatio = 0.225;

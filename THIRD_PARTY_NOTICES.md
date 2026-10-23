@@ -1,14 +1,13 @@
 ﻿# Third-party notices
 
+This inventory applies to **ScreenBridge 0.8.1**.
 ScreenBridge includes or is built with the following third-party components.
 This file does not change the license of ScreenBridge's original code.
 
 ## Microsoft Windows Driver Samples
 
-Portions of the ScreenBridge Windows display, virtual input and virtual audio
-drivers are derived from Microsoft's Windows Driver Samples. The virtual audio
-driver is derived from the SYSVAD virtual audio device sample
-(`audio/sysvad`), trimmed to a single render and capture endpoint pair.
+Portions of the ScreenBridge Windows display and virtual input drivers are
+derived from Microsoft's Windows Driver Samples.
 
 Those portions retain their
 Microsoft copyright notice and are distributed under the Microsoft Public
@@ -48,8 +47,9 @@ Source: <https://github.com/Shane32/QRCoder>
 
 ## Microsoft WebView2 SDK
 
-The Virtual Deck editor uses the Microsoft WebView2 SDK to host settings pages
-declared by Stream Deck plugins. The SDK is distributed under its three-clause
+The retained Virtual Deck property-inspector host uses the Microsoft WebView2
+SDK for plugin settings pages. The plugin manager entry is hidden in 0.8.1;
+the SDK remains a packaged dependency. It is distributed under its three-clause
 BSD license, included under `licenses/webview2` in application packages.
 
 Source: <https://developer.microsoft.com/microsoft-edge/webview2/>
@@ -64,7 +64,7 @@ Source: <https://github.com/naudio/NAudio>
 
 ## Hardware monitoring
 
-Media Panel uses LibreHardwareMonitorLib 0.9.6, DiskInfoToolkit,
+Media Panel and Virtual Deck use LibreHardwareMonitorLib 0.9.6, DiskInfoToolkit,
 RAMSPDToolkit-NDD, and BlackSharp.Core under MPL-2.0. The monitoring runtime
 also includes HidSharp and Mono.Posix.NETStandard. Licenses, component
 notices, and source links are included under `licenses/monitoring` in
@@ -87,19 +87,6 @@ tool and its compiler is not checked into this repository. Commercial users
 should review the current Inno Setup licensing terms before producing releases.
 
 Source: <https://jrsoftware.org/isinfo.php>
-
-## VB-CABLE
-
-The soundboard can send audio to a virtual input device so voice and streaming
-applications hear it as a microphone. ScreenBridge bundles VB-CABLE by
-VB-Audio Software (Copyright V. Burel) for that purpose, unmodified, as an
-optional component the installer names and installs visibly.
-
-VB-CABLE is donationware: if you find it useful, please license it from
-VB-Audio. Its full licence is included under `licenses/vb-cable` in the
-installed application.
-
-Source: <https://vb-audio.com/Cable/>
 
 ## Smart home maker logos
 

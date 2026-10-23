@@ -12,11 +12,21 @@ namespace ScreenBridge.Host.SmartHome;
 internal static class SwitchBotAccount
 {
     private const string AccountApi = "https://account.api.switchbot.net";
-    private const string OAuthClientId = "wrZlijGQevZHVyGeINSQGUVEHw";
-    private const string OAuthClientSecret =
-        "aFDbbDdGiUSGCgRbCvAHpMNokcQDnIDbDhaVYbWWpRaZxuuwugR";
-    private const string CredentialKey = "lrQ0OTvwp9RTsXxk";
-    private const string CredentialIv = "4mdN27rI3bk2LzWa";
+    // SwitchBot publishes no OAuth flow for anyone but itself, so one-click
+    // sign-in works by presenting that application's own credentials and
+    // unwrapping the reply with the fixed key it encrypts with. Those four
+    // values are SwitchBot's, not this project's, so they are supplied per
+    // machine from switchbot.secrets.props and are not in the repository.
+    // A build without that file still runs; it just has no sign-in to offer.
+    private static readonly string OAuthClientId = SwitchBotSecrets.ClientId;
+    private static readonly string OAuthClientSecret = SwitchBotSecrets.ClientSecret;
+    private static readonly string CredentialKey = SwitchBotSecrets.CredentialKey;
+    private static readonly string CredentialIv = SwitchBotSecrets.CredentialIv;
+
+    /// <summary>Whether this build was given what sign-in needs.</summary>
+    internal static bool CanSignIn =>
+        OAuthClientId.Length > 0 && OAuthClientSecret.Length > 0
+        && CredentialKey.Length == 16 && CredentialIv.Length == 16;
 
     private static readonly HashSet<string> Regions = new(
         ["us", "eu", "as"],
@@ -38,6 +48,12 @@ internal static class SwitchBotAccount
         string redirectUri,
         CancellationToken cancellationToken)
     {
+        if (!CanSignIn)
+        {
+            return Failed(SmartHomeText.Pick(
+                "這個版本沒有附帶 SwitchBot 登入所需的憑證。",
+                "This build was not given the credentials SwitchBot sign-in needs."));
+        }
         try
         {
             JsonElement exchange = await PostFormAsync(

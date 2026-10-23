@@ -7,6 +7,8 @@
 #include <ksmedia.h>
 #include <sddl.h>
 #include <tlhelp32.h>
+#include <swdevice.h>
+#include <cfgmgr32.h>
 #include <wrl/client.h>
 #include <algorithm>
 #include <chrono>
@@ -16,6 +18,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -159,7 +162,7 @@ public:
         if (!counters_) throw std::runtime_error("Cannot map probe counters");
         std::memset(counters_, 0, sizeof(*counters_));
         counters_->magic = MicApoProbeMagic;
-        counters_->version = 1;
+        counters_->version = 2;
     }
     ~ProbeMapping()
     {
@@ -190,7 +193,152 @@ std::string ProbeStatus()
     CloseHandle(mapping);
     return json.str();
 }
-std::string Capture(IMMDeviceEnumerator* devices, const std::wstring& endpointId, int seconds, bool probeLoad)
+void AwaitProbeStart(const std::wstring& readyName, const std::wstring& startName)
+{
+    if (readyName.empty() && startName.empty()) return;
+    if (readyName.empty() || startName.empty()) throw std::runtime_error("Both probe handshake events are required");
+    HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, readyName.c_str());
+    HANDLE start = OpenEventW(SYNCHRONIZE, FALSE, startName.c_str());
+    struct EventOwner { HANDLE value; ~EventOwner() { if (value) CloseHandle(value); } } readyOwner{ready}, startOwner{start};
+    if (!ready || !start) throw std::runtime_error("Cannot open probe handshake events");
+    if (!SetEvent(ready)) throw std::runtime_error("Cannot signal probe diagnostics readiness");
+    if (WaitForSingleObject(start, 20000) != WAIT_OBJECT_0) throw std::runtime_error("Probe start handshake timed out");
+}
+struct ComponentCreated
+{
+    volatile LONG references = 2; // Controller and asynchronous callback.
+    HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    HRESULT result = E_PENDING;
+    std::wstring instance;
+    ~ComponentCreated() { if (ready) CloseHandle(ready); }
+    void Release() { if (InterlockedDecrement(&references) == 0) delete this; }
+};
+void WINAPI ComponentCreatedCallback(HSWDEVICE, HRESULT result, PVOID context, PCWSTR instance)
+{
+    auto* state = static_cast<ComponentCreated*>(context);
+    state->result = result;
+    try { if (instance) state->instance = instance; }
+    catch (...) { state->result = E_OUTOFMEMORY; }
+    SetEvent(state->ready);
+    state->Release();
+}
+void HostMicComponent(const std::wstring& parent, int leaseSeconds, const std::wstring& output,
+    const std::wstring& readyName, const std::wstring& stopName)
+{
+    if (parent.rfind(L"USB\\VID_3142&PID_0688&MI_00\\", 0) != 0 || output.empty()
+        || readyName.empty() || stopName.empty() || leaseSeconds < 15 || leaseSeconds > 300)
+        throw std::runtime_error("A verified FIFINE parent, output, events and bounded lease are required");
+    HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, readyName.c_str());
+    HANDLE stop = OpenEventW(SYNCHRONIZE, FALSE, stopName.c_str());
+    struct EventOwner { HANDLE value; ~EventOwner() { if (value) CloseHandle(value); } } readyOwner{ready}, stopOwner{stop};
+    if (!ready || !stop) throw std::runtime_error("Cannot open component controller events");
+    auto* state = new ComponentCreated;
+    if (!state->ready) { state->Release(); state->Release(); throw std::runtime_error("Cannot create component callback event"); }
+    struct StateOwner { ComponentCreated* value; ~StateOwner() { value->Release(); } } stateOwner{state};
+    SW_DEVICE_CREATE_INFO info{};
+    info.cbSize = sizeof(info);
+    info.pszInstanceId = L"PassThroughProbe.974E8C7F";
+    info.pszzHardwareIds = L"SWC\\VEN_SBRG&AUDIO_EFFECTPACK_MICPROBE\0";
+    info.CapabilityFlags = SWDeviceCapabilitiesSilentInstall | SWDeviceCapabilitiesDriverRequired;
+    info.pszDeviceDescription = L"ScreenBridge microphone pass-through probe";
+    HSWDEVICE device = nullptr;
+    HRESULT created = SwDeviceCreate(L"ScreenBridgeMicApo", parent.c_str(), &info, 0, nullptr,
+        ComponentCreatedCallback, state, &device);
+    struct DeviceOwner { HSWDEVICE value; ~DeviceOwner() { if (value) SwDeviceClose(value); } } deviceOwner{device};
+    if (FAILED(created)) { state->Release(); Require(created, "Create software APO child"); }
+    if (WaitForSingleObject(state->ready, 15000) != WAIT_OBJECT_0)
+        throw std::runtime_error("Software APO child callback timed out");
+    Require(state->result, "Enumerate software APO child");
+    DEVINST node = 0;
+    ULONG status = 0, problem = 0;
+    CONFIGRET located = CR_NO_SUCH_DEVNODE;
+    CONFIGRET statusRead = CR_NO_SUCH_DEVNODE;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+    do
+    {
+        located = CM_Locate_DevNodeW(&node, const_cast<wchar_t*>(state->instance.c_str()), CM_LOCATE_DEVNODE_NORMAL);
+        statusRead = located == CR_SUCCESS ? CM_Get_DevNode_Status(&status, &problem, node, 0) : located;
+        if (located == CR_SUCCESS && statusRead == CR_SUCCESS
+            && !(status & DN_HAS_PROBLEM) && (status & DN_STARTED)) break;
+        Sleep(100);
+    } while (std::chrono::steady_clock::now() < deadline);
+    std::ostringstream json;
+    json << "{\"kind\":\"software-apo-child\",\"instanceId\":" << Quote(state->instance)
+        << ",\"parentId\":" << Quote(parent) << ",\"problemCode\":" << problem
+        << ",\"configurationResult\":" << statusRead << ",\"statusFlags\":" << status
+        << ",\"deviceEnumerated\":" << (located == CR_SUCCESS && statusRead == CR_SUCCESS && !(status & DN_HAS_PROBLEM) ? "true" : "false")
+        << ",\"started\":" << (located == CR_SUCCESS && (status & DN_STARTED) && !(status & DN_HAS_PROBLEM) ? "true" : "false")
+        << ",\"realMicrophoneApoLoadVerified\":false}";
+    Write(output, json.str());
+    if (!SetEvent(ready)) throw std::runtime_error("Cannot signal software child readiness");
+    if (WaitForSingleObject(stop, static_cast<DWORD>(leaseSeconds) * 1000) != WAIT_OBJECT_0)
+        throw std::runtime_error("Software APO child lease expired; device removed");
+}
+class LiveCapturePlayback
+{
+public:
+    LiveCapturePlayback(IMMDeviceEnumerator* devices, const WAVEFORMATEX* capture)
+    {
+        Require(devices->GetDefaultAudioEndpoint(eRender, eMultimedia, &device_), "Get default playback");
+        Require(device_->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &client_), "Activate playback");
+        ComPtr<IAudioClient2> propertiesClient;
+        Require(client_.As(&propertiesClient), "Playback IAudioClient2");
+        AudioClientProperties properties{sizeof(AudioClientProperties), FALSE, AudioCategory_Media, AUDCLNT_STREAMOPTIONS_RAW};
+        Require(propertiesClient->SetClientProperties(&properties), "Set raw playback properties");
+        WAVEFORMATEX* format = nullptr;
+        Require(client_->GetMixFormat(&format), "Get playback format");
+        struct Owner { WAVEFORMATEX* value; ~Owner() { CoTaskMemFree(value); } } owner{format};
+        bool floating = format->wFormatTag == WAVE_FORMAT_IEEE_FLOAT
+            || (format->wFormatTag == WAVE_FORMAT_EXTENSIBLE && format->cbSize >= 22
+                && reinterpret_cast<WAVEFORMATEXTENSIBLE*>(format)->SubFormat == KSDATAFORMAT_SUBTYPE_IEEE_FLOAT);
+        if (!floating || format->wBitsPerSample != 32 || format->nSamplesPerSec != capture->nSamplesPerSec)
+            throw std::runtime_error("Live monitor requires matching float sample rates");
+        channels_ = format->nChannels;
+        captureChannels_ = capture->nChannels;
+        Require(client_->Initialize(AUDCLNT_SHAREMODE_SHARED, 0, 1000000, 0, format, nullptr), "Initialize playback");
+        Require(client_->GetBufferSize(&capacity_), "Get playback buffer size");
+        Require(client_->GetService(IID_PPV_ARGS(&render_)), "Get render client");
+        BYTE* buffer = nullptr;
+        Require(render_->GetBuffer(capacity_, &buffer), "Get initial playback buffer");
+        Require(render_->ReleaseBuffer(capacity_, AUDCLNT_BUFFERFLAGS_SILENT), "Initialize playback silence");
+        Require(client_->Start(), "Start live playback");
+        started_ = true;
+    }
+    ~LiveCapturePlayback() { if (started_) client_->Stop(); }
+    void Push(const BYTE* data, UINT32 frames, bool silent)
+    {
+        UINT32 padding = 0;
+        Require(client_->GetCurrentPadding(&padding), "Get playback padding");
+        const UINT32 count = (std::min)(frames, capacity_ - (std::min)(padding, capacity_));
+        if (!count) return;
+        BYTE* buffer = nullptr;
+        Require(render_->GetBuffer(count, &buffer), "Get live playback buffer");
+        if (!silent && data)
+        {
+            auto* destination = reinterpret_cast<float*>(buffer);
+            const auto* source = reinterpret_cast<const float*>(data);
+            for (UINT32 frame = 0; frame < count; ++frame)
+                for (UINT32 channel = 0; channel < channels_; ++channel)
+                {
+                    const UINT32 lane = captureChannels_ == 1 ? 0 : (std::min)(channel, static_cast<UINT32>(captureChannels_ - 1));
+                    float value = source[static_cast<size_t>(frame) * captureChannels_ + lane] * 0.4f;
+                    if (!std::isfinite(value)) value = 0;
+                    destination[static_cast<size_t>(frame) * channels_ + channel] = (std::clamp)(value, -0.4f, 0.4f);
+                }
+        }
+        Require(render_->ReleaseBuffer(count, silent || !data ? AUDCLNT_BUFFERFLAGS_SILENT : 0), "Release live playback buffer");
+    }
+private:
+    ComPtr<IMMDevice> device_;
+    ComPtr<IAudioClient> client_;
+    ComPtr<IAudioRenderClient> render_;
+    UINT32 capacity_ = 0;
+    WORD channels_ = 0, captureChannels_ = 0;
+    bool started_ = false;
+};
+std::string Capture(IMMDeviceEnumerator* devices, const std::wstring& endpointId, int seconds, bool probeLoad,
+    const std::wstring& readyEvent, const std::wstring& startEvent, bool raw = false, bool monitor = false,
+    const std::wstring& monitorStopEvent = L"")
 {
     const std::string before = Defaults(devices);
     ComPtr<IMMDevice> device;
@@ -202,11 +350,15 @@ std::string Capture(IMMDeviceEnumerator* devices, const std::wstring& endpointId
     if (flow != eCapture) throw std::runtime_error("Only a capture endpoint is allowed");
     ProbeMapping probe;
     if (probeLoad) probe.Create();
+    // Hold diagnostic counters before the controller rebuilds the graph.
+    // Another recorder can reopen the microphone before this probe does.
+    if (probeLoad) AwaitProbeStart(readyEvent, startEvent);
     ComPtr<IAudioClient> client;
     Require(device->Activate(__uuidof(IAudioClient), CLSCTX_ALL, nullptr, &client), "Activate audio client");
     ComPtr<IAudioClient2> client2;
     Require(client.As(&client2), "IAudioClient2");
-    AudioClientProperties properties{sizeof(AudioClientProperties), FALSE, AudioCategory_Communications, AUDCLNT_STREAMOPTIONS_NONE};
+    AudioClientProperties properties{sizeof(AudioClientProperties), FALSE, AudioCategory_Communications,
+        raw ? AUDCLNT_STREAMOPTIONS_RAW : AUDCLNT_STREAMOPTIONS_NONE};
     Require(client2->SetClientProperties(&properties), "SetClientProperties");
     WAVEFORMATEX* rawFormat = nullptr;
     Require(client->GetMixFormat(&rawFormat), "GetMixFormat");
@@ -222,13 +374,32 @@ std::string Capture(IMMDeviceEnumerator* devices, const std::wstring& endpointId
     Require(client->SetEventHandle(event), "SetEventHandle");
     ComPtr<IAudioCaptureClient> capture;
     Require(client->GetService(IID_PPV_ARGS(&capture)), "GetService");
+    std::unique_ptr<LiveCapturePlayback> playback;
+    if (monitor)
+    {
+        if (!floating || rawFormat->wBitsPerSample != 32) throw std::runtime_error("Monitor requires float capture");
+        playback = std::make_unique<LiveCapturePlayback>(devices, rawFormat);
+    }
     Require(client->Start(), "Start capture");
     struct Stop { IAudioClient* value; ~Stop() { value->Stop(); } } stop{client.Get()};
+    HANDLE monitorStop = monitor && !monitorStopEvent.empty() ? OpenEventW(SYNCHRONIZE, FALSE, monitorStopEvent.c_str()) : nullptr;
+    struct StopEventOwner { HANDLE value; ~StopEventOwner() { if (value) CloseHandle(value); } } stopOwner{monitorStop};
+    if (monitor && !monitorStopEvent.empty() && !monitorStop) throw std::runtime_error("Cannot open monitor stop event");
+    if (monitor && !readyEvent.empty())
+    {
+        HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, readyEvent.c_str());
+        if (!ready) throw std::runtime_error("Cannot open monitor ready event");
+        BOOL signaled = SetEvent(ready);
+        CloseHandle(ready);
+        if (!signaled) throw std::runtime_error("Cannot signal monitor readiness");
+    }
     UINT64 frames = 0, packets = 0, silentFrames = 0, discontinuities = 0;
-    double peak = 0;
+    double peak = 0, sine = 0, cosine = 0, sine660 = 0, cosine660 = 0, sumSquares = 0;
+    UINT64 observedSamples = 0;
     const auto started = std::chrono::steady_clock::now();
     while (std::chrono::steady_clock::now() - started < std::chrono::seconds(seconds))
     {
+        if (monitorStop && WaitForSingleObject(monitorStop, 0) == WAIT_OBJECT_0) break;
         DWORD wait = WaitForSingleObject(event, 300);
         if (wait == WAIT_FAILED) throw std::runtime_error("Capture wait failed");
         UINT32 available = 0;
@@ -239,6 +410,7 @@ std::string Capture(IMMDeviceEnumerator* devices, const std::wstring& endpointId
             UINT32 received = 0;
             DWORD flags = 0;
             Require(capture->GetBuffer(&data, &received, &flags, nullptr, nullptr), "GetBuffer");
+            if (playback) playback->Push(data, received, (flags & AUDCLNT_BUFFERFLAGS_SILENT) != 0);
             ++packets; frames += received;
             if (flags & AUDCLNT_BUFFERFLAGS_SILENT) silentFrames += received;
             else if (floating && rawFormat->wBitsPerSample == 32 && data)
@@ -246,6 +418,24 @@ std::string Capture(IMMDeviceEnumerator* devices, const std::wstring& endpointId
                 const auto* samples = reinterpret_cast<const float*>(data);
                 for (size_t index = 0; index < static_cast<size_t>(received) * rawFormat->nChannels; ++index)
                     if (std::isfinite(samples[index])) peak = std::max(peak, std::abs(static_cast<double>(samples[index])));
+            }
+            if (floating && rawFormat->wBitsPerSample == 32)
+            {
+                const auto* samples = reinterpret_cast<const float*>(data);
+                for (UINT32 frame = 0; frame < received; ++frame)
+                {
+                    double value = samples && !(flags & AUDCLNT_BUFFERFLAGS_SILENT)
+                        ? samples[static_cast<size_t>(frame) * rawFormat->nChannels] : 0;
+                    if (!std::isfinite(value)) value = 0;
+                    const double phase = static_cast<double>(observedSamples) * 6.283185307179586 * 440 / rawFormat->nSamplesPerSec;
+                    sine += value * std::sin(phase);
+                    cosine += value * std::cos(phase);
+                    const double phase660 = static_cast<double>(observedSamples) * 6.283185307179586 * 660 / rawFormat->nSamplesPerSec;
+                    sine660 += value * std::sin(phase660);
+                    cosine660 += value * std::cos(phase660);
+                    sumSquares += value * value;
+                    ++observedSamples;
+                }
             }
             if (flags & AUDCLNT_BUFFERFLAGS_DATA_DISCONTINUITY) ++discontinuities;
             Require(capture->ReleaseBuffer(received), "ReleaseBuffer");
@@ -262,6 +452,11 @@ std::string Capture(IMMDeviceEnumerator* devices, const std::wstring& endpointId
         << ",\"channels\":" << rawFormat->nChannels << ",\"frames\":" << frames
         << ",\"packets\":" << packets << ",\"silentFrames\":" << silentFrames
         << ",\"discontinuities\":" << discontinuities << ",\"peak\":" << peak
+        << ",\"tone440Amplitude\":" << (observedSamples ? 2 * std::sqrt(sine * sine + cosine * cosine) / observedSamples : 0)
+        << ",\"tone660Amplitude\":" << (observedSamples ? 2 * std::sqrt(sine660 * sine660 + cosine660 * cosine660) / observedSamples : 0)
+        << ",\"rawCapture\":" << (raw ? "true" : "false")
+        << ",\"livePlayback\":" << (monitor ? "true" : "false")
+        << ",\"rms\":" << (observedSamples ? std::sqrt(sumSquares / observedSamples) : 0)
         << ",\"defaultsBefore\":" << before << ",\"defaultsAfter\":" << after
         << ",\"defaultsUnchanged\":" << (before == after ? "true" : "false")
         << ",\"audioSaved\":false,\"probeProcessId\":" << GetCurrentProcessId();
@@ -273,6 +468,12 @@ std::string Capture(IMMDeviceEnumerator* devices, const std::wstring& endpointId
             << ",\"apoLocks\":" << counters->locks
             << ",\"apoProcessCalls\":" << counters->processCalls
             << ",\"apoFrames\":" << counters->frames
+            << ",\"apoInputValidFrames\":" << counters->inputValidFrames
+            << ",\"apoInputSilentFrames\":" << counters->inputSilentFrames
+            << ",\"apoInputPeak\":" << counters->inputPeakMillion / 1000000.0
+            << ",\"apoOutputPeak\":" << counters->outputPeakMillion / 1000000.0
+            << ",\"apoChannels\":" << counters->lastChannels
+            << ",\"apoSampleRate\":" << counters->lastSampleRate
             << ",\"loadedOutsideProbeProcess\":"
             << (counters->processId != 0 && static_cast<DWORD>(counters->processId) != GetCurrentProcessId()
                 && counters->locks > 0 && counters->processCalls > 0 ? "true" : "false");
@@ -290,8 +491,9 @@ int wmain(int argc, wchar_t** argv)
     {
         Require(initialized, "CoInitializeEx");
         if (argc < 2) throw std::runtime_error("Usage: inventory|capture|probe-load|selftest [--endpoint ID] [--seconds 3] [--dll PATH] [--out PATH]");
-        std::wstring endpoint, dll, output;
+        std::wstring endpoint, dll, output, readyEvent, startEvent, parent, stopEvent;
         int seconds = 3;
+        int leaseSeconds = 180;
         for (int index = 2; index < argc; index += 2)
         {
             if (index + 1 == argc) throw std::runtime_error("Missing option value");
@@ -299,11 +501,16 @@ int wmain(int argc, wchar_t** argv)
             if (option == L"--endpoint") endpoint = argv[index + 1];
             else if (option == L"--dll") dll = argv[index + 1];
             else if (option == L"--out") output = argv[index + 1];
+            else if (option == L"--ready-event") readyEvent = argv[index + 1];
+            else if (option == L"--start-event") startEvent = argv[index + 1];
+            else if (option == L"--parent") parent = argv[index + 1];
+            else if (option == L"--stop-event") stopEvent = argv[index + 1];
+            else if (option == L"--lease-seconds") leaseSeconds = std::stoi(argv[index + 1]);
             else if (option == L"--seconds") seconds = std::stoi(argv[index + 1]);
             else throw std::runtime_error("Unknown option");
         }
-        if (seconds < 1 || seconds > 15) throw std::runtime_error("Capture duration must be 1 to 15 seconds");
         const std::wstring mode(argv[1]);
+        if (seconds < 1 || seconds > (mode == L"monitor" ? 60 : 15)) throw std::runtime_error("Invalid bounded capture duration");
         if (mode == L"selftest")
         {
             if (dll.empty()) throw std::runtime_error("selftest requires --dll with an absolute path");
@@ -312,6 +519,7 @@ int wmain(int argc, wchar_t** argv)
                 + ",\"systemRegistrationChanged\":false,\"realMicrophoneApoLoadVerified\":false}");
         }
         else if (mode == L"probe-status") Write(output, ProbeStatus());
+        else if (mode == L"component-host") HostMicComponent(parent, leaseSeconds, output, readyEvent, stopEvent);
         else if (mode == L"register")
         {
             ComPtr<IAudioProcessingObject> apo;
@@ -333,10 +541,12 @@ int wmain(int argc, wchar_t** argv)
             ComPtr<IMMDeviceEnumerator> devices;
             Require(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, IID_PPV_ARGS(&devices)), "Create endpoint enumerator");
             if (mode == L"inventory") Write(output, Inventory(devices.Get()));
-            else if (mode == L"capture" || mode == L"probe-load")
+            else if (mode == L"capture" || mode == L"capture-raw" || mode == L"probe-load" || mode == L"monitor")
             {
                 if (endpoint.empty()) throw std::runtime_error("An explicit capture endpoint ID is required");
-                const std::string report = Capture(devices.Get(), endpoint, seconds, mode == L"probe-load");
+                if (mode != L"probe-load" && mode != L"monitor" && (!readyEvent.empty() || !startEvent.empty()))
+                    throw std::runtime_error("Handshake events apply only to probe-load");
+                const std::string report = Capture(devices.Get(), endpoint, seconds, mode == L"probe-load", readyEvent, startEvent, mode == L"capture-raw", mode == L"monitor", stopEvent);
                 Write(output, report);
                 const bool succeeded = report.find("\"capturePacketsReceived\":true") != std::string::npos
                     && (mode != L"probe-load" || report.find("\"loadedOutsideProbeProcess\":true") != std::string::npos);

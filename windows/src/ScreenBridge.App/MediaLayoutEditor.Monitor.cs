@@ -62,6 +62,7 @@ public partial class MediaLayoutEditor
 
     private void InitializeMonitorEditor()
     {
+        LayerCategory.SetResourceReference(HeaderedContentControl.HeaderProperty, "MediaLayout.Layers");
         MediaCategory.Header = LocalizationManager.Text("媒體", "Media");
         WidgetCategory.Header = LocalizationManager.Text("監控元件", "Widgets");
         foreach (MonitorChoice kind in WidgetKinds)
@@ -69,6 +70,7 @@ public partial class MediaLayoutEditor
             MonitorTrayPanel.Children.Add(CreateWidgetLibraryRow(kind));
         }
         Closed += (_, _) => _monitorLifetime.Cancel();
+        LayerCategory.IsExpanded = !_collapsedCategories.Contains("media.layers");
         MediaCategory.IsExpanded = !_collapsedCategories.Contains("media.assets");
         WidgetCategory.IsExpanded = !_collapsedCategories.Contains("media.widgets");
         _restoringLibrary = false;
@@ -158,7 +160,8 @@ public partial class MediaLayoutEditor
     {
         eventArgs.Handled = true;
         if (_restoringLibrary || sender is not Expander category) return;
-        string key = ReferenceEquals(category, MediaCategory) ? "media.assets" : "media.widgets";
+        string key = ReferenceEquals(category, LayerCategory) ? "media.layers"
+            : ReferenceEquals(category, MediaCategory) ? "media.assets" : "media.widgets";
         if (category.IsExpanded) _collapsedCategories.Remove(key); else _collapsedCategories.Add(key);
         try { _librarySettings.SaveCollapsedCategories(_collapsedCategories, mediaCategories: true); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
@@ -177,6 +180,7 @@ public partial class MediaLayoutEditor
         TrayEmptyText.Visibility = _assets.Count == 0
             ? Visibility.Visible : Visibility.Collapsed;
         UploadButton.Visibility = Visibility.Visible;
+        LayerCategory.Tag = _layers.Count + _widgets.Count;
         MediaCategory.Tag = _assets.Count;
         WidgetCategory.Tag = WidgetKinds.Count();
         foreach (Button button in MonitorTrayPanel.Children.OfType<Button>())
@@ -518,24 +522,72 @@ public partial class MediaLayoutEditor
         foreach (MediaWidget widget in Enumerable.Reverse(_widgets))
         {
             var row = new DockPanel();
+            string kind = WidgetKinds.FirstOrDefault(choice => choice.Key == widget.Kind)?.Label ?? widget.Kind;
+            string title = widget.Kind == "text" ? widget.Text : widget.Title;
+            if (string.IsNullOrWhiteSpace(title)) title = kind;
             var remove = new Button
             {
-                Width = 24,
-                Height = 24,
-                Content = "×",
+                Width = 32,
+                Height = 32,
+                Padding = new Thickness(0),
+                Content = new TextBlock { FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 11, Text = "\uE711" },
                 Style = (Style)FindResource("IconButton"),
-                ToolTip = LocalizationManager.Text("移除", "Remove"),
+                ToolTip = LocalizationManager.Text($"移除 {title}", $"Remove {title}"),
             };
             DockPanel.SetDock(remove, Dock.Right);
             row.Children.Add(remove);
-            row.Children.Add(new TextBlock
+            Button Order(string glyph, string chinese, string english, bool front)
             {
-                Text = widget.Kind == "text" ? widget.Text : widget.Title,
-                Foreground = (Brush)FindResource("TextBrush"),
-                FontSize = 12.5,
-                VerticalAlignment = VerticalAlignment.Center,
+                var button = new Button
+                {
+                    Width = 32, Height = 32, Padding = new Thickness(0),
+                    Content = new TextBlock { FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 11, Text = glyph },
+                    Style = (Style)FindResource("IconButton"),
+                    ToolTip = LocalizationManager.Text(chinese, english),
+                };
+                button.Click += (_, eventArgs) =>
+                {
+                    eventArgs.Handled = true;
+                    SelectWidget(widget, false, true);
+                    MoveWidget(front);
+                };
+                DockPanel.SetDock(button, Dock.Right);
+                return button;
+            }
+            row.Children.Add(Order("", "下移", "Move down", false));
+            row.Children.Add(Order("", "上移", "Move up", true));
+            var content = new DockPanel();
+            var icon = new Border
+            {
+                Width = 32, Height = 32, Margin = new Thickness(0, 0, 12, 0),
+                CornerRadius = new CornerRadius(4), Background = (Brush)FindResource("EditorWellBrush"),
+                Child = new TextBlock { FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 15,
+                    Text = widget.Kind == "text" ? "\uE8D2" : "\uE9D9", HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center, Foreground = (Brush)FindResource("EditorMutedBrush") },
+            };
+            DockPanel.SetDock(icon, Dock.Left);
+            content.Children.Add(icon);
+            var labels = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            labels.Children.Add(new TextBlock
+            {
+                Text = title,
+                Foreground = (Brush)FindResource("EditorInkBrush"),
+                FontSize = 13,
                 TextTrimming = TextTrimming.CharacterEllipsis,
             });
+            labels.Children.Add(new TextBlock { Text = kind, FontSize = 11,
+                Foreground = (Brush)FindResource("EditorMutedBrush"), TextTrimming = TextTrimming.CharacterEllipsis });
+            content.Children.Add(labels);
+            var select = new Button
+            {
+                Content = content, MinHeight = 36, Padding = new Thickness(0), Margin = new Thickness(0), Tag = "layer-select",
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Style = (Style)FindResource("EditorLibraryRow"),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(select, title);
+            System.Windows.Automation.AutomationProperties.SetItemStatus(select,
+                _widgetSelection.Contains(widget.Id) ? LocalizationManager.Text("已選取", "Selected") : string.Empty);
+            row.Children.Add(select);
             var container = new Border
             {
                 Padding = new Thickness(8, 7, 6, 7),
@@ -543,11 +595,18 @@ public partial class MediaLayoutEditor
                 CornerRadius = new CornerRadius(7),
                 Background = _widgetSelection.Contains(widget.Id) || widget.Id == _selectedWidgetId
                     ? SelectedRowBrush : Brushes.Transparent,
-                BorderBrush = _widgetSelection.Contains(widget.Id) || widget.Id == _selectedWidgetId
-                    ? (Brush)FindResource("AccentBrush") : Brushes.Transparent,
+                BorderBrush = Brushes.Transparent,
                 BorderThickness = new Thickness(1),
                 Cursor = Cursors.Hand,
+                Tag = widget.Id,
                 Child = row,
+            };
+            select.Click += (_, eventArgs) =>
+            {
+                eventArgs.Handled = true;
+                SelectWidget(widget, (Keyboard.Modifiers & ModifierKeys.Control) != 0);
+                Render();
+                FocusLayerRow(widget.Id);
             };
             container.MouseLeftButtonUp += (_, eventArgs) =>
             {
@@ -582,16 +641,21 @@ public partial class MediaLayoutEditor
     {
         MediaWidget? widget = SelectedWidget;
         MediaProperties.Visibility = widget == null ? Visibility.Visible : Visibility.Collapsed;
-        WidgetPropertiesHost.Visibility = widget != null ? Visibility.Visible : Visibility.Collapsed;
+        WidgetLinksRule.Visibility = widget != null ? Visibility.Visible : Visibility.Collapsed;
         string? key = widget == null ? null : widget.Id + ":" + widget.Kind;
         if (key == _widgetPropertiesKey) return;
         _widgetPropertiesKey = key;
         _widgetFieldPanel = null;
-        WidgetProperties.Children.Clear();
+        // Rebuilding the strip pulls the open section out from under whoever
+        // has it, so it closes with the widget it belonged to.
+        WidgetSectionPopup.IsOpen = false;
+        WidgetSectionBody.Content = null;
+        WidgetStripFields.Children.Clear();
+        WidgetStripLinks.Children.Clear();
         if (widget == null) return;
         MediaWidgetStyle style = widget.Style;
 
-        BeginWidgetSection("元件", "Widget", true);
+        BeginWidgetSection("元件", "Widget", onStrip: true);
         AddWidgetChoice("樣式", "Style", WidgetKinds, widget.Kind,
             choice => ChangeWidget(entry => FitWidget(entry with
             {
@@ -608,8 +672,10 @@ public partial class MediaLayoutEditor
         if (widget.Kind == "text")
             AddWidgetText("文字", "Text", widget.Text,
                 text => ChangeWidget(entry => entry with { Text = text }), true);
-        else
+
+        if (widget.Kind != "text")
         {
+            BeginWidgetSection("數值", "Values");
             AddWidgetChoice("資料來源", "Source", MetricChoices, widget.Metric,
                 choice => ChangeWidget(entry => entry with
                 {
@@ -618,23 +684,30 @@ public partial class MediaLayoutEditor
                 }, true));
             if (widget.Kind == "dual-ring")
             {
-                PairWidgetFields(
-                    () => AddWidgetChoice("內環來源", "Inner source", MetricChoices, widget.SecondaryMetric,
-                        choice => ChangeWidget(entry => entry with
-                        {
-                            SecondaryMetric = choice.Key, SecondaryTitle = choice.Label,
-                            Style = entry.Style with { InnerMaximum = choice.Maximum },
-                        }, true)),
-                    () => AddWidgetChoice("中央數字", "Centre value", MetricChoices,
-                        string.IsNullOrEmpty(style.CenterMetric) ? widget.Metric : style.CenterMetric,
-                        choice => ChangeWidgetStyle(entry => entry with
-                        {
-                            CenterMetric = choice.Key, CenterLabel = choice.Label,
-                        }, true)));
+                AddWidgetChoice("內環來源", "Inner source", MetricChoices, widget.SecondaryMetric,
+                    choice => ChangeWidget(entry => entry with
+                    {
+                        SecondaryMetric = choice.Key, SecondaryTitle = choice.Label,
+                        Style = entry.Style with { InnerMaximum = choice.Maximum },
+                    }, true));
+                AddWidgetChoice("中央數字", "Centre value", MetricChoices,
+                    string.IsNullOrEmpty(style.CenterMetric) ? widget.Metric : style.CenterMetric,
+                    choice => ChangeWidgetStyle(entry => entry with
+                    {
+                        CenterMetric = choice.Key, CenterLabel = choice.Label,
+                    }, true));
             }
+            PairWidgetFields(
+                () => AddWidgetNumber("範圍下限", "Range minimum", widget.Minimum, -1000000000, widget.Maximum - 0.001,
+                    value => ChangeWidget(entry => entry with { Minimum = value }, true)),
+                () => AddWidgetNumber("範圍上限", "Range maximum", widget.Maximum, widget.Minimum + 0.001, 1000000000,
+                    value => ChangeWidget(entry => entry with { Maximum = value }, true)));
+            if (widget.Kind == "dual-ring")
+                AddWidgetNumber("內環範圍上限", "Inner range maximum", style.InnerMaximum, 0.001, 1000000000,
+                    value => ChangeWidgetStyle(entry => entry with { InnerMaximum = value }));
         }
 
-        BeginWidgetSection("位置與大小", "Position and size");
+        BeginWidgetSection("位置", "Position");
         AddWidgetAlignmentControls();
         PairWidgetFields(
             () => AddWidgetNumber("X（%）", "X (%)", widget.CenterX * 100, -100, 200,
@@ -653,25 +726,12 @@ public partial class MediaLayoutEditor
                 else
                     AddWidgetReadOnly("高度（px）", "Height (px)", (widget.Height * _shortEdge).ToString("0", CultureInfo.CurrentCulture));
             });
-        AddWidgetSlider("元件大小", "Widget size", widget.Width, 0.04, 1.5,
-            value => ChangeWidget(entry => MediaWidgetGeometry.Gauge(entry)
-                ? FitWidget(entry with { Width = value })
-                : entry with { Width = value, Height = entry.Height * value / entry.Width }));
-        if (widget.Kind != "text")
-        {
-            PairWidgetFields(
-                () => AddWidgetNumber("範圍下限", "Range minimum", widget.Minimum, -1000000000, widget.Maximum - 0.001,
-                    value => ChangeWidget(entry => entry with { Minimum = value }, true)),
-                () => AddWidgetNumber("範圍上限", "Range maximum", widget.Maximum, widget.Minimum + 0.001, 1000000000,
-                    value => ChangeWidget(entry => entry with { Maximum = value }, true)));
-            if (widget.Kind == "dual-ring")
-                AddWidgetNumber("內環範圍上限", "Inner range maximum", style.InnerMaximum, 0.001, 1000000000,
-                    value => ChangeWidgetStyle(entry => entry with { InnerMaximum = value }));
-        }
-
+        // Shape, colour and border are one question -- what it looks like --
+        // so they are one group rather than three links in a row.
+        BeginWidgetSection("外觀", "Appearance");
         if (MediaWidgetGeometry.Graphic(widget))
         {
-            BeginWidgetSection("圖形", "Graphic");
+            WidgetLabel("圖形", "Graphic", heading: true);
             AddWidgetSlider("圖形大小", "Graphic size", style.GraphicSize, 0.25, 1,
                 value => ChangeWidgetStyle(entry => entry with { GraphicSize = value }));
             PairWidgetFields(
@@ -691,7 +751,7 @@ public partial class MediaLayoutEditor
                     value => ChangeWidget(entry => entry with { StrokeWidth = value }));
         }
 
-        BeginWidgetSection("顏色", "Colors");
+        WidgetLabel("顏色", "Colors", heading: true);
         if (widget.Kind == "dual-ring")
         {
             AddDualRingColorGroup(widget, WidgetColorTarget.Outer, "外環", "Outer ring");
@@ -712,8 +772,21 @@ public partial class MediaLayoutEditor
                 color => ChangeWidget(entry => entry with { TrackColor = color }));
         AddWidgetColor("文字顏色", "Text color", widget.TextColor,
             color => ChangeWidget(entry => entry with { TextColor = color }));
+        WidgetLabel("邊框", "Border", heading: true);
+        AddWidgetCheck("顯示邊框", "Show border", widget.ShowBorder,
+            value => ChangeWidget(entry => entry with { ShowBorder = value }, true));
+        if (widget.ShowBorder)
+        {
+            AddWidgetColor("邊框顏色", "Border color", style.BorderColor,
+                color => ChangeWidgetStyle(entry => entry with { BorderColor = color }));
+            AddWidgetSlider("邊框粗細", "Border width", style.BorderWidth, 1, 12,
+                value => ChangeWidgetStyle(entry => entry with { BorderWidth = value }));
+            if (!MediaWidgetGeometry.Round(widget))
+                AddWidgetSlider("圓角", "Corner radius", style.BorderRadius, 0, 80,
+                    value => ChangeWidgetStyle(entry => entry with { BorderRadius = value }));
+        }
 
-        BeginWidgetSection("文字", "Typography");
+        BeginWidgetSection("字體", "Typography");
         if (widget.Kind != "text")
         {
             AddWidgetCheck("顯示標題", "Show title", widget.ShowTitle,
@@ -760,33 +833,20 @@ public partial class MediaLayoutEditor
             }
         }
 
-        BeginWidgetSection("邊框", "Border");
-        AddWidgetCheck("顯示邊框", "Show border", widget.ShowBorder,
-            value => ChangeWidget(entry => entry with { ShowBorder = value }, true));
-        if (widget.ShowBorder)
-        {
-            AddWidgetColor("邊框顏色", "Border color", style.BorderColor,
-                color => ChangeWidgetStyle(entry => entry with { BorderColor = color }));
-            AddWidgetSlider("邊框粗細", "Border width", style.BorderWidth, 1, 12,
-                value => ChangeWidgetStyle(entry => entry with { BorderWidth = value }));
-            if (!MediaWidgetGeometry.Round(widget))
-                AddWidgetSlider("圓角", "Corner radius", style.BorderRadius, 0, 80,
-                    value => ChangeWidgetStyle(entry => entry with { BorderRadius = value }));
-        }
         _widgetFieldPanel = null;
-        var actions = new UniformGrid { Columns = 3, Margin = new Thickness(0, 2, 0, 0) };
         void ActionButton(string chinese, string english, Action clicked)
         {
-            var button = new Button { Content = LocalizationManager.Text(chinese, english),
-                Style = (Style)FindResource("InspectorAction"),
-                Margin = new Thickness(2), Padding = new Thickness(4, 5, 4, 5) };
+            var button = new Button
+            {
+                Content = LocalizationManager.Text(chinese, english),
+                Style = (Style)FindResource("MediaSectionLink"),
+                Height = 30, Padding = new Thickness(2, 0, 2, 0), Margin = new Thickness(0, 0, 16, 0),
+            };
             button.Click += (_, _) => clicked();
-            actions.Children.Add(button);
+            WidgetStripLinks.Children.Add(button);
         }
+        // Stacking order is the layer list's job; it shows the stack.
         ActionButton("複製", "Duplicate", () => DuplicateSelection());
-        ActionButton("上層", "Front", () => MoveWidget(true));
-        ActionButton("下層", "Back", () => MoveWidget(false));
-        WidgetProperties.Children.Add(actions);
     }
 
     private void MoveWidget(bool front)

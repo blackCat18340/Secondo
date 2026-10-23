@@ -3,8 +3,7 @@ param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
     [string]$Version = '0.8.1',
     [string]$Configuration = "Release",
-    [string]$OutputDirectory = "",
-    [switch]$IncludeDevelopmentAudioDriver
+    [string]$OutputDirectory = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -111,24 +110,8 @@ if ($LASTEXITCODE -ne 0) {
     throw "Display driver build failed."
 }
 
-if ($IncludeDevelopmentAudioDriver) {
-    & $nativeMsbuild `
-        (Join-Path $projectRoot `
-            "windows\driver\ScreenBridgeAudio\ScreenBridgeAudio.vcxproj") `
-        "/p:Configuration=$Configuration" `
-        "/p:Platform=x64" `
-        "/p:Inf2CatUseLocalTime=true" `
-        "/m:1" `
-        "/nr:false"
-    if ($LASTEXITCODE -ne 0) {
-        throw "Development audio driver build failed."
-    }
-}
-
-& (Join-Path $PSScriptRoot "check-deck-icons.ps1")
-if ($LASTEXITCODE -ne 0) {
-    throw "Deck icon check failed."
-}
+& $nativeMsbuild (Join-Path $projectRoot 'windows\native\ScreenBridge.MicApo\ScreenBridge.MicApo.vcxproj') "/p:Configuration=$Configuration" /p:Platform=x64 /m:1 /nr:false /v:minimal
+if ($LASTEXITCODE -ne 0) { throw 'Microphone soundboard APO build failed.' }
 
 & (Join-Path $PSScriptRoot "build-android.ps1") -Release
 if ($LASTEXITCODE -ne 0) {
@@ -158,6 +141,10 @@ $runtimeGroups = @(
     @{
         Project = "windows\src\ScreenBridge.MonitorAgent\ScreenBridge.MonitorAgent.csproj"
         Destination = Join-Path $applicationOutput "monitor-agent"
+    },
+    @{
+        Project = "windows\src\ScreenBridge.AudioAgent\ScreenBridge.AudioAgent.csproj"
+        Destination = Join-Path $applicationOutput "audio-agent"
     }
 )
 foreach ($runtimeGroup in $runtimeGroups) {
@@ -169,6 +156,7 @@ foreach ($runtimeGroup in $runtimeGroups) {
         -o $runtimeGroup.Destination `
         -p:PublishSingleFile=false `
         -p:PublishReadyToRun=false `
+        -p:UseSharedCompilation=false `
         -p:SatelliteResourceLanguages=zh-Hant `
         -p:DebugSymbols=false `
         -p:DebugType=None `
@@ -192,6 +180,8 @@ foreach ($runtimeGroup in $runtimeGroups) {
         throw "$programName was not published as self-contained."
     }
 }
+Copy-Item -LiteralPath (Join-Path $projectRoot "windows\native\ScreenBridge.MicApo\bin\x64\$Configuration\ScreenBridge.MicApo.dll") -Destination (Join-Path $applicationOutput 'audio-agent\ScreenBridge.MicApo.dll')
+
 Copy-Item -LiteralPath (
     Join-Path $projectRoot `
         "windows\native\ScreenBridge.Capture\x64\$Configuration\ScreenBridge.Capture.exe") `
@@ -258,28 +248,6 @@ Copy-Item -LiteralPath (
     -Destination $webViewLicenseDestination `
     -Force
 
-# VB-CABLE ships as VB-Audio's own signed driver package: it is unzipped as
-# published, never repackaged, so the user installs the same thing they would
-# get from vb-audio.com.
-$vbCableArchive = Join-Path $projectRoot `
-    "third_party\vb-cable\VBCABLE_Driver_Pack45.zip"
-if (-not (Test-Path -LiteralPath $vbCableArchive)) {
-    throw "VB-CABLE package is missing: $vbCableArchive"
-}
-$vbCableDestination = Join-Path $outputPath "vb-cable"
-New-Item -ItemType Directory -Path $vbCableDestination -Force | Out-Null
-Expand-Archive -LiteralPath $vbCableArchive `
-    -DestinationPath $vbCableDestination `
-    -Force
-$vbCableSetup = Join-Path $vbCableDestination "VBCABLE_Setup_x64.exe"
-if (-not (Test-Path -LiteralPath $vbCableSetup)) {
-    throw "VB-CABLE setup is missing from the package: $vbCableSetup"
-}
-$vbCableLicenseDestination = Join-Path $outputPath "licenses\vb-cable"
-New-Item -ItemType Directory -Path $vbCableLicenseDestination -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $vbCableDestination "readme.txt") `
-    -Destination (Join-Path $vbCableLicenseDestination "LICENSE.txt") `
-    -Force
 
 $naudioLicenseDestination = Join-Path $outputPath "licenses\naudio"
 $xiaomiLicenseDestination = Join-Path $outputPath "licenses\xiaomi-tokens"
@@ -331,28 +299,12 @@ New-Item -ItemType Directory `
 Copy-Item -Path (Join-Path $inputDriverBuild "*") `
     -Destination $inputDriverPackage `
     -Force
-if ($IncludeDevelopmentAudioDriver) {
-    $audioDriverBuild = Join-Path `
-        $projectRoot `
-        "windows\driver\ScreenBridgeAudio\x64\$Configuration\ScreenBridgeAudio"
-    $audioDriverPackage = Join-Path $driverPackage "audio"
-    New-Item -ItemType Directory `
-        -Path $audioDriverPackage `
-        -Force | Out-Null
-    Copy-Item -Path (Join-Path $audioDriverBuild "*") `
-        -Destination $audioDriverPackage `
-        -Force
-    Copy-Item -LiteralPath (Join-Path `
-            $projectRoot `
-            "windows\driver\ScreenBridgeAudio\x64\$Configuration\ScreenBridgeAudio.cer") `
-        -Destination $audioDriverPackage `
-        -Force
-}
 Copy-Item -LiteralPath (Join-Path $projectRoot "windows\driver\LICENSE") `
     -Destination (Join-Path $driverPackage "LICENSE-MS-PL.txt")
 
 $scriptsDestination = Join-Path $outputPath "scripts"
 New-Item -ItemType Directory -Path $scriptsDestination -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $projectRoot 'scripts\install-mic-apo.ps1') -Destination $scriptsDestination
 Copy-Item -LiteralPath (Join-Path $projectRoot "scripts\install-driver.ps1") `
     -Destination $scriptsDestination
 Copy-Item -LiteralPath (Join-Path $projectRoot "scripts\uninstall-driver.ps1") `

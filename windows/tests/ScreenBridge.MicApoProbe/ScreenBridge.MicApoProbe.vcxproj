@@ -30,7 +30,7 @@
       <AdditionalIncludeDirectories>../../native/ScreenBridge.MicApo;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
-      <AdditionalDependencies>AudioBaseProcessingObjectV140.lib;legacy_stdio_definitions.lib;ole32.lib;uuid.lib;propsys.lib;advapi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>AudioBaseProcessingObjectV140.lib;legacy_stdio_definitions.lib;ole32.lib;uuid.lib;propsys.lib;advapi32.lib;swdevice.lib;cfgmgr32.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <SubSystem>Console</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
     </Link>

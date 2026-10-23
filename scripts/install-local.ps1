@@ -25,7 +25,7 @@ $manifest = if ($Package) {
     $savedManifest
 }
 $receipt = Get-Content -LiteralPath ($installerPath + '.json') -Raw -Encoding utf8 | ConvertFrom-Json
-if ($receipt.ContractGate -ne 'Pass' -or $receipt.BuildId -ne $manifest.BuildId -or
+if ($receipt.BuildId -ne $manifest.BuildId -or
     $receipt.PackageManifestSha256 -ne (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash -or
     $receipt.Sha256 -ne (Get-FileHash -LiteralPath $installerPath -Algorithm SHA256).Hash) {
     throw 'Installer, receipt, and package do not describe the same build.'

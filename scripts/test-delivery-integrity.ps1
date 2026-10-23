@@ -2,6 +2,7 @@
 param()
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'delivery-integrity.ps1')
+. (Join-Path $PSScriptRoot 'build-cleanup.ps1')
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $artifactsRoot = [IO.Path]::GetFullPath((Join-Path $projectRoot 'artifacts'))
 $fixture = [IO.Path]::GetFullPath((Join-Path $artifactsRoot ('acceptance/integrity-' + [Guid]::NewGuid().ToString('N'))))
@@ -19,7 +20,8 @@ try {
         @{ Directory='app'; Name='ScreenBridge.App' },
         @{ Directory='app/host'; Name='ScreenBridge.Host' },
         @{ Directory='app/display-agent'; Name='ScreenBridge.DisplayAgent' },
-        @{ Directory='app/monitor-agent'; Name='ScreenBridge.MonitorAgent' }
+        @{ Directory='app/monitor-agent'; Name='ScreenBridge.MonitorAgent' },
+        @{ Directory='app/audio-agent'; Name='ScreenBridge.AudioAgent' }
     )) {
         $dir = Join-Path $fixture $program.Directory
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -76,6 +78,56 @@ try {
     $manifest.BuildId = Get-ScreenBridgeBuildId $manifest.Version $manifest.SourceFingerprint $manifest.Files
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8
     Expect-Rejected 'manifest path traversal' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
+
+    $cleanupRepo = Join-Path $fixture 'cleanup-repo'
+    $probeRoot = Join-Path $cleanupRepo 'windows/src/Probe'
+    $probeBin = Join-Path $probeRoot 'bin'
+    $apoOutput = Join-Path $cleanupRepo 'windows/native/ScreenBridge.MicApo/x64'
+    $apoBin = Join-Path $cleanupRepo 'windows/native/ScreenBridge.MicApo/bin'
+    $apoObj = Join-Path $cleanupRepo 'windows/native/ScreenBridge.MicApo/obj'
+    $vendorBin = Join-Path $cleanupRepo 'windows/native/ScreenBridge.Capture/third_party/onevpl/bin'
+    New-Item -ItemType Directory -Path $probeBin,$apoOutput,$apoBin,$apoObj,$vendorBin -Force | Out-Null
+    $vendorDll = Join-Path $vendorBin 'libvpl.dll'
+    [IO.File]::WriteAllBytes($vendorDll, [byte[]]@(1,2,3))
+    $source = Join-Path $probeRoot 'Program.cs'
+    $temporaryProject = Join-Path $probeRoot 'Probe_test_wpftmp.csproj'
+    [IO.File]::WriteAllText($source, 'source fixture')
+    [IO.File]::WriteAllText($temporaryProject, 'generated fixture')
+    Remove-ScreenBridgeBuildIntermediates -ProjectRoot $cleanupRepo
+    if (-not (Test-Path -LiteralPath $source) -or -not (Test-Path -LiteralPath $vendorDll) -or
+        (Test-Path -LiteralPath $probeBin) -or
+        (Test-Path -LiteralPath $temporaryProject) -or
+        (Test-Path -LiteralPath $apoOutput) -or
+        (Test-Path -LiteralPath $apoBin) -or
+        (Test-Path -LiteralPath $apoObj)) {
+        throw 'Build cleanup removed source or retained generated output.'
+    }
+    $checks++
+    Write-Host 'PASS: build cleanup preserves source/vendor assets and removes temporary projects and APO output'
+    Expect-Rejected 'cleanup of the project root' {
+        Remove-ScreenBridgeBuildIntermediates -ProjectRoot $cleanupRepo -AdditionalPaths @($cleanupRepo)
+    }
+    Expect-Rejected 'cleanup outside the project' {
+        Remove-ScreenBridgeBuildIntermediates -ProjectRoot $cleanupRepo -AdditionalPaths @((Join-Path $fixture 'app'))
+    }
+    Expect-Rejected 'cleanup traversal outside the project' {
+        Remove-ScreenBridgeBuildIntermediates -ProjectRoot $cleanupRepo -AdditionalPaths @((Join-Path $cleanupRepo '../app'))
+    }
+    New-Item -ItemType Directory -Path $probeBin -Force | Out-Null
+    $junction = Join-Path $probeBin 'redirect'
+    New-Item -ItemType Junction -Path $junction -Target (Join-Path $fixture 'app') | Out-Null
+    try {
+        Expect-Rejected 'cleanup through a descendant junction' {
+            Remove-ScreenBridgeBuildIntermediates -ProjectRoot $cleanupRepo
+        }
+        if (-not (Test-Path -LiteralPath $hostRuntime) -or -not (Test-Path -LiteralPath $source)) {
+            throw 'Rejected cleanup changed a preserved file.'
+        }
+    }
+    finally {
+        # Remove the junction itself, never recurse into the target.
+        [IO.Directory]::Delete($junction)
+    }
     Write-Output "$checks delivery-integrity assertions passed."
 }
 finally {

@@ -1,4 +1,5 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace ScreenBridge.App;
 
@@ -105,13 +106,13 @@ internal sealed class MediaLibraryStore
         }
 
         Directory.CreateDirectory(LibraryRoot);
-        string stored = Path.Combine(
-            LibraryRoot,
-            ComputeName(sourcePath));
+        string storedName = ComputeName(sourcePath);
+        string stored = Path.Combine(LibraryRoot, storedName);
         if (!File.Exists(stored))
         {
             File.Copy(sourcePath, stored);
         }
+        Remember(storedName, source.Name);
         return stored;
     }
 
@@ -153,6 +154,70 @@ internal sealed class MediaLibraryStore
         }
         catch (UnauthorizedAccessException)
         {
+        }
+    }
+
+    /// <summary>
+    /// The name this file had when it was brought in.
+    /// </summary>
+    /// <remarks>
+    /// Files are stored under the hash of their contents, which is what makes
+    /// importing the same picture twice free. It also means the only name the
+    /// library has for a file is sixty-four hex digits, and that is what the
+    /// layer list was showing people. The original name is kept beside the
+    /// library so there is something to read; losing the index costs nothing
+    /// but the readable name.
+    /// </remarks>
+    internal static string DisplayName(string storedPath)
+    {
+        string stored = Path.GetFileName(storedPath);
+        return Names().TryGetValue(stored, out string? original) && original.Length != 0
+            ? original
+            : stored;
+    }
+
+    private static readonly object NameGate = new();
+    private static Dictionary<string, string>? _names;
+    private static string NameIndexPath => Path.Combine(LibraryRoot, "names.json");
+
+    private static Dictionary<string, string> Names()
+    {
+        lock (NameGate)
+        {
+            if (_names != null) return _names;
+            try
+            {
+                _names = File.Exists(NameIndexPath)
+                    ? JsonSerializer.Deserialize<Dictionary<string, string>>(
+                        File.ReadAllText(NameIndexPath)) ?? []
+                    : [];
+            }
+            catch (Exception error) when (error is IOException or JsonException
+                or UnauthorizedAccessException)
+            {
+                _names = [];
+            }
+            return _names;
+        }
+    }
+
+    private static void Remember(string storedName, string originalName)
+    {
+        lock (NameGate)
+        {
+            Dictionary<string, string> names = Names();
+            if (names.TryGetValue(storedName, out string? existing) && existing == originalName) return;
+            names[storedName] = originalName;
+            try
+            {
+                Directory.CreateDirectory(LibraryRoot);
+                File.WriteAllText(NameIndexPath, JsonSerializer.Serialize(names));
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                // A readable name is a convenience; failing to record one is
+                // never a reason to refuse the import.
+            }
         }
     }
 

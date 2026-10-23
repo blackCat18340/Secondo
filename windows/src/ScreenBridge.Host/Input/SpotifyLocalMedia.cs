@@ -1,4 +1,5 @@
 ﻿using System.Globalization;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -250,15 +251,30 @@ internal static partial class SpotifyClient
         bool? Playing = null, double? Progress = null, bool? Shuffle = null, string? Repeat = null);
     private static LocalConfirmation? _localConfirmation;
     private static readonly object LocalTrackGate = new();
+    private static bool _metadataPlaying;
+    private static long _playerStartupUntil;
+    private static bool PlayerStarting => Stopwatch.GetTimestamp() < Volatile.Read(ref _playerStartupUntil);
 
     private static void ObserveLocalTrack(SpotifyLocalReading? reading)
     {
-        if (reading == null || string.IsNullOrWhiteSpace(reading.Title)) return;
+        if (reading == null || string.IsNullOrWhiteSpace(reading.Title))
+        {
+            lock (LocalTrackGate) _metadataPlaying = false;
+            return;
+        }
         // Songs can share a cover; use the track's text as well as its artwork.
         string identity = string.Join('\n', reading.Title, reading.Artist, reading.ArtworkKey);
         lock (LocalTrackGate)
         {
-            if (_metadataTrack == identity) return;
+            bool changedTrack = _metadataTrack != identity;
+            // The native session can start before Spotify's player endpoint
+            // catches up. Retry its provisional empty answer briefly, rather
+            // than holding it for the normal 30-second idle cache window.
+            if (reading.Playing && (!_metadataPlaying || changedTrack))
+                Volatile.Write(ref _playerStartupUntil, Stopwatch.GetTimestamp() + 8 * Stopwatch.Frequency);
+            else if (!reading.Playing) Volatile.Write(ref _playerStartupUntil, 0);
+            _metadataPlaying = reading.Playing;
+            if (!changedTrack) return;
             _metadataTrack = identity;
             InvalidatePlaybackReads(includeQueue: true);
             RebindSelectedPlayback(reading);

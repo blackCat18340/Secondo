@@ -12,7 +12,6 @@ path = "src/main.rs"
 # No audio backend: this never plays anything, it only reads metadata.
 librespot-core = "0.8"
 librespot-metadata = "0.8"
-librespot-oauth = "0.8"
 librespot-protocol = "0.8"
 protobuf = "3"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }

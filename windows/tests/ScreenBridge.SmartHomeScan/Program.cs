@@ -26,6 +26,7 @@ internal static class Program
         Checks();
         ColorControlChecks.Run();
         await XiaomiChecks.RunAsync();
+        await PresenceChecks.RunAsync();
 
         if (args.Contains("--checks-only"))
         {

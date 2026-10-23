@@ -1,4 +1,4 @@
-using System.Windows.Media.Imaging;
+﻿using System.Windows.Media.Imaging;
 
 namespace ScreenBridge.App;
 
@@ -13,6 +13,8 @@ internal sealed class MediaLibraryItem : INotifyPropertyChanged
         Path = path;
         var file = new FileInfo(path);
         FileName = file.Name;
+        // What the person called it, not the hash the library filed it under.
+        DisplayName = MediaLibraryStore.DisplayName(path);
         SizeText = string.Create(
             CultureInfo.CurrentCulture,
             $"{file.Length / 1024d / 1024d:F1} MB");
@@ -31,6 +33,9 @@ internal sealed class MediaLibraryItem : INotifyPropertyChanged
     public string Path { get; }
 
     public string FileName { get; }
+
+    /// <summary>The name this file was imported under.</summary>
+    public string DisplayName { get; }
 
     public string SizeText { get; }
 

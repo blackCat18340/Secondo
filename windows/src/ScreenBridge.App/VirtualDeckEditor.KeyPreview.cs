@@ -71,9 +71,8 @@ public partial class VirtualDeckEditor
             _previewingKey = false;
             _previewCell = null;
         }
-        double inset = cell * (1 - _layout.KeyScale) / 2;
-        view.Width = Math.Max(1, width - inset * 2);
-        view.Height = Math.Max(1, height - inset * 2);
+        view.Width = Math.Max(1, width);
+        view.Height = Math.Max(1, height);
         view.IsHitTestVisible = false;
         ApplyKeyFace(view, cell, _selected);
         KeyPreviewHost.Children.Add(view);

@@ -5,199 +5,123 @@ namespace ScreenBridge.Audio;
 public sealed class SoundboardEngine : IDisposable
 {
     private const long MaximumCacheBytes = 256L * 1024 * 1024;
-
     private readonly object _gate = new();
-    private readonly Dictionary<string, ISoundboardOutputBus> _buses =
-        new(StringComparer.OrdinalIgnoreCase);
-    private readonly Func<string, bool, ISoundboardOutputBus> _createBus;
+    private readonly Dictionary<string, ISoundboardOutputBus> _buses = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Func<string, ISoundboardOutputBus> _createBus;
     private readonly Func<string> _defaultPlaybackDeviceId;
-    private readonly Dictionary<string, CacheEntry> _cache =
-        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ISoundboardInjection _injection;
+    private readonly Func<int> _masterVolume;
+    private readonly Dictionary<string, CacheEntry> _cache = new(StringComparer.OrdinalIgnoreCase);
     private long _cacheBytes;
     private int _disposed;
-    private MicrophoneBridge? _microphoneBridge;
-    private ISoundboardOutputBus? _microphoneBus;
 
     public SoundboardEngine()
-        : this(CreateOutputBus, AudioEndpointCatalog.DefaultPlaybackDeviceId)
-    {
-    }
+        : this(CreateOutputBus, AudioEndpointCatalog.DefaultPlaybackDeviceId, new ApoSoundboardInjection(), SoundboardDeviceStore.ReadMasterVolume) { }
 
-    internal SoundboardEngine(Func<string, bool, ISoundboardOutputBus> createBus,
-        Func<string> defaultPlaybackDeviceId)
+    internal SoundboardEngine(Func<string, ISoundboardOutputBus> createBus,
+        Func<string> defaultPlaybackDeviceId, ISoundboardInjection injection, Func<int>? masterVolume = null)
     {
         _createBus = createBus;
         _defaultPlaybackDeviceId = defaultPlaybackDeviceId;
+        _injection = injection;
+        _masterVolume = masterVolume ?? (() => 100);
     }
 
-    public async Task PlayAsync(
-        SoundboardPlaybackRequest request,
-        CancellationToken cancellationToken = default)
+    public async Task PlayAsync(SoundboardPlaybackRequest request, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed != 0, this);
         string path = Path.GetFullPath(request.FilePath);
-        if (!File.Exists(path))
-        {
-            throw new FileNotFoundException(
-                "The selected soundboard file does not exist.",
-                path);
-        }
-
-        CachedAudioClip clip = await GetClipAsync(path, cancellationToken)
-            .ConfigureAwait(false);
-        ISoundboardOutputBus output = GetBus(
-            request.OutputDeviceId,
-            requireVirtualCable: true);
-        output.AddClip(clip, request.Volume);
-
-        // Resolve on every playback: a cached "default" bus would stay bound
-        // to the previous speakers after Windows changes its default device.
-        string monitorDeviceId = _defaultPlaybackDeviceId();
-        if (!string.IsNullOrWhiteSpace(monitorDeviceId)
-            && !string.Equals(
-                monitorDeviceId,
-                output.DeviceId,
-                StringComparison.OrdinalIgnoreCase))
-        {
-            ISoundboardOutputBus monitor = GetBus(
-                monitorDeviceId,
-                requireVirtualCable: false);
-            monitor.AddClip(clip, request.Volume);
-        }
+        if (!File.Exists(path)) throw new FileNotFoundException("The selected soundboard file does not exist.", path);
+        CachedAudioClip clip = await GetClipAsync(path, cancellationToken).ConfigureAwait(false);
+        await _injection.SetMasterVolumeAsync(Math.Clamp(_masterVolume(), 0, 100), cancellationToken).ConfigureAwait(false);
+        await _injection.PlayAsync(clip, request.Volume, cancellationToken).ConfigureAwait(false);
+        // The microphone stays in Windows. Only effect PCM reaches this local
+        // playback bus, resolved afresh to follow the system default output.
+        string monitorId = _defaultPlaybackDeviceId();
+        if (!string.IsNullOrWhiteSpace(monitorId)) GetBus(monitorId).AddClip(clip, request.Volume, path);
     }
 
-    /// <summary>
-    /// Keeps the microphone flowing into the output whether or not a clip is
-    /// playing. Without it the cable carries nothing until the first sound
-    /// key is pressed, so a voice app listening to the cable hears silence
-    /// and the person appears muted until they happen to play something.
-    /// </summary>
-    public void ApplyMicrophoneBridge(SoundboardDeviceSettings settings)
-    {
-        ObjectDisposedException.ThrowIf(_disposed != 0, this);
-        lock (_gate)
-        {
-            ObjectDisposedException.ThrowIf(_disposed != 0, this);
-            if (!settings.MixMicrophone)
-            {
-                _microphoneBus?.ConfigureMicrophone(false, string.Empty, 0);
-                _microphoneBus = null;
-                _microphoneBridge = null;
-                return;
-            }
-            ISoundboardOutputBus output = GetBus(
-                settings.OutputDeviceId,
-                requireVirtualCable: true);
-            float volume = (float)(settings.MicrophoneVolume / 100);
-            output.ConfigureMicrophone(true, settings.MicrophoneDeviceId, volume);
-            if (_microphoneBus != null && !ReferenceEquals(output, _microphoneBus))
-            {
-                _microphoneBus.ConfigureMicrophone(false, string.Empty, 0);
-            }
-            _microphoneBus = output;
-            _microphoneBridge = new MicrophoneBridge(
-                BusKey(settings.OutputDeviceId, true),
-                settings.MicrophoneDeviceId,
-                volume);
-        }
-    }
+    public Task<ApoAudioStatus> MicrophoneStatusAsync() => _injection.StatusAsync();
+    public Task<ApoAudioStatus> ConfigureMicrophoneAsync(string endpointId) => _injection.ConfigureAsync(endpointId);
+    internal Task SetMasterVolumeAsync(int percent, CancellationToken cancellationToken)
+        => _injection.SetMasterVolumeAsync(percent, cancellationToken);
 
     public void StopAll()
     {
+        _ = StopInjectionQuietlyAsync();
+        lock (_gate) foreach (ISoundboardOutputBus bus in _buses.Values) bus.StopClips();
+    }
+
+    public bool IsPlaying(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) return false;
+        string path = Path.GetFullPath(filePath);
+        lock (_gate) return _buses.Values.Any(bus => bus.IsPlaying(path));
+    }
+
+    /// <summary>Stops one sound.</summary>
+    /// <remarks>
+    /// The local monitor bus mixes a clip per sound, so one of them can be
+    /// taken out on its own. The microphone side cannot: the APO is handed a
+    /// whole buffer per sound and its only stop command clears the lot. So
+    /// the injection is stopped only when nothing else is left playing;
+    /// while other sounds are still going, this sound plays out on the
+    /// microphone even though it has stopped locally.
+    /// </remarks>
+    public void Stop(string filePath)
+    {
+        if (string.IsNullOrWhiteSpace(filePath)) { StopAll(); return; }
+        string path = Path.GetFullPath(filePath);
+        bool othersPlaying;
         lock (_gate)
         {
-            foreach (ISoundboardOutputBus bus in _buses.Values)
-            {
-                bus.StopClips();
-            }
+            foreach (ISoundboardOutputBus bus in _buses.Values) bus.StopClips(path);
+            othersPlaying = _buses.Values.Any(bus => bus.IsPlaying(string.Empty));
         }
+        if (!othersPlaying) _ = StopInjectionQuietlyAsync();
+    }
+
+    private async Task StopInjectionQuietlyAsync()
+    {
+        try { await _injection.StopAsync().ConfigureAwait(false); }
+        catch (Exception error) when (error is IOException or InvalidOperationException or OperationCanceledException) { }
     }
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) != 0)
-        {
-            return;
-        }
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
         lock (_gate)
         {
-            foreach (ISoundboardOutputBus bus in _buses.Values)
-            {
-                bus.Dispose();
-            }
+            foreach (ISoundboardOutputBus bus in _buses.Values) bus.Dispose();
             _buses.Clear();
             _cache.Clear();
             _cacheBytes = 0;
-            _microphoneBus = null;
-            _microphoneBridge = null;
         }
     }
 
-    private ISoundboardOutputBus GetBus(
-        string deviceId,
-        bool requireVirtualCable)
+    private ISoundboardOutputBus GetBus(string deviceId)
     {
-        string key = BusKey(deviceId, requireVirtualCable);
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed != 0, this);
-            if (_buses.TryGetValue(key, out ISoundboardOutputBus? existing))
+            if (_buses.TryGetValue(deviceId, out ISoundboardOutputBus? existing))
             {
-                if (existing.IsAvailable)
-                {
-                    return existing;
-                }
+                if (existing.IsAvailable) return existing;
                 existing.Dispose();
-                _buses.Remove(key);
-                if (ReferenceEquals(existing, _microphoneBus))
-                {
-                    _microphoneBus = null;
-                }
+                _buses.Remove(deviceId);
             }
-            ISoundboardOutputBus bus = _createBus(deviceId, requireVirtualCable);
-            try
-            {
-                if (_microphoneBridge is { } bridge
-                    && bridge.OutputKey.Equals(key, StringComparison.OrdinalIgnoreCase))
-                {
-                    bus.ConfigureMicrophone(true, bridge.DeviceId, bridge.Volume);
-                    _microphoneBus = bus;
-                }
-                _buses.Add(key, bus);
-                return bus;
-            }
-            catch
-            {
-                bus.Dispose();
-                throw;
-            }
+            ISoundboardOutputBus bus = _createBus(deviceId);
+            _buses.Add(deviceId, bus);
+            return bus;
         }
     }
 
-    private static string BusKey(string deviceId, bool requireVirtualCable) =>
-        string.IsNullOrWhiteSpace(deviceId)
-            ? requireVirtualCable ? "@virtual-cable" : "@default"
-            : deviceId;
-
-    private static ISoundboardOutputBus CreateOutputBus(
-        string deviceId,
-        bool requireVirtualCable)
+    private static ISoundboardOutputBus CreateOutputBus(string deviceId)
     {
-        MMDevice device = AudioEndpointCatalog.ResolvePlaybackDevice(
-            deviceId,
-            requireVirtualCable);
-        try
-        {
-            return new SoundboardOutputBus(device);
-        }
-        catch
-        {
-            device.Dispose();
-            throw;
-        }
+        MMDevice device = AudioEndpointCatalog.ResolvePlaybackDevice(deviceId);
+        try { return new SoundboardOutputBus(device); }
+        catch { device.Dispose(); throw; }
     }
-
-    private sealed record MicrophoneBridge(string OutputKey, string DeviceId, float Volume);
 
     private async Task<CachedAudioClip> GetClipAsync(
         string path,

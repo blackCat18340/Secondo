@@ -9,14 +9,14 @@ namespace ScreenBridge.App;
 internal static class VirtualDeckDisplayKey
 {
     internal static void Build(Grid content, VirtualDeckButton key, VirtualDeckState? state,
-        BitmapImage? art, Brush accent, double cell, string glyph, double keyScale = 1)
+        BitmapImage? art, Brush accent, double cell, string glyph)
     {
-        content.Tag = ("nowPlayingMetrics", cell, keyScale);
+        content.Tag = ("nowPlayingMetrics", cell);
         // Same inner face and proportional metrics as the Android canvas.
         double width = cell * (key.ColumnSpan + (key.ColumnSpan - 1) * VirtualDeckStyle.GapRatio
-            - (1 - keyScale) - 2 * VirtualDeckStyle.BorderRatio);
+            - 2 * VirtualDeckStyle.BorderRatio);
         double height = cell * (key.RowSpan + (key.RowSpan - 1) * VirtualDeckStyle.GapRatio
-            - (1 - keyScale) - 2 * VirtualDeckStyle.BorderRatio);
+            - 2 * VirtualDeckStyle.BorderRatio);
         if (ScreenBridge.Host.Input.SpotifyClient.ButtonOperation(key) == "play"
             && !VirtualDeckButtonSemantics.HasVisibleTitle(key))
         {

@@ -23,7 +23,8 @@ function Assert-ScreenBridgeRuntimes([string]$Package) {
         @{ Directory='app'; Name='ScreenBridge.App' },
         @{ Directory='app/host'; Name='ScreenBridge.Host' },
         @{ Directory='app/display-agent'; Name='ScreenBridge.DisplayAgent' },
-        @{ Directory='app/monitor-agent'; Name='ScreenBridge.MonitorAgent' }
+        @{ Directory='app/monitor-agent'; Name='ScreenBridge.MonitorAgent' },
+        @{ Directory='app/audio-agent'; Name='ScreenBridge.AudioAgent' }
     )) {
         $dir = Join-Path $Package $program.Directory
         foreach ($file in @(($program.Name + '.exe'), 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll')) {
@@ -58,7 +59,7 @@ function New-ScreenBridgePackageManifest([string]$Package, [string]$Version, [st
             Path=$_.FullName.Substring($root.Length + 1).Replace('\', '/')
             Bytes=$_.Length
             Sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
-            OptionalGroup=if ($_.FullName.StartsWith((Join-Path $root 'vb-cable') + '\', [StringComparison]::OrdinalIgnoreCase)) { 'vbcable' } else { '' }
+            OptionalGroup=''
         }
     })
     $buildId = Get-ScreenBridgeBuildId $Version $SourceFingerprint $files
@@ -80,14 +81,13 @@ function Test-ScreenBridgePackageManifest([string]$Package, [string]$ExpectedMan
     $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
     foreach ($entry in $manifest.Files) {
         if ($entry.Sha256 -notmatch '^[A-F0-9]{64}$' -or $entry.Bytes -lt 0 -or
-            $entry.OptionalGroup -notin @('', 'vbcable') -or
-            $entry.OptionalGroup -eq 'vbcable' -and $entry.Path -notmatch '^vb-cable/') { throw 'Invalid manifest entry.' }
+            $entry.OptionalGroup -ne '') { throw 'Invalid manifest entry.' }
         $file = [IO.Path]::GetFullPath((Join-Path $root $entry.Path))
         if (-not $file.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) -or -not $seen.Add($entry.Path)) {
             throw 'Manifest contains an unsafe or duplicate path.'
         }
         if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
-            if (-not ($Installed -and $entry.OptionalGroup -eq 'vbcable')) { $problems.Add("Missing: $($entry.Path)") }
+            $problems.Add("Missing: $($entry.Path)")
         }
         elseif ((Get-Item -LiteralPath $file).Length -ne $entry.Bytes -or
             (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -ne $entry.Sha256) {

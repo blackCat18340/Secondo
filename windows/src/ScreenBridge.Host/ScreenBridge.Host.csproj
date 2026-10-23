@@ -32,4 +32,6 @@
           CopyToOutputDirectory="PreserveNewest"
           Condition="Exists('..\..\native\ScreenBridge.Capture\x64\$(Configuration)\libvpl.dll')" />
   </ItemGroup>
+  <Import Project="$(MSBuildThisFileDirectory)..\..\SwitchBotSecrets.targets" />
+
 </Project>

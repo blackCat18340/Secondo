@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -21,6 +21,18 @@ public static class NetworkSecurity
         Encoding.UTF8.GetBytes("ScreenBridge pairing v2\n");
     private static readonly byte[] SessionTranscriptLabel =
         Encoding.UTF8.GetBytes("ScreenBridge session v2\n");
+
+    /// <summary>The packet cipher a session key stands for.</summary>
+    public static AesGcm CreateCipher(ReadOnlySpan<byte> key)
+    {
+        if (key.Length != KeySize)
+        {
+            throw new ArgumentException(
+                "Packet encryption requires a 256-bit key.",
+                nameof(key));
+        }
+        return new AesGcm(key, GcmTagSize);
+    }
 
     public static byte[] CreateNonce()
     {

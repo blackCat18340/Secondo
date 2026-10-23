@@ -52,20 +52,6 @@ public partial class MediaLayoutEditor
                 + Math.Clamp(centerY, 0, 1) * CanvasFrame.Height - CanvasScroller.ViewportHeight / 2);
     }
 
-    private void ZoomOut_Click(object sender, RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        eventArgs.Handled = true;
-        SetCanvasZoom(_canvasZoom / 1.25);
-    }
-
-    private void ZoomIn_Click(object sender, RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        eventArgs.Handled = true;
-        SetCanvasZoom(_canvasZoom * 1.25);
-    }
-
     private void ZoomFit_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = sender;

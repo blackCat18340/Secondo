@@ -28,8 +28,9 @@ public partial class VirtualDeckEditor
         if (TrackListSettingsPanel == null) return;
         bool list = _selected?.Control == VirtualDeckButton.TrackListControl;
         TrackListSettingsPanel.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
+        // The add rows live inside the list now, so hiding the list hides
+        // them with it.
         ActionListRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
-        ActionButtonsRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
         BehaviourInspectorExpander.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
         if (!list || _selected == null) return;
         ActionsInspectorExpander.Visibility = Visibility.Visible;

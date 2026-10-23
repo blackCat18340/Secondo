@@ -26,8 +26,8 @@ namespace ScreenBridge.Host.SmartHome;
 /// allows four connections and sixty commands a minute on each, and reading
 /// every two seconds spent half that budget confirming nothing had changed.
 ///
-/// The connection staying up is itself the liveness signal — when it drops,
-/// the bulb is gone, and reconnecting is how it comes back.
+/// This optional TCP connection is independent of miIO control. Polling
+/// decides reachability; a notification supplies fresh state when available.
 /// </remarks>
 internal static class YeelightNotifications
 {
@@ -40,7 +40,8 @@ internal static class YeelightNotifications
         string deviceId,
         Func<SmartHomeDevice?> find,
         Action<SmartHomeDevice> changed,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        int port = Port)
     {
         TimeSpan backoff = TimeSpan.FromSeconds(2);
         while (!cancellationToken.IsCancellationRequested)
@@ -53,15 +54,16 @@ internal static class YeelightNotifications
             }
             try
             {
-                await ListenAsync(device.Address, deviceId, find, changed, cancellationToken)
+                await ListenAsync(device.Address, port, deviceId, find, changed, cancellationToken)
                     .ConfigureAwait(false);
                 backoff = TimeSpan.FromSeconds(2);
             }
             catch (Exception error) when (error is SocketException or IOException
                 or JsonException or ObjectDisposedException)
             {
-                // A bulb that cannot be reached is a bulb that is not there.
-                if (find() is { } lost) changed(lost with { Offline = true });
+                // LAN notifications can be disabled or their connection
+                // limit exhausted while miIO commands still work. Let the
+                // normal reads confirm an outage before disabling controls.
             }
             if (cancellationToken.IsCancellationRequested) break;
             await Task.Delay(backoff, cancellationToken).ConfigureAwait(false);
@@ -71,15 +73,14 @@ internal static class YeelightNotifications
 
     private static async Task ListenAsync(
         string address,
+        int port,
         string deviceId,
         Func<SmartHomeDevice?> find,
         Action<SmartHomeDevice> changed,
         CancellationToken cancellationToken)
     {
         using var client = new TcpClient();
-        await client.ConnectAsync(address, Port, cancellationToken).ConfigureAwait(false);
-        if (find() is { } arrived) changed(arrived with { Offline = false });
-
+        await client.ConnectAsync(address, port, cancellationToken).ConfigureAwait(false);
         using NetworkStream stream = client.GetStream();
         byte[] buffer = ArrayPool<byte>.Shared.Rent(4096);
         var line = new StringBuilder();

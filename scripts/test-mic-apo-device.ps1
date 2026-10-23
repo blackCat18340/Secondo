@@ -6,11 +6,14 @@ param(
     [switch]$ReloadMediaDevice,
     [switch]$ReloadAudioService,
     [switch]$UseEffectPackage,
+    [switch]$UseDeviceComponent,
+    [switch]$LegacySlots,
+    [string]$ComponentInstanceId,
     [Parameter(Mandatory)][string]$SnapshotPath
 )
 $ErrorActionPreference = 'Stop'
 $apoRoot = Split-Path -Parent $PSScriptRoot
-$apoClassId = '{E892F20B-A0FE-4292-B5D6-7E4C322976A1}'
+$apoClassId = '{974E8C7F-1B61-4352-AE25-0B2940BC6BE4}'
 $apoProbe = Join-Path $apoRoot 'windows/tests/ScreenBridge.MicApoProbe/bin/x64/Release/ScreenBridge.MicApoProbe.exe'
 $apoDll = Join-Path $apoRoot 'windows/native/ScreenBridge.MicApo/bin/x64/Release/ScreenBridge.MicApo.dll'
 $apoClassPath = 'SOFTWARE\Classes\CLSID\' + $apoClassId
@@ -19,17 +22,19 @@ $apoSnapshotFile = [IO.Path]::GetFullPath($SnapshotPath)
 $apoOutput = Split-Path -Parent $apoSnapshotFile
 $apoJournalFile = Join-Path $apoOutput 'trial-journal.jsonl'
 $apoValueOptions = [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames
-# Two ways to attach an effect, and only one of them works on Windows 11.
-#
-# The legacy way names the class directly in the endpoint's own effect
-# values. Four trials did that and audiodg never called CoCreateInstance on
-# it -- not refused, never asked for. The way that does work points the
-# endpoint at an installed effect package, which is how Voice Clarity and
-# THX are attached on this machine, and needs the package installed first
-# by install-mic-apo-package.ps1.
-$apoFxAssociation = '{9e6136e0-57ab-4949-b57a-3627be142855},100'
-$apoFxNames = @('{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},5', '{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},13', '{d3993a3f-99c2-4402-b5ec-a92a0367664b},5')
-if ($UseEffectPackage) { $apoFxNames = @($apoFxAssociation) }
+# The old "effect package association" was a Voice Clarity private property,
+# not a generic Windows attachment mechanism. Preserve it unchanged. The
+# component path uses documented SFX properties and device-relative HKR COM.
+if ($UseEffectPackage) { throw 'Use -UseDeviceComponent with the companion extension INF instead of the old effect-package path.' }
+# The first three are the composite slots this trial has used so far. The
+# last two are the legacy LFX/GFX slots: on a composite endpoint Windows
+# reads the multi-string CLSID lists and ignores the single ones, which is
+# the documented reason the registry route fails on componentised drivers,
+# and the community answer is to clear the lists and use these instead.
+# They are read every run so a restore always has their original state.
+$apoFxNames = @('{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},5', '{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},13', '{d3993a3f-99c2-4402-b5ec-a92a0367664b},5',
+    '{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},1', '{d04e05a6-594b-4fb6-a80d-01af5eed7d1d},2')
+if ($LegacySlots -and $UseDeviceComponent) { throw 'Choose either the legacy LFX/GFX slots or the device component, not both.' }
 function Get-EffectPackageInstance {
     $apoEnum = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey(
         'SYSTEM\CurrentControlSet\Enum\SWD\DRIVERENUM')
@@ -167,18 +172,31 @@ if ($Action -eq 'Prepare') {
         $apoParentIdentity = [string]$apoPropertiesKey.GetValue('{b3f8fa53-0004-438e-9003-51a46e139bfc},2')
         if ($apoParentIdentity -match '^\{[0-9]+\}\.(USB\\VID_[0-9A-Fa-f]{4}&PID_[0-9A-Fa-f]{4}[^\\]*\\[^\\]+)$') { $apoMediaInstance = $Matches[1] }
     } finally { $apoPropertiesKey.Dispose() }
-    if ($UseEffectPackage) {
-        $apoPackage = Get-EffectPackageInstance
+    $apoComponent = $null
+    $apoComponentDll = $null
+    if ($UseDeviceComponent) {
+        $apoPackage = if ($ComponentInstanceId) { $ComponentInstanceId } else { Get-EffectPackageInstance }
         if (-not $apoPackage) {
-            throw 'No ScreenBridge effect package is installed. Run install-mic-apo-package.ps1 -Action Install first.'
+            throw 'No ScreenBridge APO component is installed.'
         }
-        $apoProposedValues = @([pscustomobject]@{
-            Name = $apoFxAssociation; Exists = $true; Kind = 'String'; Data = $apoPackage })
+        $apoComponentParent = (Get-PnpDeviceProperty -InstanceId $apoPackage -KeyName DEVPKEY_Device_Parent).Data
+        $apoComponentHardware = (Get-PnpDeviceProperty -InstanceId $apoPackage -KeyName DEVPKEY_Device_HardwareIds).Data
+        if ($apoComponentHardware -notcontains 'SWC\VEN_SBRG&AUDIO_EFFECTPACK_MICPROBE') { throw 'The selected component is not the probe hardware.' }
+        if ($apoComponentParent -ine $apoMediaInstance) { throw 'APO component is not a child of the selected audio device.' }
+        $apoComponentKey = Get-Item -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Enum\' + $apoPackage)
+        $apoComponentDriver = [string]$apoComponentKey.GetValue('Driver')
+        $apoComponentCom = Get-Item -LiteralPath ('HKLM:\SYSTEM\CurrentControlSet\Control\Class\' + $apoComponentDriver + '\Classes\CLSID\' + $apoClassId + '\InprocServer32')
+        $apoComponentDll = [string]$apoComponentCom.GetValue('')
+        if (-not (Test-Path -LiteralPath $apoComponentDll)) { throw 'The device-relative APO DLL is missing.' }
+        $apoComponent = $apoPackage
     }
     $apoComposite = @()
     if ($apoOriginal[1].Exists) { $apoComposite += @($apoOriginal[1].Data) }
     elseif ($apoOriginalSingle -and $apoOriginalSingle -ne [guid]::Empty.ToString('B')) { $apoComposite += $apoOriginalSingle }
-    if (-not $UseEffectPackage -and $apoComposite -contains $apoClassId) { throw 'This endpoint already references the probe class.' }
+    if ($apoComposite -contains $apoClassId) { throw 'This endpoint already references the probe class.' }
+    if ($LegacySlots -and ($apoOriginal[3].Exists -or $apoOriginal[4].Exists)) {
+        throw 'This endpoint already uses the legacy LFX/GFX slots; clearing them is not a single-variable trial.'
+    }
     $apoComposite += $apoClassId
     $apoModes = @()
     if ($apoOriginal[2].Exists) { $apoModes += @($apoOriginal[2].Data) }
@@ -194,12 +212,21 @@ if ($Action -eq 'Prepare') {
         AudioEngineProtected=(Test-AudioEngineProtected)
         ProbePath=$apoProbe; ProbeSha256=(Get-FileHash -LiteralPath $apoProbe -Algorithm SHA256).Hash
         Defaults=$apoInventory.defaults; Original=$apoOriginal; AllOriginalEffects=$apoAllOriginal; OriginalSddl=$apoSddl
-        AttachedAs=$(if ($UseEffectPackage) { 'effect-package' } else { 'legacy-clsid' })
-        Proposed=$(if ($UseEffectPackage) { $apoProposedValues } else { @(
+        AttachedAs=$(if ($UseDeviceComponent) { 'device-component' } elseif ($LegacySlots) { 'legacy-lfx-gfx' } else { 'legacy-clsid' })
+        ComponentInstance=$apoComponent; ComponentDll=$apoComponentDll
+        ComponentDllSha256=$(if ($apoComponentDll) { (Get-FileHash -LiteralPath $apoComponentDll -Algorithm SHA256).Hash } else { $null })
+        Proposed=$(if ($LegacySlots) { @(
+            # Clear the composite lists, which is what the engine reads
+            # first, then put the class in the two slots it falls back to.
+            [pscustomobject]@{Name=$apoFxNames[0];Exists=$false;Kind=$null;Data=$null},
+            [pscustomobject]@{Name=$apoFxNames[1];Exists=$false;Kind=$null;Data=$null},
+            [pscustomobject]@{Name=$apoFxNames[3];Exists=$true;Kind='String';Data=$apoClassId},
+            [pscustomobject]@{Name=$apoFxNames[4];Exists=$true;Kind='String';Data=$apoClassId}
+        ) } else { @(
             [pscustomobject]@{Name=$apoFxNames[0];Exists=$true;Kind='String';Data=$(if($apoOriginalSingle){$apoOriginalSingle}else{$apoClassId})},
             [pscustomobject]@{Name=$apoFxNames[1];Exists=$true;Kind='MultiString';Data=[string[]]$apoComposite},
             [pscustomobject]@{Name=$apoFxNames[2];Exists=$true;Kind='MultiString';Data=[string[]]$apoModes}
-        )})
+        ) })
         DoesNotChange=@('endpoint identity','default devices','voice application preferences','existing effect registrations','registry permissions','code integrity settings','audio service state')
         RestoreCommand='powershell -File scripts/test-mic-apo-device.ps1 -Action Restore -SnapshotPath "' + $apoSnapshotFile + '"'
     }
@@ -210,12 +237,19 @@ if ($Action -eq 'Prepare') {
 
 Require-Administrator
 $apoPlan = Get-Content -LiteralPath $apoSnapshotFile -Raw -Encoding UTF8 | ConvertFrom-Json
+# Keep recovery usable for earlier journals even though the new HKR APO
+# deliberately uses a different CLSID.
+if ($Action -eq 'Restore' -and $apoPlan.ClassId -eq '{E892F20B-A0FE-4292-B5D6-7E4C322976A1}') {
+    $apoClassId = $apoPlan.ClassId
+    $apoClassPath = 'SOFTWARE\Classes\CLSID\' + $apoClassId
+    $apoRegistrationPath = 'SOFTWARE\Classes\AudioEngine\AudioProcessingObjects\' + $apoClassId
+}
 if ($apoPlan.Version -ne 1 -or $apoPlan.ClassId -cne $apoClassId -or $apoPlan.EndpointGuid -notmatch '^\{[0-9a-fA-F-]{36}\}$') { throw 'Invalid probe snapshot.' }
 $apoGuid = ([guid]$apoPlan.EndpointGuid).ToString('B')
 if ($apoPlan.EndpointId -ine ('{0.0.1.00000000}.' + $apoGuid)) { throw 'Snapshot capture endpoint identity mismatch.' }
 if ($Action -eq 'Trial') {
     $apoProtected = Test-AudioEngineProtected
-    if ($apoPlan.AttachedAs -ne 'effect-package' -and $apoPlan.DllSignature -ne 'Valid' -and $apoProtected -eq $true) {
+    if ($apoPlan.AttachedAs -ne 'device-component' -and $apoPlan.DllSignature -ne 'Valid' -and $apoProtected -eq $true) {
         throw ('The audio engine is a protected process and the probe DLL is ' +
             $apoPlan.DllSignature + '. It would be registered and then never loaded, ' +
             'so the trial cannot produce load evidence. Sign the DLL with a certificate ' +
@@ -223,8 +257,10 @@ if ($Action -eq 'Trial') {
             'unprotected, before trying again.')
     }
     if ($apoPlan.DllPath -cne $apoDll -or $apoPlan.ProbePath -cne $apoProbe -or
-        ($apoPlan.AttachedAs -ne 'effect-package' -and (Get-FileHash -LiteralPath $apoDll -Algorithm SHA256).Hash -cne $apoPlan.DllSha256) -or
+        (Get-FileHash -LiteralPath $apoDll -Algorithm SHA256).Hash -cne $apoPlan.DllSha256 -or
         (Get-FileHash -LiteralPath $apoProbe -Algorithm SHA256).Hash -cne $apoPlan.ProbeSha256) { throw 'Build artifacts changed after Prepare.' }
+    if ($apoPlan.AttachedAs -eq 'device-component' -and
+        (Get-FileHash -LiteralPath $apoPlan.ComponentDll -Algorithm SHA256).Hash -cne $apoPlan.ComponentDllSha256) { throw 'Installed APO DLL changed after Prepare.' }
     foreach ($apoOurPath in @($apoClassPath,$apoRegistrationPath)) {
         $apoExisting = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($apoOurPath)
         if ($apoExisting) { $apoExisting.Dispose(); throw 'Probe registration already exists; restore the previous trial first.' }
@@ -248,6 +284,9 @@ $apoKey = $null
 $apoTrialError = $null
 $apoRestoreErrors = [Collections.Generic.List[string]]::new()
 $apoTraceStarted = $false
+$apoCaptureProcess = $null
+$apoReadyEvent = $null
+$apoStartEvent = $null
 $apoResult = [ordered]@{EndpointName=$apoPlan.EndpointName;RealMicrophoneApoLoadVerified=$false;RegistryRestored=$false;RegistryPermissionsUnchanged=$false;DefaultsUnchanged=$false;EndpointIdentityUnchanged=$false;CaptureAfterRemovalVerified=$false;RuntimeInstancesPending=$null;Error=$null;RestoreErrors=@()}
 try {
     $apoKey = Open-FxKey $apoGuid $true
@@ -256,31 +295,28 @@ try {
             if (-not (Equivalent (Read-Value $apoKey $apoValue.Name) $apoValue)) { throw 'Endpoint effects changed since Prepare; regenerate the plan.' }
         }
         Save-Journal $apoJournal
-        $apoJournal.ComRegistered = $true; Save-Journal $apoJournal
-        $apoCom = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($apoClassPath + '\InprocServer32')
-        try { $apoCom.SetValue('', $apoDll); $apoCom.SetValue('ThreadingModel','Both') } finally { $apoCom.Dispose() }
-        & logman.exe start ScreenBridgeMicApoPhase1 -p '{60F95B2E-4335-47F8-A14F-D4776381C28F}' 0xffffffffffffffff 5 -o (Join-Path $apoOutput 'apo-load.etl') -ets
+        if ($apoPlan.AttachedAs -ne 'device-component') {
+            $apoJournal.ComRegistered = $true; Save-Journal $apoJournal
+            $apoCom = [Microsoft.Win32.Registry]::LocalMachine.CreateSubKey($apoClassPath + '\InprocServer32')
+            try { $apoCom.SetValue('', $apoDll); $apoCom.SetValue('ThreadingModel','Both') } finally { $apoCom.Dispose() }
+        }
+        # Two providers, because they answer different questions. Ours says
+        # what our APO did; Microsoft-Windows-Audio says what the engine
+        # tried to do -- and "did audiodg ever ask for this class" is the
+        # question every zero counter so far has been unable to settle.
+        $apoProviderFile = Join-Path $apoOutput 'providers.txt'
+        Set-Content -LiteralPath $apoProviderFile -Encoding ascii -Value @(
+            '"{60F95B2E-4335-47F8-A14F-D4776381C28F}" 0xffffffffffffffff 5 ScreenBridgeMicApo',
+            '"{AE4BD3BE-F36F-45B6-8D21-BDD6FB832853}" 0xffffffffffffffff 5 Microsoft-Windows-Audio')
+        & logman.exe start ScreenBridgeMicApoPhase1 -pf $apoProviderFile -o (Join-Path $apoOutput 'apo-load.etl') -ets
         $apoTraceStarted = $LASTEXITCODE -eq 0
-        $apoJournal.ApoRegistered = $true; Save-Journal $apoJournal
-        & $apoProbe register --out (Join-Path $apoOutput 'sdk-registration.json')
-        if ($LASTEXITCODE -ne 0) { throw 'Windows SDK APO registration failed.' }
+        if ($apoPlan.AttachedAs -ne 'device-component') {
+            $apoJournal.ApoRegistered = $true; Save-Journal $apoJournal
+            & $apoProbe register --out (Join-Path $apoOutput 'sdk-registration.json')
+            if ($LASTEXITCODE -ne 0) { throw 'Windows SDK APO registration failed.' }
+        }
         $apoJournal.EndpointEffectsWritten = $true; Save-Journal $apoJournal
         foreach ($apoValue in $apoPlan.Proposed) { Restore-Value $apoKey $apoValue }
-        if ($ReloadAudioService) {
-            # The device graph is built once and kept while any stream holds
-            # the endpoint. audiodg had been running since boot with the
-            # microphone open, so freshly written effects were never read:
-            # restarting a device node does not rebuild a graph that never
-            # tore down, and pnputil refuses a composite USB audio child
-            # outright (error 50). Restarting the service is the one lever
-            # that ends the graph. It is recorded, and the service is
-            # started again after the registry is put back, so the engine
-            # reloads the original configuration either way.
-            $apoJournal.AudioServiceRestarted = $true; Save-Journal $apoJournal
-            Restart-Service audiosrv -Force
-            Start-Sleep -Milliseconds 1500
-            $apoKey.Dispose(); $apoKey = Open-FxKey $apoGuid $true
-        }
         if ($ReloadEndpoint -or $ReloadMediaDevice) {
             $apoReloadInstance = 'SWD\MMDEVAPI\' + $apoPlan.EndpointId
             if ($ReloadMediaDevice) {
@@ -296,8 +332,37 @@ try {
         }
         Save-Json (Join-Path $apoOutput 'during-effects.json') @($apoKey.GetValueNames() | Sort-Object | ForEach-Object { Read-Value $apoKey $_ })
         Save-Json (Join-Path $apoOutput 'engine-load.json') @{loadedOutsideProbeProcess=$false;capturePacketsReceived=$false}
-        & $apoProbe probe-load --endpoint $apoPlan.EndpointId --seconds 3 --out (Join-Path $apoOutput 'engine-load.json')
-        $apoCaptureExit = $LASTEXITCODE
+        if ($ReloadAudioService) {
+            # Counters must exist before restarting audio. Otherwise another
+            # recorder can cause APO initialization before the probe is ready,
+            # yielding a false negative even when the APO actually processes.
+            $apoEventId=[guid]::NewGuid().ToString('N')
+            $apoReadyName='Local\ScreenBridgeMicApoReady.' + $apoEventId
+            $apoStartName='Local\ScreenBridgeMicApoStart.' + $apoEventId
+            $apoReadyEvent=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,$apoReadyName)
+            $apoStartEvent=[Threading.EventWaitHandle]::new($false,[Threading.EventResetMode]::ManualReset,$apoStartName)
+            $apoProbeArgs=@('probe-load','--endpoint',$apoPlan.EndpointId,'--seconds','3','--out',('"'+(Join-Path $apoOutput 'engine-load.json')+'"'),
+                '--ready-event',$apoReadyName,'--start-event',$apoStartName)
+            $apoCaptureStart=@{FilePath=$apoProbe;ArgumentList=$apoProbeArgs;WindowStyle='Hidden';PassThru=$true;
+                RedirectStandardOutput=(Join-Path $apoOutput 'probe-stdout.txt');RedirectStandardError=(Join-Path $apoOutput 'probe-stderr.txt')}
+            $apoCaptureProcess=Start-Process @apoCaptureStart
+            # Cache the native process handle before exit; Windows PowerShell
+            # can otherwise expose a null ExitCode for Start-Process -PassThru.
+            $null=$apoCaptureProcess.Handle
+            if (-not $apoReadyEvent.WaitOne(5000)) { throw 'Probe counters were not ready before graph restart.' }
+            $apoJournal.AudioServiceRestarted=$true; Save-Journal $apoJournal
+            Restart-Service audiosrv -Force
+            Start-Sleep -Milliseconds 1500
+            $apoKey.Dispose(); $apoKey=Open-FxKey $apoGuid $true
+            Save-Json (Join-Path $apoOutput 'during-effects.json') @($apoKey.GetValueNames() | Sort-Object | ForEach-Object { Read-Value $apoKey $_ })
+            $apoStartEvent.Set() | Out-Null
+            if (-not $apoCaptureProcess.WaitForExit(10000)) { throw 'Probe capture did not finish.' }
+            $apoCaptureProcess.WaitForExit()
+            $apoCaptureExit=$apoCaptureProcess.ExitCode
+        } else {
+            & $apoProbe probe-load --endpoint $apoPlan.EndpointId --seconds 3 --out (Join-Path $apoOutput 'engine-load.json')
+            $apoCaptureExit=$LASTEXITCODE
+        }
         if (Test-Path -LiteralPath (Join-Path $apoOutput 'engine-load.json')) {
             $apoCapture = Get-Content -LiteralPath (Join-Path $apoOutput 'engine-load.json') -Raw -Encoding UTF8 | ConvertFrom-Json
             $apoLiveInventory = Read-Inventory 'during-inventory.json'
@@ -310,6 +375,10 @@ try {
     $apoTrialError = $_.Exception.Message
     $apoResult.Error = $apoTrialError
 } finally {
+    try { if ($apoCaptureProcess -and -not $apoCaptureProcess.HasExited) { $apoCaptureProcess.Kill(); $apoCaptureProcess.WaitForExit() } }
+    catch { $apoRestoreErrors.Add($_.Exception.Message) }
+    if ($apoReadyEvent) { $apoReadyEvent.Dispose() }
+    if ($apoStartEvent) { $apoStartEvent.Dispose() }
     if ($apoTraceStarted) { & logman.exe stop ScreenBridgeMicApoPhase1 -ets }
     if ($apoJournal.EndpointEffectsWritten) {
         try {

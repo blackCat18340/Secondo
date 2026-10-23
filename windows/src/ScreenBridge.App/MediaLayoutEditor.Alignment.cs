@@ -1,4 +1,4 @@
-namespace ScreenBridge.App;
+﻿namespace ScreenBridge.App;
 
 public partial class MediaLayoutEditor
 {
@@ -103,13 +103,5 @@ public partial class MediaLayoutEditor
         Add("垂直置中", "Centre Y", null, VerticalAlignment.Center);
         Add("靠下", "Bottom", null, VerticalAlignment.Bottom);
         WidgetFieldPanel.Children.Add(buttons);
-        var centre = new Button
-        {
-            Content = LocalizationManager.Text("置中", "Centre"),
-            Style = (Style)FindResource("InspectorAction"),
-            Margin = new Thickness(2, 0, 2, 8),
-        };
-        centre.Click += CentreLayer_Click;
-        WidgetFieldPanel.Children.Add(centre);
     }
 }

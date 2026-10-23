@@ -101,6 +101,27 @@ internal static partial class Program
         sanitized.Remember(c, cBounds, 0, true);
         Expect(!sanitized.HasPosition(c.Id), "Invalid scale cannot write non-finite positions.");
 
+        string gridPath = Path.Combine(output, "grid-sizes-" + Guid.NewGuid().ToString("N") + ".json");
+        var grids = new DesktopDeckPlacementHistory(gridPath);
+        grids.Remember(a, new Rect(25, 30, 900, 700), 1, true);
+        Expect(grids.RestoreBounds(a, 1, new Size(350, 950), minimum, 3, 8).Size == new Size(350, 950),
+            "Legacy placement keeps its position but does not force another grid's size.");
+        grids.Remember(a, new Rect(25, 30, 350, 950), 1, true, 3, 8);
+        grids.Remember(a, new Rect(25, 30, 1600, 950), 1, true, 25, 25);
+        grids = new DesktopDeckPlacementHistory(gridPath);
+        Expect(grids.RestoreBounds(a, 1, size, minimum, 3, 8).Size == new Size(350, 950)
+            && grids.RestoreBounds(a, 1, size, minimum, 25, 25).Size == new Size(1600, 950),
+            "Each grid restores its own viewport dimensions after restart.");
+        Expect(grids.RestoreBounds(a, 1, size, minimum, 8, 3).Size == size,
+            "A previously unused grid starts with its content size.");
+        Expect(grids.RestoreBounds(a, 1, new Size(300, 650), minimum, 3, 8, .64).Size == new Size(300, 650),
+            "Changing key size does not reuse a viewport saved at 100 percent.");
+        grids.Remember(a, new Rect(25, 30, 300, 650), 1, true, 3, 8, .64);
+        grids = new DesktopDeckPlacementHistory(gridPath);
+        Expect(grids.RestoreBounds(a, 1, size, minimum, 3, 8, .64).Size == new Size(300, 650)
+            && grids.RestoreBounds(a, 1, size, minimum, 3, 8, 1).Size == new Size(350, 950),
+            "Each key size retains its own saved viewport after restart.");
+
         TestNativeDesktopDeckPlacement(output, results);
         File.WriteAllLines(Path.Combine(output, "result.txt"), results);
     }
@@ -122,10 +143,10 @@ internal static partial class Program
         var second = actual.FirstOrDefault(monitor => monitor.Id != first.Id);
         string path = Path.Combine(output, "native-" + Guid.NewGuid().ToString("N") + ".json");
         var history = new DesktopDeckPlacementHistory(path);
-        history.Remember(first, new Rect(first.WorkArea.Left + 55, first.WorkArea.Top + 65, 380, 240), 1, true);
+        history.Remember(first, new Rect(first.WorkArea.Left + 55, first.WorkArea.Top + 65, 380, 240), 1, true, 3, 2);
         if (second != null)
         {
-            history.Remember(second, new Rect(second.WorkArea.Left + 35, second.WorkArea.Top + 45, 420, 260), 1, true);
+            history.Remember(second, new Rect(second.WorkArea.Left + 35, second.WorkArea.Top + 45, 420, 260), 1, true, 3, 2);
         }
         IReadOnlyList<DesktopDeckMonitor> connected = actual;
         var layout = new VirtualDeckLayout { Columns = 3, Rows = 2,
@@ -142,7 +163,7 @@ internal static partial class Program
             nint handle = new WindowInteropHelper(deck).Handle;
             double scale = Math.Max(96, PlacementGetDpiForWindow(handle)) / 96.0;
             return saved.RestoreBounds(saved.SelectMonitor(connected)!, scale,
-                new Size(deck.Width, deck.Height), new Size(deck.MinWidth, deck.MinHeight));
+                new Size(deck.Width, deck.Height), new Size(deck.MinWidth, deck.MinHeight), 3, 2);
         }
         VirtualDeckOverlayWindow window = Create();
         try

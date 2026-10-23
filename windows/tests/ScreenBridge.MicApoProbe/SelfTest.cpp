@@ -100,9 +100,50 @@ unsigned TestPassThrough(const wchar_t* dllPath)
         ComPtr<IClassFactory> factory;
         check(SUCCEEDED(getClass(MicApoClsid, IID_PPV_ARGS(&factory))), "class factory is available without registration");
         check(canUnload() == S_FALSE, "live factory prevents DLL unloading");
-        void* rejected = nullptr;
-        check(factory->CreateInstance(factory.Get(), __uuidof(IAudioProcessingObject), &rejected)
-            == CLASS_E_NOAGGREGATION && rejected == nullptr, "aggregation is rejected without leaking an instance");
+        // The audio engine creates its effects aggregated. Refusing that is
+        // why nothing was ever instantiated inside audiodg, and the old
+        // contract here asserted the refusal, so a passing suite guaranteed
+        // the defect. What COM actually requires is: anything but IUnknown
+        // is refused while aggregating, IUnknown succeeds, and the object
+        // handed back answers its owner's identity rather than its own.
+        struct TestOuter final : IUnknown
+        {
+            LONG references = 1;
+            LONG delegated = 0;
+            HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** result) override
+            {
+                ++delegated;
+                if (!result) return E_POINTER;
+                if (iid != __uuidof(IUnknown)) { *result = nullptr; return E_NOINTERFACE; }
+                *result = static_cast<IUnknown*>(this);
+                ++references;
+                return S_OK;
+            }
+            ULONG STDMETHODCALLTYPE AddRef() override { ++delegated; return ++references; }
+            ULONG STDMETHODCALLTYPE Release() override { ++delegated; return --references; }
+        } outer;
+        void* refused = nullptr;
+        check(factory->CreateInstance(&outer, __uuidof(IAudioProcessingObject), &refused) == E_INVALIDARG
+            && refused == nullptr, "aggregating for anything but IUnknown is refused without leaking");
+        {
+            ComPtr<IUnknown> inner;
+            check(SUCCEEDED(factory->CreateInstance(&outer, __uuidof(IUnknown),
+                reinterpret_cast<void**>(inner.GetAddressOf()))) && inner,
+                "the engine's aggregated create succeeds");
+            ComPtr<IAudioProcessingObject> aggregated;
+            check(SUCCEEDED(inner->QueryInterface(IID_PPV_ARGS(aggregated.GetAddressOf()))) && aggregated,
+                "the inner object still answers for the APO interfaces");
+            const LONG before = outer.delegated;
+            aggregated->AddRef();
+            check(outer.delegated > before, "an aggregated interface delegates its lifetime to the owner");
+            aggregated->Release();
+            // QI for a delegated interface took the owner's reference. Release
+            // it through that interface; only the nondelegating pointer owns
+            // the inner lifetime. Releasing inner twice was a use-after-free
+            // hidden by the previous heap allocator.
+            aggregated.Reset();
+            check(outer.references == 1, "delegated interface references return to the owner's baseline");
+        }
         check(factory->LockServer(TRUE) == S_OK && factory->LockServer(FALSE) == S_OK,
             "server lock and unlock are balanced");
         for (UINT32 channels : {1U, 2U, 6U})
@@ -201,6 +242,157 @@ unsigned TestPassThrough(const wchar_t* dllPath)
             check(outgoing.u32BufferFlags == BUFFER_INVALID && outgoing.u32ValidFrameCount == 0,
                 "processing after unlock cannot touch samples");
         }
+    }
+    // ---- the soundboard mixer -------------------------------------------
+    //
+    // The whole reason this APO exists: audio queued by the desktop app is
+    // added to the captured microphone, so applications keep selecting the
+    // microphone the person owns instead of a virtual cable. The mixing runs
+    // on the realtime thread, which is the last place to find out it is
+    // wrong, so it is exercised here against known samples.
+    {
+        HANDLE section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE,
+            0, sizeof(MicApoInjectBuffer), MicApoInjectMappingLocal);
+        check(section != nullptr, "the injection buffer can be created for the mixer test");
+        auto* queue = static_cast<MicApoInjectBuffer*>(
+            MapViewOfFile(section, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(MicApoInjectBuffer)));
+        check(queue != nullptr, "the injection buffer can be mapped");
+        std::memset(queue, 0, sizeof(*queue));
+        queue->magic = MicApoInjectMagic;
+        queue->version = 2;
+        queue->gain = 10000; // Unity, so the arithmetic below is exact.
+        queue->sampleRate = 48000;
+        queue->channels = 2;
+        queue->formatValid = 1;
+        queue->generation = 1;
+        queue->heartbeat = GetTickCount64();
+
+        constexpr UINT32 channels = 2;
+        constexpr UINT32 frames = 16;
+        ComPtr<IClassFactory> factory;
+        check(SUCCEEDED(getClass(MicApoClsid, IID_PPV_ARGS(&factory))), "the mixer test can reach the class");
+        ComPtr<IAudioProcessingObject> apo;
+        check(SUCCEEDED(factory->CreateInstance(nullptr, IID_PPV_ARGS(&apo))), "the mixer test activates an APO");
+        UNCOMPRESSEDAUDIOFORMAT format{KSDATAFORMAT_SUBTYPE_IEEE_FLOAT, channels, 4, 32, 48000.0f, 0};
+        ComPtr<IAudioMediaType> media;
+        media.Attach(new TestMediaType(format));
+        APOInitBaseStruct init{sizeof(APOInitBaseStruct), MicApoClsid};
+        check(apo->Initialize(sizeof(init), reinterpret_cast<BYTE*>(&init)) == S_OK, "the mixer test initializes");
+
+        std::vector<float> captured(frames * channels, 0.25f);
+        APO_CONNECTION_DESCRIPTOR input{APO_CONNECTION_BUFFER_TYPE_EXTERNAL,
+            reinterpret_cast<UINT_PTR>(captured.data()), frames, media.Get(), APO_CONNECTION_DESCRIPTOR_SIGNATURE};
+        APO_CONNECTION_DESCRIPTOR output = input;
+        auto* inputPtr = &input;
+        auto* outputPtr = &output;
+        ComPtr<IAudioProcessingObjectConfiguration> configuration;
+        ComPtr<IAudioProcessingObjectRT> rt;
+        check(SUCCEEDED(apo.As(&configuration)) && SUCCEEDED(apo.As(&rt)), "the mixer test has both interfaces");
+        check(configuration->LockForProcess(1, &inputPtr, 1, &outputPtr) == S_OK, "the mixer test locks");
+        check(queue->sampleRate == 48000 && queue->channels == static_cast<LONG>(channels)
+            && queue->formatValid == 1, "locking preserves the shared producer format");
+
+        // Half of the frames are queued, so the test also proves the mixer
+        // stops at what is available instead of reading past it.
+        constexpr UINT32 queued = frames / 2;
+        for (UINT32 frame = 0; frame < queued; ++frame)
+            for (UINT32 lane = 0; lane < channels; ++lane)
+                queue->samples[frame * MicApoInjectChannels + lane] = 0.5f;
+        queue->written = queued;
+
+        APO_CONNECTION_PROPERTY incoming{input.pBuffer, frames, BUFFER_VALID, APO_CONNECTION_PROPERTY_SIGNATURE};
+        APO_CONNECTION_PROPERTY outgoing = incoming;
+        auto* incomingPtr = &incoming;
+        auto* outgoingPtr = &outgoing;
+        rt->APOProcess(1, &incomingPtr, 1, &outgoingPtr);
+
+        bool mixed = true, untouched = true;
+        for (UINT32 frame = 0; frame < frames; ++frame)
+            for (UINT32 lane = 0; lane < channels; ++lane)
+            {
+                const float value = captured[frame * channels + lane];
+                if (frame < queued) mixed = mixed && value > 0.7499f && value < 0.7501f;
+                else untouched = untouched && value > 0.2499f && value < 0.2501f;
+            }
+        check(mixed, "queued audio is added to the captured frames");
+        check(untouched, "frames with nothing queued are left exactly as captured");
+        check(queue->read == queued, "the mixer consumes precisely what it used");
+
+        rt->APOProcess(1, &incomingPtr, 1, &outgoingPtr);
+        bool stillQuiet = true;
+        for (UINT32 index = 0; index < queued * channels; ++index)
+            stillQuiet = stillQuiet && captured[index] > 0.7499f && captured[index] < 0.7501f;
+        check(stillQuiet && queue->read == queued, "an empty queue adds nothing and consumes nothing");
+
+        // Clipping is the last guard before the engine sees the samples.
+        for (UINT32 frame = 0; frame < frames; ++frame)
+            for (UINT32 lane = 0; lane < channels; ++lane)
+                queue->samples[frame * MicApoInjectChannels + lane] = 0.9f;
+        queue->written = queued + frames;
+        queue->read = queued;
+        for (auto& sample : captured) sample = 0.9f;
+        rt->APOProcess(1, &incomingPtr, 1, &outgoingPtr);
+        bool clipped = true;
+        for (float sample : captured) clipped = clipped && sample <= 1.0f;
+        check(clipped, "a mix louder than full scale is clipped rather than wrapped");
+
+        // A muted/quiet microphone still needs to carry soundboard audio.
+        // BUFFER_SILENT does not promise initialized sample memory.
+        for (auto& sample : captured) sample = -123.0f;
+        const LONG64 silentStart = queue->written;
+        queue->written += queued;
+        queue->gain = 10000;
+        for (UINT32 frame = 0; frame < queued; ++frame)
+            for (UINT32 lane = 0; lane < channels; ++lane)
+                queue->samples[(silentStart + frame) * MicApoInjectChannels + lane] = 0.5f;
+        incoming.u32BufferFlags = BUFFER_SILENT;
+        rt->APOProcess(1, &incomingPtr, 1, &outgoingPtr);
+        bool silentMix = outgoing.u32BufferFlags == BUFFER_VALID;
+        for (UINT32 frame = 0; frame < frames; ++frame)
+            for (UINT32 lane = 0; lane < channels; ++lane)
+                silentMix = silentMix && captured[frame * channels + lane] == (frame < queued ? 0.5f : 0.0f);
+        check(silentMix, "queued audio materializes silent microphone buffers without reading their samples");
+        rt->APOProcess(1, &incomingPtr, 1, &outgoingPtr);
+        check(outgoing.u32BufferFlags == BUFFER_SILENT,
+            "empty injection queues preserve a silent microphone's buffer flag");
+
+        ComPtr<IAudioProcessingObject> second;
+        check(SUCCEEDED(factory->CreateInstance(nullptr, IID_PPV_ARGS(&second))), "a second recording stream activates");
+        check(second->Initialize(sizeof(init), reinterpret_cast<BYTE*>(&init)) == S_OK, "a second recording stream initializes");
+        ComPtr<IAudioProcessingObjectConfiguration> secondConfig;
+        ComPtr<IAudioProcessingObjectRT> secondRt;
+        check(SUCCEEDED(second.As(&secondConfig)) && SUCCEEDED(second.As(&secondRt)), "a second stream has processing interfaces");
+        check(secondConfig->LockForProcess(1, &inputPtr, 1, &outputPtr) == S_OK, "a second recording stream locks");
+        const LONG64 broadcastStart = queue->written;
+        for (UINT32 frame = 0; frame < frames; ++frame)
+            for (UINT32 lane = 0; lane < channels; ++lane)
+                queue->samples[(broadcastStart + frame) * MicApoInjectChannels + lane] = 0.125f;
+        queue->written += frames;
+        rt->APOProcess(1, &incomingPtr, 1, &outgoingPtr);
+        const bool firstHeard = captured[0] == 0.125f;
+        for (auto& sample : captured) sample = -123.0f;
+        secondRt->APOProcess(1, &incomingPtr, 1, &outgoingPtr);
+        check(firstHeard && captured[0] == 0.125f && captured.back() == 0.125f,
+            "two recording clients hear the entire sound independently");
+        queue->heartbeat = GetTickCount64() - 2000;
+        secondRt->APOProcess(1, &incomingPtr, 1, &outgoingPtr);
+        check(outgoing.u32BufferFlags == BUFFER_SILENT, "an unavailable producer leaves microphone silence untouched");
+        queue->heartbeat = GetTickCount64();
+        const LONG64 zeroStart = queue->written;
+        for (UINT32 frame = 0; frame < frames; ++frame)
+            for (UINT32 lane = 0; lane < channels; ++lane) queue->samples[(zeroStart + frame) * channels + lane] = 0;
+        queue->written += frames;
+        incoming.u32BufferFlags = BUFFER_VALID;
+        for (auto& sample : captured) sample = 2.0f;
+        rt->APOProcess(1, &incomingPtr, 1, &outgoingPtr);
+        check(captured[0] == 2.0f && captured.back() == 2.0f,
+            "producer silence preserves microphone samples exactly, including float headroom");
+        check(secondConfig->UnlockForProcess() == S_OK, "second stream unlocks cleanly");
+        secondRt.Reset(); secondConfig.Reset(); second.Reset();
+        check(configuration->UnlockForProcess() == S_OK, "the mixer test unlocks");
+        apo.Reset(); configuration.Reset(); rt.Reset(); factory.Reset();
+        UnmapViewOfFile(queue);
+        CloseHandle(section);
     }
     check(canUnload() == S_OK, "all APO and class factory instances are released");
     return assertions;

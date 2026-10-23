@@ -49,6 +49,7 @@ internal static class ProfileChecks
                 // A leftover in the temp folder is not worth failing over.
             }
         }
+        CheckActionModes();
         Console.WriteLine();
         Console.WriteLine(_failures == 0
             ? $"All {_checks} profile checks passed."
@@ -157,6 +158,59 @@ internal static class ProfileChecks
         using Stream stream = entry.Open();
         byte[] bytes = Encoding.UTF8.GetBytes(manifest);
         stream.Write(bytes, 0, bytes.Length);
+    }
+
+    /// <summary>
+    /// Sequence waits for each action; parallel starts them together. Delay
+    /// actions make the difference measurable without touching audio, a
+    /// device or the network.
+    /// </summary>
+    private static void CheckActionModes()
+    {
+        VirtualDeckButton Key(string mode) => new()
+        {
+            ExecutionMode = mode,
+            Actions =
+            [
+                new VirtualDeckAction { Type = "delay", Value = "300" },
+                new VirtualDeckAction { Type = "delay", Value = "300" },
+                new VirtualDeckAction { Type = "delay", Value = "300" },
+            ],
+        };
+        long Run(VirtualDeckButton key)
+        {
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            ScreenBridge.Host.Input.VirtualDeckActionExecutor
+                .ExecuteWithStateAsync(key, null, "single", null, default)
+                .GetAwaiter().GetResult();
+            return clock.ElapsedMilliseconds;
+        }
+        long sequence = Run(Key(VirtualDeckButton.SequenceMode));
+        Check("sequence waits for each action in turn", sequence >= 850, $"{sequence} ms");
+        long parallel = Run(Key(VirtualDeckButton.ParallelMode));
+        Check("parallel starts every action at once", parallel < 600, $"{parallel} ms");
+
+        // A delay is still each action's own offset from the press, not a
+        // pause the rest of the key sits through.
+        var staggered = new VirtualDeckButton
+        {
+            ExecutionMode = VirtualDeckButton.ParallelMode,
+            Actions =
+            [
+                new VirtualDeckAction { Type = "none", DelayMs = 500 },
+                new VirtualDeckAction { Type = "none" },
+            ],
+        };
+        long offsets = Run(staggered);
+        Check("a delay still holds its own action back", offsets >= 450, $"{offsets} ms");
+
+        var single = new VirtualDeckButton
+        {
+            ExecutionMode = VirtualDeckButton.ParallelMode,
+            Actions = [new VirtualDeckAction { Type = "delay", Value = "300" }],
+        };
+        long alone = Run(single);
+        Check("one action behaves the same in either mode", alone >= 250, $"{alone} ms");
     }
 
     private static void Check(string what, bool ok, string detail = "")

@@ -1,4 +1,4 @@
-using System.Security.Cryptography;
+﻿using System.Security.Cryptography;
 using System.Text.Json;
 using ScreenBridge.Protocol;
 
@@ -97,7 +97,7 @@ internal sealed record MediaLayoutFile(
 
     private static MediaWidgetDescriptor Describe(WidgetData widget)
     {
-        string kind = NormalizeKind(widget.Kind);
+        string kind = MediaLayoutRules.Kind(widget.Kind);
         double width = Math.Clamp(Finite(widget.Width, 0.35), 0.04, 2);
         double minimum = Finite(widget.Minimum, 0);
         double maximum = Finite(widget.Maximum, 100);
@@ -107,7 +107,7 @@ internal sealed record MediaLayoutFile(
         }
         return new MediaWidgetDescriptor(
             NormalizeId(widget.Id),
-            NormalizeKind(widget.Kind),
+            MediaLayoutRules.Kind(widget.Kind),
             NormalizeMetric(widget.Metric, "cpu.usage"),
             NormalizeMetric(widget.SecondaryMetric, string.Empty),
             Trim(widget.Title, 80),
@@ -140,7 +140,7 @@ internal sealed record MediaLayoutFile(
             (widget.Style ?? new MediaWidgetStyle
             {
                 ColorMode = (widget.Thresholds?.Count ?? 0) > 0 ? "threshold" : "fixed",
-            }).Normalized(NormalizeKind(widget.Kind)));
+            }).Normalized(MediaLayoutRules.Kind(widget.Kind)));
     }
 
     private static MediaLayerDescriptor Describe(LayerData layer)
@@ -177,9 +177,9 @@ internal sealed record MediaLayoutFile(
             Finite(layer.CenterY, 0.5),
             Math.Clamp(Finite(layer.Width, 0.5), 0.02, 4.0),
             layer.Cover,
-            NormalizeFit(layer.Fit),
+            MediaLayoutRules.Fit(layer.Fit),
             Math.Clamp(Finite(layer.Opacity, 1), 0, 1),
-            NormalizeRotation(layer.Rotation));
+            MediaLayoutRules.Rotation(layer.Rotation));
     }
 
     private static double Finite(double value, double fallback)
@@ -192,20 +192,6 @@ internal sealed record MediaLayoutFile(
         return Guid.TryParse(value, out Guid id)
             ? id.ToString("N")
             : Guid.NewGuid().ToString("N");
-    }
-
-    private static string NormalizeKind(string? value)
-    {
-        return value?.Trim().ToLowerInvariant() switch
-        {
-            "ring" => "ring",
-            "dual-ring" => "dual-ring",
-            "arc" => "arc",
-            "bar" => "bar",
-            "chart" => "chart",
-            "text" => "text",
-            _ => "value",
-        };
     }
 
     private static string NormalizeMetric(string? value, string fallback)
@@ -228,26 +214,6 @@ internal sealed record MediaLayoutFile(
     {
         string text = value?.Trim() ?? string.Empty;
         return text.Length <= maximumLength ? text : text[..maximumLength];
-    }
-
-    private static string NormalizeFit(string? value)
-    {
-        return value?.Trim().ToLowerInvariant() switch
-        {
-            "crop" => "crop",
-            "fill" => "fill",
-            _ => "fit",
-        };
-    }
-
-    private static double NormalizeRotation(double degrees)
-    {
-        if (!double.IsFinite(degrees))
-        {
-            return 0;
-        }
-        double wrapped = degrees % 360;
-        return wrapped < 0 ? wrapped + 360 : wrapped;
     }
 
     private sealed class LayoutData

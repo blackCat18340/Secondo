@@ -1519,6 +1519,8 @@ internal static partial class SpotifyClient
         long revision = Interlocked.Read(ref _playbackCommandRevision);
         string context = path == "me/player" ? localTrack : cacheContext;
         string cacheKey = ApiCacheKey(path, context);
+        if (path == "me/player" && PlayerStarting && maxAge > StalePlayerRetry)
+            maxAge = StalePlayerRetry;
         // Only bounded seek/repeat confirmation windows use this cadence.
         // Native seek keeps its event-based path and sends no Web API reads.
         if (path == "me/player" && CloudConfirmationPending
@@ -1540,9 +1542,14 @@ internal static partial class SpotifyClient
             _volumeObservationScope = VolumeScope;
             if (value is JsonElement player)
             {
-                if (!IsLocalPlayback(player)) return null;
+                if (!IsLocalPlayback(player))
+                {
+                    Volatile.Write(ref _playerStartupUntil, 0);
+                    return null;
+                }
                 _webPlayer = player;
                 _webPlayerObservedAt = observedAt;
+                if (!NothingLoaded(player)) Volatile.Write(ref _playerStartupUntil, 0);
                 if (player.TryGetProperty("device", out JsonElement device)
                     && String(device, "id") is { Length: > 0 } deviceId)
                 {

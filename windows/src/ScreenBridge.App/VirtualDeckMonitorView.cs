@@ -221,16 +221,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
             width, size * 1.6), size, TextBrush, FontWeights.SemiBold);
     }
 
-    private void DrawCircle(DrawingContext drawing, Rect area, double unit, Brush track)
-    {
-        double size = unit * 0.62;
-        Point center = new(area.Left + area.Width / 2, area.Top + area.Height * 0.60);
-        double width = Math.Max(3, unit * 0.05);
-        double radius = Math.Max(1, size / 2 - width / 2);
-        Arc(drawing, center, radius, width, 360, track);
-        Arc(drawing, center, radius, width, Fraction(_state.Value) * 360, _accent);
-    }
-
     private void DrawBar(DrawingContext drawing, Rect slot, Brush track)
     {
         double height = Math.Max(4, Math.Min(slot.Height * .55, slot.Width * .09));
@@ -282,29 +272,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         "sparkline" => "sparkline",
         _ => "text",
     };
-
-    private void DrawHeader(DrawingContext drawing, Rect area, double unit)
-    {
-        double iconSize = unit * .15;
-        double fontSize = unit * .095;
-        double available = Math.Max(1, area.Width - unit * .20 - iconSize - unit * .05);
-        var text = new FormattedText(_state.Label, CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight, new Typeface("Segoe UI"), Math.Max(6, fontSize), MutedBrush,
-            VisualTreeHelper.GetDpi(this).PixelsPerDip);
-        if (text.WidthIncludingTrailingWhitespace > available)
-        {
-            fontSize = Math.Max(6, fontSize * available / text.WidthIncludingTrailingWhitespace);
-            text.SetFontSize(fontSize);
-        }
-        double textWidth = Math.Min(available, text.WidthIncludingTrailingWhitespace);
-        double groupWidth = iconSize + unit * .05 + textWidth;
-        double left = area.Left + (area.Width - groupWidth) / 2;
-        DrawIcon(drawing, _state.Metric,
-            new Rect(left, area.Top + unit * .075, iconSize, iconSize));
-        DrawText(drawing, _state.Label,
-            new Rect(left + iconSize + unit * .05, area.Top + unit * .06, Math.Max(1, textWidth), unit * .18),
-            fontSize, MutedBrush, FontWeights.Normal, TextAlignment.Left);
-    }
 
     /// <summary>
     /// The sensor's drawing, from the set every other key draws from.

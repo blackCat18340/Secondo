@@ -15,6 +15,7 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
     private readonly SemaphoreSlim _readLock = new(1, 1);
     private bool _disposed;
     private bool _shared;
+    private int _faulted;
 
     // ── One elevated agent per process ───────────────────────────────────
     // Reading a CPU temperature needs administrator rights, so the agent
@@ -26,6 +27,21 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
     private static readonly SemaphoreSlim SharedGate = new(1, 1);
     private static HardwareMetricsSession? _sharedAgent;
     private static HashSet<string>? _sharedMetrics;
+
+    /// <summary>
+    /// Whether a remembered agent is still there to answer.
+    /// </summary>
+    /// <remarks>
+    /// A shared session is never disposed -- that is the point of sharing
+    /// it -- so the disposed flag alone said "still running" about an agent
+    /// whose process had gone. Every later caller was handed that dead
+    /// session, read nothing from it, and never asked for rights again,
+    /// because as far as this class knew the rights had already been given.
+    /// Ask the process and the pipe, which are the things that can die.
+    /// </remarks>
+    internal bool Alive => !_disposed && Volatile.Read(ref _faulted) == 0
+        && (_agent is null || !_agent.HasExited)
+        && (_pipe is null || _pipe.IsConnected);
 
     private HardwareMetricsSession(HardwareMetricsCollector collector) => _collector = collector;
     private HardwareMetricsSession(NamedPipeServerStream pipe, Process agent, string[] requested)
@@ -52,7 +68,7 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
             "cpu.temperature" or "cpu.power" or "cpu.clock"
             || metric.StartsWith("storage.", StringComparison.Ordinal));
         if (needsElevation && !mayElevate
-            && _sharedAgent is { _disposed: false } already
+            && _sharedAgent is { Alive: true } already
             && _sharedMetrics != null
             && requested.All(metric => _sharedMetrics.Contains(metric)))
         {
@@ -78,11 +94,23 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
         await SharedGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            if (_sharedAgent is { _disposed: false } running
+            if (_sharedAgent is { Alive: true } running
                 && _sharedMetrics != null
                 && requested.All(metric => _sharedMetrics.Contains(metric)))
             {
                 return running;
+            }
+            // Whatever is remembered cannot answer, so stop remembering it
+            // before asking for a new one: a failure here must leave the
+            // next caller free to ask again rather than inheriting a
+            // session that is already known to be dead.
+            if (_sharedAgent is { Alive: false } dead)
+            {
+                _sharedAgent = null;
+                _sharedMetrics = null;
+                dead._shared = false;
+                try { await dead.DisposeAsync().ConfigureAwait(false); }
+                catch (Exception error) when (error is not OperationCanceledException) { }
             }
             HardwareMetricsSession started = await StartAgentAsync(everything, cancellationToken)
                 .ConfigureAwait(false);
@@ -172,6 +200,7 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
             {
                 return _collector.Sample();
             }
+            if (!Alive) throw new IOException("The monitoring agent is disconnected. Reopen monitoring to reconnect.");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(10));
             await _pipe!.WriteAsync(new byte[] { HardwareMetricsProtocol.SampleRequest }, timeout.Token)
@@ -184,6 +213,13 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
                 throw new InvalidDataException("The monitoring agent returned invalid sensor data.");
             }
             return values;
+        }
+        catch
+        {
+            // A cancelled or incomplete exchange can leave half a frame on
+            // the shared pipe. It cannot safely serve another reader.
+            if (_pipe != null) InvalidateAgent();
+            throw;
         }
         finally
         {
@@ -202,6 +238,7 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
         await _readLock.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            if (!Alive) throw new IOException("The monitoring agent is disconnected. Reopen monitoring to reconnect.");
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(
                 cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(30));
@@ -227,10 +264,23 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
             }
             return sensors;
         }
+        catch
+        {
+            InvalidateAgent();
+            throw;
+        }
         finally
         {
             _readLock.Release();
         }
+    }
+
+    private void InvalidateAgent()
+    {
+        if (Interlocked.Exchange(ref _faulted, 1) != 0) return;
+        _pipe?.Dispose();
+        DiagnosticLog.Warning("MonitoringAgentDisconnected",
+            "The monitoring connection was interrupted; the next open will reconnect.");
     }
 
     public async ValueTask DisposeAsync()

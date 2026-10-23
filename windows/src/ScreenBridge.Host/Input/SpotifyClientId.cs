@@ -58,6 +58,8 @@ internal static partial class SpotifyClient
                     _last = null;
                     _webPlayer = null;
                     _metadataTrack = string.Empty;
+                    _metadataPlaying = false;
+                    Volatile.Write(ref _playerStartupUntil, 0);
                     _localDeviceId = string.Empty;
                     _playerObservedElsewhere = false;
                     _localConfirmation = null;

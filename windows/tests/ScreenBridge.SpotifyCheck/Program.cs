@@ -45,12 +45,13 @@ internal static partial class Program
     {
         string? reportPath = args.Length == 2 && args[0] == "--report" ? args[1] : null;
         bool tracksRegressionOnly = args.Length == 1 && args[0] == "--tracks-regression";
+        bool startupRegressionOnly = args.Length == 1 && args[0] == "--startup-regression";
         if (args.Length == 1 && args[0] == "--live-volume")
         {
             await LiveVolumeProbe.RunAsync();
             return 0;
         }
-        if (args.Length > 0 && reportPath == null && !tracksRegressionOnly) return await RunBrokerClientAsync(args);
+        if (args.Length > 0 && reportPath == null && !tracksRegressionOnly && !startupRegressionOnly) return await RunBrokerClientAsync(args);
         SpotifyClient.LocalMedia = new FakeLocalMedia();
         SpotifyClient.LimitStatePath = null;
         SpotifyUsage.DirectoryPath = null;
@@ -92,7 +93,11 @@ internal static partial class Program
 
         try
         {
-            if (tracksRegressionOnly)
+            if (startupRegressionOnly)
+            {
+                await PlayerStartupChecksAsync();
+            }
+            else if (tracksRegressionOnly)
             {
                 await TrackListRegressionChecksAsync();
                 await QueueHistoryChecksAsync();
@@ -131,6 +136,7 @@ internal static partial class Program
                 await TrackSelectionChecksAsync();
                 await IntegrationCacheChecksAsync();
                 await ApiEfficiencyChecksAsync();
+                await PlayerStartupChecksAsync();
                 await VolumeChecksAsync();
                 await VolumeReadPlaybackLatencyChecksAsync();
                 await ExternalPlaylistHandoffChecksAsync();

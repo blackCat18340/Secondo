@@ -24,6 +24,7 @@ public sealed class VirtualDeckLayout
     public int Columns { get; set; } = 3;
     public int Rows { get; set; } = 2;
     public string Orientation { get; set; } = "landscape";
+    /// <summary>Key size for the desktop overlay; editor and receiver rendering ignore it.</summary>
     public double KeyScale { get; set; } = 1;
     public double PanelOpacity { get; set; } = 0.92;
     public string FrameColor { get; set; } = "#16181A";
@@ -146,6 +147,15 @@ public sealed class VirtualDeckButton
             : [new VirtualDeckAction { Type = Action, Value = Value }];
 
     public const string SequenceMode = "sequence";
+
+    /// <summary>
+    /// Start every action at once instead of waiting for each to finish. A
+    /// sound is awaited until it has played out, so on a key that plays a
+    /// sound and does something else, sequence makes the something else wait
+    /// for the sound. Each action's own delay still applies, as its start
+    /// offset rather than a pause in a queue.
+    /// </summary>
+    public const string ParallelMode = "parallel";
     public const string RandomMode = "random";
     public const string SwitchMode = "switch";
 }

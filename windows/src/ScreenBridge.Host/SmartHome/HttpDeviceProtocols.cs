@@ -155,8 +155,8 @@ internal static class HttpDeviceProtocols
             return null;
         }
 
-        string mac = String(root, "mac");
-        string model = String(root, "model", "type", "app");
+        string mac = JsonValues.Text(root, "mac");
+        string model = JsonValues.Text(root, "model", "type", "app");
         if (mac.Length == 0 && model.Length == 0)
         {
             return null;
@@ -250,19 +250,6 @@ internal static class HttpDeviceProtocols
         int start = text.IndexOf('{');
         int end = text.LastIndexOf('}');
         return start >= 0 && end > start ? text[start..(end + 1)] : "{}";
-    }
-
-    private static string String(JsonElement element, params string[] names)
-    {
-        foreach (string name in names)
-        {
-            if (element.TryGetProperty(name, out JsonElement value)
-                && value.ValueKind == JsonValueKind.String)
-            {
-                return value.GetString() ?? string.Empty;
-            }
-        }
-        return string.Empty;
     }
 
     /// <summary>

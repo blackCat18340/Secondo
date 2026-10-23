@@ -42,6 +42,7 @@ public partial class VirtualDeckOverlayWindow : Window
     private readonly VirtualDeckStateFlow _stateFlow = new();
     private readonly VirtualDeckStateOrder _stateOrder = new();
     private readonly CancellationTokenSource _monitorLifetime = new();
+    private Task? _monitorTask;
     private readonly Dictionary<string, Queue<double>> _monitorHistory =
         new(StringComparer.Ordinal);
     private readonly Dictionary<string, Button> _keyViews =
@@ -61,6 +62,7 @@ public partial class VirtualDeckOverlayWindow : Window
         _layout = JsonSerializer.Deserialize<VirtualDeckLayout>(
                 JsonSerializer.SerializeToUtf8Bytes(source))
             ?? VirtualDeckSettingsStore.CreateDefaultLayout();
+        _cellSize = VirtualDeckStyle.DesktopCell * _layout.KeyScale;
         ScreenBridge.Host.SmartHome.SmartHomeDeckControls.Normalize(_layout);
         ScreenBridge.Host.SmartHome.SmartHomeText.UseEnglish = LocalizationManager.IsEnglish;
         VirtualDeckProfile[] profiles = Profiles().ToArray();
@@ -87,16 +89,28 @@ public partial class VirtualDeckOverlayWindow : Window
         {
             RebuildLayout();
             RestartSpotifyObservation();
-            _ = MonitorAsync(_monitorLifetime.Token);
+            EnsureMonitoring();
             _ = ObserveIntegrationsAsync(_monitorLifetime.Token);
             _ = ObservePluginsAsync(_monitorLifetime.Token);
             _ = ObserveSmartHomeAsync(_monitorLifetime.Token);
         };
     }
 
+    /// <summary>The grid the window was last sized for.</summary>
+    private (int Columns, int Rows) _sizedForGrid;
+    private double _sizedForKeyScale;
+
     private void ConfigureInitialSize()
     {
-        Rect workArea = SystemParameters.WorkArea;
+        _sizedForGrid = (_layout.Columns, _layout.Rows);
+        _sizedForKeyScale = _layout.KeyScale;
+        Size size = InitialWindowSize(SystemParameters.WorkArea.Size);
+        Width = size.Width;
+        Height = size.Height;
+    }
+
+    private Size InitialWindowSize(Size workArea)
+    {
         double ratio = VirtualDeckStyle.GapRatio;
         double padding = VirtualDeckStyle.PanelPaddingRatio;
         double widthUnits = _layout.Columns
@@ -105,15 +119,22 @@ public partial class VirtualDeckOverlayWindow : Window
         double heightUnits = _layout.Rows
             + ratio * (_layout.Rows - 1)
             + padding * 2;
-        double cell = Math.Max(
-            36,
-            Math.Min(
-                88,
-                Math.Min(
-                    Math.Min(720, workArea.Width - 80) / widthUnits,
-                    Math.Min(640, workArea.Height - 100) / heightUnits)));
-        Width = cell * widthUnits + 16;
-        Height = cell * heightUnits + 48;
+        // Only the viewport is capped by the monitor. Keys keep their
+        // physical WPF size and overflow remains reachable by scrolling.
+        double cell = VirtualDeckStyle.DesktopCell * _layout.KeyScale;
+        double maximumWidth = Math.Max(MinWidth, workArea.Width - 64);
+        double maximumHeight = Math.Max(MinHeight, workArea.Height - 64);
+        // Leave a DIP for native-pixel rounding. A fractional shortfall can
+        // otherwise trigger one scrollbar, which then forces the other.
+        double width = Math.Ceiling(cell * widthUnits + 18) + 1;
+        double height = Math.Ceiling(cell * heightUnits + 50) + 1;
+        bool vertical = height > maximumHeight;
+        bool horizontal = width > maximumWidth;
+        if (vertical) width += SystemParameters.VerticalScrollBarWidth;
+        if (horizontal) height += SystemParameters.HorizontalScrollBarHeight;
+        return new Size(
+            Math.Clamp(width, MinWidth, maximumWidth),
+            Math.Clamp(height, MinHeight, maximumHeight));
     }
 
     private void DeckHost_SizeChanged(
@@ -147,8 +168,10 @@ public partial class VirtualDeckOverlayWindow : Window
         }
         RememberDesktopPlacement();
         RestoreDesktopPlacement();
+        bool wasLoaded = IsLoaded;
         Show();
         Activate();
+        if (wasLoaded) EnsureMonitoring();
     }
 
     private bool IsInFront()
@@ -226,6 +249,7 @@ public partial class VirtualDeckOverlayWindow : Window
         {
             return;
         }
+        _cellSize = VirtualDeckStyle.DesktopCell * _layout.KeyScale;
         _pageIndex = Math.Clamp(_pageIndex, 0, _profile.Pages.Count - 1);
         VirtualDeckPage page = _profile.Pages[_pageIndex];
         RestartSpotifyObservation();
@@ -302,30 +326,21 @@ public partial class VirtualDeckOverlayWindow : Window
         {
             return;
         }
+        // A grid change resets the preferred viewport once. Ordinary window
+        // resizes only change the visible area, leaving key sizes intact.
+        if (_sizedForGrid != (_layout.Columns, _layout.Rows) || _sizedForKeyScale != _layout.KeyScale)
+        {
+            ConfigureInitialSize();
+        }
         double ratio = VirtualDeckStyle.GapRatio;
         double padding = VirtualDeckStyle.PanelPaddingRatio;
-        double cell = Math.Max(
-            1,
-            Math.Min(
-                DeckHost.ActualWidth
-                    / (_layout.Columns
-                        + ratio * (_layout.Columns - 1)
-                        + padding * 2),
-                (DeckHost.ActualHeight - 32)
-                    / (_layout.Rows
-                        + ratio * (_layout.Rows - 1)
-                        + padding * 2)));
+        double cell = VirtualDeckStyle.DesktopCell * _layout.KeyScale;
         double gap = cell * ratio;
         KeysGrid.Width = (cell + gap) * _layout.Columns;
         KeysGrid.Height = (cell + gap) * _layout.Rows;
-        double panelWidth = cell * _layout.Columns
-            + gap * (_layout.Columns - 1)
-            + cell * padding * 2;
-        double panelHeight = cell * _layout.Rows
-            + gap * (_layout.Rows - 1)
-            + cell * padding * 2;
-        PanelFrame.Width = panelWidth;
-        PanelFrame.Height = panelHeight + 32;
+        // Each grid cell includes half a gap around the key. The remaining
+        // inset completes the same frame padding at both ends of the grid.
+        KeysViewport.Padding = new Thickness(Math.Max(0, cell * padding - gap / 2));
         PanelFrame.CornerRadius = new CornerRadius(
             cell * VirtualDeckStyle.PanelCornerRatio);
         // Keys are built before the viewport has a size, so their spec-driven
@@ -334,12 +349,10 @@ public partial class VirtualDeckOverlayWindow : Window
         ApplyKeyMetrics();
     }
 
-    private double _cellSize = 96;
+    private double _cellSize = VirtualDeckStyle.DesktopCell;
 
     /// <summary>
-    /// Rescales every key from the shared spec. Fixed icon sizes meant a key
-    /// stayed the same however large the overlay grew; these ratios make it
-    /// grow with the cell, as it does on the receiver.
+    /// Applies the shared fixed cell metrics to every key.
     /// </summary>
     private void ApplyKeyMetrics()
     {
@@ -356,8 +369,7 @@ public partial class VirtualDeckOverlayWindow : Window
     private void ApplyKeyMetrics(Button view, VirtualDeckButton key)
     {
         double gap = _cellSize * VirtualDeckStyle.GapRatio;
-        double scaleInset = _cellSize * (1 - _layout.KeyScale);
-        view.Margin = new Thickness((gap + scaleInset) / 2);
+        view.Margin = new Thickness(gap / 2);
         view.BorderThickness = new Thickness(Math.Max(
             1,
             _cellSize * VirtualDeckStyle.BorderRatio));
@@ -380,8 +392,7 @@ public partial class VirtualDeckOverlayWindow : Window
             art,
             Brush(color),
             _cellSize,
-            VirtualDeckGlyphs.For(key.Icon),
-            _layout.KeyScale);
+            VirtualDeckGlyphs.For(key.Icon));
     }
 
     private void ApplyKeyContentMetrics(Button view, VirtualDeckButton key)
@@ -404,8 +415,8 @@ public partial class VirtualDeckOverlayWindow : Window
         if (IsDisplayKey(key))
         {
             if (_scrubbing?.Id != key.Id && view.Content is Grid display
-                && (display.Tag is not ValueTuple<string, double, double> metrics
-                    || Math.Abs(metrics.Item2 - _cellSize) > .01 || metrics.Item3 != _layout.KeyScale))
+                && (display.Tag is not ValueTuple<string, double> metrics
+                    || Math.Abs(metrics.Item2 - _cellSize) > .01))
             {
                 display.Children.Clear();
                 BuildDisplayKey(display, key, shown, StateImage(shown?.IconData), shown?.Color ?? key.Color);
@@ -655,14 +666,14 @@ public partial class VirtualDeckOverlayWindow : Window
         button.IsEnabled = state?.Enabled ?? true;
         button.Opacity = button.IsEnabled ? 1 : .38;
         button.Background = new LinearGradientBrush(
-                FromSpec(toggle
+                VirtualDeckStyle.FromSpec(toggle
                     ? active
                         ? VirtualDeckStyle.ToggleOnTop
                         : VirtualDeckStyle.ToggleOffTop
                     : active
                         ? VirtualDeckStyle.ActiveTop
                         : VirtualDeckStyle.FaceTop),
-                FromSpec(toggle
+                VirtualDeckStyle.FromSpec(toggle
                     ? active
                         ? VirtualDeckStyle.ToggleOnBottom
                         : VirtualDeckStyle.ToggleOffBottom
@@ -670,7 +681,7 @@ public partial class VirtualDeckOverlayWindow : Window
                         ? VirtualDeckStyle.ActiveBottom
                         : VirtualDeckStyle.FaceBottom),
                 90);
-        button.BorderBrush = new SolidColorBrush(FromSpec(toggle
+        button.BorderBrush = new SolidColorBrush(VirtualDeckStyle.FromSpec(toggle
                 ? active
                     ? VirtualDeckStyle.ToggleOnBorder
                     : VirtualDeckStyle.ToggleOffBorder
@@ -683,7 +694,7 @@ public partial class VirtualDeckOverlayWindow : Window
             ShadowDepth = toggle ? 0 : 1,
             Opacity = toggle ? 0.82 : 0.32,
             Color = toggle
-                ? FromSpec(active
+                ? VirtualDeckStyle.FromSpec(active
                     ? VirtualDeckStyle.ToggleOnBorder
                     : VirtualDeckStyle.ToggleOffBorder)
                 : Colors.Black,
@@ -746,11 +757,11 @@ public partial class VirtualDeckOverlayWindow : Window
             Content = new Grid(),
             IsHitTestVisible = false,
             Background = new LinearGradientBrush(
-                FromSpec(VirtualDeckStyle.FaceTop),
-                FromSpec(VirtualDeckStyle.FaceBottom),
+                VirtualDeckStyle.FromSpec(VirtualDeckStyle.FaceTop),
+                VirtualDeckStyle.FromSpec(VirtualDeckStyle.FaceBottom),
                 90),
             BorderBrush = new SolidColorBrush(
-                FromSpec(VirtualDeckStyle.FaceBorder)),
+                VirtualDeckStyle.FromSpec(VirtualDeckStyle.FaceBorder)),
             Effect = new System.Windows.Media.Effects.DropShadowEffect
             {
                 BlurRadius = 4,
@@ -922,8 +933,8 @@ public partial class VirtualDeckOverlayWindow : Window
         hover.Setters.Add(new Setter(
             Border.BackgroundProperty,
             new LinearGradientBrush(
-                FromSpec(VirtualDeckStyle.HoverTop),
-                FromSpec(VirtualDeckStyle.HoverBottom),
+                VirtualDeckStyle.FromSpec(VirtualDeckStyle.HoverTop),
+                VirtualDeckStyle.FromSpec(VirtualDeckStyle.HoverBottom),
                 90),
             "Face"));
         template.Triggers.Add(hover);
@@ -942,21 +953,12 @@ public partial class VirtualDeckOverlayWindow : Window
         pressed.Setters.Add(new Setter(
             Border.BackgroundProperty,
             new LinearGradientBrush(
-                FromSpec(VirtualDeckStyle.PressedTop),
-                FromSpec(VirtualDeckStyle.PressedBottom),
+                VirtualDeckStyle.FromSpec(VirtualDeckStyle.PressedTop),
+                VirtualDeckStyle.FromSpec(VirtualDeckStyle.PressedBottom),
                 90),
             "Face"));
         template.Triggers.Add(pressed);
         return template;
-    }
-
-    private static Color FromSpec(uint argb)
-    {
-        return Color.FromArgb(
-            (byte)(argb >> 24),
-            (byte)(argb >> 16),
-            (byte)(argb >> 8),
-            (byte)argb);
     }
 
     internal static BitmapImage? StateImage(string? encoded)
@@ -1850,7 +1852,8 @@ public partial class VirtualDeckOverlayWindow : Window
         while (current != null)
         {
             if (current is System.Windows.Controls.Primitives.ButtonBase
-                or System.Windows.Controls.Primitives.Thumb)
+                or System.Windows.Controls.Primitives.Thumb
+                or ScrollViewer)
             {
                 return true;
             }
@@ -1899,6 +1902,16 @@ public partial class VirtualDeckOverlayWindow : Window
         catch (FormatException)
         {
             return new SolidColorBrush(Color.FromRgb(0x66, 0xE3, 0xFF));
+        }
+    }
+
+    private void EnsureMonitoring()
+    {
+        if (!_monitorLifetime.IsCancellationRequested && (_monitorTask == null || _monitorTask.IsCompleted))
+        {
+            // A failed read ends the observer. Showing the same window again
+            // must restart it even though WPF does not raise Loaded again.
+            _monitorTask = MonitorAsync(_monitorLifetime.Token);
         }
     }
 
@@ -1981,6 +1994,8 @@ public partial class VirtualDeckOverlayWindow : Window
         }
         catch (Exception error)
         {
+            ScreenBridge.Windows.Diagnostics.DiagnosticLog.Warning(
+                "DesktopDeckMonitoringStopped", error.Message);
             Debug.WriteLine(error);
         }
     }

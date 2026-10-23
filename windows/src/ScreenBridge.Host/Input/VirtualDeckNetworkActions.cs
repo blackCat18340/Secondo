@@ -8,6 +8,11 @@ namespace ScreenBridge.Host.Input;
 
 internal static class VirtualDeckNetworkActions
 {
+    private static readonly JsonSerializerOptions ActionJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true,
+    };
+
     private static readonly HttpClient Http = new()
     {
         Timeout = TimeSpan.FromSeconds(10),
@@ -16,32 +21,35 @@ internal static class VirtualDeckNetworkActions
     internal static async Task SendHttpAsync(
         VirtualDeckAction action, CancellationToken cancellationToken)
     {
-        HttpAction settings = action.Value.TrimStart().StartsWith('{')
-            ? JsonSerializer.Deserialize<HttpAction>(action.Value, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })
-                ?? throw new InvalidDataException("Invalid HTTP action.")
-            : new HttpAction { Url = action.Value };
+        HttpAction settings = ParseHttpAction(action.Value);
         if (action.Settings.TryGetValue("method", out string? method)) settings.Method = method;
         if (action.Settings.TryGetValue("body", out string? body)) settings.Body = body;
         if (action.Settings.TryGetValue("contentType", out string? contentType)) settings.ContentType = contentType;
         if (action.Settings.TryGetValue("headers", out string? headers) && !string.IsNullOrWhiteSpace(headers))
             settings.Headers = JsonSerializer.Deserialize<Dictionary<string, string>>(headers)
                 ?? throw new InvalidDataException("Invalid HTTP headers.");
-        await SendHttpAsync(JsonSerializer.Serialize(settings), cancellationToken).ConfigureAwait(false);
+        await SendHttpAsync(settings, cancellationToken).ConfigureAwait(false);
     }
 
     internal static async Task SendHttpAsync(
         string value,
         CancellationToken cancellationToken)
     {
-        HttpAction settings = value.TrimStart().StartsWith('{')
+        await SendHttpAsync(ParseHttpAction(value), cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    private static HttpAction ParseHttpAction(string value) =>
+        value.TrimStart().StartsWith('{')
             ? JsonSerializer.Deserialize<HttpAction>(
-                    value,
-                    new JsonSerializerOptions
-                    {
-                        PropertyNameCaseInsensitive = true,
-                    })
+                    value, ActionJsonOptions)
                 ?? throw new InvalidDataException("Invalid HTTP action.")
             : new HttpAction { Url = value };
+
+    private static async Task SendHttpAsync(
+        HttpAction settings,
+        CancellationToken cancellationToken)
+    {
         if (!Uri.TryCreate(settings.Url, UriKind.Absolute, out Uri? uri)
             || uri.Scheme is not ("http" or "https"))
         {
@@ -79,11 +87,7 @@ internal static class VirtualDeckNetworkActions
         CancellationToken cancellationToken)
     {
         ObsAction settings = JsonSerializer.Deserialize<ObsAction>(
-                value,
-                new JsonSerializerOptions
-                {
-                    PropertyNameCaseInsensitive = true,
-                })
+                value, ActionJsonOptions)
             ?? throw new InvalidDataException("Invalid OBS action.");
         _ = await SendObsRequestAsync(settings, cancellationToken)
             .ConfigureAwait(false);
@@ -103,20 +107,8 @@ internal static class VirtualDeckNetworkActions
         string target = action.GetSetting("target");
         var state = new VirtualDeckState { Enabled = true };
 
-        async Task<JsonElement> Request(string requestType, object? requestData = null)
-        {
-            return await SendObsRequestAsync(
-                new ObsAction
-                {
-                    Url = url,
-                    Password = password,
-                    RequestType = requestType,
-                    RequestData = requestData == null
-                        ? "{}"
-                        : JsonSerializer.Serialize(requestData),
-                },
-                cancellationToken).ConfigureAwait(false);
-        }
+        Task<JsonElement> Request(string requestType, object? requestData = null) =>
+            SendObsRequestAsync(url, password, requestType, requestData, cancellationToken);
 
         async Task EnsureStudioMode()
         {
@@ -389,18 +381,8 @@ internal static class VirtualDeckNetworkActions
         string password,
         CancellationToken cancellationToken)
     {
-        async Task<JsonElement> Request(string requestType, object? data = null)
-        {
-            return await SendObsRequestAsync(
-                new ObsAction
-                {
-                    Url = url,
-                    Password = password,
-                    RequestType = requestType,
-                    RequestData = data == null ? "{}" : JsonSerializer.Serialize(data),
-                },
-                cancellationToken).ConfigureAwait(false);
-        }
+        Task<JsonElement> Request(string requestType, object? data = null) =>
+            SendObsRequestAsync(url, password, requestType, data, cancellationToken);
 
         JsonElement sceneData = await Request("GetSceneList").ConfigureAwait(false);
         JsonElement inputData = await Request("GetInputList").ConfigureAwait(false);
@@ -471,18 +453,8 @@ internal static class VirtualDeckNetworkActions
         string filter = action.GetSetting("filter");
         string target = action.GetSetting("target");
 
-        async Task<JsonElement> Request(string requestType, object? data = null)
-        {
-            return await SendObsRequestAsync(
-                new ObsAction
-                {
-                    Url = url,
-                    Password = password,
-                    RequestType = requestType,
-                    RequestData = data == null ? "{}" : JsonSerializer.Serialize(data),
-                },
-                cancellationToken).ConfigureAwait(false);
-        }
+        Task<JsonElement> Request(string requestType, object? data = null) =>
+            SendObsRequestAsync(url, password, requestType, data, cancellationToken);
 
         var state = new VirtualDeckState { Enabled = true };
         switch (operation)
@@ -604,6 +576,20 @@ internal static class VirtualDeckNetworkActions
         }
         return state;
     }
+
+    private static Task<JsonElement> SendObsRequestAsync(
+        string url,
+        string password,
+        string requestType,
+        object? data,
+        CancellationToken cancellationToken) =>
+        SendObsRequestAsync(new ObsAction
+        {
+            Url = url,
+            Password = password,
+            RequestType = requestType,
+            RequestData = data == null ? "{}" : JsonSerializer.Serialize(data),
+        }, cancellationToken);
 
     private static async Task<JsonElement> SendObsRequestAsync(
         ObsAction settings,

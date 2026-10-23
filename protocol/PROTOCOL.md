@@ -1,5 +1,9 @@
 # ScreenBridge Wire Protocol
 
+Applies to **ScreenBridge 0.8.1** (Android version code **53**).
+See [release notes](../docs/RELEASE_NOTES.md). Product and protocol versions
+are independent.
+
 ScreenBridge uses the same 32-byte packet framing for USB and Wi-Fi control
 traffic. USB also carries encoded video in that stream. Wi-Fi keeps control
 and input on TCP and sends authenticated video frames through a separate UDP
@@ -300,7 +304,10 @@ buttons, and referenced key images. A profile may name a Windows application;
 the Host sends a profile state change when that application becomes the
 foreground process. Each button carries a globally stable ID, grid position
 and span, optional title, normal and active appearance, pinned state, and an
-ordered action list. An action may include a delay and a condition.
+action list. An action may include a delay, a condition, and `press` set to
+`single` (the default), `double`, or `long`. Grid dimensions are bounded by the
+shared layout model to 1–100 columns and rows. The layout's `keyScale` affects
+the Windows desktop overlay only; Android and the editor use their own sizing.
 
 The optional layout `displayLanguage` field is `en-US` or `zh-TW`. Windows
 sets it from the selected app language; the Host uses it for built-in device
@@ -333,15 +340,23 @@ is preserved even if the connection closes before the image upload completes.
 The local layout's asset library contains both key images and soundboard clips.
 The Host verifies their declared format, file size, and SHA-256 before activation.
 Only referenced images enter `VirtualDeckConfig.assets` and the image transfer;
-soundboard clips are played by Windows when their button action runs.
+soundboard clips are played by Windows when their button action runs. Effects
+are also mixed into the selected original microphone through its APO.
+Per-action `settings.volume` is a percentage from 0 to 200. The soundboard
+master and microphone selection are computer-local audio settings, not
+receiver configuration or microphone audio sent over the Deck connection.
 
 Pressing a control sends a `VirtualDeckEvent` with the button ID, a `press`
-event, and its new toggle state. The Host resolves that ID against its own copy
-of the layout and executes its ordered actions. Built-in actions cover
+event, and its new toggle state. Double and long presses use `event: "double"`
+and `event: "long"`; the normal `press` event selects the `single` action group.
+The Host resolves that ID against its own copy of the layout and executes the
+matching actions. If a double/long group has no assigned actions, the executor
+falls back to the single group. Built-in actions cover
 hotkeys, text, application, file and URL launching, media and volume keys,
 system actions, sound, HTTP webhooks, OBS WebSocket requests, and delays;
-installed ScreenBridge Deck plugins can add more. Page and back actions are
-local to the receiver.
+retained ScreenBridge Deck plugins can add more. The plugin manager button is
+hidden in 0.8.1, and DRM-protected Marketplace packages are unsupported.
+Page and back actions are local to the receiver.
 
 Controls declare `control` as `key`, `dial`, `fader`, `color`, or `trackList`. A fader or
 dial sends `{ "buttonId": "…", "event": "level", "level": 73 }`, with a

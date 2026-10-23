@@ -1,4 +1,4 @@
-namespace ScreenBridge.App;
+﻿namespace ScreenBridge.App;
 
 /// <summary>
 /// One image, animation, or video placed on a media panel.
@@ -184,12 +184,12 @@ internal sealed record MediaLayout
                         0.02,
                         4.0),
                     Cover = layer.Cover,
-                    Fit = NormalizeFit(layer.Fit),
+                    Fit = MediaLayoutRules.Fit(layer.Fit),
                     Opacity = Math.Clamp(
                         double.IsFinite(layer.Opacity) ? layer.Opacity : 1,
                         0,
                         1),
-                    Rotation = NormalizeRotation(layer.Rotation),
+                    Rotation = MediaLayoutRules.Rotation(layer.Rotation),
                 })
                 .Take(MaximumLayers)
                 .ToArray(),
@@ -211,7 +211,7 @@ internal sealed record MediaLayout
 
     private static MediaWidget NormalizeWidget(MediaWidget widget)
     {
-        string kind = NormalizeWidgetKind(widget.Kind);
+        string kind = MediaLayoutRules.Kind(widget.Kind);
         double width = Math.Clamp(Finite(widget.Width, 0.35), 0.04, 2);
         double minimum = double.IsFinite(widget.Minimum)
             ? widget.Minimum
@@ -228,7 +228,7 @@ internal sealed record MediaLayout
             Id = Guid.TryParse(widget.Id, out Guid id)
                 ? id.ToString("N")
                 : Guid.NewGuid().ToString("N"),
-            Kind = NormalizeWidgetKind(widget.Kind),
+            Kind = MediaLayoutRules.Kind(widget.Kind),
             Metric = NormalizeMetric(widget.Metric, "cpu.usage"),
             SecondaryMetric = NormalizeMetric(
                 widget.SecondaryMetric,
@@ -236,7 +236,7 @@ internal sealed record MediaLayout
             Title = Trim(widget.Title, 80),
             SecondaryTitle = Trim(widget.SecondaryTitle, 80),
             Text = Trim(widget.Text, 300),
-            Style = widget.Style.Normalized(NormalizeWidgetKind(widget.Kind)),
+            Style = widget.Style.Normalized(MediaLayoutRules.Kind(widget.Kind)),
             CenterX = Clamp(widget.CenterX, 0.5),
             CenterY = Clamp(widget.CenterY, 0.5),
             Width = width,
@@ -270,20 +270,6 @@ internal sealed record MediaLayout
         };
     }
 
-    private static string NormalizeWidgetKind(string? value)
-    {
-        return value?.Trim().ToLowerInvariant() switch
-        {
-            "ring" => "ring",
-            "dual-ring" => "dual-ring",
-            "arc" => "arc",
-            "bar" => "bar",
-            "chart" => "chart",
-            "text" => "text",
-            _ => "value",
-        };
-    }
-
     private static string NormalizeMetric(string? value, string fallback)
     {
         string metric = value?.Trim().ToLowerInvariant() ?? string.Empty;
@@ -313,30 +299,10 @@ internal sealed record MediaLayout
         return double.IsFinite(value) ? value : fallback;
     }
 
-    internal static string NormalizeFit(string? value)
-    {
-        return value?.Trim().ToLowerInvariant() switch
-        {
-            "crop" => "crop",
-            "fill" => "fill",
-            _ => "fit",
-        };
-    }
-
     /// <summary>
     /// Folds any angle into 0 to 360 so a layer rotated repeatedly in one
     /// direction does not accumulate an unbounded number.
     /// </summary>
-    internal static double NormalizeRotation(double degrees)
-    {
-        if (!double.IsFinite(degrees))
-        {
-            return 0;
-        }
-        double wrapped = degrees % 360;
-        return wrapped < 0 ? wrapped + 360 : wrapped;
-    }
-
     private static double Clamp(double value, double fallback)
     {
         // Centres may sit slightly outside so a layer can bleed off an edge.

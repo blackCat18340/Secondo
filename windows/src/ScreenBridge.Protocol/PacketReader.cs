@@ -1,4 +1,4 @@
-using System.Buffers.Binary;
+﻿using System.Buffers.Binary;
 using System.Security.Cryptography;
 
 namespace ScreenBridge.Protocol;
@@ -22,13 +22,7 @@ public sealed class PacketReader : IDisposable
             throw new InvalidOperationException(
                 "Packet encryption is already enabled.");
         }
-        if (key.Length != NetworkSecurity.KeySize)
-        {
-            throw new ArgumentException(
-                "Packet encryption requires a 256-bit key.",
-                nameof(key));
-        }
-        _cipher = new AesGcm(key, NetworkSecurity.GcmTagSize);
+        _cipher = NetworkSecurity.CreateCipher(key);
     }
 
     public async ValueTask<Packet> ReadAsync(CancellationToken cancellationToken)

@@ -2,6 +2,9 @@
 
 [English](BUILDING.md) | **繁體中文**
 
+適用版本：**ScreenBridge 0.8.1**；Android `versionCode` 為 **53**。
+變更內容見[版本說明](RELEASE_NOTES.zh-TW.md)。
+
 本指南涵蓋 Windows x64 應用程式套件、Android 接收端、IddCx 顯示驅動程式、
 UMDF 虛擬輸入驅動程式，以及單一檔案 Windows 安裝程式。
 
@@ -12,21 +15,27 @@ UMDF 虛擬輸入驅動程式，以及單一檔案 Windows 安裝程式。
 版本碼；安裝程式旁會保留 `.exe.json` 收據與 `.exe.manifest.json` 檔案清單，
 不隨暫存套件一起清除。打包途中修改原始碼會使建置失敗。
 
-安裝程式建置會執行 `verify-acceptance.ps1`，分別記錄建置、離線契約、WPF
+回歸檢查透過 `verify-acceptance.ps1` 分開執行，不是安裝包建置的必要關卡。
+報告分別記錄建置、離線契約、WPF
 渲染／處理函式、實際游標、Android 單元測試、套件內容、已安裝檔案與實機／
 帳號驗收。`Pass`、`Fail`、`Blocked`、`NotRun` 不會混用；模擬資料測試不能算成
 Spotify 實際帳號或 Android 實機通過。
 
 ```powershell
-.\scripts\verify-acceptance.ps1 -Package artifacts\ScreenBridge `
-  -Installer artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe
 .\scripts\install-local.ps1
 .\scripts\install-local.ps1 -VerifyOnly
+
+# 安裝後可另外執行回歸檢查：
+.\scripts\verify-acceptance.ps1 `
+  -Installer artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe `
+  -Installed 'C:\Program Files\ScreenBridge'
 ```
 
 `install-local.ps1` 會執行正式安裝程式，安裝後以保留的清單比對所有 App 檔案，
 不再依賴已清除的暫存套件；
-檔案時間不能當成替換完成的證據。正式驗收使用 `-RequireComplete`，必要證據缺少
+檔案時間不能當成替換完成的證據。打包收據會記錄 `PackageIntegrity: "Pass"`、
+`ContractGate: "NotRun"` 與 `AcceptanceComplete: false`，不會將打包成功寫成實機或
+帳號測試通過。只有要求完整驗收時才加上 `-RequireComplete`，必要證據缺少
 或受阻時回傳代碼 2。實機紀錄須對應此次 Build ID 與原始碼指紋、宣告
 `RunType: "live"`，包含案例 ID、結果與 `artifacts` 內證據檔的雜湊，
 以 `-LiveEvidence` 傳入。
@@ -42,6 +51,7 @@ Spotify 實際帳號或 Android 實機通過。
 - 對應 Windows 11 SDK 的 Windows Driver Kit
 - JDK 17
 - 用於產生安裝程式的 Inno Setup 6 或 7
+- 用於 Spotify client-protocol helper 的 Rust stable 工具鏈；MSVC 為其 linker
 
 原生擷取專案使用 C++20。Android 專案以 API 35 為目標，並需要 Java 17。
 
@@ -68,28 +78,33 @@ Spotify 實際帳號或 Android 實機通過。
 標準 Release 建置命令：
 
 ```powershell
-.\scripts\build-package.ps1 -Configuration Release
+.\scripts\build-package.ps1 -Version 0.8.1 -Configuration Release
 ```
 
 `build-package.ps1` 會自動建置 Rust Spotify helper。完整安裝程式建置會使用
 獨立的 `artifacts/.build` 工作區，無論成功或失敗，都會清除封裝暫存、Rust、
 .NET、Gradle、原生程式與驅動程式中間檔。`artifacts/installer` 只留下安裝檔、
-記錄驗收結果的收據與檔案清單；失敗報告保留到 `trash/build-failures`，成功的
-測試與渲染暫存則清除。只有在診斷建置問題時，才需要對 `build-installer.ps1` 傳入
+打包收據與檔案清單。測試與渲染暫存放在 `artifacts/.build`；仍需保留的證據應先移出
+暫存目錄。只有在診斷建置問題時，才需要對 `build-installer.ps1` 傳入
 `-KeepBuildIntermediates`。
 
-標準套件不包含開發中的 `ScreenBridgeAudio` 核心層驅動程式。若要在驅動程式開發
-電腦上進行本機建置，請加上 `-IncludeDevelopmentAudioDriver`。在該驅動程式套件
-取得可用於 Secure Boot 系統的 Microsoft 正式簽署前，不應發佈這種建置。
+音效版透過 `ScreenBridge.AudioAgent` 與原生 `ScreenBridge.MicApo` 元件將音效
+混入實體麥克風。套件會建置這兩個元件，不會建立虛擬音訊輸入裝置。
+服務會將 APO 掛到選定的原麥克風，本機音效播放跟隨 Windows 預設輸出。每個音效
+動作可設定 0～200% 音量，此電腦共用的音效總音量為 0～100%，不會改變麥克風人聲
+音量。0.8.1 套件不包含 VB-CABLE。
+
+README 使用的 [`vid/`](../vid/README.md) 影片與封面是正式文件素材，清理時必須保留。
 
 腳本會依序建置：
 
 1. `ScreenBridge.Native`
 2. `ScreenBridge.Capture`
 3. `ScreenBridgeIdd` 與 `ScreenBridgeInput`
-4. 受控 Windows solution
+4. `ScreenBridge.MicApo`
 5. Android 接收端
-6. 可散佈的應用程式目錄
+6. 受控 Windows 應用程式與代理程式
+7. 可散佈的應用程式目錄
 
 輸出位置：
 
@@ -103,11 +118,13 @@ artifacts\ScreenBridge
 | --- | --- |
 | `app\` | Windows UI 與原生顯示控制 bridge |
 | `app\display-agent\` | 提權的顯示介面卡代理程式 |
+| `app\monitor-agent\` | 隔離的硬體監控代理程式 |
+| `app\audio-agent\` | 音訊服務、麥克風 APO 與自包含 runtime |
 | `app\host\` | Host、原生擷取程序與 oneVPL dispatcher |
 | `app\tools\adb\` | 隨附的 Android Platform-Tools runtime |
 | `android\` | ScreenBridge Android APK |
 | `driver\` | IddCx、UMDF 虛擬輸入驅動程式套件與測試憑證 |
-| `scripts\` | 驅動程式安裝與移除腳本 |
+| `scripts\` | 顯示／輸入驅動程式與麥克風 APO 的安裝及移除腳本 |
 | `licenses\` | 隨附的第三方授權文件 |
 
 應用程式套件會將已簽署的
@@ -241,7 +258,12 @@ ScreenBridge software-device 身分，並確認顯示與虛擬輸入介面已啟
 | `android/app/build.gradle.kts` | `versionName` 與遞增的 `versionCode` |
 | `scripts/build-installer.ps1` | 預設安裝程式版本 |
 | `installer/ScreenBridge.iss` | 預設 `MyAppVersion` |
-| `windows/src/ScreenBridge.App/AndroidPairingService.cs` | 隨附接收端與配對協定版本 |
+| `windows/src/ScreenBridge.App/AndroidPairingService.cs` | 隨附接收端的版本名稱與版本碼 |
+| `README*.md`、`docs/*.md`、`protocol/PROTOCOL.md` | 產品版本、實際行為與文件連結 |
+
+0.8.1 的受控元件版本、Android `versionName`、隨附接收端版本名稱與安裝程式預設
+版本皆為 `0.8.1`；兩個 Android 版本碼欄位皆為 `53`。協定編號獨立管理，不因更新
+文件而改號。[編碼顯示卡文件](ENCODER_GPU.zh-TW.md) 仍是設計提案。
 
 接著使用相同版本建置安裝程式：
 

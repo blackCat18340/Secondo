@@ -14,21 +14,8 @@ public partial class MainWindow
     private VirtualDeckOverlayWindow? _virtualDeckOverlay;
     private HwndSource? _virtualDeckHotKeySource;
 
-    /// <summary>
-    /// The microphone bridge belongs to the app rather than the host: the app
-    /// is what runs whenever ScreenBridge is running, and a voice app
-    /// listening to the cable needs the microphone there the whole time, not
-    /// only while a deck session happens to be up.
-    /// </summary>
-    private static void StartMicrophoneBridge()
-    {
-        _ = SoundboardAudio.ApplyMicrophoneBridge(
-            SoundboardDeviceStore.Load());
-    }
-
     private void InitializeVirtualDeckHotKey()
     {
-        StartMicrophoneBridge();
         nint handle = new WindowInteropHelper(this).Handle;
         _virtualDeckHotKeySource = HwndSource.FromHwnd(handle);
         _virtualDeckHotKeySource?.AddHook(VirtualDeckHotKeyHook);

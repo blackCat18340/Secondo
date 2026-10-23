@@ -3,7 +3,6 @@ param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
     [string]$Version = '0.8.1',
     [string]$OutputDirectory = '',
-    [switch]$IncludeDevelopmentAudioDriver,
     [switch]$KeepBuildIntermediates
 )
 
@@ -12,12 +11,7 @@ Set-StrictMode -Version Latest
 
 $projectRoot = Split-Path $PSScriptRoot -Parent
 
-# The acceptance harnesses read source files through relative paths, so they
-# resolve against the current directory rather than the repository. Started
-# from anywhere but the root -- windows\, say -- they look for
-# windows\windows\src\... , fail to find it, and the contract gate reports a
-# broken installer instead of a build run from the wrong folder. A build
-# script owns its working directory; it does not inherit one.
+# Build steps resolve project files relative to the repository root.
 Set-Location -LiteralPath $projectRoot
 . (Join-Path $PSScriptRoot 'delivery-integrity.ps1')
 . (Join-Path $PSScriptRoot 'build-cleanup.ps1')
@@ -29,7 +23,6 @@ $scratchRoot = [System.IO.Path]::GetFullPath(
 $packagePath = Join-Path $scratchRoot 'package'
 $payloadPath = Join-Path $scratchRoot 'payload'
 $compilerOutputPath = Join-Path $scratchRoot 'installer'
-$acceptanceScratchPath = Join-Path $scratchRoot 'acceptance'
 $outputPath = if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
     [System.IO.Path]::GetFullPath(
         (Join-Path $artifactsRoot 'installer'))
@@ -39,7 +32,7 @@ else {
 }
 
 foreach ($path in $scratchRoot, $packagePath, $payloadPath,
-        $compilerOutputPath, $acceptanceScratchPath, $outputPath) {
+        $compilerOutputPath, $outputPath) {
     if (-not $path.StartsWith(
             $artifactsRoot +
                 [System.IO.Path]::DirectorySeparatorChar,
@@ -72,8 +65,7 @@ try {
     & (Join-Path $PSScriptRoot 'build-package.ps1') `
         -Version $Version `
         -Configuration Release `
-        -OutputDirectory $packagePath `
-        -IncludeDevelopmentAudioDriver:$IncludeDevelopmentAudioDriver
+        -OutputDirectory $packagePath
     if ($LASTEXITCODE -ne 0) {
         throw 'ScreenBridge package build failed.'
     }
@@ -110,6 +102,10 @@ try {
         'app\monitor-agent\ScreenBridge.Monitoring.dll',
         'app\monitor-agent\LibreHardwareMonitorLib.dll',
         'app\monitor-agent\coreclr.dll',
+        'app\audio-agent\ScreenBridge.AudioAgent.exe',
+        'app\audio-agent\ScreenBridge.MicApo.dll',
+        'app\audio-agent\coreclr.dll',
+        'scripts\install-mic-apo.ps1',
         'app\ScreenBridge.Native.dll',
         'app\coreclr.dll',
         'app\hostfxr.dll',
@@ -131,20 +127,10 @@ try {
         'licenses\monitoring\LICENSE-MPL-2.0.txt',
         'licenses\monitoring\LICENSE-HidSharp.txt',
         'licenses\monitoring\NOTICE.txt',
-        'vb-cable\VBCABLE_Setup_x64.exe',
-        'licenses\vb-cable\LICENSE.txt',
         'scripts\install-driver.ps1',
         'scripts\uninstall-driver.ps1',
         'THIRD_PARTY_NOTICES.md'
     )
-    if ($IncludeDevelopmentAudioDriver) {
-        $requiredPayloadFiles += @(
-            'driver\audio\ScreenBridgeAudio.inf',
-            'driver\audio\ScreenBridgeAudio.cat',
-            'driver\audio\ScreenBridgeAudio.sys',
-            'driver\audio\ScreenBridgeAudio.cer'
-        )
-    }
     $missingPayloadFiles = @(
         $requiredPayloadFiles | Where-Object {
             -not (Test-Path -LiteralPath (
@@ -163,9 +149,6 @@ try {
         "/DPayloadDir=$payloadPath",
         "/DInstallerOutputDir=$compilerOutputPath"
     )
-    if ($IncludeDevelopmentAudioDriver) {
-        $innoArguments += '/DIncludeDevelopmentAudioDriver=1'
-    }
     $innoArguments += $installerScript
     & $innoCompiler @innoArguments
     if ($LASTEXITCODE -ne 0) {
@@ -185,32 +168,12 @@ try {
         SourceFingerprint=$verified.SourceFingerprint; Installer=(Split-Path $stagedInstallerPath -Leaf);
         Sha256=(Get-FileHash -LiteralPath $stagedInstallerPath -Algorithm SHA256).Hash;
         PackageManifestSha256=(Get-FileHash -LiteralPath (Join-Path $packagePath 'package-manifest.json') -Algorithm SHA256).Hash;
-        ContractGate='Pending'; AcceptanceComplete=$false; ContractChecks=@();
+        PackageIntegrity='Pass'; ContractGate='NotRun'; AcceptanceComplete=$false; ContractChecks=@();
         BuiltAt=[DateTimeOffset]::UtcNow.ToString('o') }
     $receipt | ConvertTo-Json -Depth 8 | Set-Content `
         -LiteralPath ($stagedInstallerPath + '.json') -Encoding utf8
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'verify-acceptance.ps1') `
-        -Package $packagePath -Installer $stagedInstallerPath `
-        -OutputDirectory $acceptanceScratchPath
-    if ($LASTEXITCODE -ne 0) {
-        $failureDirectory = Join-Path $projectRoot ('trash\build-failures\' + (Split-Path $scratchRoot -Leaf))
-        New-Item -ItemType Directory -Path $failureDirectory -Force | Out-Null
-        foreach ($evidenceName in @('report.json', 'windows.json', 'windows.txt', 'native-media.json', 'native-media.txt')) {
-            $evidencePath = Join-Path $acceptanceScratchPath $evidenceName
-            if (Test-Path -LiteralPath $evidencePath) {
-                Copy-Item -LiteralPath $evidencePath -Destination $failureDirectory
-            }
-        }
-        throw "Installer contract acceptance failed. Evidence retained in $failureDirectory"
-    }
-    $acceptance = Get-Content `
-        -LiteralPath (Join-Path $acceptanceScratchPath 'report.json') `
-        -Raw -Encoding utf8 | ConvertFrom-Json
-    $receipt.ContractGate = 'Pass'
-    $receipt.AcceptanceComplete = $acceptance.AcceptanceComplete
-    $receipt.ContractChecks = @($acceptance.Checks | Select-Object Name, Status, Scope, Evidence)
-    $receipt | ConvertTo-Json -Depth 8 | Set-Content `
-        -LiteralPath ($stagedInstallerPath + '.json') -Encoding utf8
+    # Regression tests run separately via verify-acceptance.ps1. Packaging
+    # verifies the payload and records that no contract tests ran here.
 
     $installerPath = Join-Path $outputPath (
         Split-Path $stagedInstallerPath -Leaf)

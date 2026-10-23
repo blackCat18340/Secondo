@@ -62,10 +62,19 @@ secrets/
 /android_icon.png
 /win_icon.png
 
+# Local Marketplace downloads
+/*.streamDeckPlugin
+
 # Scenario output that leaked into the repository root when a harness was
 # given a relative path instead of a scratch directory.
 /editor-audit
+/editor-shell
 /*.png
+**/*_wpftmp.csproj
 
 # Tool caches
 /.better-design/
+
+# SwitchBot's own application credentials, supplied per machine.
+**/switchbot.secrets.props
+**/SwitchBotSecrets.targets

@@ -17,6 +17,9 @@ public partial class VirtualDeckEditor
         CloseKeyPopovers();
         KeyActionsOverlay.Visibility = SoundEntryOverlay.Visibility = Visibility.Collapsed;
         DeckSettingsOverlay.Visibility = Visibility.Visible;
+        // Recording devices come and go while the editor is open, so the
+        // microphone list is read when the sheet is, not once at startup.
+        _ = RefreshDeckAudioAsync();
         DeviceOrientationComboBox.Focus();
     }
 
@@ -81,27 +84,27 @@ public partial class VirtualDeckEditor
             KeyActionsOverlay.Visibility = Visibility.Collapsed;
             return;
         }
-        KeyStrip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        Size size = KeyStrip.DesiredSize;
-        // Under the device and centred on it, where the deck's own settings
-        // button stands when nothing is selected: one bar, one place, and it
-        // never covers the keys you are comparing against.
-        Point deck = DevicePreviewFrame.TranslatePoint(
-            new Point(0, DevicePreviewFrame.ActualHeight), SelectionToolsLayer);
-        // The deck scales; the strip does not. Centring it on the deck means
-        // centring it on how wide the deck is drawn, which past a hundred
-        // per cent is not how wide it was laid out.
-        double x = deck.X + DevicePreviewFrame.ActualWidth * DeckZoom / 2 - size.Width / 2;
-        x = Math.Clamp(x, 12, Math.Max(12, CanvasViewport.ActualWidth - size.Width - 12));
-        double y = Math.Min(deck.Y + 16, CanvasViewport.ActualHeight - size.Height - 10);
-        Canvas.SetLeft(KeyStrip, x);
-        Canvas.SetTop(KeyStrip, Math.Max(8, y));
+        // What the strip says has to be in it before it is measured. The
+        // action count and the title are what make it as wide as it is, so
+        // measuring first placed it on the previous key's width and it
+        // stepped sideways the next time anything laid it out again.
         KeyStripSwatch.Background = new SolidColorBrush(ParseColor(_selected!.Color));
         KeyStripImage.Source = LoadAssetImage(_selected.Icon);
         KeyStripImage.Visibility = KeyStripImage.Source == null ? Visibility.Collapsed : Visibility.Visible;
         KeyStripIcon.Visibility = KeyStripImage.Source == null ? Visibility.Visible : Visibility.Collapsed;
         KeyStripIcon.Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For(_selected.Icon));
         KeyActionsButton.Content = LocalizationManager.Text("動作", "Actions") + " " + _selected.Actions.Count;
+
+        KeyStrip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        Size size = KeyStrip.DesiredSize;
+        // Along the bottom of the workbench, not under the deck. Taking the
+        // position from the deck meant the strip slid with every zoom and
+        // drag until the clamp jammed it against an edge, leaving the bottom
+        // of the window in two ragged halves.
+        double x = (CanvasViewport.ActualWidth - size.Width) / 2;
+        double y = CanvasViewport.ActualHeight - size.Height - 10;
+        Canvas.SetLeft(KeyStrip, Math.Max(12, x));
+        Canvas.SetTop(KeyStrip, Math.Max(8, y));
     }
 
     /// <summary>
@@ -298,28 +301,91 @@ public partial class VirtualDeckEditor
         DragDrop.DoDragDrop(ActionsListBox, new DataObject("ScreenBridge.EditorAction", action), DragDropEffects.Move);
     }
 
+    /// <summary>
+    /// Dropping onto another trigger's group moves the action to that
+    /// trigger; dropping onto a row inside the same group reorders it. That
+    /// makes dragging the way an action changes when it runs.
+    /// </summary>
     private void ActionList_Drop(object sender, DragEventArgs args)
     {
         if (_selected == null || args.Data.GetData("ScreenBridge.EditorAction") is not VirtualDeckAction action) return;
-        var target = (ItemsControl.ContainerFromElement(ActionsListBox, args.OriginalSource as DependencyObject) as ListBoxItem)?.DataContext as ActionListEntry;
-        if (!_selected.Actions.Contains(action) || target == null || ReferenceEquals(target.Action, action)) return;
-        int index = _selected.Actions.IndexOf(target.Action);
-        _selected.Actions.Remove(action); _selected.Actions.Insert(index, action);
-        RefreshActions(index); SyncLegacyAction(); args.Effects = DragDropEffects.Move; args.Handled = true;
+        object? target = (ItemsControl.ContainerFromElement(ActionsListBox, args.OriginalSource as DependencyObject) as ListBoxItem)?.DataContext;
+        if (!_selected.Actions.Contains(action) || target == null) return;
+        if (target is ActionListEntry entry && ReferenceEquals(entry.Action, action)) return;
+        string press = PressOfRow(target);
+        action.Press = press;
+        _selected.Actions.Remove(action);
+        int index = target is ActionListEntry row
+            ? _selected.Actions.IndexOf(row.Action)
+            : LastIndexOfPress(press) + 1;
+        _selected.Actions.Insert(Math.Clamp(index, 0, _selected.Actions.Count), action);
+        RefreshActions(_selected.Actions.IndexOf(action));
+        SyncLegacyAction(); RenderDeck();
+        args.Effects = DragDropEffects.Move; args.Handled = true;
     }
 
+    /// <summary>Where a trigger's own run of actions ends in the key's list.</summary>
+    private int LastIndexOfPress(string press)
+    {
+        int last = -1;
+        for (int index = 0; index < (_selected?.Actions.Count ?? 0); index++)
+            if (PressKey(_selected!.Actions[index]) == press) last = index;
+        return last;
+    }
+
+    private void ActionRowUp_Click(object sender, RoutedEventArgs args) => MoveRowAction(sender, args, -1);
+
+    private void ActionRowDown_Click(object sender, RoutedEventArgs args) => MoveRowAction(sender, args, 1);
+
+    /// <summary>Moves a row within its own group. Which group it is in is
+    /// changed in the editor, not by nudging it past a boundary.</summary>
+    private void MoveRowAction(object sender, RoutedEventArgs args, int delta)
+    {
+        args.Handled = true;
+        if (_selected == null || sender is not Button button || RowAction(button) is not { } action) return;
+        string press = PressKey(action);
+        int[] siblings = [.. Enumerable.Range(0, _selected.Actions.Count)
+            .Where(index => PressKey(_selected.Actions[index]) == press)];
+        int at = Array.IndexOf(siblings, _selected.Actions.IndexOf(action));
+        if (at < 0) return;
+        int next = at + delta;
+        if (next >= 0 && next < siblings.Length)
+        {
+            int from = siblings[at];
+            int to = siblings[next];
+            _selected.Actions.RemoveAt(from);
+            _selected.Actions.Insert(to, action);
+            RefreshActions(to);
+            SyncLegacyAction();
+            RenderDeck();
+            return;
+        }
+    }
+
+    private void ActionRowRemove_Click(object sender, RoutedEventArgs args)
+    {
+        args.Handled = true;
+        if (_selected == null || sender is not Button button || RowAction(button) is not { } action
+            || _selected.Actions.Count <= 1) return;
+        int index = _selected.Actions.IndexOf(action);
+        if (index < 0) return;
+        _selected.Actions.Remove(action);
+        RefreshActions(Math.Min(index, _selected.Actions.Count - 1));
+        SyncLegacyAction();
+    }
+
+    /// <summary>The action a row's own control belongs to, which is not
+    /// necessarily the selected row.</summary>
+    private static VirtualDeckAction? RowAction(Button button) =>
+        (button.Tag as ActionListEntry)?.Action;
+
+    /// <summary>The same choices as the row's own controls, for anyone who
+    /// reaches for the right button out of habit. Which trigger an action
+    /// belongs to is not here: that is which group it sits in.</summary>
     private void ActionList_ContextMenuOpening(object sender, ContextMenuEventArgs args)
     {
         if (SelectedAction() is not { } action) return;
         var menu = new ContextMenu();
-        foreach (var entry in new[] { (VirtualDeckAction.SinglePress, "VirtualDeck.PressSingle"), (VirtualDeckAction.DoublePress, "VirtualDeck.PressDouble"), (VirtualDeckAction.LongPress, "VirtualDeck.PressLong") })
-        {
-            var item = new MenuItem { Header = FindResource(entry.Item2), IsCheckable = true, IsChecked = action.Press == entry.Item1 };
-            item.Click += (_, _) => { action.Press = entry.Item1; ActionsListBox.Items.Refresh(); SyncLegacyAction(); RenderDeck(); };
-            menu.Items.Add(item);
-        }
-        // Dragging reorders, so the menu carries what dragging cannot say:
-        // when the action fires, and taking it off the key.
         int index = _selected?.Actions.IndexOf(action) ?? -1;
         int count = _selected?.Actions.Count ?? 0;
         menu.Items.Add(new Separator());

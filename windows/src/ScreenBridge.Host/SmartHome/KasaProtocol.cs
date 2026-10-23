@@ -103,20 +103,20 @@ internal static class KasaProtocol
             return found;
         }
 
-        string mac = Text(info, "mac", "mic_mac").Replace(":", "-").ToUpperInvariant();
-        string model = Text(info, "model");
-        string parentName = Text(info, "alias");
+        string mac = JsonValues.Text(info, "mac", "mic_mac").Replace(":", "-").ToUpperInvariant();
+        string model = JsonValues.Text(info, "model");
+        string parentName = JsonValues.Text(info, "alias");
         string parentId = mac.Length > 0 ? mac : address;
 
         if (info.TryGetProperty("children", out JsonElement children)
             && children.ValueKind == JsonValueKind.Array
             && children.GetArrayLength() > 0)
         {
-            string deviceId = Text(info, "deviceId");
+            string deviceId = JsonValues.Text(info, "deviceId");
             foreach (JsonElement child in children.EnumerateArray())
             {
-                string childId = FullChildId(Text(child, "id"), deviceId);
-                string name = Text(child, "alias");
+                string childId = FullChildId(JsonValues.Text(child, "id"), deviceId);
+                string name = JsonValues.Text(child, "alias");
                 found.Add(new SmartHomeDevice(
                     Id: "kasa:" + parentId + ":" + childId,
                     Brand: "Kasa",
@@ -358,19 +358,6 @@ internal static class KasaProtocol
             + "}}}";
 
     internal static string SysInfoRequest => SysInfo;
-
-    private static string Text(JsonElement element, params string[] names)
-    {
-        foreach (string name in names)
-        {
-            if (element.TryGetProperty(name, out JsonElement value)
-                && value.ValueKind == JsonValueKind.String)
-            {
-                return value.GetString() ?? string.Empty;
-            }
-        }
-        return string.Empty;
-    }
 
     private static int? Number(JsonElement element, string name) =>
         element.TryGetProperty(name, out JsonElement value)

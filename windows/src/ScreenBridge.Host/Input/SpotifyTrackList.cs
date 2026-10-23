@@ -65,6 +65,8 @@ internal static partial class SpotifyClient
                 local == null ? BackgroundReadMaxAge
                     : PlayerBehindLocal(local) ? StalePlayerRetry : MetadataReadMaxAge)
                 .ConfigureAwait(false);
+            string missingPlayer = local is { Playing: true, Title.Length: > 0 }
+                ? PlayerStarting ? "loading" : "unavailable" : "idle";
             if (player == null)
             {
                 if (_playerObservedElsewhere)
@@ -72,12 +74,12 @@ internal static partial class SpotifyClient
                     TrackListViews.Remove(viewId);
                     return TrackListMessage(key, "idle");
                 }
-                return CachedTrackListFailure(key, "idle");
+                return CachedTrackListFailure(key, missingPlayer);
             }
             if (NothingLoaded(player.Value))
             {
                 // Keep the rows on screen and keep the source they came from.
-                return CachedTrackListFailure(key, "idle");
+                return CachedTrackListFailure(key, missingPlayer);
             }
             string source = TrackListSource(player.Value);
             string contextId = TrackListContextId(player.Value);

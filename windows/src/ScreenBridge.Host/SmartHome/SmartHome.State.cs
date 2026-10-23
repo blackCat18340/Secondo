@@ -22,7 +22,21 @@ internal static partial class SmartHome
 
         /// <summary>Reads in a row that found nothing new to report.</summary>
         internal int QuietReads;
+
+        /// <summary>Reads in a row that got no answer at all.</summary>
+        internal int Misses;
     }
+
+    /// <summary>
+    /// How many unanswered reads in a row make a device offline.
+    /// </summary>
+    /// <remarks>
+    /// miIO is UDP with no retransmit, so one dropped packet -- or a bulb
+    /// busy with a fade -- answers nothing. Believing the first silence
+    /// made a working bulb flick between on and offline every few seconds,
+    /// taking its controls with it. Silence is only news when it keeps up.
+    /// </remarks>
+    private const int MissesBeforeOffline = 3;
 
     /// <summary>As often as a device is read while it is being used.</summary>
     private static readonly TimeSpan BusyInterval = TimeSpan.FromSeconds(2);
@@ -101,7 +115,12 @@ internal static partial class SmartHome
             SmartHomeDevice? device = Find(id);
             if (device == null || device.Readiness != SmartHomeReadiness.Ready) return device;
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(3));
+            // Each protocol says how long its own worst case takes. Three
+            // seconds for everything cut miIO off mid-retry, so a bulb that
+            // had been power-cycled read as offline for ever.
+            timeout.CancelAfter(id.StartsWith("miio:", StringComparison.Ordinal)
+                ? MiioLocal.RefreshBudget
+                : TimeSpan.FromSeconds(3));
             device = id.Split(':')[0] switch
             {
                 "kasa" => await ReadKasaAsync(device, null, timeout.Token).ConfigureAwait(false)
@@ -112,10 +131,24 @@ internal static partial class SmartHome
             };
             cancellationToken.ThrowIfCancellationRequested();
             access.ReadAt = DateTime.UtcNow;
+            SmartHomeDevice? known = Find(id);
+            if (device.Offline)
+            {
+                access.Misses++;
+                // Below the count this is a miss, not an answer, so the last
+                // thing the device actually said still stands.
+                if (access.Misses < MissesBeforeOffline && known is { Offline: false })
+                {
+                    return known;
+                }
+            }
+            else
+            {
+                access.Misses = 0;
+            }
             // A read that says the same thing as the last one is a read that
             // need not have happened; several in a row means slow down.
-            SmartHomeDevice? before = Find(id);
-            access.QuietReads = before != null && Describe(before) == Describe(device)
+            access.QuietReads = known != null && Describe(known) == Describe(device)
                 ? access.QuietReads + 1
                 : 0;
             Remember(device);

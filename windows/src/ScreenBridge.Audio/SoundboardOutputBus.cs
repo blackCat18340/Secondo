@@ -14,10 +14,6 @@ internal sealed class SoundboardOutputBus : ISoundboardOutputBus
     private readonly MixingSampleProvider _mixer;
     private readonly IWavePlayer _output;
     private readonly HashSet<ISampleProvider> _clips = [];
-    private MicrophoneSource? _microphone;
-    private ISampleProvider? _microphoneProvider;
-    private string _microphoneDeviceId = string.Empty;
-    private float _microphoneVolume;
     private int _disposed;
 
     internal SoundboardOutputBus(MMDevice device)
@@ -29,28 +25,47 @@ internal sealed class SoundboardOutputBus : ISoundboardOutputBus
             ReadFully = true,
         };
         _mixer.MixerInputEnded += MixerInputEnded;
-        _output = new WasapiPlayerBuilder()
-            .WithDevice(_device)
+        _ = SoundboardDeviceStore.CachedMasterGain; // Initialize the watcher off the audio thread.
+        var master = new SoundboardMasterVolumeSampleProvider(_mixer, () => SoundboardDeviceStore.CachedMasterGain);
+        _output = CreatePlayer(_device, new PeakLimiterSampleProvider(master).ToWaveProvider());
+        _output.PlaybackStopped += PlaybackStopped;
+        _output.Play();
+    }
+
+    private static IWavePlayer CreatePlayer(MMDevice device, IWaveProvider source)
+    {
+        WasapiPlayerBuilder Builder() => new WasapiPlayerBuilder()
+            .WithDevice(device)
             .WithSharedMode()
             .WithEventSync()
             .WithLatency(20)
-            .WithLowLatency(false)
-            .Build();
-        _output.PlaybackStopped += PlaybackStopped;
-        _output.Init(new PeakLimiterSampleProvider(_mixer).ToWaveProvider());
-        _output.Play();
+            .WithLowLatency(false);
+        // Only our local playback stream requests RAW. The microphone and
+        // other applications retain their processing. This avoids the THX
+        // playback APO crash observed during real-device monitoring.
+        IWavePlayer player = Builder().WithRawMode().Build();
+        try { player.Init(source); return player; }
+        catch (Exception error) when (error is InvalidOperationException or NotSupportedException
+            or System.Runtime.InteropServices.COMException)
+        {
+            player.Dispose();
+            player = Builder().Build();
+            try { player.Init(source); return player; }
+            catch { player.Dispose(); throw; }
+        }
     }
 
     public string DeviceId { get; }
 
     public bool IsAvailable { get; private set; } = true;
 
-    public void AddClip(CachedAudioClip clip, float volume)
+    public void AddClip(CachedAudioClip clip, float volume, string path)
     {
         ObjectDisposedException.ThrowIf(_disposed != 0, this);
         var provider = new ClipSampleProvider(
             clip,
-            Math.Clamp(volume, 0, 2));
+            float.IsFinite(volume) ? Math.Clamp(volume, 0, 2) : 0,
+            path);
         lock (_gate)
         {
             _clips.Add(provider);
@@ -58,47 +73,33 @@ internal sealed class SoundboardOutputBus : ISoundboardOutputBus
         }
     }
 
-    public void ConfigureMicrophone(
-        bool enabled,
-        string deviceId,
-        float volume)
+    public bool IsPlaying(string path)
     {
-        ObjectDisposedException.ThrowIf(_disposed != 0, this);
-        float normalizedVolume = Math.Clamp(volume, 0, 2);
         lock (_gate)
         {
-            if (!enabled)
-            {
-                RemoveMicrophone();
-                return;
-            }
-            if (_microphone != null
-                && string.Equals(
-                    _microphoneDeviceId,
-                    deviceId,
-                    StringComparison.OrdinalIgnoreCase)
-                && Math.Abs(_microphoneVolume - normalizedVolume) < 0.001f)
-            {
-                return;
-            }
-
-            RemoveMicrophone();
-            var microphone = new MicrophoneSource(deviceId, normalizedVolume);
-            _microphone = microphone;
-            _microphoneProvider = microphone.Provider;
-            _microphoneDeviceId = deviceId;
-            _microphoneVolume = normalizedVolume;
-            _mixer.AddMixerInput(microphone.Provider);
+            return _clips.Any(clip => clip is ClipSampleProvider entry
+                && !entry.Finished
+                && (path.Length == 0
+                    || entry.Path.Equals(path, StringComparison.OrdinalIgnoreCase)));
         }
     }
 
-    public void StopClips()
+    public void StopClips(string path = "")
     {
         lock (_gate)
         {
-            foreach (ISampleProvider clip in _clips)
+            ISampleProvider[] going = path.Length == 0
+                ? [.. _clips]
+                : [.. _clips.Where(clip => clip is ClipSampleProvider entry
+                    && entry.Path.Equals(path, StringComparison.OrdinalIgnoreCase))];
+            foreach (ISampleProvider clip in going)
             {
                 _mixer.RemoveMixerInput(clip);
+            }
+            if (path.Length > 0)
+            {
+                foreach (ISampleProvider clip in going) _clips.Remove(clip);
+                return;
             }
             _clips.Clear();
         }
@@ -113,26 +114,12 @@ internal sealed class SoundboardOutputBus : ISoundboardOutputBus
         lock (_gate)
         {
             _clips.Clear();
-            RemoveMicrophone();
         }
         _mixer.MixerInputEnded -= MixerInputEnded;
         _output.PlaybackStopped -= PlaybackStopped;
         _output.Stop();
         _output.Dispose();
         _device.Dispose();
-    }
-
-    private void RemoveMicrophone()
-    {
-        if (_microphoneProvider != null)
-        {
-            _mixer.RemoveMixerInput(_microphoneProvider);
-        }
-        _microphone?.Dispose();
-        _microphone = null;
-        _microphoneProvider = null;
-        _microphoneDeviceId = string.Empty;
-        _microphoneVolume = 0;
     }
 
     private void MixerInputEnded(object? sender, SampleProviderEventArgs eventArgs)

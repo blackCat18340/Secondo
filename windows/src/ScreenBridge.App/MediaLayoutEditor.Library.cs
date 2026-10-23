@@ -1,4 +1,4 @@
-using Microsoft.Win32;
+﻿using Microsoft.Win32;
 
 namespace ScreenBridge.App;
 
@@ -103,7 +103,7 @@ public partial class MediaLayoutEditor
             Foreground = (Brush)FindResource("TextBrush"),
             FontSize = 13,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Text = asset.FileName,
+            Text = asset.DisplayName,
         });
         metadata.Children.Add(new TextBlock
         {
@@ -123,7 +123,7 @@ public partial class MediaLayoutEditor
             Margin = new Thickness(0, 0, TrayTileSpacing, 4),
             Padding = new Thickness(7),
             Style = (Style)FindResource("EditorLibraryRow"),
-            ToolTip = $"{asset.FileName} · {asset.SizeText}",
+            ToolTip = $"{asset.DisplayName} · {asset.SizeText}",
             Content = content,
         };
         ConfigureLibraryDrag(tile, TrayAssetFormat, asset.Path,
@@ -316,8 +316,8 @@ public partial class MediaLayoutEditor
         if (MessageBox.Show(
                 this,
                 LocalizationManager.Text(
-                    $"從素材庫刪除「{asset.FileName}」？",
-                    $"Delete “{asset.FileName}” from the library?"),
+                    $"從素材庫刪除「{asset.DisplayName}」？",
+                    $"Delete “{asset.DisplayName}” from the library?"),
                 LocalizationManager.Text("刪除素材", "Delete asset"),
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Question) != MessageBoxResult.Yes)
@@ -424,15 +424,15 @@ public partial class MediaLayoutEditor
             // picker never looks like something failed to load.
             var entries = new List<object>
             {
-                LocalizationManager.Text("（未使用版面）", "(no saved layout)"),
+                new UnsavedMediaLayout(
+                    LocalizationManager.Text("（未使用版面）", "(no saved layout)")),
             };
             entries.AddRange(_layouts.Layouts);
+            entries.Add(NewLayoutRow());
             LayoutPicker.ItemsSource = entries;
             LayoutPicker.SelectedItem = _layoutId == null
                 ? entries[0]
                 : _layouts.Find(_layoutId) ?? entries[0];
-            DeleteLayoutButton.IsEnabled = _layoutId != null;
-            SaveLayoutButton.IsEnabled = _layoutId != null;
         }
         finally
         {
@@ -448,6 +448,20 @@ public partial class MediaLayoutEditor
         eventArgs.Handled = true;
         if (_updatingPicker)
         {
+            return;
+        }
+        if (LayoutPicker.SelectedItem is ComboBoxItem { Tag: NewLayoutTag })
+        {
+            // Not a layout: put back the one that was showing, then ask for
+            // a name for a new one.
+            object? previous = _layoutId == null ? null : _layouts.Find(_layoutId);
+            Dispatcher.BeginInvoke(() =>
+            {
+                _updatingPicker = true;
+                LayoutPicker.SelectedItem = previous ?? LayoutPicker.Items[0];
+                _updatingPicker = false;
+                SaveLayoutAs_Click(this, new RoutedEventArgs(Button.ClickEvent));
+            });
             return;
         }
         if (LayoutPicker.SelectedItem is not SavedMediaLayout saved)
@@ -493,25 +507,6 @@ public partial class MediaLayoutEditor
             MessageBoxImage.Question) == MessageBoxResult.Yes;
     }
 
-    private void SaveLayout_Click(object sender, RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        eventArgs.Handled = true;
-        if (_layoutId == null)
-        {
-            SaveLayoutAs_Click(sender, eventArgs);
-            return;
-        }
-        SavedMediaLayout? existing = _layouts.Find(_layoutId);
-        _layouts.Save(
-            _layoutId,
-            existing?.Name ?? _layouts.SuggestName(DefaultLayoutName()),
-            Current() with { LayoutId = string.Empty });
-        _dirty = false;
-        RefreshLayoutPicker();
-        Render();
-    }
-
     private void SaveLayoutAs_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = sender;
@@ -541,15 +536,48 @@ public partial class MediaLayoutEditor
         Render();
     }
 
-    private void DeleteLayout_Click(object sender, RoutedEventArgs eventArgs)
+    private const string NewLayoutTag = "new-layout";
+
+    /// <summary>The row at the bottom of the picker that makes another
+    /// layout, so the list is both where one is chosen and where one comes
+    /// from.</summary>
+    private ComboBoxItem NewLayoutRow()
     {
-        _ = sender;
-        eventArgs.Handled = true;
-        if (_layoutId == null)
+        var plus = new TextBlock
         {
-            return;
-        }
-        SavedMediaLayout? saved = _layouts.Find(_layoutId);
+            Text = "+", FontSize = 15, Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        label.SetResourceReference(TextBlock.TextProperty, "MediaLayout.SaveAs");
+        var row = new ComboBoxItem
+        {
+            Tag = NewLayoutTag,
+            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { plus, label } },
+        };
+        row.SetResourceReference(ForegroundProperty, "MutedTextBrush");
+        return row;
+    }
+
+    /// <summary>Only a saved layout can be deleted; the placeholder row
+    /// has nothing behind it.</summary>
+    private void LayoutRowRemove_Loaded(object sender, RoutedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        if (sender is Button button)
+            button.Visibility = button.Tag is SavedMediaLayout ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void LayoutRowRemove_Click(object sender, RoutedEventArgs eventArgs)
+    {
+        eventArgs.Handled = true;
+        if (sender is not Button { Tag: SavedMediaLayout row }) return;
+        LayoutPicker.IsDropDownOpen = false;
+        DeleteLayout(row);
+    }
+
+    private void DeleteLayout(SavedMediaLayout? saved)
+    {
         if (saved == null
             || MessageBox.Show(
                 this,
@@ -563,9 +591,12 @@ public partial class MediaLayoutEditor
         {
             return;
         }
-        _layouts.Delete(_layoutId);
-        _layoutId = null;
-        _dirty = true;
+        _layouts.Delete(saved.Id);
+        if (_layoutId == saved.Id)
+        {
+            _layoutId = null;
+            _dirty = true;
+        }
         RefreshLayoutPicker();
         Render();
     }
@@ -573,16 +604,30 @@ public partial class MediaLayoutEditor
     private string DefaultLayoutName()
     {
         return _layers.Count > 0
-            ? Path.GetFileNameWithoutExtension(_layers[0].Asset.FileName)
+            ? Path.GetFileNameWithoutExtension(_layers[0].Asset.DisplayName)
             : LocalizationManager.Text("新版面", "New layout");
     }
 
     // ---- closing --------------------------------------------------------
 
+    /// <summary>
+    /// The one Save, in the corner the deck editor keeps its own: an open
+    /// saved layout is written back and the composition goes to the panel.
+    /// Panel settings carries no Save of its own because of this.
+    /// </summary>
     private void AcceptButton_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = sender;
         eventArgs.Handled = true;
+        if (_layoutId != null && _dirty)
+        {
+            SavedMediaLayout? existing = _layouts.Find(_layoutId);
+            _layouts.Save(
+                _layoutId,
+                existing?.Name ?? _layouts.SuggestName(DefaultLayoutName()),
+                Current() with { LayoutId = string.Empty });
+            _dirty = false;
+        }
         Result = Current();
         DialogResult = true;
     }

@@ -20,7 +20,7 @@ public partial class SmartHomeLoginWindow : Window
     private const string SwitchBotAuthorize =
         "https://sp.oauth.switchbot.net/login";
 
-    private const string SwitchBotClientId = "wrZlijGQevZHVyGeINSQGUVEHw";
+    private static readonly string SwitchBotClientId = ScreenBridge.Host.SmartHome.SwitchBotSecrets.ClientId;
     private const string SwitchBotRedirect = "http://127.0.0.1:53245/callback";
 
     private readonly string _switchBotState = Convert.ToHexString(

@@ -35,7 +35,7 @@ public partial class VirtualDeckEditor
                 _spotifyPreviewCoverLoads[uri] = LoadSpotifyPreviewCoverAsync(uri);
         }
         VirtualDeckDisplayKey.Build(face, button, state, image, new SolidColorBrush(accent),
-            GetDeckGridMetrics().CellSize, VirtualDeckGlyphs.For(button.Icon), _layout.KeyScale);
+            _previewCell ?? GetDeckGridMetrics().CellSize, VirtualDeckGlyphs.For(button.Icon));
     }
 
     private async Task LoadSpotifyPreviewCoverAsync(string uri)

@@ -28,24 +28,27 @@ public static class SoundboardAudio
         CancellationToken cancellationToken = default) =>
         Engine.Value.PlayAsync(request, cancellationToken);
 
-    /// <summary>
-    /// Starts or stops the always-on microphone bridge. A missing cable is an
-    /// ordinary state, not an error, so this reports failure rather than
-    /// throwing at startup.
-    /// </summary>
-    public static bool ApplyMicrophoneBridge(SoundboardDeviceSettings settings)
+    public static Task<ApoAudioStatus> MicrophoneStatusAsync() => Engine.Value.MicrophoneStatusAsync();
+
+    public static Task<ApoAudioStatus> ConfigureMicrophoneAsync(string endpointId) => Engine.Value.ConfigureMicrophoneAsync(endpointId);
+    public static async Task SetMasterVolumeAsync(int percent, CancellationToken cancellationToken = default)
     {
-        try
+        cancellationToken.ThrowIfCancellationRequested();
+        percent = Math.Clamp(percent, 0, 100);
+        SoundboardDeviceStore.SaveMasterVolume(percent);
+        await Engine.Value.SetMasterVolumeAsync(percent, cancellationToken).ConfigureAwait(false);
+    }
+
+    public static bool IsPlaying(string filePath) =>
+        Engine.IsValueCreated && Engine.Value.IsPlaying(filePath);
+
+    /// <summary>Stops one sound. See <see cref="SoundboardEngine.Stop"/> for
+    /// what the microphone side can and cannot do.</summary>
+    public static void Stop(string filePath)
+    {
+        if (Engine.IsValueCreated)
         {
-            Engine.Value.ApplyMicrophoneBridge(settings);
-            return true;
-        }
-        catch (Exception error) when (
-            error is InvalidOperationException
-                or System.Runtime.InteropServices.COMException
-                or NotSupportedException)
-        {
-            return false;
+            Engine.Value.Stop(filePath);
         }
     }
 

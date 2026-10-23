@@ -64,4 +64,6 @@
           CopyToOutputDirectory="PreserveNewest"
           Condition="Exists('..\..\native\ScreenBridge.Native\x64\$(Configuration)\ScreenBridge.Native.dll')" />
   </ItemGroup>
+  <Import Project="$(MSBuildThisFileDirectory)..\..\SwitchBotSecrets.targets" />
+
 </Project>

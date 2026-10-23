@@ -1,4 +1,4 @@
-namespace ScreenBridge.Audio;
+﻿namespace ScreenBridge.Audio;
 
 internal interface ISoundboardOutputBus : IDisposable
 {
@@ -6,9 +6,12 @@ internal interface ISoundboardOutputBus : IDisposable
 
     bool IsAvailable { get; }
 
-    void AddClip(CachedAudioClip clip, float volume);
+    void AddClip(CachedAudioClip clip, float volume, string path);
 
-    void ConfigureMicrophone(bool enabled, string deviceId, float volume);
+    /// <summary>Stops one sound, or everything when the path is empty.</summary>
+    void StopClips(string path = "");
 
-    void StopClips();
+    /// <summary>Whether this sound is still playing out, or any sound at
+    /// all when the path is empty.</summary>
+    bool IsPlaying(string path);
 }

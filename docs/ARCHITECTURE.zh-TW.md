@@ -2,6 +2,8 @@
 
 [English](ARCHITECTURE.md) | **繁體中文**
 
+適用版本：**ScreenBridge 0.8.1**。變更內容見[版本說明](RELEASE_NOTES.zh-TW.md)。
+
 ScreenBridge 將 Android 裝置呈現為獨立的 Windows IddCx 顯示器。每個執行中的
 顯示器都有隔離的擷取、編碼、傳輸、解碼與輸入工作階段。串流可使用 ADB USB
 直接通道或已驗證的區域 Wi-Fi 傳輸。觸控板工作階段透過相同的配對與傳輸機制傳送
@@ -51,7 +53,9 @@ flowchart LR
 | 元件 | 職責 |
 | --- | --- |
 | `ScreenBridge.App` | WPF 使用者介面、裝置探索、顯示配置、配對、設定、媒體庫與工作階段生命週期 |
-| `ScreenBridge.Audio` | 音效版解碼、混音、音訊端點選擇、麥克風混音與輸出限制 |
+| `ScreenBridge.Audio` | 音效版解碼、透過 Windows 預設輸出播放音效，以及與原麥克風注入服務通訊 |
+| `ScreenBridge.AudioAgent` | 將音效 PCM 傳給麥克風 APO 的 Windows 服務 |
+| `ScreenBridge.MicApo` | 將音效混入選定實體麥克風的原生 APO |
 | `ScreenBridge.DeckPluginSdk` | 受控 Virtual Deck 外掛使用的公開介面 |
 | `ScreenBridge.DisplayAgent` | 以提高權限建立及探測 software display adapter |
 | `ScreenBridge.Monitoring` | 硬體感測器收集，以及與提權代理程式溝通的 named-pipe 介面 |
@@ -59,7 +63,6 @@ flowchart LR
 | `ScreenBridge.Native` | software-device 與驅動程式控制操作的原生 bridge |
 | `ScreenBridgeIdd` | IddCx 介面卡、顯示器 connector、EDID 產生與顯示模式發佈 |
 | `ScreenBridgeInput` | 提供觸控板游標移動與按鍵報告的 UMDF 虛擬 HID 驅動程式 |
-| `ScreenBridgeAudio` | 開發中的虛擬音訊核心層驅動程式；取得正式簽署前不會放入標準套件 |
 | `ScreenBridge.Capture` | DDA 擷取、游標合成、D3D11 轉換，以及 H.264 或 HEVC 硬體編碼 |
 | `ScreenBridge.Host` | USB／Wi-Fi 工作階段、已驗證握手、影像與媒體傳輸、傳輸回饋、顯示器觸控與觸控板輸入注入 |
 | `ScreenBridge.Protocol` | 封包 framing、網路安全、UDP 影像 framing、Reed-Solomon 修復、顯示器觸控與原始觸控板 frame 定義 |
@@ -321,6 +324,18 @@ Windows UI 可儲存多個具名稱的媒體面板。每個面板都有自己的
 已指派面板可在 USB 裝置出現時啟動。啟動只會在有界次數內重試；手動停止面板後，
 目前應用程式執行期間不會再自動重新啟動。
 
+## 虛擬控制台
+
+虛擬控制台不會建立 Windows 顯示器或影像串流。Windows 編輯器儲存情境設定、分頁、
+網格與按鍵；按鍵可跨越多格、固定於各分頁，並依每個動作的 `press` 欄位分成短按、
+連按兩下與長按群組。Host 以自己的版面解析按鍵 ID，再執行符合條件的動作。
+Android 只繪製控制台並回傳操作，不提供可執行命令或本機路徑。
+
+桌面控制台沿用同一份版面、監控與動作執行器。**Key Size** 會同時改變開啟時的
+桌面視窗與按鍵尺寸，不影響編輯器縮放或 Android 版面。0.8.1 已隱藏外掛管理入口；
+保留的執行功能僅支援資訊清單為可讀 JSON 的未受 DRM 保護套件，相容範圍見
+[外掛文件](VIRTUAL_DECK_PLUGINS.zh-TW.md)。
+
 ## Spotify 歌曲清單
 
 Virtual Deck 透過 Windows 的 Spotify 帳號連線，自動跟隨 Windows 播放器回報的播放來源，
@@ -332,6 +347,25 @@ Host 在本機保留歌曲 URI 與播放清單位置，只傳送不透明的列 
 重繪或刷新同一批歌曲不會重複發出分頁請求。
 切換清單時，不透明的 context ID 會讓捲動位置重設；點選歌曲前會核對目前播放來源，
 避免舊清單的點擊重新啟動已切換的播放來源。
+
+Windows 回報新歌曲或恢復播放時，共用播放器快取會進入最長八秒的啟動視窗。
+播放器回應為空時，請求可在 500 ms 後重新讀取，不會沿用一般的 30 秒快取。
+多個元件仍共用同一個進行中的讀取並遵守速率限制；確認本機播放器後立即結束啟動
+視窗。取得播放來源期間，歌曲清單顯示既有的載入中狀態。
+
+## 音效混音
+
+`ScreenBridge.Audio` 解碼音效，送往 Windows 預設播放裝置，並透過
+`ScreenBridgeAudio` 服務將音效樣本送到選定麥克風的 endpoint APO。EFX APO 將音效
+混入麥克風擷取串流，語音軟體繼續選用該實體麥克風，不需要虛擬音源線或替代輸入。
+
+每個音效動作儲存自己的 0～200% 音量。獨立的 0～100% 音效總音量與麥克風選擇
+儲存在此電腦的 `%LOCALAPPDATA%\ScreenBridge\soundboard.json`，不放入共用控制台
+版面。兩條輸出路徑的音效貢獻皆為「音效樣本 × 按鍵音量 × 總音量」；總音量也會影響
+正在播放的音效，不改變人聲增益。APO 會將最後混音樣本限制在有效輸出範圍內。
+
+控制台設定提供麥克風與總音量；音效動作設定提供個別音量與播放／停止選項。
+音效元件庫另有「停止所有音效」。
 
 ## Deck 狀態契約
 

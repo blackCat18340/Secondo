@@ -21,7 +21,31 @@ public partial class VirtualDeckEditor
     private const double MinimumZoom = 0.4;
     private const double MaximumZoom = 6;
 
+    /// <summary>
+    /// The reading on the zoom control: 1 is the deck at a hundred per cent.
+    /// </summary>
     private double _zoom = 1;
+
+    /// <summary>
+    /// What a hundred per cent is worth, in actual scale.
+    /// </summary>
+    /// <remarks>
+    /// A key is a fixed ninety-six pixels and nothing changes that, so a
+    /// twenty-five by twenty-five deck is laid out two and a half thousand
+    /// pixels across whatever window it is in. A hundred per cent is the
+    /// view where one of its sides just reaches the bench, with the counts
+    /// still beside it -- not one drawn pixel per laid-out pixel, which for
+    /// that deck is a view of a corner.
+    ///
+    /// Fitting with a transform rather than a smaller cell is what keeps
+    /// the keys from coming apart: every floor in the key painter -- the
+    /// ten pixel icon, the four pixel bar -- is measured against the full
+    /// ninety-six, and the whole picture is scaled afterwards.
+    /// </remarks>
+    private double _baseZoom = 1;
+
+    /// <summary>The actual scale on the deck, reading and fit together.</summary>
+    private double DrawnScale => _zoom * _baseZoom;
 
     /// <summary>The view is the user's now, so stop resetting it for them.</summary>
     private bool _viewAdjusted;
@@ -29,7 +53,7 @@ public partial class VirtualDeckEditor
     private bool _chromeShown = true;
 
     /// <summary>How large the deck is drawn, against how it was laid out.</summary>
-    private double DeckZoom => _zoom;
+    private double DeckZoom => DrawnScale;
     private Point _panOrigin;
     private bool _panning;
     private bool _panMoved;
@@ -50,6 +74,25 @@ public partial class VirtualDeckEditor
         camera.Children.Add(_panTransform);
         DevicePreviewFrame.RenderTransformOrigin = new Point(.5, .5);
         DevicePreviewFrame.RenderTransform = camera;
+    }
+
+    /// <summary>
+    /// Work out what a hundred per cent is for the deck as it now stands.
+    /// </summary>
+    private void MeasureFit()
+    {
+        if (CanvasViewport == null || DevicePreviewFrame == null) return;
+        double width = DevicePreviewFrame.Width, height = DevicePreviewFrame.Height;
+        if (!double.IsFinite(width) || !double.IsFinite(height) || width <= 0 || height <= 0) return;
+        // The bench the deck may fill is the viewport less the room the
+        // counts and the deck's own button stand in. Filling the whole
+        // viewport would put the deck under them.
+        double benchWidth = CanvasViewport.ActualWidth - (DeckGutterLeft + DeckGutterRight);
+        double benchHeight = CanvasViewport.ActualHeight - (ColumnsFieldReach + DeckSettingsReach);
+        if (benchWidth <= 0 || benchHeight <= 0) return;
+        double fit = Math.Min(benchWidth / width, benchHeight / height);
+        if (!double.IsFinite(fit) || fit <= 0) return;
+        _baseZoom = fit;
     }
 
     private void PositionDeckFrame()
@@ -91,11 +134,15 @@ public partial class VirtualDeckEditor
     private void SyncRulers()
     {
         if (DeviceRulerHost == null || DevicePreviewFrame == null) return;
-        double width = DevicePreviewFrame.Width;
-        double height = DevicePreviewFrame.Height;
+        // The panel, not the device holding it. Both are concentric -- the
+        // panel is centred in DeckCanvas and DeckCanvas keeps an even margin
+        // inside the frame -- so matching its size is enough to sit against
+        // the keys' own edges.
+        double width = _deckPanelSize.Width;
+        double height = _deckPanelSize.Height;
         if (double.IsNaN(width) || double.IsNaN(height) || width <= 0 || height <= 0) return;
-        DeviceRulerHost.Width = width * _zoom;
-        DeviceRulerHost.Height = height * _zoom;
+        DeviceRulerHost.Width = width * DrawnScale;
+        DeviceRulerHost.Height = height * DrawnScale;
 
         // The counts hang off the deck's top and left edges, so a deck wider
         // or taller than the workbench carries them off it: at 100% a 12 by
@@ -109,18 +156,39 @@ public partial class VirtualDeckEditor
         // the rows field, which sits halfway down, into the bottom edge.
         // The far ends of the lines still run off, which is what a deck
         // larger than the view looks like.
-        if (ColumnRulerOffset != null)
+        // Sized to the panel, but stood off the device. The phone holds its
+        // panel well inside itself -- about a hundred pixels in on each
+        // side and twenty top and bottom -- so a rule that only cleared the
+        // panel was drawn on top of the phone, which is a count laid across
+        // the thing it is counting.
+        double standoffX = Math.Max(0, (DevicePreviewFrame.Width * DrawnScale - DeviceRulerHost.Width) / 2);
+        double standoffY = Math.Max(0, (DevicePreviewFrame.Height * DrawnScale - DeviceRulerHost.Height) / 2);
+        if (ColumnRulerOffset != null && ColumnRuler != null)
         {
             double top = (CanvasViewport.ActualHeight - DeviceRulerHost.Height) / 2;
-            ColumnRulerOffset.Y = Math.Max(0, ColumnsFieldReach - top);
+            // Out past the device, unless that would carry it off the bench.
+            // Measured from the rule's own far edge rather than from the
+            // fixed outset in the markup: the outset is smaller than the
+            // field it holds, so the field itself hung back over the deck.
+            double want = ColumnRulerOutset - ColumnRuler.ActualHeight - RulerGap - standoffY;
+            ColumnRulerOffset.Y = Math.Max(ColumnsFieldReach - top, want);
         }
-        if (RowRulerOffset != null)
+        // The deck's own button hangs off the panel's bottom edge the same
+        // way the counts hang off the top and left, so it landed on the
+        // phone's bottom bezel for the same reason.
+        if (DeckSettingsOffset != null)
+        {
+            double bottom = (CanvasViewport.ActualHeight - DeviceRulerHost.Height) / 2;
+            DeckSettingsOffset.Y = Math.Min(standoffY, Math.Max(0, bottom - DeckSettingsReach));
+        }
+        if (RowRulerOffset != null && RowRuler != null)
         {
             Thickness gutters = DeviceRulerHost.Margin;
             double left = (CanvasViewport.ActualWidth
                 - (DeviceRulerHost.Width + gutters.Left + gutters.Right)) / 2
                 + gutters.Left;
-            RowRulerOffset.X = Math.Max(0, RowsFieldReach - left);
+            double want = RowRulerOutset - RowRuler.ActualWidth - RulerGap - standoffX;
+            RowRulerOffset.X = Math.Max(RowsFieldReach - left, want);
         }
     }
 
@@ -128,6 +196,13 @@ public partial class VirtualDeckEditor
     private const double RowsFieldReach = 90;
     /// <summary>How far outside the deck the columns field sits, plus a margin.</summary>
     private const double ColumnsFieldReach = 74;
+    /// <summary>The button's own 48px drop plus its height and a margin.</summary>
+    private const double DeckSettingsReach = 92;
+    /// <summary>The outsets the markup gives each rule, which the fields overrun.</summary>
+    private const double RowRulerOutset = 62;
+    private const double ColumnRulerOutset = 54;
+    /// <summary>Clear air between a count and the deck it counts.</summary>
+    private const double RulerGap = 12;
 
     /// <summary>
     /// The counts and the deck settings belong to the deck at rest.
@@ -214,10 +289,18 @@ public partial class VirtualDeckEditor
         // pulled back by how much that growth moved it.
         double middleX = DevicePreviewFrame.ActualWidth / 2;
         double middleY = DevicePreviewFrame.ActualHeight / 2;
-        _zoomTransform!.ScaleX = _zoomTransform.ScaleY = _zoom;
-        _panTransform!.X -= (anchor.X - middleX) * (_zoom - previous);
-        _panTransform.Y -= (anchor.Y - middleY) * (_zoom - previous);
+        _zoomTransform!.ScaleX = _zoomTransform.ScaleY = DrawnScale;
+        // The anchor correction is in drawn pixels, so the change in
+        // reading has to be turned into a change in drawn scale first.
+        double grew = (_zoom - previous) * _baseZoom;
+        _panTransform!.X -= (anchor.X - middleX) * grew;
+        _panTransform.Y -= (anchor.Y - middleY) * grew;
         _viewAdjusted = true;
+        // ponytail: the counts come back when the deck is at rest, and rest
+        // is 100% with no drag. A wheel back to 100% kept the drag, so the
+        // reading said 100% while the counts stayed gone and only the reset
+        // button could bring them back.
+        if (Math.Abs(_zoom - 1) < 0.001) _panTransform.X = _panTransform.Y = 0;
         ApplyDeckGutters();
         SyncRulers();
         ClampPan();
@@ -376,8 +459,9 @@ public partial class VirtualDeckEditor
         EnsureCanvasTransforms();
         // Once the view belongs to the user, resetting it is taking it away.
         if (_viewAdjusted) { ShowZoom(); return; }
+        MeasureFit();
         _zoom = 1;
-        _zoomTransform!.ScaleX = _zoomTransform.ScaleY = 1;
+        _zoomTransform!.ScaleX = _zoomTransform.ScaleY = DrawnScale;
         _panTransform!.X = _panTransform.Y = 0;
         ApplyDeckGutters();
         SyncRulers();

@@ -1,9 +1,24 @@
 # Virtual Deck plugins
 
-Virtual Deck accepts ScreenBridge `.sbplugin` packages and standard
-`.streamDeckPlugin` packages from **Virtual Deck > Plugins**. Packages are
-unpacked under the current user's application-data directory after their
-manifest, paths, declared executable, IDs, and expanded size are checked.
+**English** | [繁體中文](VIRTUAL_DECK_PLUGINS.zh-TW.md)
+
+Applies to **ScreenBridge 0.8.1**. The **Plugins** button is hidden in this
+release. The runtime and existing plugin data are retained; the contracts
+below describe that implementation, not an available installation flow.
+See [release notes](RELEASE_NOTES.md).
+
+The retained installer accepts ScreenBridge `.sbplugin` packages and
+unprotected `.streamDeckPlugin` packages. It checks manifests, paths,
+executables, IDs, and expanded size before unpacking into the current user's
+application-data directory.
+
+## Marketplace compatibility
+
+Support is limited to packages with a readable JSON `manifest.json`.
+DRM-protected Marketplace manifests, including the inspected ChatGPT & Codex
+1.0.1.9 package with an `ELGATO` binary header, cannot be imported. ScreenBridge
+does not implement Elgato's DRM authorization or protected-file loading.
+See [Elgato's distribution documentation](https://docs.elgato.com/streamdeck/sdk/introduction/distribution/#drm-protection).
 
 ## Stream Deck packages
 
@@ -14,7 +29,7 @@ loopback WebSocket owned by ScreenBridge.
 
 Device registration and key events report the selected deck's real grid size
 and key coordinates. Virtual Deck layouts can use any custom grid from 1 x 1
-through 12 x 12; plugins are no longer presented with a fixed 8 x 8 device.
+through 100 x 100, bounded by the shared layout model.
 
 The host implements the key-facing protocol used by executable plugins:
 
@@ -85,4 +100,5 @@ object to standard output:
 `iconData` is a Base64-encoded key image of up to 1.5 MB. Empty fields leave
 the configured appearance in place. `ScreenBridge.DeckPluginSdk` contains the
 .NET request, state, and host types; other languages can use the same JSON
-contract.
+contract. The example's `1.0.0` is the plugin's own version, independent of
+ScreenBridge 0.8.1.

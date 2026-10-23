@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -121,6 +121,16 @@ internal static class XiaomiChecks
             cancellation.Cancel();
             try { await client.BeginLoginAsync(true, cancellation.Token); throw new Exception("Cancellation ignored"); }
             catch (OperationCanceledException) { }
+        }
+        // A bulb on a switched socket comes back with a restarted clock, so
+        // the remembered reading fails and the handshake has to be said
+        // again. A refresh cut off before that retry finishes reports a
+        // working bulb as offline, every poll, for ever.
+        TimeSpan worstCase = MiioLocal.RememberedWait + MiioLocal.GreetingWait + MiioLocal.AnswerWait;
+        if (MiioLocal.RefreshBudget <= worstCase)
+        {
+            throw new InvalidOperationException(
+                $"miIO refresh budget {MiioLocal.RefreshBudget} cannot outlast a stale-clock retry ({worstCase}).");
         }
         Console.WriteLine("PASS Xiaomi protocol, QR lifecycle, routing, device identity and auth checks");
     }

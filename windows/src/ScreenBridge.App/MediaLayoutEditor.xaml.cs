@@ -29,10 +29,9 @@ public partial class MediaLayoutEditor : Window
     /// <summary>Marks the rotate grip among the adorner's shapes.</summary>
     private const string RotateGrip = "rotate";
 
-    // Matches the selected-display tint the main window uses, so a chosen
-    // row reads the same everywhere in the app.
+    // Use the Deck editor's warm selected surface for the layer list.
     private static readonly SolidColorBrush SelectedRowBrush =
-        Freeze(new SolidColorBrush(Color.FromRgb(0x19, 0x32, 0x39)));
+        Freeze(new SolidColorBrush(Color.FromRgb(0x3A, 0x35, 0x31)));
 
     private static SolidColorBrush Freeze(SolidColorBrush brush)
     {
@@ -146,7 +145,11 @@ public partial class MediaLayoutEditor : Window
     {
         ClearSelection();
         _selected = layer;
-        if (layer != null) _editingBackground = layer.Cover;
+        // Nothing selected is not the background. Leaving the flag set meant
+        // that after letting go of a cover layer the next picture dropped in
+        // silently replaced the background instead of becoming a layer; the
+        // Elements button used to clear it, which only hid this.
+        _editingBackground = layer?.Cover == true;
         if (layer != null)
         {
             _selection.Add(layer);
@@ -167,7 +170,7 @@ public partial class MediaLayoutEditor : Window
 
     private void SizeCanvas()
     {
-        LayerRail.MaxHeight = Math.Max(160, EditorWorkspace.ActualHeight - 48);
+        LayerRail.MaxHeight = Math.Min(580, Math.Max(160, EditorWorkspace.ActualHeight - 48));
         double availableWidth = Math.Max(80, StageViewport.ActualWidth - 40);
         double availableHeight = Math.Max(80, StageViewport.ActualHeight - 40);
         double scale = Math.Min(
@@ -185,11 +188,11 @@ public partial class MediaLayoutEditor : Window
         CanvasFrame.Height = height;
         OverlayCanvas.Width = width;
         OverlayCanvas.Height = height;
-        ZoomValueButton.Content = (_canvasZoom * 100).ToString("0", CultureInfo.CurrentCulture) + "%";
-        CanvasHintText.Text = string.Create(
-            CultureInfo.CurrentCulture,
-            $"{CanvasPixelWidth} × {CanvasPixelHeight}")
-            + (_flipped ? " · 180°" : string.Empty);
+        // Nothing on the canvas until the view is off 100%, then the same
+        // quiet link back to it that the deck editor has.
+        bool resting = Math.Abs(_canvasZoom - 1) < 0.001;
+        ZoomResetButton.Visibility = resting ? Visibility.Collapsed : Visibility.Visible;
+        ZoomResetButton.Content = string.Create(CultureInfo.InvariantCulture, $"{_canvasZoom * 100:0}%");
     }
 
     /// <summary>
@@ -280,9 +283,6 @@ public partial class MediaLayoutEditor : Window
         RenderProperties();
         RenderWidgetProperties();
         RenderBackgroundTools();
-        int layerCount = _layers.Count + _widgets.Count;
-        LayerCountText.Text = LocalizationManager.Text($"{layerCount} 個圖層", layerCount == 1 ? "1 layer" : $"{layerCount} layers");
-        if (SelectedItemCount > 1) LayerCountText.Text += LocalizationManager.Text($" · 已選取 {SelectedItemCount} 個", $" · {SelectedItemCount} selected");
         // Only meaningful against a loaded layout. Without one there is
         // nothing to be unsaved from, and saying so implied the panel would
         // lose the composition, which it never does.
@@ -502,8 +502,8 @@ public partial class MediaLayoutEditor : Window
                 Foreground = (Brush)FindResource("MutedTextBrush"),
                 FontSize = 12,
                 Text = LocalizationManager.Text(
-                    "還沒有圖層。從下方素材庫加入。",
-                    "No layers yet. Add one from the library below."),
+                    "還沒有圖層。從素材庫加入。",
+                    "No layers yet. Add one from the library."),
             });
             return;
         }
@@ -557,7 +557,7 @@ public partial class MediaLayoutEditor : Window
             Foreground = (Brush)FindResource("TextBrush"),
             FontSize = 12.5,
             TextTrimming = TextTrimming.CharacterEllipsis,
-            Text = layer.Asset.FileName,
+            Text = layer.Asset.DisplayName,
         });
         text.Children.Add(new TextBlock
         {
@@ -571,6 +571,26 @@ public partial class MediaLayoutEditor : Window
         });
         Grid.SetColumn(text, 1);
         row.Children.Add(text);
+
+        // Keep selection and the destructive row tools as separate controls.
+        var content = new Grid();
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+        content.ColumnDefinitions.Add(new ColumnDefinition());
+        row.Children.Remove(thumb);
+        row.Children.Remove(text);
+        content.Children.Add(thumb);
+        content.Children.Add(text);
+        var select = new Button
+        {
+            Content = content, Padding = new Thickness(0), Margin = new Thickness(0), MinHeight = 36, Tag = "layer-select",
+            HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            Style = (Style)FindResource("EditorLibraryRow"),
+        };
+        System.Windows.Automation.AutomationProperties.SetName(select, layer.Asset.DisplayName);
+        System.Windows.Automation.AutomationProperties.SetItemStatus(select,
+            selected ? LocalizationManager.Text("已選取", "Selected") : string.Empty);
+        Grid.SetColumnSpan(select, 2);
+        row.Children.Add(select);
 
         var tools = new StackPanel
         {
@@ -593,12 +613,18 @@ public partial class MediaLayoutEditor : Window
             Background = selected
                 ? SelectedRowBrush
                 : Brushes.Transparent,
-            BorderBrush = selected
-                ? (Brush)FindResource("AccentBrush")
-                : Brushes.Transparent,
+            BorderBrush = Brushes.Transparent,
             BorderThickness = new Thickness(1),
             Cursor = Cursors.Hand,
+            Tag = layer,
             Child = row,
+        };
+        select.Click += (_, eventArgs) =>
+        {
+            eventArgs.Handled = true;
+            SelectLayer(layer, (Keyboard.Modifiers & ModifierKeys.Control) != 0);
+            Render();
+            FocusLayerRow(layer);
         };
         container.MouseLeftButtonUp += (_, eventArgs) =>
         {
@@ -608,6 +634,12 @@ public partial class MediaLayoutEditor : Window
             Render();
         };
         return container;
+    }
+
+    private void FocusLayerRow(object tag)
+    {
+        if (LayerListPanel.Children.OfType<Border>().FirstOrDefault(row => Equals(row.Tag, tag))?.Child is Panel panel)
+            panel.Children.OfType<Button>().FirstOrDefault(button => Equals(button.Tag, "layer-select"))?.Focus();
     }
 
     private Button CreateRowTool(
@@ -682,30 +714,6 @@ public partial class MediaLayoutEditor : Window
                 CultureInfo.CurrentCulture,
                 $"{(_selected?.Opacity ?? 1) * 100:F0}%")
             : "—";
-        if (_selected == null)
-        {
-            GeometryXText.Text = "—";
-            GeometryYText.Text = "—";
-            GeometryWidthText.Text = "—";
-            RotationValueText.Text = "—";
-            return;
-        }
-        Rect box = BoxOf(_selected);
-        GeometryXText.Text = Percent(box.X);
-        GeometryYText.Text = Percent(box.Y);
-        GeometryWidthText.Text = _selected.Cover
-            ? "100%"
-            : Percent(_selected.Width);
-        RotationValueText.Text = _selected.Cover
-            ? "—"
-            : string.Create(
-                CultureInfo.CurrentCulture,
-                $"{_selected.Rotation:F0}°");
-    }
-
-    private static string Percent(double value)
-    {
-        return string.Create(CultureInfo.CurrentCulture, $"{value * 100:F0}%");
     }
 
     private void OpacitySlider_ValueChanged(
@@ -904,7 +912,7 @@ public partial class MediaLayoutEditor : Window
                 if (!selected.Cover)
                 {
                     selected.Rotation =
-                        MediaLayout.NormalizeRotation(degrees);
+                        MediaLayoutRules.Rotation(degrees);
                 }
             }
             Touch();
@@ -971,7 +979,7 @@ public partial class MediaLayoutEditor : Window
     /// </summary>
     private static double SnapToRightAngle(double degrees)
     {
-        double wrapped = MediaLayout.NormalizeRotation(degrees);
+        double wrapped = MediaLayoutRules.Rotation(degrees);
         double nearest = Math.Round(wrapped / 90) * 90;
         return Math.Abs(wrapped - nearest) <= 3 ? nearest : wrapped;
     }
@@ -1002,12 +1010,16 @@ public partial class MediaLayoutEditor : Window
     {
         if (PanelSettingsOverlay.Visibility == Visibility.Visible)
         {
-            if (eventArgs.Key == Key.Escape) ClosePanelSettings_Click(this, eventArgs);
-            return;
-        }
-        if (LayerDisplayPopup.IsOpen)
-        {
-            if (eventArgs.Key == Key.Escape) { LayerDisplayPopup.IsOpen = false; LayerDisplayButton.Focus(); eventArgs.Handled = true; }
+            if (eventArgs.Key == Key.Escape)
+            {
+                if (PanelBackgroundPopup.IsOpen)
+                {
+                    PanelBackgroundPopup.IsOpen = false;
+                    PanelBackgroundSwatchButton.Focus();
+                    eventArgs.Handled = true;
+                }
+                else ClosePanelSettings_Click(this, eventArgs);
+            }
             return;
         }
         if (TryHandleCanvasZoom(eventArgs.Key, Keyboard.Modifiers))

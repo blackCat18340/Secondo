@@ -806,8 +806,8 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}">
+                            <!-- TextBox applies its Padding to the content host. -->
                             <ScrollViewer x:Name="PART_ContentHost"
-                                          Margin="{TemplateBinding Padding}"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           Focusable="False"
                                           HorizontalScrollBarVisibility="Hidden"
@@ -1140,6 +1140,138 @@
             <Setter Property="Foreground" Value="{StaticResource EditorInkBrush}"/>
         </Style>
 
+        <Style
+            x:Key="DeckHeaderSelector"
+            TargetType="ComboBox"
+            BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter
+                Property="MinHeight"
+                Value="34" />
+            <Setter
+                Property="Background"
+                Value="Transparent" />
+            <Setter
+                Property="BorderBrush"
+                Value="Transparent" />
+            <Setter
+                Property="Padding"
+                Value="10,0,30,0" />
+            <Setter
+                Property="TextSearch.TextPath"
+                Value="Name" />
+            <Setter
+                Property="ToolTip"
+                Value="{Binding SelectedItem.Name, RelativeSource={RelativeSource Self}}" />
+            <Setter
+                Property="Template">
+                <Setter.Value>
+                    <ControlTemplate
+                        TargetType="ComboBox">
+                        <Grid
+                            x:Name="SelectorRoot"
+                            SnapsToDevicePixels="True">
+                            <ToggleButton
+                                x:Name="DropDownToggle"
+                                Focusable="False"
+                                ClickMode="Press"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate
+                                        TargetType="ToggleButton">
+                                        <Border
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="{StaticResource RadiusControl}" />
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <!-- Keep the closed selector compact even while
+                                 a row in the menu is being edited. -->
+                            <TextBlock
+                                x:Name="SelectedName"
+                                Margin="{TemplateBinding Padding}"
+                                VerticalAlignment="Center"
+                                IsHitTestVisible="False"
+                                FontWeight="SemiBold"
+                                TextTrimming="CharacterEllipsis"
+                                Foreground="{TemplateBinding Foreground}"
+                                Text="{Binding SelectedItem.Name, RelativeSource={RelativeSource TemplatedParent}}" />
+                            <TextBlock
+                                Margin="0,0,10,0"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                FontFamily="Segoe Fluent Icons"
+                                FontSize="10"
+                                Text=""
+                                Foreground="{StaticResource MutedTextBrush}"
+                                IsHitTestVisible="False" />
+                            <Popup
+                                x:Name="PART_Popup"
+                                AllowsTransparency="True"
+                                Focusable="False"
+                                Placement="Bottom"
+                                IsOpen="{TemplateBinding IsDropDownOpen}">
+                                <Border
+                                    MinWidth="280"
+                                    MaxWidth="420"
+                                    MaxHeight="{TemplateBinding MaxDropDownHeight}"
+                                    Margin="0,5,0,0"
+                                    Padding="4"
+                                    Background="{StaticResource CardBrush}"
+                                    BorderBrush="{StaticResource BorderBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="{StaticResource RadiusCard}">
+                                    <ScrollViewer
+                                        CanContentScroll="True"
+                                        HorizontalScrollBarVisibility="Disabled"
+                                        VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter
+                                            KeyboardNavigation.DirectionalNavigation="Contained" />
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger
+                                Property="IsMouseOver"
+                                Value="True">
+                                <Setter
+                                    TargetName="DropDownToggle"
+                                    Property="Background"
+                                    Value="{StaticResource CardHoverBrush}" />
+                            </Trigger>
+                            <Trigger
+                                Property="IsDropDownOpen"
+                                Value="True">
+                                <Setter
+                                    TargetName="DropDownToggle"
+                                    Property="Background"
+                                    Value="{StaticResource CardHoverBrush}" />
+                            </Trigger>
+                            <Trigger
+                                Property="IsKeyboardFocusWithin"
+                                Value="True">
+                                <Setter
+                                    TargetName="DropDownToggle"
+                                    Property="BorderBrush"
+                                    Value="{StaticResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger
+                                Property="IsEnabled"
+                                Value="False">
+                                <Setter
+                                    TargetName="SelectorRoot"
+                                    Property="Opacity"
+                                    Value="0.42" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="EditorFieldCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
             <Setter Property="Height" Value="38"/>
             <Setter Property="Padding" Value="11,8"/>

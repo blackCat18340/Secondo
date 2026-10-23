@@ -1,8 +1,21 @@
 # Virtual Deck 外掛
 
-Virtual Deck 可從「Virtual Deck > 外掛」安裝 ScreenBridge `.sbplugin` 與標準
-`.streamDeckPlugin` 套件。ScreenBridge 會先檢查資訊清單、封裝路徑、宣告的執行檔、
-識別碼與解壓縮大小，再將外掛放到目前使用者的應用程式資料目錄。
+[English](VIRTUAL_DECK_PLUGINS.md) | **繁體中文**
+
+適用版本：**ScreenBridge 0.8.1**。此版本已隱藏「外掛」按鈕，保留執行功能與既有
+外掛資料。以下記錄現有實作的契約，不代表 UI 目前提供安裝入口。
+變更內容見[版本說明](RELEASE_NOTES.zh-TW.md)。
+
+保留的安裝器可處理 ScreenBridge `.sbplugin` 與未受保護的 `.streamDeckPlugin`
+套件；先檢查資訊清單、封裝路徑、宣告的執行檔、識別碼與解壓縮大小，再放到目前
+使用者的應用程式資料目錄。
+
+## Marketplace 相容範圍
+
+目前僅支援 `manifest.json` 為可讀 JSON 的套件。帶有 DRM 保護的 Marketplace
+資訊清單無法匯入，包括本次檢查、帶有 `ELGATO` 二進位標頭的 ChatGPT & Codex
+1.0.1.9 套件。ScreenBridge 尚未實作 Elgato 的 DRM 授權與受保護檔案載入機制。
+詳見 [Elgato 發佈文件](https://docs.elgato.com/streamdeck/sdk/introduction/distribution/#drm-protection)。
 
 ## Stream Deck 套件
 
@@ -11,7 +24,7 @@ ScreenBridge 會讀取標準 `manifest.json`，在按鈕編輯器列出每個
 再連到 ScreenBridge 建立的本機 WebSocket。
 
 裝置註冊與按鍵事件會回報目前版面的實際網格大小及按鍵座標。Virtual Deck 可使用
-1 × 1 到 12 × 12 的自訂網格，不再向外掛假裝成固定 8 × 8 裝置。
+1 × 1 到 100 × 100 的自訂網格，上限由共用版面模型定義。
 
 目前支援的按鍵協定如下：
 
@@ -51,3 +64,4 @@ Property Inspector WebSocket 訊息。Virtual Deck 不支援旋鈕與撥盤動�
 
 `ScreenBridge.DeckPluginSdk` 提供 .NET 請求、狀態與 Host 型別；其他語言可直接實作
 相同的標準輸入／輸出 JSON 合約。
+範例中的 `1.0.0` 是外掛自己的版本，與 ScreenBridge 0.8.1 分開管理。

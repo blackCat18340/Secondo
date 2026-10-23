@@ -31,21 +31,6 @@ Get-Process `
 
 if (Test-Path -LiteralPath $displayAgent) {
     try {
-        $audioRemoval = Start-Process `
-            -FilePath $displayAgent `
-            -ArgumentList @('--remove-audio') `
-            -WindowStyle Hidden `
-            -Wait `
-            -PassThru
-    }
-    catch {
-        $audioRemoval = $null
-    }
-    if ($null -ne $audioRemoval) {
-        $audioRemoval.Dispose()
-    }
-
-    try {
         $adapterRemoval = Start-Process `
             -FilePath $displayAgent `
             -ArgumentList @('--remove-adapter') `

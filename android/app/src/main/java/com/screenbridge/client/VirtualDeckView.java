@@ -696,12 +696,6 @@ final class VirtualDeckView extends View {
             left + grid.cellWidth,
             top + grid.cellHeight
         );
-        VirtualDeckLayout active = layout;
-        float keyScale = active == null
-            ? VirtualDeckStyle.DEFAULT_KEY_SCALE
-            : active.keyScale;
-        float inset = grid.cellWidth * (1f - keyScale) * 0.5f;
-        bounds.inset(inset, inset);
         float cell = Math.min(grid.cellWidth, grid.cellHeight);
         float radius = cell * VirtualDeckStyle.CORNER_RATIO;
         paint.setColor(0x50000000);
@@ -2061,6 +2055,7 @@ final class VirtualDeckView extends View {
                 (getHeight() - bottomInset - verticalInset - dp(VirtualDeckStyle.NAVIGATION_TARGET))
                     / (rowUnits - paddingRatio)));
         }
+        // Desktop Key Size does not change the receiver's screen layout.
         float cellSize = Math.min(cellWidth, cellHeight);
         float footer = navigation ? Math.max(minimumFooter,
             dp(VirtualDeckStyle.NAVIGATION_TARGET) - verticalInset - cellSize * paddingRatio) + bottomInset : 0;
@@ -2092,12 +2087,6 @@ final class VirtualDeckView extends View {
             top + button.rowSpan * grid.cellHeight
                 + (button.rowSpan - 1) * grid.gap
         );
-        VirtualDeckLayout active = layout;
-        float keyScale = active == null
-            ? VirtualDeckStyle.DEFAULT_KEY_SCALE
-            : active.keyScale;
-        float inset = grid.cellWidth * (1f - keyScale) * 0.5f;
-        result.inset(inset, inset);
     }
 
     private float dp(float value) {

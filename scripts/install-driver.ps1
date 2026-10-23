@@ -2,8 +2,7 @@
 
 [CmdletBinding()]
 param(
-    [string]$StatusPath = '',
-    [switch]$InstallDevelopmentAudioDriver
+    [string]$StatusPath = ''
 )
 
 $ErrorActionPreference = 'Stop'
@@ -37,13 +36,6 @@ $driverInf = Join-Path $driverRoot 'ScreenBridgeIdd.inf'
 $inputDriverInf = Join-Path `
     $driverRoot `
     'input\ScreenBridgeInput.inf'
-$audioDriverRoot = Join-Path $driverRoot 'audio'
-$audioCertificate = Join-Path `
-    $audioDriverRoot `
-    'ScreenBridgeAudio.cer'
-$audioDriverInf = Join-Path `
-    $audioDriverRoot `
-    'ScreenBridgeAudio.inf'
 $deviceInstanceId = 'SWD\ScreenBridgeIdd\ScreenBridgeIdd'
 $displayAgent = Join-Path `
     $projectRoot `
@@ -58,15 +50,6 @@ if (-not (Test-Path -LiteralPath $driverInf)) {
 if (-not (Test-Path -LiteralPath $inputDriverInf)) {
     throw "Missing ScreenBridge input driver package: $inputDriverInf"
 }
-if ($InstallDevelopmentAudioDriver) {
-    if (-not (Test-Path -LiteralPath $audioCertificate)) {
-        throw "Missing ScreenBridge audio driver certificate: $audioCertificate"
-    }
-    if (-not (Test-Path -LiteralPath $audioDriverInf)) {
-        throw "Missing ScreenBridge audio driver package: $audioDriverInf"
-    }
-}
-
 if (-not (Test-Path -LiteralPath $displayAgent)) {
     throw "Missing ScreenBridge display agent: $displayAgent"
 }
@@ -104,8 +87,7 @@ function Invoke-DisplayAgent {
             '--probe-adapter',
             '--ensure-adapter',
             '--probe-input',
-            '--ensure-input',
-            '--ensure-audio')]
+            '--ensure-input')]
         [string]$Mode
     )
 
@@ -296,9 +278,6 @@ function Add-DriverCertificate {
 }
 
 Add-DriverCertificate -CertificatePath $certificate
-if ($InstallDevelopmentAudioDriver) {
-    Add-DriverCertificate -CertificatePath $audioCertificate
-}
 
 $null = Install-DriverPackage `
     -InfPath $inputDriverInf `
@@ -321,28 +300,6 @@ if ($inputProbe.ExitCode -ne 0) {
 if ($inputProbe.ExitCode -ne 0) {
     throw "The ScreenBridge virtual input driver could not be started. " +
         $inputProbe.Detail
-}
-
-if ($InstallDevelopmentAudioDriver) {
-    $null = Install-DriverPackage `
-        -InfPath $audioDriverInf `
-        -DriverName 'virtual audio'
-    $audioProbe = Invoke-DisplayAgent -Mode '--ensure-audio'
-    if ($audioProbe.ExitCode -ne 0) {
-        $null = Install-DriverPackage `
-            -InfPath $audioDriverInf `
-            -DriverName 'virtual audio'
-        $null = Invoke-ExternalProcess `
-            -FilePath 'pnputil.exe' `
-            -ArgumentList @('/scan-devices') `
-            -TimeoutSeconds 60
-        Start-Sleep -Milliseconds 1000
-        $audioProbe = Invoke-DisplayAgent -Mode '--ensure-audio'
-    }
-    if ($audioProbe.ExitCode -ne 0) {
-        throw "The ScreenBridge virtual audio driver could not be started. " +
-            $audioProbe.Detail
-    }
 }
 
 $packagedDriverVersion = Get-DriverVersionFromInf

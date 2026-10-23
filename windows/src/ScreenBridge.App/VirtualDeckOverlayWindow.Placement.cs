@@ -68,14 +68,16 @@ public partial class VirtualDeckOverlayWindow
                     Math.Min(current.Height, target.WorkArea.Height)));
             }
             double scale = WindowScale(handle);
+            Size initial = InitialWindowSize(new Size(target.WorkArea.Width / scale, target.WorkArea.Height / scale));
             Rect bounds = _placementHistory.RestoreBounds(target, scale,
-                new Size(Width, Height), new Size(MinWidth, MinHeight));
+                initial, new Size(MinWidth, MinHeight), _layout.Columns, _layout.Rows, _layout.KeyScale);
             MoveWindow(handle, bounds);
             _restoredBounds = ReadWindowBounds(handle);
             _restoredMonitorId = target.Id;
-            if (!_placementHistory.HasPosition(target.Id))
+            if (!_placementHistory.HasGridSize(target.Id, _layout.Columns, _layout.Rows, _layout.KeyScale))
             {
-                _placementHistory.Remember(target, _restoredBounds, scale, preferMonitor: false);
+                _placementHistory.Remember(target, _restoredBounds, scale, preferMonitor: false,
+                    _layout.Columns, _layout.Rows, _layout.KeyScale);
             }
         }
         finally
@@ -115,7 +117,8 @@ public partial class VirtualDeckOverlayWindow
             return;
         }
         _dpiChangePending = false;
-        _placementHistory.Remember(target, bounds, WindowScale(handle), preferMonitor: true);
+        _placementHistory.Remember(target, bounds, WindowScale(handle), preferMonitor: true,
+            _layout.Columns, _layout.Rows, _layout.KeyScale);
         _restoredBounds = bounds;
         _restoredMonitorId = target.Id;
     }

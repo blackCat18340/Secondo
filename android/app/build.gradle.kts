@@ -40,7 +40,7 @@ android {
         applicationId = "com.screenbridge.client"
         minSdk = 30
         targetSdk = 35
-        versionCode = 51
+        versionCode = 53
         versionName = "0.8.1"
         testInstrumentationRunner = "com.screenbridge.client.TrackListRenderInstrumentation"
     }

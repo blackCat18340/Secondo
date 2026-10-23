@@ -4,32 +4,16 @@ using System.Text.Json.Serialization;
 namespace ScreenBridge.Audio;
 
 /// <summary>
-/// Where the soundboard sends audio on THIS machine. Deliberately not part of
-/// a deck layout: endpoint ids name devices plugged into one computer, so a
-/// layout carrying them would break the moment it is exported, and a deck of
-/// ten sound keys pointing at ten different outputs is undebuggable. One
-/// setting for the whole sound library instead.
+/// Computer-local microphone and effect volume settings, not exported in decks.
+/// Effects are injected by the original microphone's APO; local playback follows Windows.
 /// </summary>
 public sealed class SoundboardDeviceSettings
 {
-    [JsonPropertyName("output")]
-    public string OutputDeviceId { get; set; } = string.Empty;
-
-    [JsonPropertyName("mixMicrophone")]
-    public bool MixMicrophone { get; set; } = true;
-
     [JsonPropertyName("microphone")]
     public string MicrophoneDeviceId { get; set; } = string.Empty;
-
-    [JsonPropertyName("microphoneVolume")]
-    public double MicrophoneVolume { get; set; } = 100;
-
-    /// <summary>
-    /// True once the user has chosen an output, so a cable installed later is
-    /// picked up automatically without overriding a deliberate choice.
-    /// </summary>
-    [JsonPropertyName("chosen")]
-    public bool OutputChosen { get; set; }
+    private int _masterVolume = 100;
+    [JsonPropertyName("masterVolume")]
+    public int MasterVolume { get => _masterVolume; set => _masterVolume = Math.Clamp(value, 0, 100); }
 }
 
 public static class SoundboardDeviceStore
@@ -37,8 +21,10 @@ public static class SoundboardDeviceStore
     private static readonly object Gate = new();
     private static readonly JsonSerializerOptions Format =
         new() { WriteIndented = true };
+    private static readonly Lazy<MasterVolumeCache> MasterCache = new(() => new());
+    internal static string? TargetPath { get; set; }
 
-    private static string Path =>
+    private static string Path => TargetPath ??
         System.IO.Path.Combine(
             Environment.GetFolderPath(
                 Environment.SpecialFolder.LocalApplicationData),
@@ -56,13 +42,14 @@ public static class SoundboardDeviceStore
                     ? JsonSerializer.Deserialize<SoundboardDeviceSettings>(
                         File.ReadAllText(path)) ?? new SoundboardDeviceSettings()
                     : new SoundboardDeviceSettings();
-                return WithCableDefault(settings);
+                if (MasterCache.IsValueCreated) MasterCache.Value.Set(settings.MasterVolume);
+                return settings;
             }
             catch (Exception error) when (
                 error is IOException or UnauthorizedAccessException
                     or JsonException)
             {
-                return WithCableDefault(new SoundboardDeviceSettings());
+                return new SoundboardDeviceSettings();
             }
         }
     }
@@ -74,26 +61,54 @@ public static class SoundboardDeviceStore
             string path = Path;
             Directory.CreateDirectory(
                 System.IO.Path.GetDirectoryName(path)!);
-            File.WriteAllText(
-                path,
-                JsonSerializer.Serialize(settings, Format));
+            string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                File.WriteAllText(temporary, JsonSerializer.Serialize(settings, Format));
+                File.Move(temporary, path, true);
+                if (MasterCache.IsValueCreated) MasterCache.Value.Set(settings.MasterVolume);
+            }
+            finally { if (File.Exists(temporary)) File.Delete(temporary); }
         }
     }
-
-    /// <summary>
-    /// Until the user picks an output, a virtual cable is the right guess:
-    /// nobody installs one for any other reason, and the default endpoint
-    /// would play the clip out loud instead of into the voice app.
-    /// </summary>
-    private static SoundboardDeviceSettings WithCableDefault(
-        SoundboardDeviceSettings settings)
+    internal static int ReadMasterVolume()
     {
-        if (!settings.OutputChosen
-            && settings.OutputDeviceId.Length == 0)
+        _ = MasterCache.Value;
+        _ = Load();
+        return MasterCache.Value.Percent;
+    }
+    internal static float CachedMasterGain => MasterCache.Value.Gain;
+    internal static void SaveMasterVolume(int percent)
+    {
+        lock (Gate)
         {
-            settings.OutputDeviceId =
-                AudioEndpointCatalog.PreferredVirtualCablePlaybackId();
+            SoundboardDeviceSettings settings = Load();
+            settings.MasterVolume = percent;
+            Save(settings);
         }
-        return settings;
+    }
+    // App and Host share the user's file. Watch outside the audio thread;
+    // active playback reads only this atomic cached gain.
+    private sealed class MasterVolumeCache
+    {
+        private int _percent = 100;
+        private readonly FileSystemWatcher _watcher;
+        internal MasterVolumeCache()
+        {
+            string folder = System.IO.Path.GetDirectoryName(Path)!;
+            Directory.CreateDirectory(folder);
+            Set(Load().MasterVolume);
+            _watcher = new(folder, System.IO.Path.GetFileName(Path))
+            { NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size };
+            _watcher.Changed += Reload;
+            _watcher.Created += Reload;
+            _watcher.Deleted += Reload;
+            _watcher.Renamed += Reload;
+            _watcher.EnableRaisingEvents = true;
+        }
+        internal int Percent => Volatile.Read(ref _percent);
+        internal float Gain => Percent / 100f;
+        internal void Set(int percent) => Volatile.Write(ref _percent, Math.Clamp(percent, 0, 100));
+        private void Reload(object sender, FileSystemEventArgs args) { _ = Load(); }
     }
 }

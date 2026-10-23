@@ -1,4 +1,4 @@
-namespace ScreenBridge.App;
+﻿namespace ScreenBridge.App;
 
 /// <summary>
 /// Named layouts the user can reuse across panels.
@@ -11,8 +11,12 @@ namespace ScreenBridge.App;
 internal sealed class MediaLayoutStore
 {
     private const int CurrentFormatVersion = 2;
-    private static readonly string StorePath =
-        JsonStore.PathFor("media-layouts.json");
+    /// <summary>Where saved layouts live. The UI render harness points this
+    /// at a throwaway file so a screenshot run cannot write into the user's
+    /// own layouts, which is exactly what it did once.</summary>
+    internal static string? TargetPath { get; set; }
+
+    private static string StorePath => TargetPath ?? JsonStore.PathFor("media-layouts.json");
 
     private readonly List<SavedMediaLayout> _layouts;
 
@@ -175,6 +179,17 @@ internal sealed class MediaLayoutStore
                         .ToArray(),
                 }.Normalized());
         }
+    }
+}
+
+/// <summary>The picker's "nothing saved" row. The shared header selector
+/// reads a name off whatever is selected, so the placeholder carries one
+/// rather than being a bare string.</summary>
+internal sealed record UnsavedMediaLayout(string Name)
+{
+    public override string ToString()
+    {
+        return Name;
     }
 }
 

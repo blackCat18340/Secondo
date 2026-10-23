@@ -9,5 +9,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\ScreenBridge.Audio\ScreenBridge.Audio.csproj" />
+    <ProjectReference Include="..\..\src\ScreenBridge.AudioAgent\ScreenBridge.AudioAgent.csproj" />
   </ItemGroup>
 </Project>

@@ -300,18 +300,25 @@ internal static class VirtualDeckActionExecutor
         {
             actions = [actions[Random.Shared.Next(actions.Count)]];
         }
+        if (string.Equals(
+                button.ExecutionMode,
+                VirtualDeckButton.ParallelMode,
+                StringComparison.OrdinalIgnoreCase)
+            && actions.Count > 1)
+        {
+            // Everything starts together. A delay is still honoured, but as
+            // this action's own offset from the press rather than a pause the
+            // rest of the key has to sit through.
+            VirtualDeckState?[] results = await Task.WhenAll(actions.Select(
+                    action => RunAfterDelayAsync(action, active, pluginContext, cancellationToken)))
+                .ConfigureAwait(false);
+            return results.LastOrDefault(result => result != null);
+        }
         VirtualDeckState? state = null;
         foreach (VirtualDeckAction action in actions)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (action.DelayMs > 0)
-            {
-                await Task.Delay(
-                        Math.Clamp(action.DelayMs, 0, 60_000),
-                        cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            VirtualDeckState? next = await ExecuteActionAsync(
+            VirtualDeckState? next = await RunAfterDelayAsync(
                     action,
                     active,
                     pluginContext,
@@ -320,6 +327,23 @@ internal static class VirtualDeckActionExecutor
             state = next ?? state;
         }
         return state;
+    }
+
+    private static async Task<VirtualDeckState?> RunAfterDelayAsync(
+        VirtualDeckAction action,
+        bool? active,
+        StreamDeckPluginContext? pluginContext,
+        CancellationToken cancellationToken)
+    {
+        if (action.DelayMs > 0)
+        {
+            await Task.Delay(
+                    Math.Clamp(action.DelayMs, 0, 60_000),
+                    cancellationToken)
+                .ConfigureAwait(false);
+        }
+        return await ExecuteActionAsync(action, active, pluginContext, cancellationToken)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
@@ -547,15 +571,25 @@ internal static class VirtualDeckActionExecutor
                 "Choose a sound file for this soundboard button.");
         }
 
-        // Endpoints come from the machine's own soundboard settings, not from
-        // the key: they belong to the whole sound library.
-        SoundboardDeviceSettings devices = SoundboardDeviceStore.Load();
+        if (operation == "stopfile")
+        {
+            SoundboardAudio.Stop(file);
+            return Task.CompletedTask;
+        }
+
+        // One key that starts the sound and stops it again, which is what a
+        // play button on anything else does.
+        if (operation == "toggle" && SoundboardAudio.IsPlaying(file))
+        {
+            SoundboardAudio.Stop(file);
+            return Task.CompletedTask;
+        }
+
         return SoundboardAudio.PlayAsync(
             new SoundboardPlaybackRequest
             {
                 FilePath = file,
                 Volume = Percentage(action, "volume", 100),
-                OutputDeviceId = devices.OutputDeviceId,
             },
             cancellationToken);
     }

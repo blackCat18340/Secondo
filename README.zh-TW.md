@@ -1,24 +1,12 @@
-﻿<p align="center">
-  <img
-    src="windows/src/ScreenBridge.App/Assets/ScreenBridge-Windows.png"
-    alt="ScreenBridge"
-    width="160">
-</p>
+﻿![ScreenBridge](windows/src/ScreenBridge.App/Assets/ScreenBridge-Windows.png)
 
-<h1 align="center">ScreenBridge</h1>
+# ScreenBridge
 
-<p align="center">
-  <a href="README.md">English</a> |
-  <strong>繁體中文</strong>
-</p>
+[English](README.md) | **繁體中文**
 
-<p align="center">
-  <strong>透過 USB 或區域 Wi-Fi，將 Android 裝置變成 Windows 延伸螢幕。</strong>
-</p>
+**透過 USB 或區域 Wi-Fi，將 Android 裝置變成 Windows 延伸螢幕。**
 
-<p align="center">
-  <a href="https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest">下載</a>
-</p>
+[下載](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest)
 
 ScreenBridge 會在 Windows 建立獨立的虛擬顯示器，透過 USB 或區域 Wi-Fi
 將延伸桌面傳送到 Android，並把觸控輸入送回 Windows。Android 裝置也能獨立
@@ -26,7 +14,11 @@ ScreenBridge 會在 Windows 建立獨立的虛擬顯示器，透過 USB 或區�
 Windows 的虛擬控制台。每個工作階段
 都有自己的裝置指派與配對狀態。
 
+目前版本：**0.8.1**。變更內容見[版本說明](docs/RELEASE_NOTES.zh-TW.md)。
+
 ## 功能
+
+
 
 ### 虛擬顯示器
 
@@ -44,9 +36,9 @@ Windows 的虛擬控制台。每個工作階段
 與 Intel Iris Xe Graphics。實際可達解析度與更新率仍會受到硬體編碼器、Android
 裝置解碼能力、電源模式及連線品質影響。
 
-**虛擬顯示器示範**
+[![ScreenBridge 虛擬顯示器示範](vid/sd-cover.jpg)](vid/sd.mp4)
 
-https://github.com/user-attachments/assets/a8c16f68-1d61-40cc-97c3-aa55971791f8
+[觀看虛擬顯示器示範影片](vid/sd.mp4)
 
 ### 觸控板
 
@@ -58,6 +50,8 @@ https://github.com/user-attachments/assets/a8c16f68-1d61-40cc-97c3-aa55971791f8
 - Windows 三指與四指手勢
 - 手掌排除、實體尺寸校正與自適應游標濾波
 - 透過虛擬 HID 操作已提權視窗與安全確認畫面
+
+
 
 ### 媒體面板
 
@@ -74,34 +68,30 @@ https://github.com/user-attachments/assets/a8c16f68-1d61-40cc-97c3-aa55971791f8
 硬體不支援的讀數，以及使用者拒絕提權要求的讀數，會顯示為破折號；面板不會因為
 感測器讀不到而中斷。
 
-**媒體面板示範**
+[![ScreenBridge 媒體面板示範](vid/mp-cover.jpg)](vid/mp.mp4)
 
-https://github.com/user-attachments/assets/e3a7b35f-6b84-472d-9483-05761e4b38f4
+[觀看媒體面板示範影片](vid/mp.mp4)
+
+影片原檔與封面保存在 [`vid/`](vid/README.md)。
 
 ### 虛擬控制台
 
-建立以大圖示為主的分頁控制介面，不會建立虛擬顯示器，也不會啟動影像串流。
+把手機或桌面變成自己的快捷控制台。常用程式、音樂、音效與燈光操作集中在同一個
+版面，工作、遊戲或直播時隨手就能控制。
 
-- 玻璃質感按鈕、大圖示與可選的文字標籤
-- 可直接輸入按鈕寬度與高度，並檢查畫布邊界與按鈕重疊
-- 可拖曳排列、巢狀頁面、返回導覽，以及固定於所有頁面的控制項
-- PNG、JPEG、SVG、動態 GIF、動態 WebP 圖示，並可分別設定啟用時外觀
-- 可依序執行多個動作並設定延遲與條件；包含快捷鍵、文字、啟動程式、媒體、音量、音效、Webhook、OBS WebSocket 與 Windows 系統動作
-- 依目前 Windows 前景程式自動切換情境設定
-- Spotify 播放控制與可捲動歌曲清單，自動跟隨 Windows Spotify 正在播放的清單或佇列，顯示封面、歌手，並以背景標示正在播放的歌曲；點選可選取的播放清單歌曲後在 Windows 電腦播放。桌面控制台與 Android 均支援調整清單尺寸、字體、封面大小及歌手顯示，捲動接近底部時自動載入下一頁
-- 音量、亮度、MIDI CC 及支援的智慧家庭功能，可在設定中選擇滑桿或旋鈕
-- 智慧家庭控制：直接顯示 RGB 色盤（預設 `2 x 2`），邊框跟隨選色；亮度與色溫採用線性滑桿，開／關狀態使用綠／紅螢光邊框。支援 RGB 與色溫的燈泡可切換日光／彩光，日光模式下色盤會停用並變暗
-- 可匯入、匯出包含圖示素材的 `.sbdeck` 備份
-- ScreenBridge 原生 `.sbplugin` 動作、動態按鍵狀態與 .NET 外掛 SDK
-- 系統監控按鍵可自動列出感測器，顯示目前、最低、最高或平均值，提供文字數值、圓形、線性條、迷你曲線與三段變色門檻。圖示區分 CPU、GPU、記憶體等硬體，調整按鍵尺寸後仍保留相同的感測器名稱與單位。完整掃描只會提權隔離的監控代理，不會讓主程式以系統管理員身分執行
-- 可安裝標準 `.streamDeckPlugin` 套件；支援可執行外掛的 Stream Deck WebSocket 按鍵事件、即時標題、圖片、狀態、個別設定更新與內嵌 Property Inspector
-- 可調整大小、保持最上層，並以 `Ctrl+Shift+Space` 在滑鼠位置叫出的桌面控制台
-- 沿用 ScreenBridge 的 USB 或加密 Wi-Fi 連線
+用自己的圖示和動畫排列按鍵，依不同情境建立分頁；切換 Windows 程式時，也能
+自動換到對應版面。同一顆按鈕可透過短按、長按或連按兩下執行不同操作。
 
-使用 Spotify Web API 功能時，先以自己的 Spotify Premium 帳號在
-[Spotify 開發者頁面](https://developer.spotify.com/dashboard/create)建立 Web API 應用程式，
-加入 `http://127.0.0.1:28187/spotify/` 作為 Redirect URI，再於 ScreenBridge 的
-**連接 Spotify** 對話框填入該應用程式的 Client ID，完成帳號授權。
+- **工作與直播**：啟動程式、輸入文字、執行快捷鍵，或控制 OBS 場景與錄影。
+- **音樂播放**：直接瀏覽 Spotify 歌曲清單、切歌與調整音量。
+- **音效互動**：一鍵播放音效並與麥克風人聲混合，語音軟體繼續使用原麥克風。
+- **智慧家庭**：開關燈具，調整亮度、色溫與顏色。
+- **系統監控**：把 CPU、GPU 等硬體讀數放在控制台，隨時查看運作狀況。
+
+手機可透過 USB 或加密 Wi-Fi 連線，也能在電腦上用 `Ctrl+Shift+Space` 叫出
+置頂的桌面控制台。版面可備份、匯入與匯出，方便保留自己的配置。
+
+
 
 ### 連線與 Android 接收端管理
 
@@ -113,12 +103,16 @@ https://github.com/user-attachments/assets/e3a7b35f-6b84-472d-9483-05761e4b38f4
 - 透過 Wi-Fi 偵測接收端版本，並在已驗證的連線內更新 APK
 - 保留顯示器、觸控板、媒體面板與裝置指派
 
+
+
 ### 效能與診斷
 
 - 事件驅動畫面擷取與有界共用 GPU texture pool，避免重複編碼靜止畫面及累積過時影格
 - Wi-Fi 影像封包節奏控制、短期封包重排與自適應 Reed-Solomon 遺失修復
 - 分別顯示傳輸、MediaCodec 解碼與 Android 畫面呈現延遲
 - Windows 設定中的結構化診斷日誌，可依層級、元件、工作階段、傳輸方式、時間與文字篩選
+
+
 
 ## 系統需求
 
@@ -134,19 +128,19 @@ GPU 驅動設定會直接影響可達更新率。
 ## 安裝與開始使用
 
 1. 從 [ScreenBridge Releases](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest)
-   下載最新的 `ScreenBridge-<version>-win-x64-setup.exe`。
-2. 執行安裝程式。安裝程式會部署 ScreenBridge 顯示與虛擬輸入驅動程式，並可建立
-   桌面與開始功能表捷徑。
+  下載 `ScreenBridge-0.8.1-win-x64-setup.exe`。
+2. 執行安裝程式。安裝程式會部署 ScreenBridge 顯示與虛擬輸入驅動程式、麥克風 APO
+  與音訊服務，並可建立桌面與開始功能表捷徑。
 3. 使用 Wi-Fi 時，在 Android 開啟接收端，並於 Windows 搜尋或串流期間保持開啟；
-   兩端必須連接相同區域網路。使用 USB 時，先啟用開發人員選項與 USB 偵錯，再以
+  兩端必須連接相同區域網路。使用 USB 時，先啟用開發人員選項與 USB 偵錯，再以
    支援資料傳輸的線材連接 Windows。若沒有 USB 線，請在 Windows 開啟
    **設定 > Android 應用程式 > 取得應用程式**，再掃描區域下載 QR Code。
 4. 開啟 ScreenBridge，選擇 `+`，再選擇 **顯示器**、**觸控板**、**媒體面板**或
-   **虛擬控制台**。
+  **虛擬控制台**。
 5. 顯示器可設定 Android 裝置、傳輸方式、解析度、更新率、碼率、編碼格式與觸控。
-   觸控板可設定裝置、游標、捲動、點擊與手勢行為。
+  觸控板可設定裝置、游標、捲動、點擊與手勢行為。
 6. 啟動顯示器、觸控板、媒體面板或虛擬控制台工作階段。必要時，ScreenBridge 會
-   詢問是否透過
+  詢問是否透過
    USB 安裝接收端。第一次連線時，請在 Windows 與 Android 確認相同配對碼。
 
 透過 Wi-Fi 發現舊版接收端時，ScreenBridge 會將裝置標示為需要更新。支援內建更新的
@@ -157,6 +151,15 @@ GPU 驅動設定會直接影響可達更新率。
 
 > [!NOTE]
 > 安裝程式使用測試簽署的 ScreenBridge 顯示與虛擬輸入驅動程式。
+
+
+
+### Spotify 設定
+
+使用 Spotify Web API 功能時，先以自己的 Spotify Premium 帳號在
+[Spotify 開發者頁面](https://developer.spotify.com/dashboard/create)建立 Web API 應用程式，
+加入 `http://127.0.0.1:28187/spotify/` 作為 Redirect URI，再於 ScreenBridge 的
+**連接 Spotify** 對話框填入該應用程式的 Client ID，完成帳號授權。
 
 ## 效能與輸入行為
 
@@ -194,6 +197,7 @@ Wi-Fi 控制與輸入使用已驗證的 AES-256-GCM TCP 通道。H.264 或 HEVC 
 - Visual Studio 2022 C++ Build Tools
 - Windows 11 SDK 與 Windows Driver Kit
 - JDK 17
+- 用於 Spotify client-protocol helper 的 Rust stable 工具鏈
 - 用於建立 Windows 安裝程式的 Inno Setup 6 或 7
 
 ```powershell
@@ -202,7 +206,7 @@ cd ScreenBridge
 
 .\scripts\setup-android.ps1
 .\scripts\build-package.ps1
-.\scripts\build-installer.ps1
+.\scripts\build-installer.ps1 -Version 0.8.1
 ```
 
 建置輸出：
@@ -212,14 +216,19 @@ cd ScreenBridge
 
 `setup-android.ps1` 會在 `.tools` 準備 Android SDK 35 與 Gradle。`build-package.ps1`
 會建置 Windows 應用程式、原生擷取程序、IddCx 驅動程式與 Android 接收端。
-`build-installer.ps1` 會建立 Windows x64 安裝程式。
+`build-installer.ps1` 會建立 Windows x64 安裝程式並清除建置中間檔。打包會檢查套件內容；
+回歸測試與實機驗證分開執行。
 
 ## 開發者文件
 
 - [建置與簽署流程](docs/BUILDING.zh-TW.md)
+- [0.8.1 版本說明](docs/RELEASE_NOTES.zh-TW.md)
 - [元件職責與資料流程](docs/ARCHITECTURE.zh-TW.md)
 - [虛擬控制台外掛](docs/VIRTUAL_DECK_PLUGINS.zh-TW.md)
 - [編碼顯示卡的選擇](docs/ENCODER_GPU.zh-TW.md)
+- [示範影片與原檔](vid/README.md)
+
+
 
 ## 授權
 

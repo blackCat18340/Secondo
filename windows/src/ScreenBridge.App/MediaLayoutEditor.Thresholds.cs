@@ -1,4 +1,4 @@
-using System.Windows.Automation;
+﻿using System.Windows.Automation;
 
 namespace ScreenBridge.App;
 
@@ -11,10 +11,19 @@ public partial class MediaLayoutEditor
     {
         Panel parent = WidgetFieldPanel;
         string key = "Color." + target;
+        string source = target switch
+        {
+            WidgetColorTarget.Inner => widget.SecondaryMetric,
+            WidgetColorTarget.Center => string.IsNullOrEmpty(widget.Style.CenterMetric) ? widget.Metric : widget.Style.CenterMetric,
+            _ => widget.Metric,
+        };
         var fields = new StackPanel();
         var section = new Expander
         {
-            Header = LocalizationManager.Text(chinese, english), Tag = key, Content = fields,
+            Header = LocalizationManager.Text(chinese, english), Content = fields,
+            // The header's summary line, not a place to park the key this
+            // group remembers itself by: that was being shown to the user.
+            Tag = MetricChoices.FirstOrDefault(choice => choice.Key == source)?.Label ?? source,
             Style = (Style)FindResource("InspectorSection"),
             IsExpanded = _expandedWidgetSections.TryGetValue(key, out bool saved) && saved,
         };
@@ -24,14 +33,6 @@ public partial class MediaLayoutEditor
         _widgetFieldPanel = fields;
         try
         {
-            string metric = target switch
-            {
-                WidgetColorTarget.Inner => widget.SecondaryMetric,
-                WidgetColorTarget.Center => string.IsNullOrEmpty(widget.Style.CenterMetric) ? widget.Metric : widget.Style.CenterMetric,
-                _ => widget.Metric,
-            };
-            WidgetLabel(MetricChoices.FirstOrDefault(source => source.Key == metric)?.Label ?? metric,
-                MetricChoices.FirstOrDefault(source => source.Key == metric)?.Label ?? metric);
             string mode = target switch
             {
                 WidgetColorTarget.Inner => widget.Style.InnerColorMode,

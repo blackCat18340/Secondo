@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
     [string]$Package = '',
     [string]$Installer = '',
@@ -78,7 +78,7 @@ Invoke-Check 'Windows native media integration' 'real Windows media manager; rea
     if ($probeCode -ne 0 -or $probe.Status -ne 'Pass') { throw "Native media check failed: $($probe.Detail) HRESULT $($probe.HResult)" }
     $probeOutput
 }
-foreach ($scenario in @('spotify-follow', 'spotify-seek', 'state-contract', 'spotify-clicks', 'spotify-responsive', 'playlist-controls', 'en-playlist-controls', 'layout-panel-ui', 'en-layout-panel-ui', 'header-toolbar-ui', 'en-header-toolbar-ui', 'transfers', 'footer-actions', 'en-footer-actions', 'zoom-clipping')) {
+foreach ($scenario in @('spotify-follow', 'spotify-seek', 'state-contract', 'spotify-clicks', 'spotify-responsive', 'playlist-controls', 'en-playlist-controls', 'layout-panel-ui', 'en-layout-panel-ui', 'header-toolbar-ui', 'en-header-toolbar-ui', 'transfers', 'footer-actions', 'en-footer-actions', 'zoom-clipping', 'editor-shell', 'en-editor-shell')) {
     $scope = switch ($scenario) {
         'spotify-clicks' { 'real WPF and native pointer; fake playback' }
         'transfers' { 'ZIP/filesystem/merge contracts; isolated fixtures' }

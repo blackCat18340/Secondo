@@ -147,8 +147,17 @@ internal static partial class Program
             throw new InvalidOperationException("Unconfigured action exposes a useless value field.");
         void ChoosePreset()
         {
-            // Adding is one row under the list now, not a bank of four buttons.
-            var add = (Button)editor.FindName("ActionButtonsRow");
+            // Each press has its own add row inside the list; this takes the
+            // single-press one, which is where the audit's key works.
+            var list = (ListBox)editor.FindName("ActionsListBox");
+            Pump(); list.UpdateLayout();
+            object row = list.Items.Cast<object>()
+                .Where(entry => entry.GetType().Name == "ActionAddRow")
+                .First(entry => (string)entry.GetType()
+                    .GetProperty("Press", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .GetValue(entry)! == "single");
+            var container = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(row);
+            var add = Descendants(container).OfType<Button>().First();
             add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             // The menu asks what to add; how it is pressed is a property of
             // the row afterwards, so categories are the top level.
@@ -163,7 +172,12 @@ internal static partial class Program
         if (switchButton.Actions.Count != 2 || switchButton.Actions[0].Type != "media"
             || switchButton.Actions[0].Condition?.Type != "active")
             throw new InvalidOperationException("Adding a preset must fill the selected switch slot and preserve its condition.");
-        ((ListBox)editor.FindName("ActionsListBox")).SelectedIndex = 1; Pump();
+        // Index 1 used to be the second action; the list now opens with a
+        // group heading, so the slot is picked by what it is.
+        var actionList = (ListBox)editor.FindName("ActionsListBox");
+        actionList.SelectedItem = actionList.Items.Cast<object>()
+            .Where(entry => entry.GetType().Name == "ActionListEntry").ElementAt(1);
+        Pump();
         ChoosePreset();
         if (switchButton.Actions.Count != 2 || switchButton.Actions[1].Type != "media"
             || switchButton.Actions[1].Condition?.Type != "inactive")

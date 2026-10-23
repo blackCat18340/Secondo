@@ -1,0 +1,32 @@
+; Development trial for this FIFINE USB interface only. Creates the APO
+; child without replacing usbaudio.sys or changing the microphone's name.
+; Endpoint effects are applied and restored by the separate trial script.
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = Extension
+ClassGuid   = {e2f84ce7-8efa-411c-aa69-97454ca4cb57}
+ExtensionId = {12DCA953-DC1A-49A2-9878-0957409AC1C4}
+Provider    = %Manufacturer%
+CatalogFile = ScreenBridge.MicApo.Extension.cat
+DriverVer   = 10/21/2026,1.0.1.0
+PnpLockdown = 1
+
+[Manufacturer]
+%Manufacturer% = Models, NTamd64.10.0...22621
+
+[Models.NTamd64.10.0...22621]
+%ExtensionDesc% = MicApo_Extension, USB\VID_3142&PID_0688&MI_00
+
+[MicApo_Extension.NT]
+
+[MicApo_Extension.NT.Components]
+AddComponent = ScreenBridgeMicProbe,,MicApo_AddComponent
+
+[MicApo_AddComponent]
+ComponentIDs = VEN_SBRG&AUDIO_EFFECTPACK_MICPROBE
+Description = %ComponentDesc%
+
+[Strings]
+Manufacturer  = "ScreenBridge"
+ExtensionDesc = "ScreenBridge FIFINE microphone probe extension"
+ComponentDesc = "ScreenBridge microphone pass-through probe"

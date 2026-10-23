@@ -20,6 +20,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScreenBridge.DeckPluginSdk"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScreenBridge.Audio", "src\ScreenBridge.Audio\ScreenBridge.Audio.csproj", "{B66C365B-3E50-4CE2-85D8-4D8A25D310F4}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ScreenBridge.AudioAgent", "src\ScreenBridge.AudioAgent\ScreenBridge.AudioAgent.csproj", "{0AA5D32E-6536-4D11-ABFC-D04372476A79}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -29,6 +31,10 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{0AA5D32E-6536-4D11-ABFC-D04372476A79}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{0AA5D32E-6536-4D11-ABFC-D04372476A79}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{0AA5D32E-6536-4D11-ABFC-D04372476A79}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{0AA5D32E-6536-4D11-ABFC-D04372476A79}.Release|Any CPU.Build.0 = Release|Any CPU
 		{B66C365B-3E50-4CE2-85D8-4D8A25D310F4}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{B66C365B-3E50-4CE2-85D8-4D8A25D310F4}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B66C365B-3E50-4CE2-85D8-4D8A25D310F4}.Release|Any CPU.ActiveCfg = Release|Any CPU

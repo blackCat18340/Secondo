@@ -29,7 +29,6 @@ public partial class MediaLayoutEditor
         EditorLayer? layer = _selected?.Cover == true ? _selected : null;
         bool has = layer != null;
         CropButton.IsEnabled = FitButton.IsEnabled = FillButton.IsEnabled = SimpleClearButton.IsEnabled = has;
-        SimpleCentreButton.IsEnabled = has && layer?.Fit != "fill";
         BackgroundFitPanel.Visibility = _editingBackground && has ? Visibility.Visible : Visibility.Collapsed;
         SimpleHintText.Text = has && layer!.Fit == "crop" ? (string)FindResource("MediaLayout.SimpleHint") : string.Empty;
         foreach (Button button in new[] { CropButton, FitButton, FillButton })
@@ -37,16 +36,33 @@ public partial class MediaLayoutEditor
             button.Background = has && (string)button.Tag == layer!.Fit ? (Brush)FindResource("SegmentSelectedBrush") : Brushes.Transparent;
             button.Foreground = has && (string)button.Tag == layer!.Fit ? (Brush)FindResource("EditorInkBrush") : (Brush)FindResource("EditorMutedBrush");
         }
-        BackgroundModeButton.Background = _editingBackground ? (Brush)FindResource("SegmentSelectedBrush") : Brushes.Transparent;
-        ForegroundModeButton.Background = !_editingBackground ? (Brush)FindResource("SegmentSelectedBrush") : Brushes.Transparent;
-        SelectedLayerNameText.Text = SelectedWidget is { } widget ? WidgetKinds.FirstOrDefault(kind => kind.Key == widget.Kind)?.Label ?? widget.Kind
-            : _selected?.Asset.FileName ?? LocalizationManager.Text("選取或拖入元件", "Select or drop an element");
-        LayerDisplayButton.IsEnabled = SelectedWidget != null || _selected != null;
-        // Shut Display when the selection is actually gone, not merely when
-        // the widget cannot be found right now: this refresh also runs while
-        // the layer list is being rebuilt, and closing on that slammed the
-        // popover shut under whoever had it open.
-        if (_selectedWidgetId == null && _selected == null) LayerDisplayPopup.IsOpen = false;
+        // A widget already says what it is in its own Style field, so only a
+        // picture layer needs naming here.
+        SelectedLayerNameText.Text = SelectedWidget != null ? string.Empty : _selected?.Asset.DisplayName ?? string.Empty;
+        SelectedLayerNameText.Visibility = SelectedLayerNameText.Text.Length == 0
+            ? Visibility.Collapsed : Visibility.Visible;
+        // The strip carries the selection's own settings, so like the deck's
+        // key strip it is not there at all until something is selected.
+        // The strip and the panel settings button stand in the same place
+        // under the device, because they answer the same question: what is
+        // being configured right now. Nothing selected, and that is the panel.
+        bool showing = SelectedWidget != null || _selected != null;
+        LayerTools.Visibility = showing ? Visibility.Visible : Visibility.Collapsed;
+        PanelSettingsButton.Visibility = showing ? Visibility.Collapsed : Visibility.Visible;
+        if (!showing) WidgetSectionPopup.IsOpen = false;
+    }
+
+    /// <summary>A click on the bench beside the device puts the selection
+    /// down, the same as a click on an empty part of the device.</summary>
+    private void Stage_MouseLeftButtonDown(object sender, MouseButtonEventArgs args)
+    {
+        _ = sender;
+        if (SelectedItemCount == 0) return;
+        ClearSelection();
+        _editingBackground = BackgroundLayer != null;
+        Render();
+        OverlayCanvas.Focus();
+        args.Handled = true;
     }
 
     private void FitButton_Click(object sender, RoutedEventArgs args)
@@ -78,33 +94,18 @@ public partial class MediaLayoutEditor
         SelectOnly(layer); Touch(); Render(); return true;
     }
 
-    private void BackgroundMode_Click(object sender, RoutedEventArgs args)
-    {
-        LayerDisplayPopup.IsOpen = false;
-        _editingBackground = true; SelectOnly(BackgroundLayer); Render(); args.Handled = true;
-    }
-
-    private void ForegroundMode_Click(object sender, RoutedEventArgs args)
-    {
-        LayerDisplayPopup.IsOpen = false;
-        _editingBackground = false; SelectOnly(null); Render(); args.Handled = true;
-    }
-
-    private void LayerDisplay_Click(object sender, RoutedEventArgs args)
-    {
-        LayerDisplayPopup.IsOpen = !LayerDisplayPopup.IsOpen; args.Handled = true;
-    }
-
     private void PanelSettings_Click(object sender, RoutedEventArgs args)
     {
-        LayerDisplayPopup.IsOpen = false;
+        WidgetSectionPopup.IsOpen = false;
         PanelSettingsOverlay.Visibility = Visibility.Visible;
         PanelBackgroundPicker.UpdateColor(VirtualDeckColor.TryParse(_backgroundColor, out int rgb) ? rgb : 0);
+        ShowBackgroundHex();
         PortraitButton.Focus(); args.Handled = true;
     }
 
     private void ClosePanelSettings_Click(object sender, RoutedEventArgs args)
     {
+        PanelBackgroundPopup.IsOpen = false;
         PanelSettingsOverlay.Visibility = Visibility.Collapsed; PanelSettingsButton.Focus(); args.Handled = true;
     }
 
@@ -117,7 +118,43 @@ public partial class MediaLayoutEditor
     {
         _backgroundColor = VirtualDeckColor.Hex(PanelBackgroundPicker.SelectedColor);
         CanvasFrame.Background = new SolidColorBrush(Color.FromRgb((byte)(PanelBackgroundPicker.SelectedColor >> 16), (byte)(PanelBackgroundPicker.SelectedColor >> 8), (byte)PanelBackgroundPicker.SelectedColor));
+        ShowBackgroundHex();
         Touch();
     }
+
+    /// <summary>Set while the field and the picker are agreeing.</summary>
+    private bool _syncingBackgroundHex;
+
+    private void ShowBackgroundHex()
+    {
+        if (PanelBackgroundHexTextBox == null) return;
+        _syncingBackgroundHex = true;
+        try
+        {
+            PanelBackgroundHexTextBox.Text = _backgroundColor;
+            PanelBackgroundSwatch.Background = (Brush)new BrushConverter().ConvertFromString(_backgroundColor)!;
+        }
+        finally { _syncingBackgroundHex = false; }
+    }
+
+    private void ChoosePanelBackground_Click(object sender, RoutedEventArgs args)
+    {
+        args.Handled = true;
+        PanelBackgroundPopup.IsOpen = !PanelBackgroundPopup.IsOpen;
+    }
+
+    private void PanelBackgroundHex_TextChanged(object sender, TextChangedEventArgs args)
+    {
+        // Typed colours take effect as they become valid, and an incomplete
+        // one is left alone rather than snapped to something else while the
+        // person is still halfway through typing it.
+        if (_syncingBackgroundHex) return;
+        if (!VirtualDeckColor.TryParse(PanelBackgroundHexTextBox.Text, out int rgb)) return;
+        if (VirtualDeckColor.Hex(rgb) == _backgroundColor) return;
+        PanelBackgroundPicker.UpdateColor(rgb);
+        PanelBackground_Changed(PanelBackgroundPicker, EventArgs.Empty);
+    }
+
+    private void PanelBackgroundHex_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs args) => ShowBackgroundHex();
 }
 

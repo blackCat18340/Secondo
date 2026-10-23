@@ -2,6 +2,9 @@
 
 **English** | [繁體中文](BUILDING.zh-TW.md)
 
+Applies to **ScreenBridge 0.8.1**; Android `versionCode` is **53**.
+See [release notes](RELEASE_NOTES.md).
+
 This guide covers the Windows x64 application package, Android receiver,
 IddCx display driver, UMDF virtual input driver, and single-file Windows
 installer.
@@ -15,23 +18,30 @@ fingerprint, Build ID, and Android version code. The installer has a matching
 the installer after temporary packages are cleaned. Editing source during
 packaging fails the build.
 
-The installer build runs `verify-acceptance.ps1`. Its report separates build,
+Regression checks run separately through `verify-acceptance.ps1`; they are not
+an installer build gate. Its report separates build,
 offline contracts, WPF render/handler checks, native-pointer checks, Android
 unit tests, package integrity, installed files, and live device/account tests.
 `Pass`, `Fail`, `Blocked`, and `NotRun` are distinct. A fixture is never counted
 as a live Spotify or Android test.
 
 ```powershell
-.\scripts\verify-acceptance.ps1 -Package artifacts\ScreenBridge `
-  -Installer artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe
 .\scripts\install-local.ps1
 .\scripts\install-local.ps1 -VerifyOnly
+
+# Optional, separate regression run after installation:
+.\scripts\verify-acceptance.ps1 `
+  -Installer artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe `
+  -Installed 'C:\Program Files\ScreenBridge'
 ```
 
 `install-local.ps1` runs the official installer, then compares the installed
 manifest and all app files against that retained file list. It does not need
 the temporary package directory. A file timestamp is not installation evidence.
-Use `-RequireComplete` for a release gate: missing or blocked required evidence
+The packaging receipt records `PackageIntegrity: "Pass"`,
+`ContractGate: "NotRun"`, and `AcceptanceComplete: false`; it does not claim
+that device or account tests passed. Add `-RequireComplete` only when requesting
+a complete acceptance run: missing or blocked required evidence
 returns exit code 2. Live evidence must identify this Build ID and source
 fingerprint, declare `RunType: "live"`, and provide case IDs, statuses, and
 hashed evidence files under `artifacts`; pass it using `-LiveEvidence`.
@@ -77,31 +87,38 @@ It also writes `android/local.properties` with the repository-local SDK path.
 The standard Release build is:
 
 ```powershell
-.\scripts\build-package.ps1 -Configuration Release
+.\scripts\build-package.ps1 -Version 0.8.1 -Configuration Release
 ```
 
 `build-package.ps1` builds the Rust Spotify helper automatically. The full
 installer command uses an isolated `artifacts/.build` workspace and removes
 package staging plus Rust, .NET, Gradle, native, and driver intermediates on
-both success and failure. It leaves only the installer, its receipt (including
-acceptance results), and its file manifest under `artifacts/installer`.
-Failed acceptance reports are retained under `trash/build-failures`; successful
-rendering and test intermediates are removed. Pass `-KeepBuildIntermediates` to
+both success and failure. It leaves only the installer, its packaging receipt,
+and its file manifest under `artifacts/installer`. Put temporary test and render
+outputs under `artifacts/.build`; preserve any evidence that is still needed
+before clearing that directory. Pass `-KeepBuildIntermediates` to
 `build-installer.ps1` only when diagnosing a build failure.
 
-The standard package excludes the development `ScreenBridgeAudio` kernel
-driver. To build it for a local driver-development machine, add
-`-IncludeDevelopmentAudioDriver`. Do not publish that variant until its driver
-package has Microsoft production signing for Secure Boot systems.
+Soundboard injection uses `ScreenBridge.AudioAgent` and the native
+`ScreenBridge.MicApo` component on the physical microphone. The package builds
+both components; it does not create a virtual audio input device.
+The service attaches the APO to the selected original microphone. Local effect
+playback uses the Windows default output. Per-action gain is 0–200%; the
+computer-wide soundboard master is 0–100% and does not alter microphone voice
+gain. VB-CABLE is not part of the 0.8.1 package.
+
+README demo videos and their covers under [`vid/`](../vid/README.md) are
+documentation assets, not generated test output. Keep them during cleanup.
 
 The script builds:
 
 1. `ScreenBridge.Native`
 2. `ScreenBridge.Capture`
 3. `ScreenBridgeIdd` and `ScreenBridgeInput`
-4. The managed Windows solution
+4. `ScreenBridge.MicApo`
 5. The Android receiver
-6. The distributable application layout
+6. The managed Windows applications and agents
+7. The distributable application layout
 
 The output is written to:
 
@@ -115,11 +132,13 @@ Package layout:
 | --- | --- |
 | `app\` | Windows UI and native display-control bridge |
 | `app\display-agent\` | Elevated display adapter agent |
+| `app\monitor-agent\` | Isolated hardware monitoring agent |
+| `app\audio-agent\` | Audio service, microphone APO, and their self-contained runtime |
 | `app\host\` | Host, native capture process, and oneVPL dispatcher |
 | `app\tools\adb\` | Packaged Android Platform-Tools runtime |
 | `android\` | ScreenBridge Android APK |
 | `driver\` | IddCx and UMDF virtual input driver packages plus their test certificate |
-| `scripts\` | Driver installation and removal scripts |
+| `scripts\` | Display/input driver and microphone APO installation and removal scripts |
 | `licenses\` | Packaged third-party license files |
 
 The application package embeds the signed
@@ -302,7 +321,13 @@ Update every product version before producing a release:
 | `android/app/build.gradle.kts` | `versionName` and incremented `versionCode` |
 | `scripts/build-installer.ps1` | Default installer version |
 | `installer/ScreenBridge.iss` | Default `MyAppVersion` |
-| `windows/src/ScreenBridge.App/AndroidPairingService.cs` | Packaged receiver and pairing protocol version |
+| `windows/src/ScreenBridge.App/AndroidPairingService.cs` | Packaged receiver version name and code |
+| `README*.md`, `docs/*.md`, `protocol/PROTOCOL.md` | Product version, release behavior, and documentation links |
+
+For 0.8.1 the managed version, Android `versionName`, packaged receiver name,
+and installer defaults are all `0.8.1`; both Android version-code fields are
+`53`. Protocol numbers are independent and are not bumped for a documentation
+update. The [encoder GPU note](ENCODER_GPU.zh-TW.md) remains a design proposal.
 
 Then build the installer with the same version:
 
