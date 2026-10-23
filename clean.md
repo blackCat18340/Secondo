@@ -3,9 +3,12 @@
 適用基準：**ScreenBridge 0.8.1**。版本行為見
 [版本說明](docs/RELEASE_NOTES.zh-TW.md)。
 
-`vid/mp.mp4`、`vid/sd.mp4` 與兩張 `vid/*-cover.jpg` 是 README 的正式示範素材，
+`vid/mp.mp4`、`vid/sd.mp4`、`vid/deck-demo.mp4` 是 README 的正式示範素材，
 必須保留並納入版本控制，不得當作測試影片或暫存刪除。中英文 README 的影片引用
 都必須能解析到這些原檔；素材來歷記錄在 [vid/README.md](vid/README.md)。
+中英文 README 使用 GitHub 原生影片附件顯示播放器，不再使用靜態封面。
+`vid/originals/` 與 `vid/deck.mp4` 是本機保留的完整錄影，即使未納入 Git，也不能當作
+測試暫存清除。
 
 你現在是一名資深 Software Architect、Codebase Maintainer 與 Refactoring Engineer。
 

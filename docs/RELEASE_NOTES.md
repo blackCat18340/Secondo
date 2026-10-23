@@ -61,6 +61,8 @@ payload and saves the SHA-256 receipt and file manifest. Regression and live
 checks run separately; packaging does not report them as passed. Build
 intermediates are cleaned automatically.
 
-Restore the two original [demo videos and covers](../vid/README.md) and link
-them from both READMEs. These are documentation assets and must be preserved
+Both READMEs embed playable [display, media-panel, and Virtual Deck demos](../vid/README.md).
+The media-panel recording was replaced and the Virtual Deck recording added
+on 2026-10-23. Optimized demos are versioned; the full-size Deck recording is
+preserved locally. Static demo covers have been removed. Keep the videos
 during cleanup. See [building](BUILDING.md) and [architecture](ARCHITECTURE.md).

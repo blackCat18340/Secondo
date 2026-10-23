@@ -65,6 +65,10 @@ secrets/
 # Local Marketplace downloads
 /*.streamDeckPlugin
 
+# Full-resolution recordings; optimized README demos remain versioned.
+/vid/originals/
+/vid/deck.mp4
+
 # Scenario output that leaked into the repository root when a harness was
 # given a relative path instead of a scratch directory.
 /editor-audit

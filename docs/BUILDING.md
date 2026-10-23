@@ -107,7 +107,7 @@ playback uses the Windows default output. Per-action gain is 0–200%; the
 computer-wide soundboard master is 0–100% and does not alter microphone voice
 gain. VB-CABLE is not part of the 0.8.1 package.
 
-README demo videos and their covers under [`vid/`](../vid/README.md) are
+README demo videos under [`vid/`](../vid/README.md) are
 documentation assets, not generated test output. Keep them during cleanup.
 
 The script builds:

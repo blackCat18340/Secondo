@@ -51,13 +51,9 @@ RTX 5080, and Intel Iris Xe Graphics. Achievable resolution and refresh rate
 still depend on the hardware encoder, Android decoder, power mode, and link
 quality.
 
-<p align="center">
-  <a href="vid/sd.mp4">
-    <img src="vid/sd-cover.jpg" alt="ScreenBridge virtual display demo" height="520">
-  </a>
-  <br>
-  <a href="vid/sd.mp4">Watch the virtual display demo</a>
-</p>
+**Virtual display demo**
+
+https://github.com/user-attachments/assets/eccb7b9c-550c-4de5-8dd1-5a535e92a41c
 
 ### Touchpad
 
@@ -90,15 +86,11 @@ Windows display or run the desktop video encoder.
 Readings the machine does not expose, and those whose elevation prompt is
 declined, show as a dash; a panel never stops because a sensor is unavailable.
 
-<p align="center">
-  <a href="vid/mp.mp4">
-    <img src="vid/mp-cover.jpg" alt="ScreenBridge media panel demo" width="900">
-  </a>
-  <br>
-  <a href="vid/mp.mp4">Watch the media panel demo</a>
-</p>
+**Media panel demo**
 
-The original videos and covers are kept in [`vid/`](vid/README.md).
+https://github.com/user-attachments/assets/4a080853-7167-406a-865d-923138ac4a1a
+
+Demo files are kept in [`vid/`](vid/README.md).
 
 ### Virtual Deck
 
@@ -121,6 +113,10 @@ one key different actions for a short press, a long press, and a double press.
 Connect your phone over USB or encrypted Wi-Fi, or summon an always-on-top
 desktop deck with `Ctrl+Shift+Space`. Export and import layouts to keep a
 backup of your setup.
+
+**Virtual Deck demo**
+
+https://github.com/user-attachments/assets/95ac3f4b-d9eb-4d56-b945-5eaf241796b1
 
 ### Connections and Android Receiver Management
 

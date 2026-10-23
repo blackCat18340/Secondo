@@ -36,9 +36,9 @@ Windows 的虛擬控制台。每個工作階段
 與 Intel Iris Xe Graphics。實際可達解析度與更新率仍會受到硬體編碼器、Android
 裝置解碼能力、電源模式及連線品質影響。
 
-[![ScreenBridge 虛擬顯示器示範](vid/sd-cover.jpg)](vid/sd.mp4)
+**虛擬顯示器示範**
 
-[觀看虛擬顯示器示範影片](vid/sd.mp4)
+https://github.com/user-attachments/assets/eccb7b9c-550c-4de5-8dd1-5a535e92a41c
 
 ### 觸控板
 
@@ -68,11 +68,11 @@ Windows 的虛擬控制台。每個工作階段
 硬體不支援的讀數，以及使用者拒絕提權要求的讀數，會顯示為破折號；面板不會因為
 感測器讀不到而中斷。
 
-[![ScreenBridge 媒體面板示範](vid/mp-cover.jpg)](vid/mp.mp4)
+**媒體面板示範**
 
-[觀看媒體面板示範影片](vid/mp.mp4)
+https://github.com/user-attachments/assets/4a080853-7167-406a-865d-923138ac4a1a
 
-影片原檔與封面保存在 [`vid/`](vid/README.md)。
+示範影片保存在 [`vid/`](vid/README.md)。
 
 ### 虛擬控制台
 
@@ -90,6 +90,10 @@ Windows 的虛擬控制台。每個工作階段
 
 手機可透過 USB 或加密 Wi-Fi 連線，也能在電腦上用 `Ctrl+Shift+Space` 叫出
 置頂的桌面控制台。版面可備份、匯入與匯出，方便保留自己的配置。
+
+**虛擬控制台示範**
+
+https://github.com/user-attachments/assets/95ac3f4b-d9eb-4d56-b945-5eaf241796b1
 
 
 
