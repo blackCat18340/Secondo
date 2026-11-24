@@ -1,5 +1,4 @@
-using System.Runtime.InteropServices;
-using System.Windows.Resources;
+﻿using System.Windows.Resources;
 using System.Windows.Threading;
 using DrawingIcon = System.Drawing.Icon;
 using Ellipse = System.Windows.Shapes.Ellipse;
@@ -13,26 +12,28 @@ namespace ScreenBridge.App;
 
 public partial class MainWindow : Window
 {
+    // The tally: grey idle, amber connecting, green live, red failed.
     private static readonly SolidColorBrush ConnectedBrush =
-        new(Color.FromRgb(47, 211, 154));
+        new(Color.FromRgb(0x4C, 0xC3, 0x8A));
     private static readonly SolidColorBrush StatusIdleBrush =
-        new(Color.FromRgb(0x5A, 0x66, 0x6C));
+        new(Color.FromRgb(0x85, 0x85, 0x8B));
     private static readonly SolidColorBrush StatusErrorBrush =
-        new(Color.FromRgb(0xEF, 0x8C, 0x96));
+        new(Color.FromRgb(0xE5, 0x48, 0x4D));
     private static readonly SolidColorBrush WaitingBrush =
-        new(Color.FromRgb(255, 184, 107));
+        new(Color.FromRgb(0xF2, 0xA9, 0x3B));
+    // Screens and mode cards share one surface; only selection is amber.
     private static readonly SolidColorBrush PhysicalDisplayBrush =
-        new(Color.FromRgb(0x1A, 0x1E, 0x21));
+        new(Color.FromRgb(0x19, 0x19, 0x1B));
     private static readonly SolidColorBrush ScreenBridgeDisplayBrush =
-        new(Color.FromRgb(0x18, 0x2A, 0x2F));
+        PhysicalDisplayBrush;
     private static readonly SolidColorBrush SelectedDisplayBrush =
-        new(Color.FromRgb(0x20, 0x35, 0x3B));
+        PhysicalDisplayBrush;
     private static readonly SolidColorBrush PhysicalBorderBrush =
-        new(Color.FromRgb(0x34, 0x3B, 0x40));
+        new(Color.FromRgb(0x2C, 0x2C, 0x2E));
     private static readonly SolidColorBrush ScreenBridgeBorderBrush =
-        new(Color.FromRgb(0x35, 0x5A, 0x62));
+        PhysicalBorderBrush;
     private static readonly SolidColorBrush AccentBorderBrush =
-        new(Color.FromRgb(0x23, 0xA0, 0xB5));
+        WaitingBrush;
     private static readonly int[] SupportedRefreshRates =
     {
         50,
@@ -189,7 +190,7 @@ public partial class MainWindow : Window
     {
         StreamResourceInfo? resource = System.Windows.Application
             .GetResourceStream(new Uri(
-                "Assets/ScreenBridge-Windows.ico",
+                "Assets/ScreenBridge.ico",
                 UriKind.Relative));
         if (resource == null)
         {
@@ -236,7 +237,6 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(eventArgs);
         DarkWindowChrome.Apply(this, roundCorners: false);
-        InitializeVirtualDeckHotKey();
     }
 
     private void Window_StateChanged(
@@ -382,6 +382,7 @@ public partial class MainWindow : Window
             {
                 _deviceRefreshTimer.Start();
             }
+            await RestoreLastSessionsAsync();
         }
         catch (Exception)
         {
@@ -717,17 +718,6 @@ public partial class MainWindow : Window
                 FontSize = TextScale.Subhead,
                 FontWeight = FontWeights.SemiBold,
             };
-            var description = new TextBlock
-            {
-                Text = LocalizationManager.Text(
-                    "重新偵測，或新增一個 ScreenBridge 螢幕。",
-                    "Detect again or add a ScreenBridge display."),
-                Margin = new Thickness(0, 7, 0, 0),
-                HorizontalAlignment = HorizontalAlignment.Center,
-                Foreground = (Brush)FindResource("MutedTextBrush"),
-                FontSize = TextScale.Body,
-                TextAlignment = TextAlignment.Center,
-            };
             var add = new Button
             {
                 Content = LocalizationManager.Text(
@@ -742,7 +732,6 @@ public partial class MainWindow : Window
             var content = new StackPanel();
             content.Children.Add(icon);
             content.Children.Add(title);
-            content.Children.Add(description);
             content.Children.Add(add);
             var empty = new Border
             {
@@ -810,25 +799,7 @@ public partial class MainWindow : Window
             DisplayCanvas.Children.Add(card);
         }
 
-        int screenBridgeCount =
-            _displays.Count(display => display.IsScreenBridge);
         TopologyStatusText.Text = string.Empty;
-        if (screenBridgeCount == 0)
-        {
-            var hint = new TextBlock
-            {
-                Text = LocalizationManager.Text(
-                    "按 ＋ 新增螢幕",
-                    "Select + to add a display"),
-                Foreground = (Brush)FindResource("MutedTextBrush"),
-                FontSize = TextScale.Body,
-                Width = canvasWidth,
-                TextAlignment = TextAlignment.Center,
-            };
-            Canvas.SetLeft(hint, 0);
-            Canvas.SetTop(hint, canvasHeight - 40);
-            DisplayCanvas.Children.Add(hint);
-        }
     }
 
     private Border CreateMonitorCard(DisplayInfo display, int number)
@@ -848,18 +819,12 @@ public partial class MainWindow : Window
         {
             Width = width,
             Height = height,
-            CornerRadius = new CornerRadius(6),
-            Background = selected
-                ? SelectedDisplayBrush
-                : display.IsScreenBridge
-                    ? ScreenBridgeDisplayBrush
-                    : PhysicalDisplayBrush,
+            CornerRadius = new CornerRadius(10),
+            Background = PhysicalDisplayBrush,
             BorderBrush = selected
                 ? AccentBorderBrush
-                : display.IsScreenBridge
-                    ? ScreenBridgeBorderBrush
-                    : PhysicalBorderBrush,
-            BorderThickness = new Thickness(selected ? 2 : 1),
+                : PhysicalBorderBrush,
+            BorderThickness = new Thickness(selected ? 1.5 : 1),
             Cursor = isOwnedScreenBridge
                 ? Cursors.Hand
                 : Cursors.Arrow,
@@ -879,97 +844,122 @@ public partial class MainWindow : Window
             card.MouseLeftButtonUp += MonitorCard_MouseLeftButtonUp;
         }
 
+        // Index keycap, name, mono readout, and at the foot the tally for a
+        // ScreenBridge display or "Primary" for the main monitor. Small
+        // tiles drop the readout, then the name, rather than overflow.
         var content = new Grid
         {
-            Margin = new Thickness(10, 8, 10, 8),
+            Margin = new Thickness(12, 10, 12, 10),
         };
-        content.RowDefinitions.Add(new RowDefinition
+        for (int row = 0; row < 4; row++)
         {
-            Height = GridLength.Auto,
-        });
-        content.RowDefinitions.Add(new RowDefinition
-        {
-            Height = new GridLength(1, GridUnitType.Star),
-        });
-        content.RowDefinitions.Add(new RowDefinition
-        {
-            Height = GridLength.Auto,
-        });
-
-        if (display.IsPrimary)
-        {
-            var primaryBadge = new Border
+            content.RowDefinitions.Add(new RowDefinition
             {
-                Padding = new Thickness(6, 2, 6, 2),
-                CornerRadius = new CornerRadius(4),
-                HorizontalAlignment = HorizontalAlignment.Left,
-                Background = new SolidColorBrush(
-                    Color.FromArgb(26, 255, 255, 255)),
-                Child = new TextBlock
-                {
-                    Text = LocalizationManager.Text(
-                        "主要",
-                        "Primary"),
-                    FontSize = TextScale.Caption,
-                    Foreground = (Brush)FindResource("MutedTextBrush"),
-                },
-            };
-            Grid.SetRow(primaryBadge, 0);
-            content.Children.Add(primaryBadge);
+                Height = row == 3
+                    ? new GridLength(1, GridUnitType.Star)
+                    : GridLength.Auto,
+            });
         }
-
-        var numberText = new TextBlock
+        content.RowDefinitions.Add(new RowDefinition
         {
-            Text = number.ToString(),
-            HorizontalAlignment = HorizontalAlignment.Center,
-            VerticalAlignment = VerticalAlignment.Center,
-            FontSize = Math.Clamp(height * 0.34, 26, 56),
-            FontWeight = FontWeights.Light,
+            Height = GridLength.Auto,
+        });
+
+        var index = new Border
+        {
+            Width = 20,
+            Height = 20,
+            CornerRadius = new CornerRadius(4),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Background = selected
+                ? (Brush)FindResource("AccentBrush")
+                : (Brush)FindResource("CardHoverBrush"),
+            Child = new TextBlock
+            {
+                Text = number.ToString(),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                FontFamily = (FontFamily)FindResource("MonoFontFamily"),
+                FontSize = TextScale.Caption,
+                Foreground = selected
+                    ? (Brush)FindResource("OnAccentBrush")
+                    : (Brush)FindResource("MutedTextBrush"),
+            },
         };
-        Grid.SetRow(numberText, 1);
-        content.Children.Add(numberText);
+        content.Children.Add(index);
 
         StreamProcessState? activeStream = display.IsScreenBridge
             ? GetActiveStream(display.DeviceName)
             : null;
-        string displayName;
-        if (display.IsScreenBridge)
+        if (height >= 72)
         {
-            displayName =
-                activeStream?.DeviceDisplayName
-                ?? LocalizationManager.Text(
-                    "尚未串流",
-                    "Not streaming");
+            var name = new TextBlock
+            {
+                Text = activeStream?.DeviceDisplayName ?? display.FriendlyName,
+                Margin = new Thickness(0, 8, 0, 0),
+                FontSize = TextScale.Body,
+                Foreground = (Brush)FindResource("TextBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            Grid.SetRow(name, 1);
+            content.Children.Add(name);
         }
-        else
+        if (height >= 104)
         {
-            displayName = display.FriendlyName;
+            var readout = new TextBlock
+            {
+                Text = $"{display.Width}×{display.Height} · {display.RefreshRate} Hz",
+                FontFamily = (FontFamily)FindResource("MonoFontFamily"),
+                FontSize = TextScale.Caption,
+                Foreground = (Brush)FindResource("FaintTextBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
+            Grid.SetRow(readout, 2);
+            content.Children.Add(readout);
         }
+
         var footer = new StackPanel
         {
             Orientation = Orientation.Horizontal,
-            HorizontalAlignment = HorizontalAlignment.Center,
         };
-        if (activeStream != null)
+        if (display.IsScreenBridge)
         {
             footer.Children.Add(new Ellipse
             {
-                Width = 7,
-                Height = 7,
-                Margin = new Thickness(0, 0, 6, 0),
+                Width = 8,
+                Height = 8,
+                Margin = new Thickness(0, 0, 8, 0),
                 VerticalAlignment = VerticalAlignment.Center,
-                Fill = ConnectedBrush,
+                Fill = activeStream == null
+                    ? StatusIdleBrush
+                    : activeStream.FailureStatus != null
+                        ? StatusErrorBrush
+                        : activeStream.IsReady
+                            ? ConnectedBrush
+                            : WaitingBrush,
+            });
+            footer.Children.Add(new TextBlock
+            {
+                Text = activeStream == null
+                    ? LocalizationManager.Text("尚未串流", "Not streaming")
+                    : activeStream.IsReady
+                        ? LocalizationManager.Text("串流中", "Live")
+                        : LocalizationManager.Text("連線中", "Connecting"),
+                FontSize = TextScale.Caption,
+                Foreground = (Brush)FindResource("MutedTextBrush"),
+                TextTrimming = TextTrimming.CharacterEllipsis,
             });
         }
-        footer.Children.Add(new TextBlock
+        else if (display.IsPrimary)
         {
-            Text = displayName,
-            FontSize = TextScale.Caption,
-            Foreground = (Brush)FindResource("MutedTextBrush"),
-            MaxWidth = Math.Max(80, width - 30),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-        });
-        Grid.SetRow(footer, 2);
+            footer.Children.Add(new TextBlock
+            {
+                Text = LocalizationManager.Text("主要", "Primary"),
+                FontSize = TextScale.Caption,
+                Foreground = (Brush)FindResource("FaintTextBrush"),
+            });
+        }
+        Grid.SetRow(footer, 4);
         content.Children.Add(footer);
 
         card.Child = content;
@@ -1545,16 +1535,18 @@ public partial class MainWindow : Window
         }
     }
 
-    private static System.Windows.Media.Effects.DropShadowEffect
-        CreateStatusGlow(Color color)
+    /// <summary>
+    /// Colours a card's tally dot, the first Ellipse in its content; null is
+    /// idle. It replaced a coloured glow around the whole card, which read as
+    /// decoration rather than state.
+    /// </summary>
+    private static void ShowCardStatus(Button card, SolidColorBrush? status)
     {
-        return new System.Windows.Media.Effects.DropShadowEffect
+        if (card.Content is Panel content
+            && content.Children.OfType<Ellipse>().FirstOrDefault() is Ellipse tally)
         {
-            Color = color,
-            BlurRadius = 26,
-            ShadowDepth = 0,
-            Opacity = 0.95,
-        };
+            tally.Fill = status ?? StatusIdleBrush;
+        }
     }
 
     private enum DeviceStatusKind
@@ -2729,6 +2721,7 @@ public partial class MainWindow : Window
         bool IsStreaming = false,
         bool IsSelectable = true)
     {
+        internal string Platform { get; init; } = "android";
         internal string DisplayName => Transport == DeviceTransport.Usb
             ? $"{Model} · USB"
             : $"{Model} · Wi-Fi";
@@ -2743,11 +2736,17 @@ public partial class MainWindow : Window
         internal bool HasMaximumRefreshRate =>
             MaximumRefreshRate > 0;
         internal bool RequiresUpdate =>
-            !IsUsb
+            Platform == "android" && !IsUsb
             && AppVersionCode
                 < AndroidPairingService.PackagedVersionCode;
         internal bool SupportsNetworkUpdate =>
-            !IsUsb && NetworkUpdateVersion >= 1;
+            Platform == "android" && !IsUsb && NetworkUpdateVersion >= 1;
+        /// <summary>
+        /// The receiver takes a link to the build rather than the build in
+        /// one packet, which is the only way a Flutter release fits.
+        /// </summary>
+        internal bool TakesUpdateLink =>
+            SupportsNetworkUpdate && NetworkUpdateVersion >= 2;
         internal bool SupportsVirtualDeck =>
             VirtualDeckProtocolVersion >= VirtualDeckLayout.CurrentVersion;
 

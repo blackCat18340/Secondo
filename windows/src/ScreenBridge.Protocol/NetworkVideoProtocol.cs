@@ -1,4 +1,6 @@
 using System.Buffers.Binary;
+using System.Globalization;
+using System.Text.Json;
 
 namespace ScreenBridge.Protocol;
 
@@ -16,6 +18,22 @@ public static class NetworkVideoProtocol
     public const int DataShardsPerBlock = 16;
     public const int MaximumParityShards = 4;
     public const uint ParityFlag = 0x8000_0000;
+
+    /// <summary>
+    /// Native receivers send hexadecimal text; early Flutter receivers sent
+    /// the unsigned number. Accept both without losing any of its 64 bits.
+    /// </summary>
+    public static bool TryReadSessionId(JsonElement value, out ulong sessionId)
+    {
+        sessionId = 0;
+        return value.ValueKind switch
+        {
+            JsonValueKind.String => ulong.TryParse(value.GetString(),
+                NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out sessionId),
+            JsonValueKind.Number => value.TryGetUInt64(out sessionId),
+            _ => false,
+        };
+    }
 
     public static void FillFrameNonce(
         Span<byte> destination,

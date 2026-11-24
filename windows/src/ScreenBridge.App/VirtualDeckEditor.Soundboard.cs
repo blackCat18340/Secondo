@@ -1,5 +1,4 @@
 using ScreenBridge.Audio;
-using System.IO;
 using System.Windows.Threading;
 
 namespace ScreenBridge.App;

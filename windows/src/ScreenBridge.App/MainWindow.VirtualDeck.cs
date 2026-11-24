@@ -1,49 +1,11 @@
-﻿using ScreenBridge.Audio;
-using System.Runtime.InteropServices;
-using System.Windows.Interop;
-
-namespace ScreenBridge.App;
+﻿namespace ScreenBridge.App;
 
 public partial class MainWindow
 {
-    private const int VirtualDeckHotKeyId = 0x5342;
-    private const int WindowMessageHotKey = 0x0312;
-    private const uint ModifierControl = 0x0002;
-    private const uint ModifierShift = 0x0004;
-    private const uint VirtualKeySpace = 0x20;
+    // The desktop Deck has no keyboard shortcut. A system-wide chord is
+    // pressed by accident far more often than on purpose, and the button on
+    // the Deck card opens the same window.
     private VirtualDeckOverlayWindow? _virtualDeckOverlay;
-    private HwndSource? _virtualDeckHotKeySource;
-
-    private void InitializeVirtualDeckHotKey()
-    {
-        nint handle = new WindowInteropHelper(this).Handle;
-        _virtualDeckHotKeySource = HwndSource.FromHwnd(handle);
-        _virtualDeckHotKeySource?.AddHook(VirtualDeckHotKeyHook);
-        _ = RegisterHotKey(
-            handle,
-            VirtualDeckHotKeyId,
-            ModifierControl | ModifierShift,
-            VirtualKeySpace);
-    }
-
-    private nint VirtualDeckHotKeyHook(
-        nint hwnd,
-        int message,
-        nint wParam,
-        nint lParam,
-        ref bool handled)
-    {
-        _ = hwnd;
-        _ = lParam;
-        if (message == WindowMessageHotKey
-            && wParam == VirtualDeckHotKeyId
-            && _virtualDeckPreference.Added)
-        {
-            ShowVirtualDeckOverlay();
-            handled = true;
-        }
-        return 0;
-    }
 
     private void OpenVirtualDeckOverlayButton_Click(
         object sender,
@@ -53,7 +15,7 @@ public partial class MainWindow
         _ = eventArgs;
         _virtualDeckPreference = ReadVirtualDeckSettingsPanel();
         _virtualDeckSettingsStore.Save(_virtualDeckPreference);
-        RecreateVirtualDeckOverlay();
+        ShutdownVirtualDeckOverlay();
         ShowVirtualDeckOverlay();
     }
 
@@ -64,23 +26,13 @@ public partial class MainWindow
         _virtualDeckOverlay.ToggleDesktop();
     }
 
-    private void RecreateVirtualDeckOverlay()
+    /// <summary>Closes the desktop deck; the next show builds it afresh.</summary>
+    private void ShutdownVirtualDeckOverlay()
     {
         _virtualDeckOverlay?.Shutdown();
         _virtualDeckOverlay = null;
     }
 
-    private void ShutdownVirtualDeckOverlay()
-    {
-        RecreateVirtualDeckOverlay();
-        if (_virtualDeckHotKeySource != null)
-        {
-            nint handle = new WindowInteropHelper(this).Handle;
-            _ = UnregisterHotKey(handle, VirtualDeckHotKeyId);
-            _virtualDeckHotKeySource.RemoveHook(VirtualDeckHotKeyHook);
-            _virtualDeckHotKeySource = null;
-        }
-    }
     private void VirtualDeckCardButton_Click(
         object sender,
         RoutedEventArgs eventArgs)
@@ -108,7 +60,7 @@ public partial class MainWindow
         RemoveDisplayMenuItem.Header = LocalizationManager.Text(
             "移除虛擬控制台",
             "Remove Virtual Deck");
-        PopulateVirtualDeckSettingsPanel();
+        PopulateVirtualDeckSettingsPanelCore(restoreSavedSelection: true);
         RenderDisplayTopology();
         UpdateTouchpadCard();
         UpdateMediaPanelCards();
@@ -116,14 +68,22 @@ public partial class MainWindow
     }
 
     private void PopulateVirtualDeckSettingsPanel()
+        => PopulateVirtualDeckSettingsPanelCore(restoreSavedSelection: false);
+
+    private void PopulateVirtualDeckSettingsPanelCore(bool restoreSavedSelection)
     {
         _updatingSettings = true;
         try
         {
-            AdbDeviceInfo[] devices = BuildVirtualDeckDeviceChoices();
+            string preferredSerial = restoreSavedSelection
+                ? _virtualDeckPreference.DeviceSerial
+                : (VirtualDeckDeviceComboBox.SelectedItem as AdbDeviceInfo)?.Serial
+                    ?? _virtualDeckPreference.DeviceSerial;
+            AdbDeviceInfo[] devices = BuildVirtualDeckDeviceChoices(
+                preferredSerial, initializeTransport: restoreSavedSelection);
             VirtualDeckDeviceComboBox.ItemsSource = devices;
             VirtualDeckDeviceComboBox.SelectedValue =
-                _virtualDeckPreference.DeviceSerial;
+                preferredSerial;
             if (VirtualDeckDeviceComboBox.SelectedItem == null
                 && devices.Length > 0)
             {
@@ -224,45 +184,7 @@ public partial class MainWindow
             Layout = layout,
         };
         _virtualDeckSettingsStore.Save(_virtualDeckPreference);
-        RecreateVirtualDeckOverlay();
-    }
-
-    private async Task RunVirtualDeckActionAsync(Func<Task> action)
-    {
-        _busy = true;
-        UpdateActionStates();
-        try
-        {
-            await action();
-        }
-        catch (PairingCancelledException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Error,
-                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
-        }
-        catch (AndroidUpdatePendingException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Busy,
-                LocalizationManager.Text(
-                    "等待 Android App 更新",
-                    "Waiting for the Android app update"));
-        }
-        catch (Exception error)
-        {
-            SetStreamStatus(StreamStatusKind.Error, error.Message);
-        }
-        finally
-        {
-            _busy = false;
-            UpdateVirtualDeckCard();
-            if (_settingsMode == SettingsPanelMode.VirtualDeck)
-            {
-                PopulateVirtualDeckSettingsPanel();
-            }
-            UpdateActionStates();
-        }
+        ShutdownVirtualDeckOverlay();
     }
 
     private async Task ApplyVirtualDeckSettingsAsync(bool restartSession)
@@ -277,12 +199,15 @@ public partial class MainWindow
         await StartVirtualDeckAsync(_virtualDeckPreference);
     }
 
-    private AdbDeviceInfo[] BuildVirtualDeckDeviceChoices()
+    private AdbDeviceInfo[] BuildVirtualDeckDeviceChoices(
+        string? preferredSerial = null,
+        bool initializeTransport = false)
     {
         AdbDeviceInfo[] listed = BuildDeviceChoices(VirtualDeckSessionKey,
-            _virtualDeckPreference.DeviceSerial, ref _virtualDeckTransport);
+            preferredSerial ?? _virtualDeckPreference.DeviceSerial,
+            ref _virtualDeckTransport, initializeTransport);
         UpdateTransportButtons(VirtualDeckUsbTransportButton, VirtualDeckNetworkTransportButton,
-            _virtualDeckTransport, AvailableDevicesForTransportButtons());
+            _virtualDeckTransport, _adbDevices);
         return listed;
     }
 
@@ -298,15 +223,7 @@ public partial class MainWindow
             : DeviceTransport.Usb;
         if (_virtualDeckTransport == transport) return;
         _virtualDeckTransport = transport;
-        _updatingSettings = true;
-        try
-        {
-            AdbDeviceInfo[] devices = BuildVirtualDeckDeviceChoices();
-            VirtualDeckDeviceComboBox.ItemsSource = devices;
-            VirtualDeckDeviceComboBox.SelectedItem =
-                devices.FirstOrDefault(device => device.IsSelectable);
-        }
-        finally { _updatingSettings = false; }
+        ShowDeviceChoices(VirtualDeckDeviceComboBox, BuildVirtualDeckDeviceChoices());
     }
 
 
@@ -385,6 +302,7 @@ public partial class MainWindow
             sessionId,
             "VirtualDeckStarted",
             $"Virtual Deck '{preference.Name}' was started.");
+        RememberSession(VirtualDeckSessionKey, () => StartVirtualDeckAsync(preference));
         SetStreamStatus(
             StreamStatusKind.Busy,
             LocalizationManager.Text("連線中", "Connecting"),
@@ -428,7 +346,7 @@ public partial class MainWindow
         StreamProcessState? active = GetActiveStream(VirtualDeckSessionKey);
         if (active == null)
         {
-            VirtualDeckCardButton.Effect = null;
+            ShowCardStatus(VirtualDeckCardButton, null);
             VirtualDeckCardButton.ToolTip = LocalizationManager.Text(
                 "虛擬控制台 · 尚未連線",
                 "Virtual Deck · Not connected");
@@ -437,7 +355,7 @@ public partial class MainWindow
         SolidColorBrush status = active.IsReady
             ? ConnectedBrush
             : WaitingBrush;
-        VirtualDeckCardButton.Effect = CreateStatusGlow(status.Color);
+        ShowCardStatus(VirtualDeckCardButton, status);
         // Every other mode card localises this; the Virtual Deck was left
         // reading English whatever the app was set to.
         VirtualDeckCardButton.ToolTip = active.IsReady
@@ -449,15 +367,4 @@ public partial class MainWindow
                 $"{active.DeviceDisplayName} · Connecting");
     }
 
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool RegisterHotKey(
-        nint window,
-        int id,
-        uint modifiers,
-        uint virtualKey);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool UnregisterHotKey(nint window, int id);
 }

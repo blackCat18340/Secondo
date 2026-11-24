@@ -1,6 +1,4 @@
-﻿using System.Security.Cryptography;
-using System.Text.Json;
-using Microsoft.Win32;
+﻿using Microsoft.Win32;
 using ScreenBridge.Audio;
 using ScreenBridge.Host.Input;
 using ScreenBridge.Monitoring;
@@ -71,6 +69,7 @@ public partial class VirtualDeckEditor : Window
         ScreenBridge.Host.SmartHome.SmartHomeDeckControls.Normalize(_layout);
         _updatingInspector = true;
         InitializeComponent();
+        ButtonTitleTextBox.TextChanged += ButtonTitle_Fit;
         ThresholdList.ItemsSource = _thresholds;
         _shellReady = true;
         ShowPhoneFrame();
@@ -922,9 +921,9 @@ public partial class VirtualDeckEditor : Window
             new("system.restart", both("重新啟動", "Restart Windows"), "restart", "system"),
             new("system.shutdown", both("關機", "Shut down Windows"), "shutdown", "system"),
             new("system.signOut", both("登出 Windows", "Sign out of Windows"), "signout", "system"),
-            new("system.extend", both("延伸畫面", "Extend displays"), "display", "system"),
-            new("system.duplicate", both("複製畫面", "Duplicate displays"), "display", "system"),
-            new("system.internal", both("只用主螢幕", "Primary screen only"), "desktop", "system"),
+            new("system.extend", both("延伸畫面", "Extend displays"), "displayextend", "system"),
+            new("system.duplicate", both("複製畫面", "Duplicate displays"), "displayduplicate", "system"),
+            new("system.internal", both("只用主螢幕", "Primary screen only"), "displayinternal", "system"),
             new("system.external", both("只用外接螢幕", "Second screen only"), "monitor", "system"),
             new("brightness.set", both("螢幕亮度", "Screen brightness"), "brightness", "system", "#FFD7E2EA", 1, 2),
             new("appvolume.set", both("應用程式音量", "App volume"), "appvolume", "media", "#FFD7E2EA", 1, 2),
@@ -985,7 +984,7 @@ public partial class VirtualDeckEditor : Window
             new("obs.inputVolumeUp", both("提高音訊音量", "Increase audio input volume"), "volumeup", "obs", "#FF9147FF"),
             new("obs.inputVolumeDown", both("降低音訊音量", "Decrease audio input volume"), "volumedown", "obs", "#FF9147FF"),
             new("obs.media", both("媒體來源控制", "Media source control"), "play", "obs", "#FF9147FF"),
-            new("obs.studioMode", both("工作室模式", "Studio mode"), "desktop", "obs", "#FF9147FF"),
+            new("obs.studioMode", both("工作室模式", "Studio mode"), "studiomode", "obs", "#FF9147FF"),
             new("obs.transition", both("執行轉場", "Run transition"), "transition", "obs", "#FF9147FF"),
             new("obs.filter", both("顯示／隱藏濾鏡", "Enable / disable filter"), "filter", "obs", "#FF9147FF"),
             new("obs.screenshot", both("儲存螢幕截圖", "Save screenshot"), "screenshot", "obs", "#FF9147FF"),
@@ -1746,7 +1745,7 @@ public partial class VirtualDeckEditor : Window
                     };
                     var emptyView = new Border
                     {
-                        Child = new Grid(),
+                        Child = new Grid { Children = { VirtualDeckStyle.Glass(_layout.LcdStyle, grid.CellSize) } },
                         IsHitTestVisible = false,
                     };
                     emptyView.Width = Math.Max(
@@ -1759,7 +1758,7 @@ public partial class VirtualDeckEditor : Window
                     Canvas.SetTop(
                         emptyView,
                         grid.Top + row * grid.Step(_gap));
-                    ApplyKeyFace(emptyView, grid.CellSize, emptyKey);
+                    ApplyKeyFace(emptyView, grid.CellSize, emptyKey, empty: true);
                     DeckCanvas.Children.Add(emptyView);
                 }
             }
@@ -1829,14 +1828,10 @@ public partial class VirtualDeckEditor : Window
         // The preview in the appearance popover shows the key the way the
         // phone will draw it, so the editor's own selection glow is off.
         bool selected = !_previewingKey && ReferenceEquals(button, _selected);
-        bool toggle = VirtualDeckButtonSemantics.HasToggleState(button);
-        bool? toggleState = PreviewToggleState(button);
         bool monitor = MonitorAction(button) != null;
         FrameworkElement icon = CreateButtonIcon(button, accent);
         var grid = new Grid();
         grid.Children.Add(icon);
-        if (VirtualDeckButtonSemantics.IsLightMode(button))
-            VirtualDeckToggleBadge.BuildMode(grid, _previewCell ?? GetDeckGridMetrics().CellSize);
         if (!monitor
             && !IsDisplayAction(button)
             && button.Control.Equals(
@@ -1851,10 +1846,37 @@ public partial class VirtualDeckEditor : Window
                 Foreground = new SolidColorBrush(
                     VirtualDeckStyle.FromSpec(VirtualDeckStyle.TitleColor)),
                 FontWeight = FontWeights.SemiBold,
+                Effect = VirtualDeckStyle.TitleShadow(),
                 Text = VirtualDeckButtonSemantics.IsLightMode(button) ? PreviewLightModeTitle(button) : button.Title,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Tag = "title",
             });
+            // A title saved before titles were held to their key's width:
+            // the editor marks it rather than cutting it.
+            if (!_previewingKey && !VirtualDeckButtonSemantics.IsLightMode(button) && TitleOverflows(button))
+            {
+                grid.Children.Add(new System.Windows.Shapes.Ellipse
+                {
+                    Width = 8,
+                    Height = 8,
+                    Fill = OverInk,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 5, 5, 0),
+                    Tag = "titleover",
+                    ToolTip = LocalizationManager.Text(
+                        "標題比這顆鍵放得下的長，選這顆鍵改短",
+                        "This title is longer than the key fits; select the key to shorten it"),
+                });
+            }
+        }
+        // The glass over the art, under the editor's own marks; a knob, drawn
+        // on the panel, has none.
+        if (button.Control != VirtualDeckButton.DialControl)
+        {
+            int marks = grid.Children.OfType<FrameworkElement>().Count(mark => mark.Tag as string == "titleover");
+            grid.Children.Insert(grid.Children.Count - marks,
+                VirtualDeckStyle.Glass(_layout.LcdStyle, _previewCell ?? GetDeckGridMetrics().CellSize));
         }
         var result = new Border
         {
@@ -1862,21 +1884,18 @@ public partial class VirtualDeckEditor : Window
             Child = grid,
             Cursor = Cursors.Hand,
         };
-        // Selection is the editor's own affordance and sits outside the
-        // shared key face, so a selected key still looks like the key the
-        // receiver will draw.
-        if (selected || toggle && toggleState.HasValue || VirtualDeckColor.Mode(button).Length > 0)
-        {
-            result.Effect = new System.Windows.Media.Effects.DropShadowEffect
+        // Selection is the editor's own affordance, in its own amber, and
+        // sits outside the shared key face, so a selected key still looks
+        // like the key the receiver will draw. Keys themselves never glow.
+        result.Effect = selected
+            ? new System.Windows.Media.Effects.DropShadowEffect
             {
-                BlurRadius = toggle ? 20 : 18,
+                BlurRadius = 10,
                 ShadowDepth = 0,
-                Opacity = toggle ? .82 : .55,
-                Color = toggle && toggleState.HasValue
-                    ? VirtualDeckStyle.FromSpec(toggleState.Value ? VirtualDeckStyle.ToggleOnBorder : VirtualDeckStyle.ToggleOffBorder)
-                    : accent,
-            };
-        }
+                Opacity = 1,
+                Color = Color.FromRgb(0xF2, 0xA9, 0x3B),
+            }
+            : VirtualDeckStyle.CapShadow();
         result.PreviewMouseLeftButtonDown += DeckButton_MouseDown;
         result.PreviewMouseMove += DeckButton_MouseMove;
         result.PreviewMouseLeftButtonUp += DeckButton_MouseUp;
@@ -1891,7 +1910,8 @@ public partial class VirtualDeckEditor : Window
     private void ApplyKeyFace(
         Border view,
         double cellSize,
-        VirtualDeckButton button)
+        VirtualDeckButton button,
+        bool empty = false)
     {
         bool? toggleState = PreviewToggleState(button);
         bool toggle = VirtualDeckButtonSemantics.HasToggleState(button) && toggleState.HasValue;
@@ -1900,35 +1920,34 @@ public partial class VirtualDeckEditor : Window
             1 + (Math.Min(button.ColumnSpan, button.RowSpan) - 1) * 0.22);
         double visualUnit = cellSize * scale;
         double corner = cellSize * VirtualDeckStyle.CornerRatio;
+        double inset = VirtualDeckStyle.LcdInset(cellSize);
+        double lcdCorner = VirtualDeckStyle.LcdCorner(cellSize);
         view.CornerRadius = new CornerRadius(corner);
+        // The border band is the cap; the art inside is clipped to the LCD.
         if (view.Child is FrameworkElement face)
         {
             face.Clip = new RectangleGeometry(
-                new Rect(0, 0, view.Width, view.Height),
-                corner,
-                corner);
+                new Rect(0, 0, Math.Max(0, view.Width - inset * 2), Math.Max(0, view.Height - inset * 2)),
+                lcdCorner,
+                lcdCorner);
         }
-        view.Background = new LinearGradientBrush
+        view.Background = empty
+            ? VirtualDeckStyle.LcdBrush(VirtualDeckStyle.LcdEmpty, VirtualDeckStyle.LcdEmpty)
+            : toggle && toggleState == true && VirtualDeckColor.Mode(button).Length == 0
+                ? VirtualDeckStyle.LitLcd(PreviewControlAccent(button))
+                : VirtualDeckStyle.LcdBrush();
+        view.BorderBrush = VirtualDeckStyle.CapBrush;
+        view.BorderThickness = new Thickness(inset);
+        if (!empty && button.Control == VirtualDeckButton.DialControl)
         {
-            StartPoint = new Point(0, 0),
-            EndPoint = new Point(0, 1),
-            GradientStops =
-            {
-                new GradientStop(VirtualDeckStyle.FromSpec(toggle
-                    ? toggleState == true ? VirtualDeckStyle.ToggleOnTop : VirtualDeckStyle.ToggleOffTop
-                    : VirtualDeckStyle.FaceTop), 0),
-                new GradientStop(VirtualDeckStyle.FromSpec(toggle
-                    ? toggleState == true ? VirtualDeckStyle.ToggleOnBottom : VirtualDeckStyle.ToggleOffBottom
-                    : VirtualDeckStyle.FaceBottom), 1),
-            },
-        };
-        view.BorderBrush = new SolidColorBrush(toggle
-            ? VirtualDeckStyle.FromSpec(toggleState == true ? VirtualDeckStyle.ToggleOnBorder : VirtualDeckStyle.ToggleOffBorder)
-            : VirtualDeckColor.Mode(button).Length > 0 ? PreviewControlAccent(button)
-                : VirtualDeckStyle.FromSpec(VirtualDeckStyle.FaceBorder));
-        view.BorderThickness = new Thickness(Math.Max(
-            1,
-            cellSize * VirtualDeckStyle.BorderRatio));
+            // A knob is drawn straight on the panel: no LCD, no cap.
+            view.Background = Brushes.Transparent;
+            view.BorderBrush = Brushes.Transparent;
+            view.BorderThickness = new Thickness(0);
+            if (view.Child is FrameworkElement knob) knob.Clip = null;
+            if (view.Effect is System.Windows.Media.Effects.DropShadowEffect { Color: var shade } && shade == Colors.Black)
+                view.Effect = null;
+        }
 
         bool hasTitle = VirtualDeckButtonSemantics.HasVisibleTitle(button);
         double iconBox = visualUnit * (hasTitle
@@ -1938,10 +1957,12 @@ public partial class VirtualDeckEditor : Window
         {
             foreach (UIElement child in content.Children)
             {
-                if (child is Image image)
+                // A photo fills the LCD; an app icon takes the icon box, a
+                // logo the smaller box a built-in mark is drawn in.
+                if (child is Image image && (image.Tag as string) != "keypicture")
                 {
-                    image.Width = iconBox;
-                    image.Height = iconBox;
+                    image.Width = image.Height = iconBox
+                        * ((image.Tag as string) == "keylogo" ? VirtualDeckStyle.LogoShare : 1);
                 }
                 else if (child is TextBlock text
                     && (text.Tag as string) == "title")
@@ -2088,15 +2109,24 @@ public partial class VirtualDeckEditor : Window
                 StringComparison.OrdinalIgnoreCase)
             && File.Exists(asset.Path))
         {
-            return new Image
-            {
-                Source = new System.Windows.Media.Imaging.BitmapImage(
-                    new Uri(asset.Path)),
-                Stretch = Stretch.Uniform,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Tag = "keyimage",
-            };
+            // A photo is the key's face, edge to edge; an app icon or a
+            // logo stands on the LCD (see VirtualDeckAsset.Art).
+            return asset.Art == "photo"
+                ? new Image
+                {
+                    Source = new System.Windows.Media.Imaging.BitmapImage(new Uri(asset.Path)),
+                    Stretch = Stretch.UniformToFill,
+                    Tag = "keypicture",
+                }
+                : new Image
+                {
+                    Source = new System.Windows.Media.Imaging.BitmapImage(
+                        new Uri(asset.Path)),
+                    Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Tag = asset.Art == "logo" ? "keylogo" : "keyimage",
+                };
         }
         // A shape, sized the way the deck sizes it: the drawing fills what it
         // is given, where the font it replaced drew about two thirds of its
@@ -2112,7 +2142,10 @@ public partial class VirtualDeckEditor : Window
             // the key is made; painting every glyph the same near-white threw
             // both away, so a coloured component looked colourless the moment
             // it landed on the deck.
-            Fill = new SolidColorBrush(ParseColor(button.Color)),
+            // A switch the editor knows to be off greys its mark, as the deck does.
+            Fill = VirtualDeckButtonSemantics.HasToggleState(button) && PreviewToggleState(button) == false
+                ? VirtualDeckStyle.GlyphOffBrush
+                : new SolidColorBrush(ParseColor(button.Color)),
             Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For(button.Icon)),
         };
     }
@@ -2379,6 +2412,7 @@ public partial class VirtualDeckEditor : Window
         int height = int.Parse(dimensions[1], CultureInfo.InvariantCulture);
         width = Math.Min(width, _layout.Columns);
         height = Math.Min(height, _layout.Rows);
+        if (_selected.Control == VirtualDeckButton.DialControl) width = height = Math.Min(width, height);
         int column = Math.Min(_selected.Column, _layout.Columns - width);
         int row = Math.Min(_selected.Row, _layout.Rows - height);
         if (Overlaps(_selected, column, row, width, height))
@@ -2417,6 +2451,7 @@ public partial class VirtualDeckEditor : Window
         {
             InspectorPanel.IsEnabled = _selected != null;
             ButtonTitleTextBox.Text = _selected?.Title ?? string.Empty;
+            ShowTitleRoom();
             ShowTitleCheckBox.IsChecked = _selected?.ShowTitle == true;
             ToggleCheckBox.IsChecked = _selected?.Toggle == true;
             SelectTag(
@@ -2478,10 +2513,13 @@ public partial class VirtualDeckEditor : Window
         try
         {
             ButtonSizeComboBox.Items.Clear();
+            bool dial = _selected?.Control == VirtualDeckButton.DialControl;
             for (int height = 1; height <= _layout.Rows; height++)
             {
                 for (int width = 1; width <= _layout.Columns; width++)
                 {
+                    // A knob is offered square sizes only.
+                    if (dial && width != height) continue;
                     ButtonSizeComboBox.Items.Add(new ComboBoxItem
                     {
                         Content = $"{width} × {height}",
@@ -5049,7 +5087,10 @@ public partial class VirtualDeckEditor : Window
                 "restart" => VirtualDeckGlyphs.For("restart"),
                 "signout" => VirtualDeckGlyphs.For("signout"),
                 "displayoff" => VirtualDeckGlyphs.For("displayoff"),
-                "extend" or "duplicate" or "internal" or "external" => VirtualDeckGlyphs.For("display"),
+                "extend" => VirtualDeckGlyphs.For("displayextend"),
+                "duplicate" => VirtualDeckGlyphs.For("displayduplicate"),
+                "internal" => VirtualDeckGlyphs.For("displayinternal"),
+                "external" => VirtualDeckGlyphs.For("monitor"),
                 _ => "",
             },
             "obs" => "\uE7FC",
@@ -6030,96 +6071,117 @@ public partial class VirtualDeckEditor : Window
     }
 
     /// <summary>
-    /// The names the picker offers. Built from the same table it draws with:
-    /// an icon missing from the list used to make the picker fall back to the
-    /// first entry, and editing anything then rewrote the key's icon.
+    /// What the picker offers: every drawing once, grouped the way the action
+    /// library is. Names that only alias a drawing listed here (Spotify's
+    /// shuffle is the media shuffle) stay out, so no picture shows twice;
+    /// check-deck-icons.ps1 holds the list to that.
     /// </summary>
-    private static readonly string[] IconChoices =
+    private static readonly (string Zh, string En, (string Icon, string Zh, string En)[] Icons)[] IconGroups =
     [
-        "shuffle", "repeat", "heart", "power", "settings",
-        "lightmode",
-        "smarthome", "smartplug", "brightness", "switch", "display", "midi", "appvolume", "sleep", "restart", "shutdown", "signout", "displayoff",
-        "play",
-        "pause",
-        "text",
-        "mic",
-        "mute",
-        "volume",
-        "volumeup",
-        "volumedown",
-        "stop",
-        "previous",
-        "next",
-        "folder",
-        "jump",
-        "tasklist",
-        "cloud",
-        "layers",
-        "launch",
-        "url",
-        "back",
-        "home",
-        "record",
-        "desktop",
-        "broadcast",
-        "replay",
-        "transition",
-        "micoff",
-        "micon",
-        "memory",
-        "spotifyvolume",
-        "seekforward",
-        "seekback",
-        "save",
-        "scene",
-        "preview",
-        "visibility",
-        "filter",
-        "screenshot",
-        "marker",
-        "camera",
-        "screenshare",
-        "disconnect",
-        "soundboard-play",
-        "soundboard-stop",
-        "chip",
-        "delay",
-        "plugin",
-        "hotkey",
-        "lock",
-        "monitor",
-        "close",
-        "windowmove",
-        "audiodevice",
-        "windowhotkey",
-        "script",
-        "spotify",
-        "spotifylike",
-        "spotifyshuffle",
-        "spotifylist",
-        "spotifynow",
-        "spotifyrepeat",
-        "repeatone",
-        "spotifyseek",
+        ("媒體與音訊", "Media & audio",
+        [
+            ("play", "播放", "Play"), ("pause", "暫停", "Pause"), ("stop", "停止", "Stop"),
+            ("previous", "上一首", "Previous"), ("next", "下一首", "Next"), ("seekback", "倒轉", "Seek back"),
+            ("seekforward", "快轉", "Seek forward"), ("shuffle", "隨機播放", "Shuffle"), ("repeat", "重複播放", "Repeat"),
+            ("repeatone", "單曲循環", "Repeat one"), ("volume", "音量", "Volume"), ("volumeup", "提高音量", "Volume up"),
+            ("volumedown", "降低音量", "Volume down"), ("mute", "靜音", "Mute"), ("appvolume", "應用程式音量", "App volume"),
+            ("audiodevice", "音訊裝置", "Audio device"), ("mic", "麥克風", "Microphone"), ("micoff", "麥克風靜音", "Microphone muted"),
+            ("soundboard-play", "音效", "Sound effect"), ("heart", "收藏", "Favourite"),
+        ]),
+        ("Windows 系統", "Windows",
+        [
+            ("desktop", "顯示桌面", "Show desktop"), ("displayinternal", "僅電腦螢幕", "PC screen only"),
+            ("monitor", "螢幕", "Screen"), ("displayextend", "延伸螢幕", "Extend displays"),
+            ("displayduplicate", "同步顯示", "Duplicate displays"), ("displayoff", "關閉螢幕", "Displays off"),
+            ("lock", "鎖定", "Lock"), ("sleep", "睡眠", "Sleep"), ("restart", "重新啟動", "Restart"),
+            ("power", "電源", "Power"), ("signout", "登出", "Sign out"), ("screenshot", "截圖", "Screenshot"),
+            ("tasklist", "工作管理員", "Task Manager"), ("settings", "設定", "Settings"), ("launch", "程式", "Application"),
+            ("folder", "資料夾", "Folder"), ("open", "開啟檔案", "Open file"), ("url", "連結", "Link"),
+            ("website", "網站", "Website"), ("hotkey", "鍵盤", "Keyboard"), ("windowhotkey", "視窗快捷鍵", "Window shortcut"),
+            ("windowmove", "視窗位置", "Window placement"), ("close", "關閉", "Close"), ("script", "命令", "Command"),
+            ("text", "文字", "Text"), ("delay", "延遲", "Delay"), ("plugin", "外掛", "Plugin"),
+            ("save", "儲存", "Save"), ("cloud", "雲端", "Cloud"), ("layers", "圖層", "Layers"),
+        ]),
+        ("系統監控", "Monitoring",
+        [
+            ("chip", "CPU", "CPU"), ("gpu", "GPU", "GPU"), ("memory", "記憶體", "Memory"), ("storage", "儲存空間", "Storage"),
+            ("network", "網路", "Network"), ("temperature", "溫度", "Temperature"), ("battery", "電池", "Battery"),
+            ("gauge", "儀表", "Gauge"), ("chart-bar", "長條圖", "Bar chart"), ("chart-line", "曲線圖", "Line chart"),
+        ]),
+        ("智慧家庭", "Smart home",
+        [
+            ("smarthome", "智慧家庭", "Smart home"), ("smartplug", "插座", "Power socket"), ("switch", "開關", "Switch"),
+            ("brightness", "亮度", "Brightness"), ("palette", "顏色", "Colour"), ("lightmode", "日光／彩光", "White / colour"),
+            ("lightbulb", "燈泡", "Light bulb"), ("lamp", "檯燈／落地燈", "Lamp"), ("lamppendant", "吊燈", "Pendant light"),
+            ("tv", "電視", "TV"), ("aircon", "冷氣", "Air conditioner"), ("fan", "風扇", "Fan"), ("door", "門", "Door"),
+            ("securitycamera", "攝影機", "Security camera"), ("speaker", "音響", "Speaker"), ("vacuum", "掃地機器人", "Robot vacuum"),
+            ("humidifier", "除濕／加濕", "Humidifier"), ("purifier", "空氣清淨", "Air purifier"),
+        ]),
+        ("OBS／直播", "OBS & streaming",
+        [
+            ("record", "錄製", "Record"), ("broadcast", "直播", "Broadcast"), ("scene", "場景", "Scene"),
+            ("transition", "轉場", "Transition"), ("preview", "預覽場景", "Preview scene"), ("studiomode", "工作室模式", "Studio mode"),
+            ("visibility", "顯示／隱藏", "Show / hide"), ("filter", "濾鏡", "Filter"), ("camera", "虛擬攝影機", "Virtual camera"),
+            ("screenshare", "分享畫面", "Share screen"), ("marker", "標記", "Marker"), ("replay", "重播", "Replay"),
+            ("disconnect", "中斷連線", "Disconnect"), ("midi", "MIDI", "MIDI"),
+        ]),
+        ("Spotify", "Spotify",
+        [
+            ("spotify", "Spotify", "Spotify"), ("spotifylist", "播放清單", "Playlist"), ("spotifynow", "目前播放", "Now playing"),
+        ]),
+        ("應用程式", "Apps",
+        [
+            ("discord", "Discord", "Discord"), ("youtube", "YouTube", "YouTube"), ("twitch", "Twitch", "Twitch"),
+            ("steam", "Steam", "Steam"), ("googledrive", "Google Drive", "Google Drive"), ("chrome", "Chrome", "Chrome"),
+            ("teams", "Teams", "Teams"), ("whatsapp", "WhatsApp", "WhatsApp"), ("telegram", "Telegram", "Telegram"),
+            ("github", "GitHub", "GitHub"),
+        ]),
+        ("常用", "Everyday",
+        [
+            ("gamepad", "遊戲", "Games"), ("calculator", "計算機", "Calculator"), ("calendar", "行事曆", "Calendar"),
+            ("mail", "郵件", "Mail"), ("chat", "聊天", "Chat"), ("clipboard", "剪貼簿", "Clipboard"),
+            ("search", "搜尋", "Search"), ("wifi", "Wi-Fi", "Wi-Fi"), ("bluetooth", "藍牙", "Bluetooth"),
+            ("videocall", "視訊", "Video call"),
+        ]),
+        ("導覽", "Navigation",
+        [
+            ("home", "首頁", "Home"), ("back", "返回", "Back"), ("jump", "跳頁", "Jump to page"),
+            ("caret-left", "上一頁", "Previous page"), ("caret-right", "下一頁", "Next page"),
+        ]),
     ];
 
     private void PopulateIconChoices()
     {
         if (IconChoicesListBox.Items.Count > 0) return;
-        foreach (string name in IconChoices)
+        foreach (var group in IconGroups)
         {
-            var item = new ListBoxItem
+            // A heading row, not a choice: no tag, so nothing selects it.
+            IconChoicesListBox.Items.Add(new ListBoxItem
             {
-                Tag = name, Width = 44, Height = 44, Padding = new Thickness(9), Margin = new Thickness(2),
-                ToolTip = FriendlyIconName(name),
-                Content = new System.Windows.Shapes.Path
+                Width = 330, Height = double.NaN, Padding = new Thickness(2, 0, 0, 0), Margin = new Thickness(0, 10, 0, 2),
+                Focusable = false, IsHitTestVisible = false,
+                Content = new TextBlock
                 {
-                    Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For(name)),
-                    Fill = (Brush)FindResource("EditorInkBrush"), Stretch = Stretch.Uniform,
+                    Text = LocalizationManager.Text(group.Zh, group.En),
+                    FontSize = TextScale.Caption, Foreground = (Brush)FindResource("MutedTextBrush"),
                 },
-            };
-            System.Windows.Automation.AutomationProperties.SetName(item, FriendlyIconName(name));
-            IconChoicesListBox.Items.Add(item);
+            });
+            foreach (var (name, zh, en) in group.Icons)
+            {
+                string label = LocalizationManager.Text(zh, en);
+                var item = new ListBoxItem
+                {
+                    Tag = name, Width = 44, Height = 44, Padding = new Thickness(9), Margin = new Thickness(2),
+                    ToolTip = label,
+                    Content = new System.Windows.Shapes.Path
+                    {
+                        Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For(name)),
+                        Fill = (Brush)FindResource("EditorInkBrush"), Stretch = Stretch.Uniform,
+                    },
+                };
+                System.Windows.Automation.AutomationProperties.SetName(item, label);
+                IconChoicesListBox.Items.Add(item);
+            }
         }
     }
 
@@ -6375,6 +6437,7 @@ public partial class VirtualDeckEditor : Window
             DeckOpacitySlider.Value = Math.Round(_layout.PanelOpacity * 100);
             DeckFrameColorTextBox.Text = _layout.FrameColor;
             HideEmptyKeysCheckBox.IsChecked = _layout.HideEmptyKeys;
+            SelectTag(LcdStyleComboBox, _layout.LcdStyle);
             DeckKeyScaleValueText.Text = $"{DeckKeyScaleSlider.Value:F0}%";
             DeckOpacityValueText.Text = $"{DeckOpacitySlider.Value:F0}%";
         }
@@ -6456,6 +6519,15 @@ public partial class VirtualDeckEditor : Window
         RenderDeck();
     }
 
+    private void LcdStyleComboBox_SelectionChanged(object sender, SelectionChangedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
+        if (_updatingInspector || LcdStyleComboBox == null) return;
+        _layout.LcdStyle = SelectedTag(LcdStyleComboBox, "glass");
+        RenderDeck();
+    }
+
     private void ChooseDeckFrameColor_Click(
         object sender,
         RoutedEventArgs eventArgs)
@@ -6519,8 +6591,24 @@ internal sealed record LibraryActionDefinition(
     string Color = "#FFD7E2EA",
     int Columns = 1,
     int Rows = 1,
-    ImageSource? PreviewImage = null)
+    ImageSource? PreviewImage = null,
+    bool? Online = null)
 {
+    // System.Windows.Media.Color: inside this record, Color is the string above.
+    private static readonly Brush Live = Frozen(System.Windows.Media.Color.FromRgb(0x4C, 0xC3, 0x8A));
+    private static readonly Brush Quiet = Frozen(System.Windows.Media.Color.FromRgb(0x85, 0x85, 0x8B));
+
+    /// <summary>A device's dot: shown only for devices, green while it answers.</summary>
+    public Visibility PresenceVisibility => Online == null ? Visibility.Collapsed : Visibility.Visible;
+    public Brush PresenceBrush => Online == true ? Live : Quiet;
+
+    private static Brush Frozen(System.Windows.Media.Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
     /// <summary>
     /// Library tiles and deck keys share the same glyph mapping.
     /// </summary>

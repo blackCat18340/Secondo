@@ -1,5 +1,6 @@
 #include <windows.h>
 
+#include "AmfEncoder.h"
 #include "MfH264Encoder.h"
 #include "VideoEncoder.h"
 #include "VplH264Encoder.h"
@@ -32,6 +33,8 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <cmath>
+#include <numeric>
 #include <vector>
 
 using Microsoft::WRL::ComPtr;
@@ -785,7 +788,13 @@ public:
             _codec == VideoCodec::Hevc
                 ? NV_ENC_HEVC_PROFILE_MAIN_GUID
                 : NV_ENC_H264_PROFILE_HIGH_GUID;
-        _config.gopLength = std::max<uint32_t>(1, options.Fps * 2);
+        // No periodic IDR. The receiver asks for one when it needs one, and
+        // an IDR it did not ask for is a frame several times the size of its
+        // neighbours every couple of seconds: a hitch on the wire and a
+        // quality dip, for nothing. This is what the low-latency streaming
+        // stacks do, and the NVENC header documents it as the low-latency
+        // setting.
+        _config.gopLength = NVENC_INFINITE_GOPLENGTH;
         _config.frameIntervalP = 1;
         _config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
         _config.rcParams.averageBitRate =
@@ -818,6 +827,15 @@ public:
         _initialize.frameRateNum = options.Fps;
         _initialize.frameRateDen = 1;
         _initialize.enablePTD = 1;
+        // Split each frame across the GPU's encoders. A card with two NVENCs
+        // encodes it in two strips at once; left on automatic the driver
+        // declines below 4K, so a 2560x1600 stream never used the second one.
+        // H.264 has no equivalent, and the driver falls back to one strip
+        // where there is only one encoder.
+        if (_codec == VideoCodec::Hevc)
+        {
+            _initialize.splitEncodeMode = NV_ENC_SPLIT_AUTO_FORCED_MODE;
+        }
         _initialize.enableEncodeAsync = _asyncEnabled ? 1 : 0;
         _initialize.encodeConfig = &_config;
         CheckNv(
@@ -2115,14 +2133,15 @@ public:
 
                 ApplyRequestedBitrate();
                 EncodedPacket packet;
+                const bool keyFrame =
+                    _encoderNeedsKeyFrame
+                    || ConsumeKeyFrameRequest()
+                    || totalFrames == 0
+                    || totalFrames % (_options.Fps * 2ULL) == 0;
+                const int64_t encodeStarted = Ticks();
                 try
                 {
-                    packet = _encoder->Encode(
-                        totalFrames,
-                        _encoderNeedsKeyFrame
-                            || ConsumeKeyFrameRequest()
-                            || totalFrames == 0
-                            || totalFrames % (_options.Fps * 2ULL) == 0);
+                    packet = _encoder->Encode(totalFrames, keyFrame);
                 }
                 catch (const std::exception& error)
                 {
@@ -2139,6 +2158,10 @@ public:
                     continue;
                 }
                 _encoderNeedsKeyFrame = false;
+                ReportEncode(
+                    Ticks() - encodeStarted,
+                    keyFrame,
+                    packet.Data.size());
                 if (!packet.Data.empty())
                 {
                     outputWriter.Submit(std::move(packet));
@@ -2156,6 +2179,84 @@ public:
 
 private:
     static constexpr size_t CaptureSurfaceCount = 3;
+
+    static int64_t Ticks()
+    {
+        LARGE_INTEGER now{};
+        QueryPerformanceCounter(&now);
+        return now.QuadPart;
+    }
+
+    static double TickFrequency()
+    {
+        static const double frequency = [] {
+            LARGE_INTEGER value{};
+            QueryPerformanceFrequency(&value);
+            return static_cast<double>(value.QuadPart);
+        }();
+        return frequency;
+    }
+
+    /// How long the encoder itself takes, which nothing else in the
+    /// pipeline measures: the frame timestamp the receiver works from is
+    /// stamped after this, so every latency number downstream excludes it.
+    /// Reported once a second so a run can be compared with the receiver's
+    /// own counters over the same window.
+    void ReportEncode(int64_t ticks, bool keyFrame, size_t bytes)
+    {
+        const double milliseconds = ticks * 1000.0 / TickFrequency();
+        _encodeSamples.push_back(milliseconds);
+        _encodeBytes += bytes;
+        if (keyFrame)
+        {
+            ++_encodeKeyFrames;
+            _encodeKeyFrameMs =
+                std::max(_encodeKeyFrameMs, milliseconds);
+        }
+        const int64_t now = Ticks();
+        if (_encodeReported == 0)
+        {
+            _encodeReported = now;
+            return;
+        }
+        if (now - _encodeReported < static_cast<int64_t>(TickFrequency()))
+        {
+            return;
+        }
+        _encodeReported = now;
+        std::vector<double> sorted = _encodeSamples;
+        std::sort(sorted.begin(), sorted.end());
+        const double total = std::accumulate(
+            sorted.begin(),
+            sorted.end(),
+            0.0);
+        const size_t index = sorted.empty()
+            ? 0
+            : static_cast<size_t>(
+                std::ceil((sorted.size() - 1) * 0.95));
+        std::fprintf(
+            stderr,
+            "stats encode frames=%zu avg=%.2f p95=%.2f max=%.2f "
+            "idr=%zu idrMax=%.2f kbytes=%zu\n",
+            sorted.size(),
+            sorted.empty() ? 0.0 : total / sorted.size(),
+            sorted.empty() ? 0.0 : sorted[index],
+            sorted.empty() ? 0.0 : sorted.back(),
+            _encodeKeyFrames,
+            _encodeKeyFrameMs,
+            _encodeBytes / 1024);
+        std::fflush(stderr);
+        _encodeSamples.clear();
+        _encodeKeyFrames = 0;
+        _encodeKeyFrameMs = 0.0;
+        _encodeBytes = 0;
+    }
+
+    std::vector<double> _encodeSamples;
+    size_t _encodeKeyFrames = 0;
+    size_t _encodeBytes = 0;
+    double _encodeKeyFrameMs = 0.0;
+    int64_t _encodeReported = 0;
 
     void ApplyRequestedBitrate()
     {
@@ -2190,6 +2291,7 @@ private:
     {
         Nvenc,
         Vpl,
+        Amf,
         MediaFoundation,
     };
 
@@ -2528,6 +2630,16 @@ private:
                 EncoderKind::MediaFoundation,
             };
         }
+        if (_captureAdapterVendorId == 0x1002
+            || _captureAdapterVendorId == 0x1022)
+        {
+            return {
+                EncoderKind::Amf,
+                EncoderKind::MediaFoundation,
+                EncoderKind::Nvenc,
+                EncoderKind::Vpl,
+            };
+        }
         return {
             EncoderKind::MediaFoundation,
             EncoderKind::Nvenc,
@@ -2544,6 +2656,15 @@ private:
                 _encodeDevice.Get(),
                 _nv12Texture.Get(),
                 _options);
+        case EncoderKind::Amf:
+            return CreateAmfVideoEncoder(
+                _encodeDevice.Get(),
+                _nv12Texture.Get(),
+                _options.Width,
+                _options.Height,
+                _options.Fps,
+                _options.BitrateMbps,
+                _options.Codec == VideoCodec::Hevc);
         case EncoderKind::Vpl:
             return CreateVplVideoEncoder(
                 _encodeDevice.Get(),
@@ -2608,6 +2729,8 @@ private:
         {
         case EncoderKind::Nvenc:
             return "NVENC";
+        case EncoderKind::Amf:
+            return "AMF";
         case EncoderKind::Vpl:
             return "oneVPL";
         default:

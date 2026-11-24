@@ -1,11 +1,11 @@
 ﻿using System.Net;
 using System.Net.Http.Headers;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using ScreenBridge.Protocol;
+using ScreenBridge.Windows;
 using System.Globalization;
 
 namespace ScreenBridge.Host.Input;
@@ -1824,8 +1824,6 @@ internal static class SpotifyStore
     /// </summary>
     internal static string TargetName { get; set; } =
         "ScreenBridge/VirtualDeck/Spotify";
-    private const uint GenericCredential = 1;
-    private const uint PersistLocalMachine = 2;
 
     internal static SpotifySettings Load() => LoadAt<SpotifySettings>(TargetName) ?? new SpotifySettings();
 
@@ -1839,104 +1837,19 @@ internal static class SpotifyStore
     /// </remarks>
     internal static T? LoadAt<T>(string target) where T : class
     {
-        if (!CredRead(target, GenericCredential, 0, out nint pointer)
-            || pointer == 0)
-        {
-            return null;
-        }
-        try
-        {
-            Credential credential = Marshal.PtrToStructure<Credential>(pointer);
-            if (credential.CredentialBlob == 0
-                || credential.CredentialBlobSize == 0)
-            {
-                return null;
-            }
-            byte[] data = new byte[credential.CredentialBlobSize];
-            Marshal.Copy(credential.CredentialBlob, data, 0, data.Length);
-            return JsonSerializer.Deserialize<T>(data);
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-        finally
-        {
-            _ = CredFree(pointer);
-        }
+        byte[]? data = CredentialVault.Read(target);
+        if (data == null) return null;
+        try { return JsonSerializer.Deserialize<T>(data); }
+        catch (JsonException) { return null; }
     }
 
     internal static void Save(SpotifySettings settings) => SaveAt(TargetName, settings);
 
-    internal static void SaveAt<T>(string target, T value)
-    {
-        byte[] data = JsonSerializer.SerializeToUtf8Bytes(value);
-        nint blob = Marshal.AllocHGlobal(data.Length);
-        try
-        {
-            Marshal.Copy(data, 0, blob, data.Length);
-            var credential = new Credential
-            {
-                Type = GenericCredential,
-                TargetName = target,
-                CredentialBlobSize = checked((uint)data.Length),
-                CredentialBlob = blob,
-                Persist = PersistLocalMachine,
-                UserName = Environment.UserName,
-            };
-            if (!CredWrite(ref credential, 0))
-            {
-                throw new IOException(
-                    "The Spotify tokens could not be stored.");
-            }
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(blob);
-        }
-    }
+    internal static void SaveAt<T>(string target, T value) =>
+        CredentialVault.Write(target, JsonSerializer.SerializeToUtf8Bytes(value));
 
     /// <summary>Forget the account, so nothing half-valid is left behind.</summary>
     internal static void Clear() => ClearAt(TargetName);
 
-    internal static void ClearAt(string target)
-    {
-        _ = CredDelete(target, GenericCredential, 0);
-    }
-
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CredDelete(
-        string target,
-        uint type,
-        uint flags);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct Credential
-    {
-        public uint Flags;
-        public uint Type;
-        [MarshalAs(UnmanagedType.LPWStr)] public string TargetName;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? Comment;
-        public long LastWritten;
-        public uint CredentialBlobSize;
-        public nint CredentialBlob;
-        public uint Persist;
-        public uint AttributeCount;
-        public nint Attributes;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? TargetAlias;
-        [MarshalAs(UnmanagedType.LPWStr)] public string UserName;
-    }
-
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CredRead(
-        string target,
-        uint type,
-        uint flags,
-        out nint credential);
-
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CredWrite(ref Credential credential, uint flags);
-
-    [DllImport("advapi32.dll")]
-    private static extern bool CredFree(nint buffer);
+    internal static void ClearAt(string target) => CredentialVault.Delete(target);
 }

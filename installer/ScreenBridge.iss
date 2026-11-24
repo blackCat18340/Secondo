@@ -1,5 +1,5 @@
 ﻿#ifndef MyAppVersion
-  #define MyAppVersion "0.8.1"
+  #define MyAppVersion "0.9.0"
 #endif
 
 #ifndef PayloadDir
@@ -29,7 +29,7 @@ ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
 OutputDir={#InstallerOutputDir}
 OutputBaseFilename=ScreenBridge-{#MyAppVersion}-win-x64-setup
-SetupIconFile={#ProjectRoot}\windows\src\ScreenBridge.App\Assets\ScreenBridge-Windows.ico
+SetupIconFile={#ProjectRoot}\windows\src\ScreenBridge.App\Assets\ScreenBridge.ico
 UninstallDisplayIcon={app}\app\{#MyAppExeName}
 Compression=lzma2/ultra64
 SolidCompression=yes

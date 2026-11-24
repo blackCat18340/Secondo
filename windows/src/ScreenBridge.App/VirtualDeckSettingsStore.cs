@@ -179,7 +179,40 @@ internal sealed class VirtualDeckSettingsStore
             StringComparison.OrdinalIgnoreCase)).Pages;
         ScreenBridge.Host.SmartHome.SmartHomeDeckControls.Normalize(value);
         AdoptGraphicsCardIcon(value);
+        AdoptSplitIcons(value);
         return value;
+    }
+
+    /// <summary>
+    /// Moves keys onto the drawings that were split out of shared ones.
+    /// </summary>
+    /// <remarks>
+    /// Extend and duplicate displays shared one screen, primary-only and OBS
+    /// studio mode shared the show-desktop screen, and a bulb's key used the
+    /// house that now stands for smart home as a whole. Each has its own
+    /// drawing now; a key still wearing the old default moves to it, and a key
+    /// someone gave another icon keeps theirs.
+    /// </remarks>
+    private static void AdoptSplitIcons(VirtualDeckLayout value)
+    {
+        foreach (VirtualDeckButton button in value.Profiles
+            .SelectMany(profile => profile.Pages)
+            .Concat(value.Pages)
+            .Distinct()
+            .SelectMany(page => page.Buttons))
+        {
+            VirtualDeckAction? action = button.Actions.FirstOrDefault();
+            string kind = action == null ? "" : action.Type.ToLowerInvariant() + "." + action.GetSetting("operation", action.Value).ToLowerInvariant();
+            button.Icon = (button.Icon.ToLowerInvariant(), kind) switch
+            {
+                ("smarthome", _) => "lightbulb",
+                ("display", "system.extend") => "displayextend",
+                ("display", "system.duplicate") => "displayduplicate",
+                ("desktop", "system.internal") => "displayinternal",
+                ("desktop", "obs.studiomode") => "studiomode",
+                _ => button.Icon,
+            };
+        }
     }
 
     /// <summary>

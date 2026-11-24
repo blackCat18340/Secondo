@@ -140,8 +140,23 @@ internal static partial class Program
             var audio = new VirtualDeckAsset { Mime = mime.ToUpperInvariant() };
             if (!audio.IsAudio || audio.IsImage) throw new InvalidOperationException("Unrecognized supported sound format: " + mime);
         }
+        foreach (var (path, mime, art) in new[]
+        {
+            (@"C:\deck\deck-icons\app.png", "image/png", "appicon"),
+            (@"C:\deck\deck-images\cover.jpg", "image/jpeg", "photo"),
+            (@"C:\deck\deck-images\youtube.png", "image/png", "logo"),
+            (@"C:\deck\deck-images\line.webp", "image/webp", "logo"),
+            (@"C:\deck\deck-images\horn.mp3", "audio/mpeg", ""),
+        })
+        {
+            if (new VirtualDeckAsset { Path = path, Mime = mime }.Art != art)
+                throw new InvalidOperationException("Key image drawn at the wrong size: " + path);
+        }
+        if (assets.Any(asset => asset.GetProperty("art").GetString() != "logo"))
+            throw new InvalidOperationException("The receiver was not told how large to draw a key image.");
+        Console.WriteLine("PASS  logos draw at mark size, app icons in the icon box, photos fill the key");
         string serialized = JsonSerializer.Serialize(layout);
-        if (serialized.Contains("IsImage") || serialized.Contains("IsAudio"))
+        if (serialized.Contains("IsImage") || serialized.Contains("IsAudio") || serialized.Contains("\"Art\""))
             throw new InvalidOperationException("Asset classification changed the saved layout format.");
         Console.WriteLine("PASS  supported audio formats and unchanged layout JSON schema");
 

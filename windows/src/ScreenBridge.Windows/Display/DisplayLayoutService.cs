@@ -3,14 +3,6 @@ using System.Runtime.InteropServices;
 
 namespace ScreenBridge.Windows.Display;
 
-public enum DisplayPlacement
-{
-    Left,
-    Right,
-    Above,
-    Below,
-}
-
 public sealed record DisplayInfo(
     string DeviceName,
     string MonitorDevicePath,
@@ -115,11 +107,6 @@ public sealed class DisplayLayoutService
                     isScreenBridge));
         }
         return displays;
-    }
-
-    public DisplayInfo? FindScreenBridgeDisplay()
-    {
-        return GetActiveDisplays().FirstOrDefault(display => display.IsScreenBridge);
     }
 
     public DisplayInfo? FindDisplay(string deviceName)

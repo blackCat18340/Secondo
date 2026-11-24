@@ -4,6 +4,15 @@ namespace ScreenBridge.Protocol;
 
 public sealed record MediaWidgetStyle
 {
+    /// <summary>
+    /// How the widget is drawn: instrument (270° gauge with ticks), matrix
+    /// (dot-matrix LED), minimal, analog (needle dial), segment (seven-segment
+    /// VFD) or terminal. The receiver and the editor preview draw each the same.
+    /// </summary>
+    public static readonly string[] Looks = ["instrument", "matrix", "minimal", "analog", "segment", "terminal"];
+
+    [JsonPropertyName("look")]
+    public string Look { get; init; } = "instrument";
     [JsonPropertyName("fontFamily")]
     public string FontFamily { get; init; } = "system";
     [JsonPropertyName("fontWeight")]
@@ -49,15 +58,19 @@ public sealed record MediaWidgetStyle
     [JsonPropertyName("caption")]
     public string Caption { get; init; } = string.Empty;
 
+    /// <summary>Each shape carries a different amount of text, so each starts from a different share of its box.</summary>
+    public static double DefaultFontSize(string kind) => kind switch
+    {
+        "ring" => 0.20, "dual-ring" => 0.17, "arc" => 0.26,
+        "bar" => 0.28, "chart" => 0.24, "text" => 0.34, _ => 0.46,
+    };
+
     public MediaWidgetStyle Normalized(string kind)
     {
-        double defaultFontSize = kind switch
-        {
-            "ring" => 0.20, "dual-ring" => 0.17, "arc" => 0.26,
-            "bar" => 0.28, "chart" => 0.24, "text" => 0.34, _ => 0.46,
-        };
+        double defaultFontSize = DefaultFontSize(kind);
         return this with
         {
+            Look = Looks.Contains(Look) ? Look : "instrument",
             FontFamily = FontFamily is "sans" or "mono" or "serif" ? FontFamily : "system",
             FontWeight = FontWeight is 400 or 700 ? FontWeight : 550,
             FontSize = Clamp(FontSize > 0 ? FontSize : defaultFontSize, defaultFontSize, 0.04, 0.90),

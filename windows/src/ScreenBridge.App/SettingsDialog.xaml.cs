@@ -1,11 +1,8 @@
-using System.Net.Http;
-
 namespace ScreenBridge.App;
 
 public partial class SettingsDialog : Window
 {
     private readonly Version _currentVersion;
-    private readonly string _initialLanguage;
     private Uri? _availableReleaseUri;
 
     internal SettingsDialog(
@@ -30,15 +27,12 @@ public partial class SettingsDialog : Window
         };
         LanguageComboBox.SelectedValue =
             LocalizationManager.Normalize(preferences.Language);
-        _initialLanguage =
-            LocalizationManager.Normalize(preferences.Language);
         LanguageComboBox.SelectionChanged +=
             LanguageComboBox_SelectionChanged;
         StartWithWindowsCheckBox.IsChecked = StartupTaskService.IsEnabled();
-        VersionText.Text = versionLabel;
-        UpdateStatusText.Text = LocalizationManager.Text(
-            $"目前版本 {versionLabel}",
-            $"Current version: {versionLabel}");
+        VersionText.Text = $"ScreenBridge {versionLabel}";
+        AboutVersionText.Text = versionLabel;
+        UpdateStatusText.Text = versionLabel;
     }
 
     internal ApplicationPreferences Preferences =>
@@ -64,8 +58,7 @@ public partial class SettingsDialog : Window
     {
         _ = sender;
         _ = eventArgs;
-        // Apply immediately so the dialog can stay open; Cancel puts the
-        // previous language back.
+        // Settings apply as they change; there is no Save to wait for.
         ApplyLanguage(
             LocalizationManager.Normalize(
                 LanguageComboBox.SelectedValue as string));
@@ -75,9 +68,6 @@ public partial class SettingsDialog : Window
     {
         LocalizationManager.Apply(language);
         LanguageChanged?.Invoke(language);
-        UpdateStatusText.Text = LocalizationManager.Text(
-            $"目前版本 {VersionText.Text}",
-            $"Current version: {VersionText.Text}");
     }
 
     internal event Action<string>? LanguageChanged;
@@ -95,25 +85,55 @@ public partial class SettingsDialog : Window
         ModalBlur.ShowDialog(viewer, DialogRoot);
     }
 
-    private void SaveButton_Click(
+    private void NavItem_Checked(
+        object sender,
+        RoutedEventArgs eventArgs)
+    {
+        _ = eventArgs;
+        if (sender is not System.Windows.Controls.RadioButton { Tag: string page }
+            || GeneralPage == null)
+        {
+            return;
+        }
+        foreach (FrameworkElement candidate in new FrameworkElement[]
+                 {
+                     GeneralPage,
+                     ApplicationPage,
+                     DiagnosticsPage,
+                     AboutPage,
+                 })
+        {
+            candidate.Visibility = candidate.Name == page
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+        }
+    }
+
+    private void StartWithWindowsCheckBox_Click(
         object sender,
         RoutedEventArgs eventArgs)
     {
         _ = sender;
         _ = eventArgs;
-        if (!ApplyStartWithWindows())
-        {
-            return;
-        }
+        ApplyStartWithWindows();
+    }
+
+    // Closing keeps what was changed: every setting applied as it was made.
+    private void CloseButton_Click(
+        object sender,
+        RoutedEventArgs eventArgs)
+    {
+        _ = sender;
+        _ = eventArgs;
         DialogResult = true;
     }
 
-    private bool ApplyStartWithWindows()
+    private void ApplyStartWithWindows()
     {
         bool wanted = StartWithWindowsCheckBox.IsChecked == true;
         if (wanted == StartupTaskService.IsEnabled())
         {
-            return true;
+            return;
         }
 
         bool changed = wanted
@@ -121,7 +141,7 @@ public partial class SettingsDialog : Window
             : StartupTaskService.TryDisable(out error);
         if (changed)
         {
-            return true;
+            return;
         }
 
         StartWithWindowsCheckBox.IsChecked = !wanted;
@@ -131,24 +151,6 @@ public partial class SettingsDialog : Window
             (string)FindResource("Settings.StartWithWindows"),
             MessageBoxButton.OK,
             MessageBoxImage.Warning);
-        return false;
-    }
-
-    private void CancelButton_Click(
-        object sender,
-        RoutedEventArgs eventArgs)
-    {
-        _ = sender;
-        _ = eventArgs;
-        string selected = LocalizationManager.Normalize(
-            LanguageComboBox.SelectedValue as string);
-        if (!selected.Equals(
-                _initialLanguage,
-                StringComparison.OrdinalIgnoreCase))
-        {
-            ApplyLanguage(_initialLanguage);
-        }
-        DialogResult = false;
     }
 
     private async void CheckUpdateButton_Click(
@@ -224,6 +226,7 @@ public partial class SettingsDialog : Window
             UninstallStatusText.Text = LocalizationManager.Text(
                 "目前是預覽或可攜版本，找不到解除安裝程式。",
                 "The uninstaller is unavailable in this preview or portable build.");
+            UninstallStatusText.Visibility = Visibility.Visible;
             return;
         }
 

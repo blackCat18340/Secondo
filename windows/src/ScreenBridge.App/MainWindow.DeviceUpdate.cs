@@ -76,6 +76,7 @@ public partial class MainWindow
                 _pairingStore.HostId,
                 trusted.PairingToken,
                 ToolLocator.FindAndroidApk(),
+                device.TakesUpdateLink,
                 CancellationToken.None);
         }
         catch (AndroidAlreadyCurrentException)
@@ -131,7 +132,9 @@ public partial class MainWindow
                     "更新 Android ScreenBridge",
                     "Update Android ScreenBridge"),
                 MessageBoxButton.YesNo,
-                MessageBoxImage.Information) != MessageBoxResult.Yes)
+                MessageBoxImage.Information,
+                affirmativeLabel: LocalizationManager.Text("開啟下載", "Open download"),
+                negativeLabel: LocalizationManager.Text("取消", "Cancel")) != MessageBoxResult.Yes)
         {
             return;
         }

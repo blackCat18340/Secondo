@@ -1,5 +1,3 @@
-using System.Windows.Media;
-
 namespace ScreenBridge.App;
 
 /// <summary>

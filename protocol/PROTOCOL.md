@@ -1,6 +1,6 @@
 # ScreenBridge Wire Protocol
 
-Applies to **ScreenBridge 0.8.1** (Android version code **53**).
+Applies to **ScreenBridge 0.9.0** (Android version code **62**).
 See [release notes](../docs/RELEASE_NOTES.md). Product and protocol versions
 are independent.
 
@@ -355,7 +355,7 @@ falls back to the single group. Built-in actions cover
 hotkeys, text, application, file and URL launching, media and volume keys,
 system actions, sound, HTTP webhooks, OBS WebSocket requests, and delays;
 retained ScreenBridge Deck plugins can add more. The plugin manager button is
-hidden in 0.8.1, and DRM-protected Marketplace packages are unsupported.
+hidden in 0.9.0, and DRM-protected Marketplace packages are unsupported.
 Page and back actions are local to the receiver.
 
 Controls declare `control` as `key`, `dial`, `fader`, `color`, or `trackList`. A fader or

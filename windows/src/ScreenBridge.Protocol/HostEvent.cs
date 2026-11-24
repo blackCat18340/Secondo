@@ -50,6 +50,13 @@ public sealed record HostEvent
     /// </summary>
     public double? DecodeLatencyMs { get; init; }
 
+    /// <summary>
+    /// The share of <see cref="DecodeLatencyMs"/> the receiver spent before
+    /// the decoder was handed the frame: its own queue and the wait for an
+    /// input buffer. The hardware's share is the difference.
+    /// </summary>
+    public double? InputLatencyMs { get; init; }
+
     public double? JitterP95Ms { get; init; }
 
     public double? AssemblyP95Ms { get; init; }
@@ -89,7 +96,10 @@ public sealed record HostEvent
         }
         if (DecodeLatencyMs != null)
         {
-            parts.Add("decode " + Format(DecodeLatencyMs, "F1") + " ms");
+            parts.Add("decode " + Format(DecodeLatencyMs, "F1") + " ms"
+                + (InputLatencyMs != null
+                    ? " (queue " + Format(InputLatencyMs, "F1") + ")"
+                    : string.Empty));
         }
         if (PresentLatencyMs != null)
         {

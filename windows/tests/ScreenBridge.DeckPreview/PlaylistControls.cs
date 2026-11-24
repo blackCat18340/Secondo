@@ -99,26 +99,26 @@ internal static partial class Program
             }
             Pump();
             var views = (Dictionary<string, Button>)typeof(VirtualDeckOverlayWindow).GetField("_keyViews", flags)!.GetValue(deck)!;
-            Color green = FromSpec(VirtualDeckStyle.ToggleOnBorder);
-            Check("the current paused playlist has a green glow", views[currentKey.Id].Effect is DropShadowEffect glow && glow.Color == green);
-            Check("other playlists have a neutral border and no red glow",
-                ((SolidColorBrush)views[otherKey.Id].BorderBrush).Color == FromSpec(VirtualDeckStyle.FaceBorder)
+            // The playing playlist lights its LCD in its own colour; nothing
+            // glows round the cap, playing or not.
+            Check("the current paused playlist has a lit LCD", Lit(views[currentKey.Id]));
+            Check("other playlists have a dark LCD and only the cap's shadow",
+                !Lit(views[otherKey.Id])
                 && views[otherKey.Id].Effect is DropShadowEffect unlit && unlit.Color == Colors.Black);
             RenderWindow(Path.Combine(output, "deck-paused.png"), deck);
             apply.Invoke(deck, [new VirtualDeckState { ButtonId = currentKey.Id, Active = true,
                 StateKnown = false, Quality = "stale", IconData = cover }]); Pump();
-            Check("a bounded stale context indicator retains the green glow", views[currentKey.Id].Effect is DropShadowEffect held && held.Color == green);
+            Check("a bounded stale context indicator keeps the LCD lit", Lit(views[currentKey.Id]));
             apply.Invoke(deck, [new VirtualDeckState { ButtonId = currentKey.Id, Active = false, IconData = cover }]); Pump();
-            Check("a confirmed different playlist clears the previous glow",
-                views[currentKey.Id].Effect is DropShadowEffect cleared && cleared.Color == Colors.Black);
+            Check("a confirmed different playlist darkens the previous LCD", !Lit(views[currentKey.Id]));
             apply.Invoke(deck, [new VirtualDeckState { ButtonId = currentKey.Id, Active = true,
                 StateKnown = false, Quality = "unknown", IconData = cover }]); Pump();
-            Check("unknown context does not invent an active playlist appearance",
-                ((SolidColorBrush)views[currentKey.Id].BorderBrush).Color == FromSpec(VirtualDeckStyle.FaceBorder));
+            Check("unknown context does not invent an active playlist appearance", !Lit(views[currentKey.Id]));
             File.WriteAllLines(Path.Combine(output, "result.txt"), results);
 
             string? SelectedUri() => (list.SelectedItem as VirtualDeckPlaylistWindow.Row)?.Source?.Uri;
-            Color FromSpec(uint value) => Color.FromArgb((byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value);
+            bool Lit(Control view) => view.Background is RadialGradientBrush lcd
+                && lcd.GradientStops[0].Color != VirtualDeckStyle.FromSpec(VirtualDeckStyle.Lcd);
             void Check(string name, bool pass)
             {
                 if (!pass) throw new InvalidOperationException(name);

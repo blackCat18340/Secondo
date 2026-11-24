@@ -564,39 +564,6 @@ HRESULT WINAPI ScreenBridgeCreateInputDevice(HSWDEVICE* inputHandle)
 }
 
 extern "C" __declspec(dllexport)
-HRESULT WINAPI ScreenBridgeCreateAudioDevice(HSWDEVICE* audioHandle)
-{
-    return CreatePersistentSoftwareDevice(
-        L"ScreenBridgeAudio",
-        L"ScreenBridgeAudio",
-        L"Root\\ScreenBridgeAudio\0\0",
-        L"ScreenBridge Virtual Audio",
-        audioHandle);
-}
-
-extern "C" __declspec(dllexport)
-void WINAPI ScreenBridgeCloseAudioDevice(HSWDEVICE audioHandle)
-{
-    if (audioHandle != nullptr)
-    {
-        SwDeviceClose(audioHandle);
-    }
-}
-
-extern "C" __declspec(dllexport)
-HRESULT WINAPI ScreenBridgePrepareAudioDeviceRemoval(
-    HSWDEVICE audioHandle)
-{
-    if (audioHandle == nullptr)
-    {
-        return E_HANDLE;
-    }
-    return SwDeviceSetLifetime(
-        audioHandle,
-        SWDeviceLifetimeHandle);
-}
-
-extern "C" __declspec(dllexport)
 void WINAPI ScreenBridgeCloseInputDevice(HSWDEVICE inputHandle)
 {
     if (inputHandle != nullptr)

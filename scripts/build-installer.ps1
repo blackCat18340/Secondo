@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.8.1',
+    [string]$Version = '0.9.0',
     [string]$OutputDirectory = '',
     [switch]$KeepBuildIntermediates
 )

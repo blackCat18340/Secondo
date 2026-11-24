@@ -2,7 +2,7 @@
 
 **English** | [繁體中文](BUILDING.zh-TW.md)
 
-Windows and Android version: **0.8.1**. Android version code: **53**.
+Windows and mobile source version: **0.9.0**. Flutter receiver build: **62**.
 Run the commands below from the repository root on Windows 11 x64.
 
 ## Prerequisites
@@ -16,10 +16,11 @@ Run the commands below from the repository root on Windows 11 x64.
 - Rust stable with the MSVC target
 - Inno Setup 6 or 7
 
-Prepare the repository-local Android SDK 35 and Gradle 8.9:
+Prepare the repository-local Android tools and pinned Flutter SDK:
 
 ```powershell
 .\scripts\setup-android.ps1
+.\scripts\setup-flutter.ps1
 ```
 
 
@@ -27,10 +28,10 @@ Prepare the repository-local Android SDK 35 and Gradle 8.9:
 ## Android release signing
 
 The Windows installer includes a signed Android release APK. Before building
-it, create `android/signing.properties` using your own keystore:
+it, create `secrets/android/signing.properties` next to your own keystore:
 
 ```properties
-storeFile=../secrets/android/screenbridge-release.jks
+storeFile=screenbridge-release.jks
 storePassword=<keystore password>
 keyAlias=screenbridge
 keyPassword=<key password>
@@ -42,7 +43,7 @@ same signing key for subsequent APK updates.
 ## Build the Windows installer
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.8.1
+.\scripts\build-installer.ps1 -Version 0.9.0
 ```
 
 This builds the Windows applications and agents, native capture and
@@ -53,9 +54,9 @@ files.
 Output:
 
 ```text
-artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe
-artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe.json
-artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe.manifest.json
+artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe.json
+artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe.manifest.json
 ```
 
 The JSON files record the installer hash and packaged file hashes. Keep them
@@ -90,7 +91,7 @@ signing.
 Create the application package under `artifacts/ScreenBridge`:
 
 ```powershell
-.\scripts\build-package.ps1 -Version 0.8.1 -Configuration Release
+.\scripts\build-package.ps1 -Version 0.9.0 -Configuration Release
 ```
 
 The package contains `app/`, `android/`, `driver/`, `scripts/`, `licenses/`,
@@ -104,9 +105,14 @@ Build only the Android receiver:
 .\scripts\build-android.ps1 -Release
 ```
 
-The APKs are written to `android/app/build/outputs/apk/debug/app-debug.apk`
-and `android/app/build/outputs/apk/release/app-release.apk`, respectively.
+The APKs are written to `mobile/build/app/outputs/flutter-apk/app-debug.apk`
+and `mobile/build/app/outputs/flutter-apk/app-release.apk`, respectively.
 The debug build does not require release signing properties.
+
+The mobile receiver is built from [`mobile/`](../mobile/README.md). Its Android
+project uses SDK 36 and the Gradle wrapper checked into `mobile/android/`.
+For iPhone/iPad, use the root `codemagic.yaml` workflows on a macOS runner;
+the mobile build guide describes unsigned compilation and TestFlight signing.
 
 Build only the Spotify helper, using the checked-in dependency lock:
 
@@ -128,7 +134,7 @@ Run acceptance checks separately after installation:
 
 ```powershell
 .\scripts\verify-acceptance.ps1 `
-  -Installer artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe `
+  -Installer artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe `
   -Installed 'C:\Program Files\ScreenBridge'
 ```
 
@@ -142,7 +148,7 @@ Keep these values aligned before building a release:
 | File                                                    | Value                                       |
 | ------------------------------------------------------- | ------------------------------------------- |
 | `windows/Directory.Build.props`                         | Managed application version                 |
-| `android/app/build.gradle.kts`                          | `versionName` and incremented `versionCode` |
+| `mobile/pubspec.yaml`                                   | `version`: name and incremented build code  |
 | `windows/src/ScreenBridge.App/AndroidPairingService.cs` | Packaged receiver version name and code     |
 | `scripts/build-installer.ps1`                           | Default installer version                   |
 | `scripts/install-local.ps1`                             | Default installer filename                  |

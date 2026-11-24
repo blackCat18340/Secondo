@@ -35,7 +35,7 @@
     <sys:String x:Key="Main.Detecting">偵測中…</sys:String>
     <sys:String x:Key="Main.Device">裝置</sys:String>
     <sys:String x:Key="Main.RefreshDevices">重新偵測裝置</sys:String>
-    <sys:String x:Key="Main.AndroidDevice">Android 裝置</sys:String>
+    <sys:String x:Key="Main.AndroidDevice">接收裝置</sys:String>
     <sys:String x:Key="Main.DeviceStreaming">（串流中）</sys:String>
     <sys:String x:Key="Main.DeviceUpdateRequired">（需要更新）</sys:String>
     <sys:String x:Key="Main.Touch">觸控</sys:String>
@@ -69,7 +69,7 @@
     <sys:String x:Key="Settings.Logs">診斷日誌</sys:String>
     <sys:String x:Key="Settings.ViewLogs">檢視日誌</sys:String>
     <sys:String x:Key="Settings.About">關於</sys:String>
-    <sys:String x:Key="Settings.Description">把 Android 裝置變成 Windows 的有線 USB 外接螢幕。</sys:String>
+    <sys:String x:Key="Settings.Description">把 Android 手機或平板變成 Windows 的螢幕、觸控板或控制台</sys:String>
 
     <sys:String x:Key="Logs.Title">診斷日誌</sys:String>
     <sys:String x:Key="Logs.Search">搜尋日誌</sys:String>
@@ -105,15 +105,15 @@
     <sys:String x:Key="AndroidDownload.Ready">正在等待 Android 裝置下載，請保持此視窗開啟。</sys:String>
 
     <sys:String x:Key="Pairing.Title">配對</sys:String>
-    <sys:String x:Key="Pairing.Hint">確認這組代碼與 Android 裝置上顯示的相同。</sys:String>
+    <sys:String x:Key="Pairing.Hint">確認裝置上顯示相同代碼。</sys:String>
     <sys:String x:Key="Pairing.Remember">記住此裝置</sys:String>
     <sys:String x:Key="Pairing.Pair">配對</sys:String>
 
     <sys:String x:Key="AddMode.Title">新增至 ScreenBridge</sys:String>
     <sys:String x:Key="AddMode.Display">螢幕</sys:String>
-    <sys:String x:Key="AddMode.DisplayHint">建立 Windows 外接螢幕，並將畫面串流到 Android。</sys:String>
+    <sys:String x:Key="AddMode.DisplayHint">建立 Windows 外接螢幕，並將畫面串流到 Android</sys:String>
     <sys:String x:Key="AddMode.Touchpad">觸控板</sys:String>
-    <sys:String x:Key="AddMode.TouchpadHint">將整個 Android 畫面當成 USB 或 Wi-Fi 觸控板。</sys:String>
+    <sys:String x:Key="AddMode.TouchpadHint">將整個 Android 畫面當成 USB 或 Wi-Fi 觸控板</sys:String>
 
     <sys:String x:Key="Touchpad.Title">觸控板設定</sys:String>
     <sys:String x:Key="Touchpad.Connection">連線</sys:String>
@@ -130,7 +130,7 @@
     <sys:String x:Key="Touchpad.GesturesHint">啟用雙指上下頁、工作檢視、桌面切換、縮放與 App 切換</sys:String>
     <sys:String x:Key="Touchpad.Haptics">觸覺回饋</sys:String>
     <sys:String x:Key="AddMode.MediaPanel">媒體面板</sys:String>
-    <sys:String x:Key="AddMode.MediaPanelHint">在 Android 裝置顯示圖片、動畫或影片，不建立 Windows 顯示器。</sys:String>
+    <sys:String x:Key="AddMode.MediaPanelHint">在 Android 顯示圖片、動畫或影片，不建立 Windows 顯示器</sys:String>
     <sys:String x:Key="MediaPanel.Name">裝置設定名稱</sys:String>
     <sys:String x:Key="MediaPanel.Content">內容</sys:String>
     <sys:String x:Key="MediaPanel.MediaFile">圖片、動畫或影片</sys:String>
@@ -290,6 +290,7 @@
     <sys:String x:Key="VirtualDeck.EmptyHint">加入控制項，再拖曳到需要的位置。</sys:String>
     <sys:String x:Key="VirtualDeck.ButtonSettings">按鈕</sys:String>
     <sys:String x:Key="VirtualDeck.ButtonTitle">標題</sys:String>
+    <sys:String x:Key="VirtualDeck.TitleRoom">已用字數／這顆鍵放得下的中文字數</sys:String>
     <sys:String x:Key="VirtualDeck.ShowTitle">顯示文字</sys:String>
     <sys:String x:Key="VirtualDeck.Icon">圖示</sys:String>
     <sys:String x:Key="VirtualDeck.ButtonSize">按鈕大小</sys:String>
@@ -327,7 +328,6 @@
     <sys:String x:Key="VirtualDeck.Condition">執行條件</sys:String>
     <sys:String x:Key="VirtualDeck.Pinned">固定在每一頁</sys:String>
     <sys:String x:Key="VirtualDeck.DesktopOverlay">開啟桌面控制台</sys:String>
-    <sys:String x:Key="VirtualDeck.DesktopOverlayShortcut">Ctrl + Shift + Space</sys:String>
     <sys:String x:Key="VirtualDeck.Plugins">外掛</sys:String>
     <sys:String x:Key="VirtualDeck.ConfigurePlugin">設定</sys:String>
     <sys:String x:Key="VirtualDeck.PluginSettings">外掛設定</sys:String>
@@ -408,6 +408,9 @@
     <sys:String x:Key="VirtualDeck.PanelOpacity">面板透明度</sys:String>
     <sys:String x:Key="VirtualDeck.FrameColor">邊框顏色</sys:String>
     <sys:String x:Key="VirtualDeck.HideEmptyKeys">隱藏空白按鍵</sys:String>
+    <sys:String x:Key="VirtualDeck.LcdStyle">LCD 效果</sys:String>
+    <sys:String x:Key="VirtualDeck.LcdGlass">加強</sys:String>
+    <sys:String x:Key="VirtualDeck.LcdPixels">最強（加像素格）</sys:String>
     <sys:String x:Key="VirtualDeck.KeyImage">按鍵圖片</sys:String>
     <sys:String x:Key="VirtualDeck.TextAction">文字</sys:String>
     <sys:String x:Key="VirtualDeck.Webhook">HTTP / Webhook</sys:String>

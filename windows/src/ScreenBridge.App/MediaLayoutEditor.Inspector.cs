@@ -1,5 +1,4 @@
-﻿using System.Runtime.InteropServices;
-using System.Windows.Automation;
+﻿using System.Windows.Automation;
 using System.Windows.Interop;
 
 namespace ScreenBridge.App;
@@ -213,10 +212,15 @@ public partial class MediaLayoutEditor
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+        // An unset colour ("" -- a track left to the faint default, a centre
+        // value that follows the text) has nothing to parse: an empty swatch.
+        static Brush Swatch(string value) => value.Length == 7 && value[0] == '#' && value[1..].All(Uri.IsHexDigit)
+            ? (Brush)new BrushConverter().ConvertFromString(value)! : Brushes.Transparent;
         var swatch = new Border
         {
             Width = 20, Height = 20, CornerRadius = new CornerRadius(3),
-            Background = (Brush)new BrushConverter().ConvertFromString(current)!,
+            Background = Swatch(current),
+            BorderBrush = (Brush)FindResource("EditorRuleBrush"), BorderThickness = new Thickness(1),
         };
         var choose = new Button
         {
@@ -238,7 +242,7 @@ public partial class MediaLayoutEditor
             bool modified = !current.Equals(selected, StringComparison.OrdinalIgnoreCase);
             current = selected;
             hex.Text = selected.ToUpperInvariant();
-            swatch.Background = (Brush)new BrushConverter().ConvertFromString(selected)!;
+            swatch.Background = Swatch(selected);
             if (modified) changed(selected);
         }
         hex.LostKeyboardFocus += (_, _) =>

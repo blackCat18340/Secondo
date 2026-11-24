@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-using System.Text.Json;
 using System.Windows.Controls.Primitives;
 
 namespace ScreenBridge.App;

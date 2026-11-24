@@ -9,7 +9,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <PlatformTarget>x64</PlatformTarget>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>Assets\ScreenBridge-Windows.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\ScreenBridge.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,8 +22,8 @@
     <!-- One drawing per icon, shared with the Android client so a key
          looks the same on both. -->
     <EmbeddedResource Include="../../../assets/deck-icons.json" LogicalName="deck-icons.json" />
-    <Resource Include="Assets\ScreenBridge-Windows.ico" />
-    <Resource Include="Assets\ScreenBridge-Windows.png" />
+    <Resource Include="Assets\ScreenBridge.ico" />
+    <Resource Include="../../../assets/screenbridge.png" Link="Assets/ScreenBridge.png" />
     <Resource Include="Assets\Brands\xiaomi.png" />
     <Resource Include="Assets\Fonts\*.ttf" />
     <Content Include="Assets\Fonts\OFL-*.txt" CopyToOutputDirectory="PreserveNewest" />
@@ -35,6 +35,8 @@
     <ProjectReference Include="..\ScreenBridge.MonitorAgent\ScreenBridge.MonitorAgent.csproj" ReferenceOutputAssembly="false" />
     <Compile Include="..\ScreenBridge.Host\Input\VirtualDeckActionExecutor.cs"
              Link="Shared\VirtualDeckActionExecutor.cs" />
+    <Compile Include="..\ScreenBridge.Host\Input\NativeInput.cs"
+             Link="Shared\NativeInput.cs" />
     <Compile Include="..\ScreenBridge.Host\Input\WindowActions.cs"
              Link="Shared\WindowActions.cs" />
     <Compile Include="..\ScreenBridge.Host\Input\ScriptAction.cs"

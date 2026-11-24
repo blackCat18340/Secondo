@@ -7,13 +7,13 @@
         Height="560"
         MinWidth="580"
         MinHeight="440"
-        Icon="Assets/ScreenBridge-Windows.ico"
+        Icon="Assets/ScreenBridge.ico"
         WindowStyle="None"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
         FontFamily="{StaticResource EditorFontFamily}"
-        Background="{StaticResource EditorPanelBrush}">
+        Background="{StaticResource EditorCanvasBrush}">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="56"
                             ResizeBorderThickness="6"
@@ -84,7 +84,7 @@
         </Style>
     </Window.Resources>
 
-    <Grid Background="{StaticResource EditorPanelBrush}"
+    <Grid Background="{StaticResource EditorCanvasBrush}"
           TextElement.Foreground="{StaticResource EditorInkBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="56"/>
@@ -95,7 +95,7 @@
         <Border BorderBrush="{StaticResource EditorRuleBrush}"
                 BorderThickness="0,0,0,1"
                 UseLayoutRounding="True">
-            <Grid Margin="20,0,10,0">
+            <Grid Margin="28,0,28,0">
                 <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
                     <TextBlock VerticalAlignment="Bottom"
                                FontSize="{StaticResource TextSubhead}"
@@ -107,19 +107,7 @@
                                Foreground="{StaticResource EditorMutedBrush}"
                                Text="{DynamicResource VirtualDeck.PluginSubtitle}"/>
                 </StackPanel>
-                <Button Width="32"
-                        Height="32"
-                        Padding="0"
-                        HorizontalAlignment="Right"
-                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                        ToolTip="{DynamicResource Common.Close}"
-                        Style="{StaticResource IconButton}"
-                        Click="CloseButton_Click">
-                    <TextBlock FontFamily="Segoe Fluent Icons"
-                               FontSize="11"
-                               Foreground="{StaticResource EditorMutedBrush}"
-                               Text="&#xE711;"/>
-                </Button>
+                
             </Grid>
         </Border>
 
@@ -285,6 +273,7 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
                 <Button x:Name="InstallButton"
                         MinWidth="128"
@@ -311,6 +300,8 @@
                            FontSize="{StaticResource TextCaption}"
                            Foreground="{StaticResource EditorMutedBrush}"
                            TextTrimming="CharacterEllipsis"/>
+                <Button Grid.Column="3" Margin="16,0,0,0" Style="{StaticResource DialogButton}" IsCancel="True"
+                        Click="CloseButton_Click" Content="{DynamicResource Common.Close}"/>
             </Grid>
         </Border>
     </Grid>

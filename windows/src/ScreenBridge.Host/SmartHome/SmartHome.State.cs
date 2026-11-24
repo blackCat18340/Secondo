@@ -25,6 +25,38 @@ internal static partial class SmartHome
 
         /// <summary>Reads in a row that got no answer at all.</summary>
         internal int Misses;
+
+        /// <summary>Reads in a row that did not reach the device on the LAN.</summary>
+        internal int LostReads;
+    }
+
+    /// <summary>
+    /// The device at a new address, when this read shows the old one stale.
+    /// </summary>
+    /// <remarks>
+    /// Silence is one sign; a miIO bulb the cloud answered for is the other.
+    /// Its LAN address no longer reaches it, so every command waited out the
+    /// local timeout and went the long way round, ten seconds and more a
+    /// press, while the device never once read as offline. Either way, look
+    /// on the first such read, then only every RelocateEvery: an unplugged
+    /// device answers nowhere it is looked for.
+    /// </remarks>
+    private static async Task<SmartHomeDevice?> FindIfLostAsync(
+        SmartHomeDevice device, DeviceAccess access, CancellationToken cancellationToken)
+    {
+        bool lost = device.Offline
+            || device.Id.StartsWith("miio:", StringComparison.Ordinal)
+                && !device.XiaomiLocalAvailable
+                && SmartHomeStore.Settings.MiioTokens.ContainsKey(device.Id["miio:".Length..]);
+        if (!lost)
+        {
+            access.LostReads = 0;
+            return null;
+        }
+        if (access.LostReads++ % RelocateEvery != 0) return null;
+        SmartHomeDevice? moved = await RelocateAsync(device, cancellationToken).ConfigureAwait(false);
+        if (moved != null) access.LostReads = 0;
+        return moved;
     }
 
     /// <summary>
@@ -37,6 +69,12 @@ internal static partial class SmartHome
     /// taking its controls with it. Silence is only news when it keeps up.
     /// </remarks>
     private const int MissesBeforeOffline = 3;
+
+    /// <summary>
+    /// Unanswered reads between two searches for a device that went quiet;
+    /// at the idle cadence about five minutes.
+    /// </summary>
+    private const int RelocateEvery = 20;
 
     /// <summary>As often as a device is read while it is being used.</summary>
     private static readonly TimeSpan BusyInterval = TimeSpan.FromSeconds(2);
@@ -130,6 +168,13 @@ internal static partial class SmartHome
                 _ => device,
             };
             cancellationToken.ThrowIfCancellationRequested();
+            // Looked for in the background, before anyone presses a key into
+            // the old address.
+            if (await FindIfLostAsync(device, access, cancellationToken).ConfigureAwait(false) is { } moved)
+            {
+                access.Misses = 0;
+                return moved;
+            }
             access.ReadAt = DateTime.UtcNow;
             SmartHomeDevice? known = Find(id);
             if (device.Offline)

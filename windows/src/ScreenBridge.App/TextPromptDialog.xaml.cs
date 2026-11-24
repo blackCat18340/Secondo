@@ -9,6 +9,7 @@ public partial class TextPromptDialog : Window
     internal TextPromptDialog(string title, string label, string initial)
     {
         InitializeComponent();
+        Title = title;
         TitleText.Text = title;
         LabelText.Text = label;
         ValueBox.Text = initial;

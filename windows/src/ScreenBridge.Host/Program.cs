@@ -153,6 +153,6 @@ internal static class Program
         }
         return messages.Count == 0
             ? error.GetType().Name
-            : string.Join(" ??", messages);
+            : string.Join(" → ", messages);
     }
 }

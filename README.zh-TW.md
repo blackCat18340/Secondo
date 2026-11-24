@@ -22,7 +22,7 @@ ScreenBridge 會在 Windows 建立獨立的虛擬顯示器，透過 USB 或區�
 Windows 的虛擬控制台。每個工作階段
 都有自己的裝置指派與配對狀態。
 
-目前版本：**0.8.1**。變更內容見[版本說明](docs/RELEASE_NOTES.zh-TW.md)。
+目前版本：**0.9.0**。變更內容見[版本說明](docs/RELEASE_NOTES.zh-TW.md)。
 
 ## 功能
 
@@ -92,8 +92,8 @@ https://github.com/user-attachments/assets/4a080853-7167-406a-865d-923138ac4a1a
 - **智慧家庭**：開關燈具，調整亮度、色溫與顏色。
 - **系統監控**：把 CPU、GPU 等硬體讀數放在控制台，隨時查看運作狀況。
 
-手機可透過 USB 或加密 Wi-Fi 連線，也能在電腦上用 `Ctrl+Shift+Space` 叫出
-置頂的桌面控制台。版面可備份、匯入與匯出，方便保留自己的配置。
+手機可透過 USB 或加密 Wi-Fi 連線，也能從控制台卡片開啟置頂的桌面控制台。
+版面可備份、匯入與匯出，方便保留自己的配置。
 
 **虛擬控制台示範**
 
@@ -134,7 +134,7 @@ GPU 驅動設定會直接影響可達更新率。
 ## 安裝與開始使用
 
 1. 從 [ScreenBridge Releases](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest)
-  下載 `ScreenBridge-0.8.1-win-x64-setup.exe`。
+  下載 `ScreenBridge-0.9.0-win-x64-setup.exe`。
 2. 執行安裝程式。安裝程式會部署 ScreenBridge 顯示與虛擬輸入驅動程式、麥克風 APO
   與音訊服務，並可建立桌面與開始功能表捷徑。
 3. 使用 Wi-Fi 時，在 Android 開啟接收端，並於 Windows 搜尋或串流期間保持開啟；
@@ -212,7 +212,7 @@ cd ScreenBridge
 
 .\scripts\setup-android.ps1
 .\scripts\build-package.ps1
-.\scripts\build-installer.ps1 -Version 0.8.1
+.\scripts\build-installer.ps1 -Version 0.9.0
 ```
 
 建置輸出：
@@ -220,7 +220,7 @@ cd ScreenBridge
 - 應用程式套件：`artifacts/ScreenBridge`
 - Windows 安裝程式：`artifacts/installer`
 
-`setup-android.ps1` 會在 `.tools` 準備 Android SDK 35 與 Gradle。`build-package.ps1`
+`setup-android.ps1` 會在 `.tools` 準備 Android SDK 35。`build-package.ps1`
 會建置 Windows 應用程式、原生擷取程序、IddCx 驅動程式與 Android 接收端。
 `build-installer.ps1` 會建立 Windows x64 安裝程式並清除建置中間檔。打包會檢查套件內容；
 回歸測試與實機驗證分開執行。
@@ -228,7 +228,7 @@ cd ScreenBridge
 ## 文件
 
 - [建置與簽署流程](docs/BUILDING.zh-TW.md)
-- [0.8.1 版本說明](docs/RELEASE_NOTES.zh-TW.md)
+- [0.9.0 版本說明](docs/RELEASE_NOTES.zh-TW.md)
 - [系統架構](docs/ARCHITECTURE.zh-TW.md)
 
 

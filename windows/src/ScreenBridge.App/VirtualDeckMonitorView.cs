@@ -1,290 +1,200 @@
-﻿using ScreenBridge.Protocol;
-
 namespace ScreenBridge.App;
 
+/// <summary>
+/// A monitor key as key art: the metric's mark and name, the reading as the
+/// largest thing on the LCD, and the history, bar or gauge in the key's
+/// colour.
+/// </summary>
+/// <remarks>
+/// The receiver's DeckMetricPainter draws the same thing from the same
+/// fractions of the LCD's short side, so a key looks alike on the phone, the
+/// desktop deck and in the editor. Four styles were kept in review: history,
+/// bar, plain text and an arc gauge. Ring and dual ring were dropped; a key
+/// saved with either draws as the arc, which reads the same. Wide text and
+/// arc keys stack the mark over the name in a left column; the rest run the
+/// name along the top and keep the foot free for the history or the bar.
+/// </remarks>
 internal sealed class VirtualDeckMonitorView : FrameworkElement
 {
     private readonly VirtualDeckMonitorState _state;
-    private readonly Brush _accent;
+    private readonly Color _accent;
     private readonly bool _showLabel;
-    private static readonly Brush TextBrush = FrozenBrush(Color.FromRgb(0xF2, 0xF5, 0xF7));
-    private static readonly Brush MutedBrush = FrozenBrush(Color.FromRgb(0xA8, 0xB5, 0xBC));
+    private static readonly Typeface NameFace = new(new FontFamily("Segoe UI"),
+        FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal);
+    private static readonly Typeface FigureFace = new(new FontFamily("Cascadia Mono, Consolas"),
+        FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
 
     internal VirtualDeckMonitorView(VirtualDeckMonitorState state, string color,
         bool showLabel = true)
     {
         _state = state;
-        _accent = BrushFor(color, Color.FromRgb(0x34, 0xD6, 0xC4));
+        _accent = ColorFor(color, Color.FromRgb(0x34, 0xD6, 0xC4));
         _showLabel = showLabel;
         IsHitTestVisible = false;
     }
 
-    /// <summary>
-    /// Three shapes, not a layout for every size.
-    /// </summary>
-    /// <remarks>
-    /// A key can be any span the deck allows, and this used to size
-    /// everything from the shorter edge and place it at fixed fractions of
-    /// the height. A tall key got a tiny ring two thirds of the way down
-    /// with its heading squeezed into nothing, and the same key laid on its
-    /// side looked like a different component. Drawing a layout for each
-    /// size would be three dozen of them, most never looked at.
-    ///
-    /// So the shape picks one of three arrangements and each visualisation
-    /// draws into the space it is handed.
-    /// </remarks>
+    internal static string Kind(string value) => value.ToLowerInvariant() switch
+    {
+        "bar" or "linear" or "linear-bar" => "linear-bar",
+        "chart" or "mini-chart" or "sparkline" => "sparkline",
+        "ring" or "circle" or "circular-ring" or "dualring" or "dual-ring" or "arc" => "arc",
+        _ => "text",
+    };
+
     protected override void OnRender(DrawingContext drawing)
     {
         base.OnRender(drawing);
-        if (ActualWidth <= 0 || ActualHeight <= 0) return;
+        double w = ActualWidth, h = ActualHeight;
+        if (w <= 0 || h <= 0) return;
+        double u = Math.Min(w, h);
+        bool wide = w > h * 1.35;
+        string kind = Kind(_state.Visualization);
+        bool stacked = wide && kind is "text" or "arc";
+        double column = u * 1.08;
+        Brush accent = Frozen(new SolidColorBrush(_accent));
+        // The old teal-grey default reads as a stain on the LCD; it and an
+        // unset track draw the neutral one.
+        Color neutral = Color.FromRgb(0x2E, 0x2E, 0x33);
+        Brush track = Frozen(new SolidColorBrush(_state.TrackColor.Equals("#2B393F", StringComparison.OrdinalIgnoreCase)
+            ? neutral : ColorFor(_state.TrackColor, neutral)));
+        bool valid = _state.Value.HasValue && double.IsFinite(_state.Value.Value);
+        double f = Fraction(_state.Value);
 
-        Rect area = new(0, 0, ActualWidth, ActualHeight);
-        double aspect = area.Width / area.Height;
-        Brush track = BrushFor(_state.TrackColor, Color.FromRgb(0x2B, 0x39, 0x3F));
-        string kind = Normalize(_state.Visualization);
-        double pad = Math.Min(area.Width, area.Height) * .10;
+        if (kind == "sparkline") DrawHistory(drawing, w, h, h * (wide ? .42 : .30));
+        else if (kind == "linear-bar")
+        {
+            double t = u * (wide ? .10 : .077), side = u * (wide ? .15 : .13);
+            double bottom = h - u * (wide ? .15 : .14);
+            var bar = new Rect(side, bottom - t, Math.Max(1, w - side * 2), t);
+            drawing.DrawRoundedRectangle(track, null, bar, t / 2, t / 2);
+            if (valid && f > 0)
+                drawing.DrawRoundedRectangle(accent, null, new Rect(bar.X, bar.Y, bar.Width * f, t), t / 2, t / 2);
+        }
 
-        if (aspect < .72) DrawStacked(drawing, area, pad, kind, track);
-        else if (aspect > 1.45) DrawSideBySide(drawing, area, pad, kind, track);
-        else DrawCentred(drawing, area, pad, kind, track);
-    }
+        Point? pin = null;
+        if (kind == "arc")
+        {
+            Point center = wide
+                ? new Point(column + (w - column) / 2, h / 2 + u * .077)
+                : new Point(w / 2, u * .69);
+            double r = u * (wide ? .42 : .32), stroke = u * (wide ? .09 : .077);
+            Gauge(drawing, center, r, stroke, 240, track);
+            if (valid && f > 0) Gauge(drawing, center, r, stroke, 240 * f, accent);
+            pin = new Point(center.X - u * (wide ? .064 : .05), center.Y);
+        }
+        else if (kind == "text")
+        {
+            pin = wide ? new Point(column + (w - column) / 2 - u * .077, h / 2) : new Point(w / 2, u * .59);
+        }
 
-    /// <summary>Tall and narrow: heading, reading and figure in a column.</summary>
-    private void DrawStacked(DrawingContext drawing, Rect area, double pad, string kind, Brush track)
-    {
-        double head = DrawHeading(drawing, new Rect(area.Left + pad, area.Top + pad,
-            Math.Max(1, area.Width - pad * 2), area.Height * .22), centred: true);
-        double bodyTop = area.Top + pad + head + pad * .6;
-        Rect body = new(area.Left + pad, bodyTop,
-            Math.Max(1, area.Width - pad * 2), Math.Max(1, area.Bottom - pad - bodyTop));
-        if (kind == "circle")
-        {
-            // The reading belongs inside the ring, not stacked above it:
-            // a ring with nothing in the middle and a number floating over
-            // it reads as two unrelated things.
-            double size = Math.Min(body.Width, body.Height);
-            Rect ring = new(body.Left + (body.Width - size) / 2,
-                body.Top + (body.Height - size) / 2, size, size);
-            DrawRing(drawing, ring, track);
-            DrawValue(drawing, ring, size * .3, ring.Top + size / 2, size * .74);
-            return;
-        }
-        double figure = kind == "text" ? 0 : body.Height * .28;
-        double valueHeight = Math.Max(1, body.Height - figure);
-        DrawValue(drawing, body, Math.Min(body.Width * .34, valueHeight * .66),
-            body.Top + valueHeight / 2, body.Width);
-        if (figure > 0)
-        {
-            DrawFigure(drawing, new Rect(body.Left, body.Bottom - figure, body.Width, figure), kind, track);
-        }
-    }
-
-    /// <summary>
-    /// Wide: the same column as everything else, read from the left.
-    /// </summary>
-    /// <remarks>
-    /// The drawing and the name sat in a column of their own down the left
-    /// at first, which looked right until the name never fitted beside the
-    /// drawing in it. A heading line across the top costs nothing and is
-    /// where a wide key has room.
-    /// </remarks>
-    private void DrawSideBySide(DrawingContext drawing, Rect area, double pad, string kind, Brush track)
-    {
-        double head = DrawHeading(drawing, new Rect(area.Left + pad, area.Top + pad * .8,
-            Math.Max(1, area.Width - pad * 2), area.Height * .26), centred: false);
-        double bodyTop = area.Top + pad * .8 + head + pad * .3;
-        Rect body = new(area.Left + pad, bodyTop,
-            Math.Max(1, area.Width - pad * 2), Math.Max(1, area.Bottom - pad * .8 - bodyTop));
-        if (kind == "circle")
-        {
-            double size = Math.Min(body.Width, body.Height);
-            Rect ring = new(body.Left + (body.Width - size) / 2,
-                body.Top + (body.Height - size) / 2, size, size);
-            DrawRing(drawing, ring, track);
-            DrawValue(drawing, ring, size * .3, ring.Top + size / 2, size * .74);
-            return;
-        }
-        double figure = kind == "text" ? 0 : body.Height * .36;
-        double valueHeight = Math.Max(1, body.Height - figure);
-        DrawValue(drawing, body, Math.Min(valueHeight * .82, body.Width * .3),
-            body.Top + valueHeight / 2, body.Width);
-        if (figure > 0)
-        {
-            DrawFigure(drawing, new Rect(body.Left, body.Bottom - figure, body.Width, figure), kind, track);
-        }
-    }
-
-    /// <summary>Square-ish: the arrangement this has always had.</summary>
-    private void DrawCentred(DrawingContext drawing, Rect area, double pad, string kind, Brush track)
-    {
-        double head = DrawHeading(drawing, new Rect(area.Left + pad, area.Top + pad * .7,
-            Math.Max(1, area.Width - pad * 2), area.Height * .2), centred: true);
-        double bodyTop = area.Top + pad * .7 + head + pad * .4;
-        Rect body = new(area.Left + pad, bodyTop,
-            Math.Max(1, area.Width - pad * 2), Math.Max(1, area.Bottom - pad - bodyTop));
-        if (kind == "circle")
-        {
-            DrawRing(drawing, body, track);
-            DrawValue(drawing, body, body.Height * .3, body.Top + body.Height / 2, body.Height * .74);
-            return;
-        }
-        double figure = kind == "text" ? 0 : body.Height * .32;
-        double valueHeight = Math.Max(1, body.Height - figure);
-        DrawValue(drawing, body, Math.Min(body.Height * .5, body.Width * .34),
-            body.Top + valueHeight / 2, body.Width);
-        if (figure > 0)
-        {
-            DrawFigure(drawing, new Rect(body.Left, body.Bottom - figure, body.Width, figure), kind, track);
-        }
-    }
-
-    private void DrawFigure(DrawingContext drawing, Rect slot, string kind, Brush track)
-    {
-        switch (kind)
-        {
-            case "circle": DrawRing(drawing, slot, track); break;
-            case "linear-bar": DrawBar(drawing, slot, track); break;
-            case "sparkline": DrawHistory(drawing, slot, _state.History, _accent); break;
-        }
-    }
-
-    /// <summary>
-    /// What the key is watching: its drawing, and its name when there is
-    /// both room and a reason to show it.
-    /// </summary>
-    /// <remarks>
-    /// The heading was an icon and a label squeezed into a fixed fraction of
-    /// the shorter edge, so on a narrow key the label shrank to nothing and
-    /// the icon became a grey smudge: the one mark that says what the key is
-    /// watching, unreadable on the keys with the least room. The drawing
-    /// comes first here and keeps a usable size; the label joins it when it
-    /// fits and when the key asked for a title at all.
-    /// </remarks>
-    private double DrawHeading(DrawingContext drawing, Rect slot, bool centred)
-    {
-        // Wide enough to read, never so wide that the name has nowhere to
-        // go: a drawing taking half the width left a quarter for the label,
-        // which is how the names disappeared from every key but the largest.
-        double icon = Math.Min(slot.Height,
-            slot.Width * (slot.Width > slot.Height * 2 ? .22 : .42));
-        icon = Math.Max(10, icon);
+        // The name and the metric's mark.
         string label = _showLabel ? _state.Label : string.Empty;
-        double fontSize = Math.Max(8, icon * .6);
-        double available = Math.Max(0, slot.Width - icon - icon * .3);
-        FormattedText? text = null;
-        if (label.Length > 0 && available > fontSize * 2)
+        if (stacked)
         {
-            text = new FormattedText(label, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                new Typeface("Segoe UI"), fontSize, MutedBrush,
-                VisualTreeHelper.GetDpi(this).PixelsPerDip)
+            double g = u * .38, gap = u * .077;
+            FormattedText? name = label.Length > 0 ? Caption(label, u * .17, column - u * .1) : null;
+            double top = (h - g - (name == null ? 0 : gap + name.Height)) / 2;
+            DrawMark(drawing, new Rect(column / 2 - g / 2, top, g, g), accent);
+            if (name != null) DrawShadowed(drawing, name, new Point(column / 2 - name.Width / 2, top + g + gap));
+        }
+        else if (wide)
+        {
+            double g = u * .23, x = u * .15, y = u * .115;
+            DrawMark(drawing, new Rect(x, y, g, g), accent);
+            if (label.Length > 0)
             {
-                MaxTextWidth = available,
-                MaxLineCount = 1,
-                Trimming = TextTrimming.CharacterEllipsis,
-            };
+                FormattedText name = Caption(label, u * .17, Math.Max(1, w / 2 - x - g));
+                DrawShadowed(drawing, name, new Point(x + g + u * .077, y + g / 2 - name.Height / 2));
+            }
         }
-        double textWidth = text?.WidthIncludingTrailingWhitespace ?? 0;
-        double groupWidth = icon + (textWidth > 0 ? icon * .3 + textWidth : 0);
-        double left = centred ? slot.Left + Math.Max(0, (slot.Width - groupWidth) / 2) : slot.Left;
-        DrawIcon(drawing, _state.Metric, new Rect(left, slot.Top, icon, icon));
-        if (text != null)
+        else
         {
-            drawing.DrawText(text, new Point(left + icon + icon * .3,
-                slot.Top + (icon - text.Height) / 2));
+            double g = u * .17, y = u * .09;
+            FormattedText? name = label.Length > 0 ? Caption(label, u * .14, Math.Max(1, w - g - u * .2)) : null;
+            double row = g + (name == null ? 0 : u * .05 + name.WidthIncludingTrailingWhitespace);
+            double x = w / 2 - row / 2;
+            DrawMark(drawing, new Rect(x, y, g, g), accent);
+            if (name != null) DrawShadowed(drawing, name, new Point(x + g + u * .05, y + g / 2 - name.Height / 2));
         }
-        return icon;
-    }
 
-    private void DrawRing(DrawingContext drawing, Rect slot, Brush track)
-    {
-        double size = Math.Min(slot.Width, slot.Height) * .94;
-        Point center = new(slot.Left + slot.Width / 2, slot.Top + slot.Height / 2);
-        double width = Math.Max(3, size * .085);
-        double radius = Math.Max(1, size / 2 - width / 2);
-        Arc(drawing, center, radius, width, 360, track);
-        Arc(drawing, center, radius, width, Fraction(_state.Value) * 360, _accent);
-    }
-
-    private void DrawValue(DrawingContext drawing, Rect area, double size, double y, double? maximumWidth = null)
-    {
-        string value = Format(_state.Value, _state.Unit);
-        double width = maximumWidth ?? area.Width * 0.92;
-        if (maximumWidth.HasValue)
+        // The reading: the number large, the unit small off its right edge.
+        double size = kind switch
         {
-            var measured = new FormattedText(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
-                size, TextBrush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
-            if (measured.WidthIncludingTrailingWhitespace > width)
-                size = Math.Max(6, size * width / measured.WidthIncludingTrailingWhitespace);
+            "arc" => u * (wide ? .31 : .24),
+            "text" => u * (wide ? .51 : .36),
+            "linear-bar" => u * (wide ? .36 : .27),
+            _ => u * (wide ? .36 : .28),
+        };
+        string figure = valid
+            ? _state.Value!.Value.ToString($"F{Math.Clamp(_state.Decimals, 0, 3)}", CultureInfo.InvariantCulture)
+            : "—";
+        FormattedText digits = Figure(figure, size);
+        string unit = (_state.Unit ?? string.Empty).Trim();
+        FormattedText? suffix = valid && unit.Length > 0 ? Figure(unit, size * .45) : null;
+        double total = digits.WidthIncludingTrailingWhitespace + (suffix?.WidthIncludingTrailingWhitespace ?? 0);
+        Point at = pin is Point p
+            ? new Point(p.X - digits.WidthIncludingTrailingWhitespace / 2, p.Y - digits.Height / 2)
+            : wide
+                ? new Point(w - u * .18 - total, u * .10)
+                : new Point(w / 2 - total / 2, u * (kind == "linear-bar" ? .35 : .33));
+        DrawShadowed(drawing, digits, at);
+        if (suffix != null)
+        {
+            DrawShadowed(drawing, suffix, new Point(at.X + digits.WidthIncludingTrailingWhitespace,
+                at.Y + digits.Baseline - suffix.Baseline), UnitInk);
         }
-        DrawText(drawing, value, new Rect(area.Left + (area.Width - width) / 2, y - size * 0.8,
-            width, size * 1.6), size, TextBrush, FontWeights.SemiBold);
     }
 
-    private void DrawBar(DrawingContext drawing, Rect slot, Brush track)
+    /// <summary>The history as a filled area, edge to edge across the foot.</summary>
+    private void DrawHistory(DrawingContext drawing, double w, double h, double rise)
     {
-        double height = Math.Max(4, Math.Min(slot.Height * .55, slot.Width * .09));
-        Rect bounds = new(slot.Left, slot.Top + (slot.Height - height) / 2,
-            Math.Max(1, slot.Width), height);
-        drawing.DrawRoundedRectangle(track, null, bounds, height / 2, height / 2);
-        bounds.Width *= Fraction(_state.Value);
-        drawing.DrawRoundedRectangle(_accent, null, bounds, height / 2, height / 2);
-    }
-
-    private void DrawHistory(DrawingContext drawing, Rect area, double[] values, Brush color)
-    {
+        double[] values = _state.History.Where(double.IsFinite).ToArray();
         if (values.Length < 2) return;
         var geometry = new StreamGeometry();
         using (StreamGeometryContext path = geometry.Open())
         {
-            bool started = false;
+            path.BeginFigure(new Point(0, h), true, true);
             for (int index = 0; index < values.Length; index++)
             {
-                double value = values[index];
-                if (!double.IsFinite(value))
-                {
-                    started = false;
-                    continue;
-                }
-                Point point = new(area.Left + area.Width * index / (values.Length - 1),
-                    area.Bottom - area.Height * Fraction(value));
-                if (!started)
-                {
-                    path.BeginFigure(point, false, false);
-                    started = true;
-                }
-                else path.LineTo(point, true, false);
+                path.LineTo(new Point(index * w / (values.Length - 1), h - Fraction(values[index]) * rise), true, true);
             }
+            path.LineTo(new Point(w, h), true, true);
         }
-        drawing.DrawGeometry(null, new Pen(color, Math.Max(2, area.Width * 0.016))
+        geometry.Freeze();
+        var fill = new LinearGradientBrush(
+            Color.FromArgb(191, _accent.R, _accent.G, _accent.B),
+            Color.FromArgb(20, _accent.R, _accent.G, _accent.B),
+            new Point(0, 0), new Point(0, 1))
+        { MappingMode = BrushMappingMode.Absolute, StartPoint = new Point(0, h - rise), EndPoint = new Point(0, h) };
+        drawing.DrawGeometry(Frozen(fill), null, geometry);
+    }
+
+    /// <summary>A 240 degree gauge opening at the bottom, swept clockwise.</summary>
+    private static void Gauge(DrawingContext drawing, Point center, double radius, double width,
+        double sweep, Brush color)
+    {
+        if (sweep <= 0 || radius <= 0) return;
+        Point At(double angle) => new(center.X + radius * Math.Cos(angle * Math.PI / 180),
+            center.Y + radius * Math.Sin(angle * Math.PI / 180));
+        var geometry = new StreamGeometry();
+        using (StreamGeometryContext path = geometry.Open())
+        {
+            path.BeginFigure(At(150), false, false);
+            path.ArcTo(At(150 + sweep), new Size(radius, radius), 0,
+                sweep > 180, SweepDirection.Clockwise, true, false);
+        }
+        geometry.Freeze();
+        drawing.DrawGeometry(null, new Pen(color, width)
         {
             StartLineCap = PenLineCap.Round,
             EndLineCap = PenLineCap.Round,
-            LineJoin = PenLineJoin.Round,
         }, geometry);
     }
 
-    private static string Normalize(string value) => value.ToLowerInvariant() switch
+    /// <summary>The sensor's drawing, from the set every other key draws from.</summary>
+    private void DrawMark(DrawingContext drawing, Rect bounds, Brush color)
     {
-        "ring" or "circle" => "circle",
-        "bar" or "linear-bar" => "linear-bar",
-        "chart" => "sparkline",
-        "sparkline" => "sparkline",
-        _ => "text",
-    };
-
-    /// <summary>
-    /// The sensor's drawing, from the set every other key draws from.
-    /// </summary>
-    /// <remarks>
-    /// This used to stroke a thin outline from a table of its own, so one
-    /// key showed a filled chip before a reading arrived and a wireframe
-    /// chip after it. Filled shapes also survive being drawn small, which
-    /// these are.
-    /// </remarks>
-    private static void DrawIcon(DrawingContext drawing, string metric, Rect bounds)
-    {
-        if (VirtualDeckGlyphs.Shape(VirtualDeckMonitorIdentity.DeckIcon(metric))
+        if (VirtualDeckGlyphs.Shape(VirtualDeckMonitorIdentity.DeckIcon(_state.Metric))
             is not Geometry shape || shape.IsEmpty()) return;
         Rect ink = shape.Bounds;
         double side = Math.Max(ink.Width, ink.Height);
@@ -295,34 +205,34 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         drawing.PushTransform(new ScaleTransform(scale, scale));
         drawing.PushTransform(new TranslateTransform(
             -ink.X - ink.Width / 2, -ink.Y - ink.Height / 2));
-        drawing.DrawGeometry(MutedBrush, null, shape);
+        drawing.DrawGeometry(color, null, shape);
         drawing.Pop(); drawing.Pop(); drawing.Pop();
     }
 
-    private void Arc(DrawingContext drawing, Point center, double radius,
-        double width, double sweep, Brush color)
-    {
-        if (sweep <= 0 || radius <= 0) return;
-        var pen = new Pen(color, width)
+    private FormattedText Caption(string text, double size, double maximumWidth) =>
+        new(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, NameFace, Math.Max(1, size),
+            Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip)
         {
-            StartLineCap = PenLineCap.Round,
-            EndLineCap = PenLineCap.Round,
+            MaxTextWidth = Math.Max(1, maximumWidth),
+            MaxLineCount = 1,
+            Trimming = TextTrimming.CharacterEllipsis,
         };
-        if (sweep >= 359.999)
-        {
-            drawing.DrawEllipse(null, pen, center, radius, radius);
-            return;
-        }
-        Point At(double angle) => new(center.X + radius * Math.Cos(angle * Math.PI / 180),
-            center.Y + radius * Math.Sin(angle * Math.PI / 180));
-        var geometry = new StreamGeometry();
-        using (StreamGeometryContext path = geometry.Open())
-        {
-            path.BeginFigure(At(-90), false, false);
-            path.ArcTo(At(-90 + sweep), new Size(radius, radius), 0,
-                sweep > 180, SweepDirection.Clockwise, true, false);
-        }
-        drawing.DrawGeometry(null, pen, geometry);
+
+    private static readonly Brush UnitInk = Frozen(new SolidColorBrush(Color.FromArgb(0xC7, 0xFF, 0xFF, 0xFF)));
+
+    private FormattedText Figure(string text, double size) =>
+        new(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, FigureFace, Math.Max(1, size),
+            Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+
+    private static readonly Brush ShadowInk = Frozen(new SolidColorBrush(Color.FromArgb(0xF2, 0, 0, 0)));
+
+    /// <summary>Text over a one-pixel shadow, as every key title is.</summary>
+    private static void DrawShadowed(DrawingContext drawing, FormattedText text, Point at, Brush? ink = null)
+    {
+        text.SetForegroundBrush(ShadowInk);
+        drawing.DrawText(text, new Point(at.X, at.Y + 1));
+        text.SetForegroundBrush(ink ?? Brushes.White);
+        drawing.DrawText(text, at);
     }
 
     private double Fraction(double? value) =>
@@ -331,46 +241,20 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
                 (_state.Maximum - _state.Minimum), 0, 1)
             : 0;
 
-    private string Format(double? value, string unit) =>
-        value.HasValue && double.IsFinite(value.Value)
-            ? value.Value.ToString($"F{Math.Clamp(_state.Decimals, 0, 3)}",
-                CultureInfo.InvariantCulture) + unit
-            : "—";
-
-    private void DrawText(DrawingContext drawing, string text, Rect area,
-        double size, Brush color, FontWeight weight,
-        TextAlignment alignment = TextAlignment.Center)
-    {
-        var formatted = new FormattedText(text, CultureInfo.CurrentCulture,
-            FlowDirection.LeftToRight,
-            new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, weight, FontStretches.Normal),
-            Math.Max(6, size), color, VisualTreeHelper.GetDpi(this).PixelsPerDip)
-        {
-            MaxTextWidth = Math.Max(1, area.Width),
-            MaxTextHeight = Math.Max(1, area.Height),
-            MaxLineCount = 1,
-            Trimming = TextTrimming.CharacterEllipsis,
-            TextAlignment = alignment,
-        };
-        drawing.DrawText(formatted,
-            new Point(area.Left, area.Top + Math.Max(0, (area.Height - formatted.Height) / 2)));
-    }
-
-    private static Brush BrushFor(string value, Color fallback)
+    private static Color ColorFor(string value, Color fallback)
     {
         try
         {
-            return FrozenBrush((Color)ColorConverter.ConvertFromString(value));
+            return (Color)ColorConverter.ConvertFromString(value);
         }
-        catch (FormatException)
+        catch (Exception error) when (error is FormatException or NullReferenceException or NotSupportedException)
         {
-            return FrozenBrush(fallback);
+            return fallback;
         }
     }
 
-    private static SolidColorBrush FrozenBrush(Color color)
+    private static T Frozen<T>(T brush) where T : Freezable
     {
-        var brush = new SolidColorBrush(color);
         brush.Freeze();
         return brush;
     }

@@ -23,7 +23,7 @@ touchpad, a USB media panel for persistent images, animations, and video, or
 an icon-first Virtual Deck for Windows controls.
 Each session has its own device assignment and pairing state.
 
-Current version: **0.8.1**. See the [release notes](docs/RELEASE_NOTES.md).
+Current version: **0.9.0**. See the [release notes](docs/RELEASE_NOTES.md).
 
 ## Features
 
@@ -108,8 +108,8 @@ original microphone selected in voice apps.
 - **Smart home:** Switch lights and adjust brightness, temperature, and colour.
 - **Hardware monitoring:** Keep CPU, GPU, and other sensor readings in view.
 
-Connect your phone over USB or encrypted Wi-Fi, or summon an always-on-top
-desktop deck with `Ctrl+Shift+Space`. Export and import layouts to keep a
+Connect your phone over USB or encrypted Wi-Fi, or open an always-on-top
+desktop deck from the Deck card. Export and import layouts to keep a
 backup of your setup.
 
 **Virtual Deck demo**
@@ -158,7 +158,7 @@ available frame rate.
 
 ## Install and Start
 
-1. Download `ScreenBridge-0.8.1-win-x64-setup.exe` from
+1. Download `ScreenBridge-0.9.0-win-x64-setup.exe` from
   [ScreenBridge Releases](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest).
 2. Run the installer. Setup installs the ScreenBridge display and virtual
   input drivers, the microphone APO and its audio service, then offers desktop
@@ -259,7 +259,7 @@ cd ScreenBridge
 
 .\scripts\setup-android.ps1
 .\scripts\build-package.ps1
-.\scripts\build-installer.ps1 -Version 0.8.1
+.\scripts\build-installer.ps1 -Version 0.9.0
 ```
 
 Build outputs:
@@ -267,7 +267,7 @@ Build outputs:
 - Application package: `artifacts/ScreenBridge`
 - Windows installer: `artifacts/installer`
 
-`setup-android.ps1` prepares Android SDK 35 and Gradle under `.tools`.
+`setup-android.ps1` prepares Android SDK 35 under `.tools`.
 `build-package.ps1` builds the Windows applications, native capture process,
 IddCx driver, and Android receiver. `build-installer.ps1` produces the Windows
 x64 setup executable and clears its build intermediates. Packaging verifies
@@ -276,7 +276,7 @@ the payload; regression and live-device checks are run separately.
 ## Documentation
 
 - [Build and signing workflow](docs/BUILDING.md)
-- [0.8.1 release notes](docs/RELEASE_NOTES.md)
+- [0.9.0 release notes](docs/RELEASE_NOTES.md)
 - [System architecture](docs/ARCHITECTURE.md)
 
 

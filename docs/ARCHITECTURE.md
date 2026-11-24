@@ -2,7 +2,7 @@
 
 **English** | [繁體中文](ARCHITECTURE.zh-TW.md)
 
-Applies to **ScreenBridge 0.8.1**. See [release notes](RELEASE_NOTES.md).
+Applies to **ScreenBridge 0.9.0**. See [release notes](RELEASE_NOTES.md).
 
 ScreenBridge presents Android devices to Windows as independent IddCx
 displays. Each active display has an isolated capture, encode, transport,

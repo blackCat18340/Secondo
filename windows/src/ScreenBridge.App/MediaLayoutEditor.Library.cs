@@ -58,28 +58,24 @@ public partial class MediaLayoutEditor
         {
             return;
         }
-        double width = Math.Max(1, TrayScroll.ViewportWidth - TrayTileSpacing);
+        // Three thumbnails to a row; the name lives in the tooltip.
+        double width = Math.Max(1, Math.Floor(TrayScroll.ViewportWidth / 3) - TrayTileSpacing);
         foreach (Button tile in TrayPanel.Children.OfType<Button>())
         {
             if (tile.Width != width)
             {
                 tile.Width = width;
+                tile.Height = width;
             }
         }
     }
 
     private Button CreateTile(MediaLibraryItem asset)
     {
-        var content = new Grid();
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(56) });
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        content.Children.Add(new Border
+        var content = new Border
         {
-            Height = 38,
-            Width = 46,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            CornerRadius = new CornerRadius(5),
-            Background = new SolidColorBrush(Color.FromArgb(0x18, 0, 0, 0)),
+            CornerRadius = new CornerRadius(6),
+            Background = (Brush)FindResource("WellBrush"),
             ClipToBounds = true,
             Child = asset.Thumbnail == null
                 ? new TextBlock
@@ -87,45 +83,27 @@ public partial class MediaLayoutEditor
                     HorizontalAlignment = HorizontalAlignment.Center,
                     VerticalAlignment = VerticalAlignment.Center,
                     FontFamily = new FontFamily("Segoe Fluent Icons"),
-                    FontSize = 22,
-                    Foreground = (Brush)FindResource("MutedTextBrush"),
-                    Text = "",
+                    FontSize = 20,
+                    Foreground = (Brush)FindResource("FaintTextBrush"),
+                    Text = "",
                 }
                 : new Image
                 {
                     Source = asset.Thumbnail,
-                    Stretch = Stretch.Uniform,
+                    Stretch = Stretch.UniformToFill,
                 },
-        });
-        var metadata = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        metadata.Children.Add(new TextBlock
-        {
-            Foreground = (Brush)FindResource("TextBrush"),
-            FontSize = 13,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            Text = asset.DisplayName,
-        });
-        metadata.Children.Add(new TextBlock
-        {
-            Foreground = (Brush)FindResource("MutedTextBrush"),
-            FontSize = 11,
-            Margin = new Thickness(0, 4, 0, 0),
-            Text = asset.SizeText,
-        });
-
-        Grid.SetColumn(metadata, 1);
-        content.Children.Add(metadata);
+        };
         var tile = new Button
         {
-            Width = 250,
-            MinHeight = 54,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Margin = new Thickness(0, 0, TrayTileSpacing, 4),
-            Padding = new Thickness(7),
+            Width = 82,
+            Height = 82,
+            Margin = new Thickness(0, 0, TrayTileSpacing, TrayTileSpacing),
+            Padding = new Thickness(2),
             Style = (Style)FindResource("EditorLibraryRow"),
             ToolTip = $"{asset.DisplayName} · {asset.SizeText}",
             Content = content,
         };
+        System.Windows.Automation.AutomationProperties.SetName(tile, asset.DisplayName);
         ConfigureLibraryDrag(tile, TrayAssetFormat, asset.Path,
             () => AddLayer(asset, 0.5, 0.5));
         tile.MouseRightButtonUp += (_, eventArgs) =>

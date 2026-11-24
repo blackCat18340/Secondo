@@ -7,7 +7,8 @@
         WindowStyle="None"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False">
+        ShowInTaskbar="False"
+        FontFamily="{StaticResource EditorFontFamily}">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="44"
                             ResizeBorderThickness="0"
@@ -15,37 +16,30 @@
                             UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
-    <Border TextElement.Foreground="{StaticResource TextBrush}"
-            Background="{StaticResource PanelBrush}"
-            BorderBrush="{StaticResource BorderBrush}"
-            BorderThickness="1"
-            CornerRadius="{StaticResource RadiusCard}">
-        <StackPanel Margin="20,16,20,18">
+    <Border Style="{StaticResource DialogSurface}">
+        <StackPanel Margin="24,20,24,24">
             <TextBlock x:Name="TitleText"
-                       FontSize="{StaticResource TextSubhead}"
+                       FontSize="16"
                        FontWeight="SemiBold"/>
             <TextBlock x:Name="LabelText"
-                       Margin="0,14,0,0"
+                       Margin="0,16,0,0"
                        Style="{StaticResource SettingsLabel}"/>
             <TextBox x:Name="ValueBox"
-                     Margin="0,7,0,0"
+                     AutomationProperties.LabeledBy="{Binding ElementName=LabelText}"
+                     Margin="0,8,0,0"
                      MaxLength="60"
                      KeyDown="ValueBox_KeyDown"/>
-            <StackPanel Margin="0,18,0,0"
+            <StackPanel Margin="0,24,0,0"
                         HorizontalAlignment="Right"
                         Orientation="Horizontal"
                         shell:WindowChrome.IsHitTestVisibleInChrome="True">
-                <Button Padding="16,7"
-                        FontSize="{StaticResource TextBody}"
-                        Style="{StaticResource RoundedButton}"
-                        Click="Cancel_Click"
+                <Button Style="{StaticResource DialogButton}"
+                        IsCancel="True" Click="Cancel_Click"
                         Content="{DynamicResource Common.Cancel}"/>
                 <Button x:Name="AcceptButton"
                         Margin="8,0,0,0"
-                        Padding="16,7"
-                        FontSize="{StaticResource TextBody}"
-                        Style="{StaticResource AccentButton}"
-                        Click="Accept_Click"
+                        Style="{StaticResource DialogPrimaryButton}"
+                        IsDefault="True" Click="Accept_Click"
                         Content="{DynamicResource Common.Save}"/>
             </StackPanel>
         </StackPanel>

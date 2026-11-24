@@ -1,10 +1,4 @@
-﻿using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
+﻿using System.Windows.Media.Imaging;
 using QRCoder;
 using ScreenBridge.Host.SmartHome;
 
@@ -43,6 +37,12 @@ public partial class XiaomiQrLoginWindow : Window
         else Loaded += async (_, _) => await SignInAsync();
     }
 
+    protected override void OnSourceInitialized(EventArgs eventArgs)
+    {
+        base.OnSourceInitialized(eventArgs);
+        DarkWindowChrome.Apply(this);
+    }
+
     private async Task SignInAsync()
     {
         _login?.Cancel();
@@ -52,7 +52,7 @@ public partial class XiaomiQrLoginWindow : Window
         RegionBox.IsEnabled = true;
         QrImage.Source = null;
         LoadingText.Visibility = Visibility.Visible;
-        StatusText.Foreground = (Brush)FindResource("MutedTextBrush");
+        StatusText.Foreground = (Brush)FindResource("EditorMutedBrush");
         StatusText.Text = "";
         try
         {

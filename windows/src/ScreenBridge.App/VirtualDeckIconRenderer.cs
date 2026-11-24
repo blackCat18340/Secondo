@@ -1,7 +1,5 @@
 ﻿using System.Windows.Media.Imaging;
-using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
-using System.Text;
 
 namespace ScreenBridge.App;
 
@@ -371,6 +369,9 @@ internal static class VirtualDeckIconRenderer
             {
                 "taskmanager" => "tasklist",
                 "lock" => "lock",
+                "sleep" or "shutdown" or "restart" or "signout" or "displayoff" => value,
+                "extend" or "duplicate" or "internal" => "display" + value,
+                "external" => "monitor",
                 _ => "desktop",
             },
             "monitor" => value.StartsWith("memory.", StringComparison.Ordinal)
@@ -393,7 +394,7 @@ internal static class VirtualDeckIconRenderer
                 "sourcevisibility" => "visibility",
                 "inputmute" => "mute",
                 "media" => "play",
-                "studiomode" => "desktop",
+                "studiomode" => "studiomode",
                 "transition" => "transition",
                 "filter" => "filter",
                 "screenshot" => "screenshot",

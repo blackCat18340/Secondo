@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.8.1',
+    [string]$Version = '0.9.0',
     [string]$Configuration = "Release",
     [string]$OutputDirectory = ""
 )
@@ -11,14 +11,14 @@ $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'delivery-integrity.ps1')
 $sourceFingerprint = Get-ScreenBridgeSourceFingerprint $projectRoot
-$androidBuildFile = Join-Path $projectRoot "android\app\build.gradle.kts"
+$androidBuildFile = Join-Path $projectRoot "mobile\pubspec.yaml"
 $pairingServiceFile = Join-Path $projectRoot `
     "windows\src\ScreenBridge.App\AndroidPairingService.cs"
 $androidBuildText = Get-Content -LiteralPath $androidBuildFile -Raw
 $pairingServiceText = Get-Content -LiteralPath $pairingServiceFile -Raw
 $androidVersionCodeMatch = [regex]::Match(
     $androidBuildText,
-    '(?m)^\s*versionCode\s*=\s*(\d+)\s*$')
+    '(?m)^version:\s*\d+\.\d+\.\d+\+(\d+)\s*$')
 $packagedVersionCodeMatch = [regex]::Match(
     $pairingServiceText,
     '(?m)^\s*internal const int PackagedVersionCode\s*=\s*(\d+);')
@@ -220,6 +220,18 @@ Copy-Item -LiteralPath (
     -Destination $oneVplLicenseDestination `
     -Force
 
+# AMD's AMF headers ship in source form only; the runtime itself comes with
+# the display driver, so nothing but the licence travels in the package.
+$amfLicenseDestination = Join-Path $outputPath "licenses\amf"
+New-Item -ItemType Directory `
+    -Path $amfLicenseDestination `
+    -Force | Out-Null
+Copy-Item -LiteralPath (
+    Join-Path $projectRoot `
+        "windows\native\ScreenBridge.Capture\third_party\amf\LICENSE.txt") `
+    -Destination $amfLicenseDestination `
+    -Force
+
 $qrCoderLicenseDestination = Join-Path $outputPath `
     "licenses\qrcoder"
 New-Item -ItemType Directory `
@@ -313,7 +325,7 @@ Copy-Item -LiteralPath (Join-Path $projectRoot "scripts\uninstall-driver.ps1") `
 $androidDestination = Join-Path $outputPath "android"
 New-Item -ItemType Directory -Path $androidDestination -Force | Out-Null
 Copy-Item -LiteralPath (
-    Join-Path $projectRoot "android\app\build\outputs\apk\release\app-release.apk") `
+    Join-Path $projectRoot "mobile\build\app\outputs\flutter-apk\app-release.apk") `
     -Destination (Join-Path $androidDestination "ScreenBridge-Android.apk")
 
 Copy-Item -LiteralPath (Join-Path $projectRoot "THIRD_PARTY_NOTICES.md") `

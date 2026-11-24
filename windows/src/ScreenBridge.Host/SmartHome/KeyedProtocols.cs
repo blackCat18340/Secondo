@@ -33,6 +33,33 @@ internal static class KeyedProtocols
     /// ever easy; current firmware blanks it to 0xff, so the token has to come
     /// from the Mi account once and is then good forever.
     /// </remarks>
+    /// <summary>
+    /// Where one miIO device answers its hello now, or null.
+    /// </summary>
+    /// <remarks>
+    /// Only the hello: who answers and from where. MiioAsync also reads
+    /// every device it finds, which finding one moved device does not need.
+    /// </remarks>
+    internal static async Task<string?> MiioLocateAsync(
+        SmartHomeLan lan,
+        string deviceId,
+        CancellationToken cancellationToken)
+    {
+        byte[] hello = [0x21, 0x31, 0x00, 0x20, .. Enumerable.Repeat((byte)0xFF, 28)];
+        List<(IPAddress From, byte[] Data)> answers = await SmartHomeLan
+            .SweepAsync(lan, MiioPort, hello, TimeSpan.FromSeconds(2), cancellationToken)
+            .ConfigureAwait(false);
+        foreach ((IPAddress from, byte[] data) in answers)
+        {
+            if (data.Length >= 32 && data[0] == 0x21 && data[1] == 0x31
+                && Convert.ToHexString(data, 8, 4).Equals(deviceId, StringComparison.OrdinalIgnoreCase))
+            {
+                return from.ToString();
+            }
+        }
+        return null;
+    }
+
     internal static async Task<List<SmartHomeDevice>> MiioAsync(
         SmartHomeLan lan,
         SmartHomeSettings settings,

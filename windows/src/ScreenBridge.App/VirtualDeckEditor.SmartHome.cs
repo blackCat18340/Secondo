@@ -1,11 +1,4 @@
-﻿using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
-using System.Windows;
-using System.Windows.Controls;
-using ScreenBridge.Host.SmartHome;
+﻿using ScreenBridge.Host.SmartHome;
 
 namespace ScreenBridge.App;
 
@@ -56,7 +49,8 @@ public partial class VirtualDeckEditor
                 device.Name,
                 IconFor(device, Primary(device)!),
                 "smarthome",
-                "#FF70D4E2");
+                "#FF70D4E2",
+                Online: !device.Offline);
         }
     }
 
@@ -91,14 +85,14 @@ public partial class VirtualDeckEditor
         SmartHomeCapability capability)
     {
         if (capability.Id == SmartHomeCapabilities.LightModeId) return "lightmode";
-        if (capability.IsColour) return "lightmode";
+        if (capability.IsColour) return "palette";
         if (capability.IsColourTemperature || capability.Id == "brightness") return "brightness";
         if (capability.Control == SmartHomeControl.Reading) return "monitor";
         if (capability.Id is "lock" or "unlock") return "lock";
         if (capability.Id is "position" or "tilt" || device.Has("position") || device.Has("tilt")) return "windowmove";
         if (capability.Id is "acMode" or "acFan" or "mode" or "fanSpeed" or "swing") return "settings";
         return device.Has(SmartHomeCapabilities.BrightnessId)
-            ? "smarthome"
+            ? "lightbulb"
             : "power";
     }
 
@@ -462,7 +456,10 @@ public partial class VirtualDeckEditor
             ? control ?? (_selected.Control == VirtualDeckButton.DialControl ? VirtualDeckButton.DialControl : VirtualDeckButton.FaderControl)
             : capability.IsColour ? VirtualDeckButton.ColorControl : VirtualDeckButton.KeyControl;
         ConfigureSmartHomeColor(_selected, action, capability);
-        if (previousControl != _selected.Control && (fader || capability.IsColour)
+        // A knob stays square; only a fader or a palette grows to fit.
+        KeepDialSquare(_selected);
+        if (previousControl != _selected.Control
+            && (fader && _selected.Control != VirtualDeckButton.DialControl || capability.IsColour)
             && _selected.ColumnSpan == 1 && _selected.RowSpan == 1)
         {
             int oldWidth = _selected.ColumnSpan, oldHeight = _selected.RowSpan;

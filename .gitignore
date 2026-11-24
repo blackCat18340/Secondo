@@ -83,3 +83,7 @@ secrets/
 # SwitchBot's own application credentials, supplied per machine.
 **/switchbot.secrets.props
 **/SwitchBotSecrets.targets
+.superdesign/tmp/
+
+# CodeGraph index, rebuilt per machine.
+.codegraph/

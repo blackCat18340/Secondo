@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace ScreenBridge.App;
 
 internal sealed class MediaPanelSettingsStore

@@ -50,7 +50,7 @@ internal sealed class XiaomiCloudClient : IDisposable
             AllowAutoRedirect = false,
         }) { Timeout = Timeout.InfiniteTimeSpan };
         _http.DefaultRequestHeaders.UserAgent.ParseAdd(_account.Agent.Length > 0
-            ? _account.Agent : "ScreenBridge/0.8.1 APP/com.xiaomi.mihome APPV/10.5.201");
+            ? _account.Agent : "ScreenBridge/0.9.0 APP/com.xiaomi.mihome APPV/10.5.201");
     }
 
     internal async Task<QrLogin> BeginLoginAsync(bool english, CancellationToken cancellationToken)

@@ -1,0 +1,73 @@
+workflows:
+  android:
+    name: Flutter Android
+    instance_type: mac_mini_m2
+    working_directory: mobile
+    environment:
+      flutter: 3.47.8
+      java: 17
+    scripts:
+      - name: Dependencies
+        script: flutter pub get --enforce-lockfile
+      - name: Analyze and test
+        script: |
+          set -e
+          flutter analyze --fatal-infos
+          flutter test
+      - name: Build debug APK
+        script: flutter build apk --debug
+    artifacts:
+      - mobile/build/app/outputs/flutter-apk/app-debug.apk
+
+  ios-compile:
+    name: Flutter iOS compile check
+    instance_type: mac_mini_m2
+    working_directory: mobile
+    environment:
+      flutter: 3.47.8
+      xcode: latest
+    scripts:
+      - name: Dependencies
+        script: flutter pub get --enforce-lockfile
+      - name: Analyze and test
+        script: |
+          set -e
+          flutter analyze --fatal-infos
+          flutter test
+      - name: Compile for iPhone and iPad
+        script: flutter build ios --release --no-codesign
+    artifacts:
+      # An unsigned .app verifies compilation; installation requires signing.
+      - mobile/build/ios/iphoneos/Runner.app
+
+  ios-testflight:
+    name: Flutter iOS TestFlight
+    instance_type: mac_mini_m2
+    working_directory: mobile
+    integrations:
+      app_store_connect: ScreenBridge App Store Connect
+    environment:
+      flutter: 3.47.8
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.screenbridge.client
+    scripts:
+      - name: Dependencies
+        script: flutter pub get --enforce-lockfile
+      - name: Analyze and test
+        script: |
+          set -e
+          flutter analyze --fatal-infos
+          flutter test
+      - name: Apply signing profiles
+        script: xcode-project use-profiles
+      - name: Build signed IPA
+        script: flutter build ipa --release --build-number "$((BUILD_NUMBER + 59))" --export-options-plist=/Users/builder/export_options.plist
+    artifacts:
+      - mobile/build/ios/ipa/*.ipa
+      - mobile/build/ios/archive/*.xcarchive
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: true

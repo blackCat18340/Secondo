@@ -6,42 +6,43 @@
         WindowStyle="None"
         ResizeMode="CanResize"
         ShowInTaskbar="False"
-        Icon="Assets/ScreenBridge-Windows.ico"
+        Icon="Assets/ScreenBridge.ico"
         Width="700"
         MinWidth="640"
         SizeToContent="Height"
         MaxHeight="620"
         MinHeight="360"
         Background="Transparent"
-        Foreground="{StaticResource TextBrush}"
-        Title="Smart home">
+        Foreground="{StaticResource EditorInkBrush}"
+        Title="Smart home"
+        FontFamily="{StaticResource EditorFontFamily}">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="52" ResizeBorderThickness="6"
                             GlassFrameThickness="-1" UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
         <Style x:Key="Quiet" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource EditorMutedBrush}"/>
             <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
         </Style>
         <Style x:Key="SectionTitle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource EditorMutedBrush}"/>
             <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
         <Style x:Key="AccountCard" TargetType="Border">
-            <Setter Property="Background" Value="#FF191E21"/>
-            <Setter Property="BorderBrush" Value="#FF2B3338"/>
+            <Setter Property="Background" Value="{StaticResource EditorRailBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource EditorRuleBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
             <Setter Property="CornerRadius" Value="10"/>
             <Setter Property="Padding" Value="16"/>
         </Style>
         <Style x:Key="CardActionButton" TargetType="Button"
                BasedOn="{StaticResource RoundedButton}">
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="Background" Value="{StaticResource CardBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource EditorInkBrush}"/>
+            <Setter Property="Background" Value="{StaticResource EditorRailBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource EditorRuleBrush}"/>
             <Setter Property="Padding" Value="14,8"/>
             <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -51,8 +52,8 @@
                TargetType="Button"
                BasedOn="{StaticResource CardActionButton}">
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="#FF2B3338"/>
-            <Setter Property="Foreground" Value="#FF929CA2"/>
+            <Setter Property="BorderBrush" Value="{StaticResource EditorRuleBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource EditorMutedBrush}"/>
             <Setter Property="FontWeight" Value="Normal"/>
         </Style>
         <Style x:Key="SmallButton"
@@ -70,22 +71,16 @@
         </Style>
     </Window.Resources>
 
-    <Border Background="{StaticResource PanelBrush}"
-            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
-            CornerRadius="{StaticResource RadiusWindow}">
+    <Border Background="{StaticResource EditorCanvasBrush}"
+            BorderBrush="{StaticResource EditorRuleBrush}" BorderThickness="1"
+            CornerRadius="16">
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="52"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <Border BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,0,0,1">
-            <Grid Margin="20,0,10,0">
+        <Border BorderBrush="{StaticResource EditorRuleBrush}" BorderThickness="0,0,0,1">
+            <Grid Margin="28,0,28,0">
                 <TextBlock x:Name="TitleText" VerticalAlignment="Center"
                            FontSize="{StaticResource TextSubhead}" FontWeight="SemiBold"/>
-                <Button Width="34" Height="34" Padding="0"
-                        HorizontalAlignment="Right" Style="{StaticResource IconButton}"
-                        ToolTip="{DynamicResource Common.Close}"
-                        AutomationProperties.Name="{DynamicResource Common.Close}"
-                        shell:WindowChrome.IsHitTestVisibleInChrome="True" Click="Close_Click">
-                    <TextBlock FontFamily="Segoe Fluent Icons" FontSize="11" Text="&#xE711;"/>
-                </Button>
+                
             </Grid>
         </Border>
     <Grid Grid.Row="1" Margin="24,18,24,20">
@@ -155,7 +150,7 @@
 
         <Border Grid.Row="3"
                 CornerRadius="{StaticResource RadiusCard}"
-                Background="{StaticResource CardBrush}"
+                Background="{StaticResource EditorRailBrush}"
                 BorderBrush="#FF2B3338"
                 BorderThickness="1">
             <Grid>
@@ -254,10 +249,10 @@
             <TextBlock x:Name="StatusText" VerticalAlignment="Center" Style="{StaticResource Quiet}"/>
             <Button x:Name="CloseButton"
                     Grid.Column="1"
-                    Width="92"
-                    Height="36"
+                    MinWidth="104"
+                    MinHeight="42"
                     Padding="0"
-                    Style="{StaticResource QuietButton}"
+                    Style="{StaticResource DialogPrimaryButton}"
                     IsCancel="True"
                     Click="Close_Click"/>
         </Grid>

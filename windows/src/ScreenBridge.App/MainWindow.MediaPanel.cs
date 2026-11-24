@@ -118,7 +118,6 @@ public partial class MainWindow
         StreamProcessState? active =
             GetActiveStream(sessionKey);
         return _adbDevices
-            .Where(device => device.IsUsb)
             .Select(device =>
             {
                 string deviceKey = GetDeviceAssignmentKey(device);
@@ -198,8 +197,8 @@ public partial class MainWindow
         {
             throw new InvalidOperationException(
                 LocalizationManager.Text(
-                    "這台 Android 裝置已指派給另一個媒體面板。",
-                    "This Android device is already assigned to another media panel."));
+                    "這台裝置已指派給另一個媒體面板。",
+                    "This device is already assigned to another media panel."));
         }
 
         return preference with
@@ -466,44 +465,6 @@ public partial class MainWindow
         return path;
     }
 
-    private async Task RunMediaPanelActionAsync(Func<Task> action)
-    {
-        _busy = true;
-        UpdateActionStates();
-        try
-        {
-            await action();
-        }
-        catch (PairingCancelledException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Error,
-                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
-        }
-        catch (AndroidUpdatePendingException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Busy,
-                LocalizationManager.Text(
-                    "等待 Android App 更新",
-                    "Waiting for the Android app update"));
-        }
-        catch (Exception error)
-        {
-            SetStreamStatus(StreamStatusKind.Error, error.Message);
-        }
-        finally
-        {
-            _busy = false;
-            UpdateMediaPanelCards();
-            if (_settingsMode == SettingsPanelMode.MediaPanel)
-            {
-                PopulateMediaPanelSettingsPanel();
-            }
-            UpdateActionStates();
-        }
-    }
-
     private async Task ApplyMediaPanelSettingsAsync(bool restartSession)
     {
         MediaPanelPreference preference = ReadMediaPanelSettingsPanel();
@@ -545,8 +506,8 @@ public partial class MainWindow
         {
             throw new InvalidOperationException(
                 LocalizationManager.Text(
-                    "請先選擇 USB Android 裝置。",
-                    "Select a USB Android device first."));
+                    "請先選擇接收裝置。",
+                    "Select a receiver device first."));
         }
         if (_mediaPanelPreferences.Any(candidate =>
                 !candidate.Id.Equals(
@@ -558,21 +519,20 @@ public partial class MainWindow
         {
             throw new InvalidOperationException(
                 LocalizationManager.Text(
-                    "這台 Android 裝置已指派給另一個媒體面板。",
-                    "This Android device is already assigned to another media panel."));
+                    "這台裝置已指派給另一個媒體面板。",
+                    "This device is already assigned to another media panel."));
         }
 
         AdbDeviceInfo? selectedDevice = _adbDevices.FirstOrDefault(
-            device => device.IsUsb
-                && device.Serial.Equals(
+            device => device.Serial.Equals(
                     preference.DeviceSerial,
                     StringComparison.OrdinalIgnoreCase));
         if (selectedDevice == null)
         {
             throw new InvalidOperationException(
                 LocalizationManager.Text(
-                    "選擇的 USB Android 裝置已中斷連線。",
-                    "The selected USB Android device is no longer connected."));
+                    "選擇的裝置已中斷連線。",
+                    "The selected device is no longer connected."));
         }
 
         EnsureDeviceAssignmentAvailable(
@@ -588,7 +548,7 @@ public partial class MainWindow
             sessionKey,
             selectedDeviceKey);
 
-        int adbPort = AllocateAdbPort();
+        int adbPort = selectedDevice.IsUsb ? AllocateAdbPort() : 0;
         ProcessStartInfo startInfo = CreateHostStartInfo(out string sessionId);
         AddArguments(
             startInfo,
@@ -621,6 +581,7 @@ public partial class MainWindow
             sessionId,
             "MediaPanelStarted",
             $"Media panel '{preference.Name}' was started.");
+        RememberSession(sessionKey, () => StartMediaPanelAsync(preference));
         if (string.Equals(
                 _settingsMediaPanelId,
                 preference.Id,
@@ -701,9 +662,7 @@ public partial class MainWindow
                         != null)
                     ? WaitingBrush
                     : null;
-        MediaPanelCardButton.Effect = statusBrush == null
-            ? null
-            : CreateStatusGlow(statusBrush.Color);
+        ShowCardStatus(MediaPanelCardButton, statusBrush);
         MediaPanelCardButton.ToolTip = _mediaPanelPreferences.Count == 1
             ? MediaPanelStatusText(_mediaPanelPreferences[0])
             : LocalizationManager.Text(
@@ -830,8 +789,7 @@ public partial class MainWindow
                     || string.IsNullOrWhiteSpace(preference.DeviceSerial)
                     || preference.Layout.IsEmpty
                     || !_adbDevices.Any(device =>
-                        device.IsUsb
-                        && device.IsSelectable
+                        device.IsSelectable
                         && !device.IsStreaming
                         && device.Serial.Equals(
                             preference.DeviceSerial,

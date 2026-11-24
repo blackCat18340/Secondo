@@ -42,7 +42,7 @@ internal static class CapabilitySelector
                 ? "HEVC"
                 : "H.264";
             throw new InvalidOperationException(
-                $"The Android device has no hardware {codecName} decoder.");
+                $"The receiver has no hardware {codecName} decoder.");
         }
     }
 }

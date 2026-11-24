@@ -1,5 +1,3 @@
-using System.Runtime.InteropServices;
-
 namespace ScreenBridge.App;
 
 /// <summary>
@@ -20,6 +18,7 @@ public partial class MainWindow
             return;
         }
         _settingsDisplayDeviceName = display.DeviceName;
+        _displayTransportChosen = false;
         _settingsMediaPanelId = null;
         _settingsMode = SettingsPanelMode.Display;
         SettingsPanelTitle.Text = LocalizationManager.Text(
@@ -562,7 +561,12 @@ public partial class MainWindow
                 && device.Serial.Equals(
                     preferredSerial,
                     StringComparison.OrdinalIgnoreCase));
-        if (assigned != null)
+        if (_displayTransportChosen)
+        {
+            // Picked by hand: keep it, even with nothing on it yet. Falling
+            // back here snapped the switch straight back, so it never moved.
+        }
+        else if (assigned != null)
         {
             _deviceTransport = assigned.Transport;
         }
@@ -610,8 +614,7 @@ public partial class MainWindow
         IReadOnlyList<AdbDeviceInfo> availableDevices)
     {
         bool usbSelected = transport == DeviceTransport.Usb;
-        Brush active = new SolidColorBrush(
-            Color.FromRgb(0x29, 0x3A, 0x3F));
+        Brush active = (Brush)FindResource("SegmentSelectedBrush");
         Brush activeText = (Brush)FindResource("TextBrush");
         Brush inactiveText = (Brush)FindResource("MutedTextBrush");
         usbButton.Background = usbSelected ? active : Brushes.Transparent;
@@ -621,8 +624,6 @@ public partial class MainWindow
 
         int usbCount = availableDevices.Count(device => device.IsUsb);
         int networkCount = availableDevices.Count - usbCount;
-        usbButton.IsEnabled = usbCount > 0 || !usbSelected;
-        networkButton.IsEnabled = networkCount > 0 || usbSelected;
         usbButton.ToolTip = LocalizationManager.Text(
             $"USB：{usbCount} 台裝置",
             $"USB: {usbCount} device(s)");
@@ -630,6 +631,11 @@ public partial class MainWindow
             $"Wi-Fi：{networkCount} 台裝置",
             $"Wi-Fi: {networkCount} device(s)");
     }
+
+    /// <summary>
+    /// Set once USB or Wi-Fi is clicked, until the panel is opened again.
+    /// </summary>
+    private bool _displayTransportChosen;
 
     private void TransportButton_Click(
         object sender,
@@ -653,6 +659,7 @@ public partial class MainWindow
         }
 
         _deviceTransport = transport;
+        _displayTransportChosen = true;
         ResolutionChoice? previousChoice =
             ResolutionComboBox.SelectedItem as ResolutionChoice;
         DisplayPreference preference = EnsurePreference(display);

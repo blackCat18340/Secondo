@@ -163,10 +163,6 @@ internal static class SmartHomeCapabilities
             ],
         };
 
-    /// <summary>Every capability id a device offers, for the coverage check.</summary>
-    internal static IEnumerable<string> Ids(SmartHomeDevice device) =>
-        device.Capabilities.Select(capability => capability.Id);
-
     internal static IReadOnlyList<SmartHomeCapability> LegacyMiio(string model) =>
         model.StartsWith("yeelink.", StringComparison.OrdinalIgnoreCase)
             || model.StartsWith("philips.", StringComparison.OrdinalIgnoreCase)

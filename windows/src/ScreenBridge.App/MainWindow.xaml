@@ -6,7 +6,7 @@
         Height="780"
         MinWidth="960"
         MinHeight="640"
-        Icon="Assets/ScreenBridge-Windows.ico"
+        Icon="Assets/ScreenBridge.ico"
         WindowStyle="None"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterScreen"
@@ -15,7 +15,7 @@
         Loaded="Window_Loaded"
         UseLayoutRounding="True">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="52"
+        <WindowChrome CaptionHeight="44"
                       ResizeBorderThickness="6"
                       GlassFrameThickness="-1"
                       UseAeroCaptionButtons="False"/>
@@ -23,8 +23,8 @@
     <Window.Resources>
         <Style x:Key="CaptionButton" TargetType="Button">
             <Setter Property="Width" Value="46"/>
-            <Setter Property="Height" Value="52"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
             <Setter Property="Template">
@@ -37,14 +37,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="CaptionBorder"
-                                        Property="Background"
-                                        Value="#232329"/>
+                                <Setter TargetName="CaptionBorder" Property="Background" Value="{StaticResource CardHoverBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="CaptionBorder"
-                                        Property="Background"
-                                        Value="#2C2C33"/>
+                                <Setter TargetName="CaptionBorder" Property="Background" Value="{StaticResource RaisedHoverBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -64,14 +60,10 @@
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="CaptionBorder"
-                                        Property="Background"
-                                        Value="#C42B1C"/>
+                                <Setter TargetName="CaptionBorder" Property="Background" Value="#C42B1C"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="CaptionBorder"
-                                        Property="Background"
-                                        Value="#B02417"/>
+                                <Setter TargetName="CaptionBorder" Property="Background" Value="#B02417"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -88,7 +80,7 @@
         <Style x:Key="StreamMetricValue" TargetType="TextBlock">
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="TextAlignment" Value="Right"/>
-            <Setter Property="FontFamily" Value="Cascadia Mono, Consolas"/>
+            <Setter Property="FontFamily" Value="{StaticResource MonoFontFamily}"/>
             <Setter Property="FontSize" Value="{StaticResource TextCaption}"/>
         </Style>
         <Style x:Key="StreamMetricUnit"
@@ -96,7 +88,7 @@
                BasedOn="{StaticResource StreamMetricLabel}">
             <Setter Property="TextAlignment" Value="Right"/>
         </Style>
-        <!-- Looks like the status card it replaced, and only lights up on
+        <!-- No box: a status line in the title bar that only lights up on
              hover while it has something to do. -->
         <Style x:Key="StatusPill" TargetType="Button">
             <Setter Property="Template">
@@ -104,26 +96,17 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Pill"
                                 Padding="{TemplateBinding Padding}"
-                                CornerRadius="{StaticResource RadiusCard}"
-                                Background="{StaticResource CardBrush}"
-                                BorderBrush="{StaticResource BorderBrush}"
-                                BorderThickness="1">
+                                CornerRadius="6"
+                                Background="Transparent">
                             <ContentPresenter/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <MultiTrigger>
                                 <MultiTrigger.Conditions>
-                                    <Condition Property="IsMouseOver"
-                                               Value="True"/>
-                                    <Condition Property="IsHitTestVisible"
-                                               Value="True"/>
+                                    <Condition Property="IsMouseOver" Value="True"/>
+                                    <Condition Property="IsHitTestVisible" Value="True"/>
                                 </MultiTrigger.Conditions>
-                                <Setter TargetName="Pill"
-                                        Property="Background"
-                                        Value="#22282C"/>
-                                <Setter TargetName="Pill"
-                                        Property="BorderBrush"
-                                        Value="#3A4348"/>
+                                <Setter TargetName="Pill" Property="Background" Value="{StaticResource CardHoverBrush}"/>
                             </MultiTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -132,7 +115,7 @@
         </Style>
 
         <Style x:Key="PanelListItem" TargetType="Button">
-            <Setter Property="Padding" Value="9,8"/>
+            <Setter Property="Padding" Value="8,8"/>
             <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
@@ -141,41 +124,96 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="ItemBorder"
                                 Padding="{TemplateBinding Padding}"
-                                CornerRadius="{StaticResource RadiusCard}"
+                                CornerRadius="6"
                                 Background="Transparent">
                             <ContentPresenter VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="ItemBorder"
-                                        Property="Background"
-                                        Value="#22282C"/>
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource CardHoverBrush}"/>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="ItemBorder"
-                                        Property="Background"
-                                        Value="#2B3338"/>
+                                <Setter TargetName="ItemBorder" Property="Background" Value="{StaticResource RaisedHoverBrush}"/>
                             </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="ItemBorder"
-                                        Property="Opacity"
-                                        Value="0.4"/>
+                                <Setter TargetName="ItemBorder" Property="Opacity" Value="0.4"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <!-- A mode card: phone glyph, name, tally dot. The tally is the
+             first Ellipse in the content; ShowCardStatus colours it. -->
+        <Style x:Key="ModeCard" TargetType="Button" BasedOn="{StaticResource RoundedButton}">
+            <Setter Property="Height" Value="56"/>
+            <Setter Property="MinWidth" Value="168"/>
+            <Setter Property="Padding" Value="12,0,14,0"/>
+            <Setter Property="Margin" Value="0,0,12,0"/>
+            <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
+            <Setter Property="FontWeight" Value="Normal"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Background" Value="{StaticResource CardBrush}"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+        <Style x:Key="ModeTally" TargetType="Ellipse">
+            <Setter Property="Grid.Column" Value="2"/>
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="Height" Value="8"/>
+            <Setter Property="Margin" Value="12,0,0,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Fill" Value="{StaticResource FaintTextBrush}"/>
+        </Style>
+
+        <Style x:Key="PanelRowCombo" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="Grid.Column" Value="1"/>
+            <Setter Property="Width" Value="168"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="SegmentTrack" TargetType="Border">
+            <Setter Property="Grid.Column" Value="1"/>
+            <Setter Property="Padding" Value="2"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Background" Value="{StaticResource WellBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource HairlineBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <Style x:Key="PanelRowButton" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Row" MinHeight="44" Padding="12,6" Background="Transparent"
+                                BorderBrush="{StaticResource HairlineBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="{TemplateBinding Tag}">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource CardHoverBrush}"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Row" Property="Background" Value="{StaticResource RaisedHoverBrush}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
     </Window.Resources>
     <Grid x:Name="RootLayout"
+          Background="{StaticResource PageBrush}"
           TextElement.Foreground="{StaticResource TextBrush}">
         <Grid.RowDefinitions>
-            <RowDefinition Height="52"/>
+            <RowDefinition Height="44"/>
             <RowDefinition Height="*"/>
         </Grid.RowDefinitions>
 
         <Border Grid.Row="0"
-                BorderBrush="{StaticResource BorderBrush}"
+                Background="{StaticResource WellBrush}"
+                BorderBrush="{StaticResource HairlineBrush}"
                 BorderThickness="0,0,0,1">
         <Grid>
             <Grid.ColumnDefinitions>
@@ -187,24 +225,25 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <StackPanel Margin="16,0,0,0"
+            <StackPanel Margin="12,0,0,0"
                         VerticalAlignment="Center"
                         Orientation="Horizontal">
-                <Image Width="24"
-                       Height="24"
-                       Margin="0,0,8,0"
+                <Image Width="20"
+                       Height="20"
+                       Margin="0,0,10,0"
                        VerticalAlignment="Center"
                        RenderOptions.BitmapScalingMode="HighQuality"
-                       Source="Assets/ScreenBridge-Windows.png"/>
+                       Source="Assets/ScreenBridge.png"/>
                 <TextBlock VerticalAlignment="Center"
                            Foreground="{StaticResource TextBrush}"
-                           FontSize="{StaticResource TextSubhead}"
+                           FontSize="14"
                            FontWeight="SemiBold"
                            Text="ScreenBridge"/>
                 <TextBlock x:Name="AppVersionText"
-                           Margin="8,2,0,0"
+                           Margin="8,1,0,0"
                            VerticalAlignment="Center"
-                           Foreground="{StaticResource MutedTextBrush}"
+                           Foreground="{StaticResource FaintTextBrush}"
+                           FontFamily="{StaticResource MonoFontFamily}"
                            FontSize="{StaticResource TextCaption}"
                            IsHitTestVisible="False"
                            Text="v0.0.0"/>
@@ -219,12 +258,12 @@
                        TextTrimming="CharacterEllipsis"/>
 
             <!-- Clickable only when it is reporting something you can act
-                 on, which today means an update waiting to be sent. -->
-            <!-- Sits inside the 52px caption band, which WindowChrome hands
-                 to window dragging unless an element opts out. -->
+                 on, which today means an update waiting to be sent. It sits
+                 in the caption band, which WindowChrome hands to window
+                 dragging unless an element opts out. -->
             <Button x:Name="DeviceStatusButton"
                     Grid.Column="2"
-                    Padding="11,6"
+                    Padding="10,6"
                     VerticalAlignment="Center"
                     IsHitTestVisible="False"
                     WindowChrome.IsHitTestVisibleInChrome="True"
@@ -239,7 +278,7 @@
                              Fill="{StaticResource WarningBrush}"/>
                     <TextBlock x:Name="UsbStatusText"
                                VerticalAlignment="Center"
-                               Foreground="{StaticResource TextBrush}"
+                               Foreground="{StaticResource MutedTextBrush}"
                                FontSize="{StaticResource TextBody}"
                                Text="{DynamicResource Main.DetectingDevices}"/>
                     <TextBlock x:Name="UsbStatusActionGlyph"
@@ -254,14 +293,12 @@
             </Button>
 
             <Button Grid.Column="3"
-                    Margin="8,0,4,0"
-                    Width="34"
-                    Height="34"
-                    Padding="0"
+                    Margin="4,0,0,0"
                     VerticalAlignment="Center"
                     ToolTip="{DynamicResource Main.Refresh}"
+                    AutomationProperties.Name="{DynamicResource Main.Refresh}"
                     WindowChrome.IsHitTestVisibleInChrome="True"
-                    Style="{StaticResource IconButton}"
+                    Style="{StaticResource BareIconButton}"
                     Click="RefreshButton_Click">
                 <TextBlock FontFamily="Segoe Fluent Icons"
                            FontSize="14"
@@ -269,18 +306,15 @@
             </Button>
 
             <Button Grid.Column="4"
-                    Margin="0,0,6,0"
-                    Width="34"
-                    Height="34"
-                    Padding="0"
+                    Margin="0,0,4,0"
                     VerticalAlignment="Center"
                     ToolTip="{DynamicResource Common.Settings}"
                     AutomationProperties.Name="{DynamicResource Common.Settings}"
                     WindowChrome.IsHitTestVisibleInChrome="True"
-                    Style="{StaticResource IconButton}"
+                    Style="{StaticResource BareIconButton}"
                     Click="SettingsButton_Click">
                 <TextBlock FontFamily="Segoe Fluent Icons"
-                           FontSize="15"
+                           FontSize="14"
                            Text="&#xE713;"/>
             </Button>
 
@@ -315,163 +349,136 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <Grid Grid.Column="0" ClipToBounds="True">
-                <Canvas x:Name="DisplayCanvas"
-                        Margin="16"
-                        Background="Transparent"
-                        ClipToBounds="True"
-                        SizeChanged="DisplayCanvas_SizeChanged"/>
+            <Grid Grid.Column="0">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
 
-                <StackPanel Margin="0,0,20,16"
-                            HorizontalAlignment="Right"
-                            VerticalAlignment="Bottom"
-                            Panel.ZIndex="50">
-                    <Button x:Name="AddDisplayButton"
-                            Width="52"
-                            Height="52"
-                            Padding="0"
-                            HorizontalAlignment="Center"
-                            ToolTip="{DynamicResource Main.AddDisplay}"
-                            Style="{StaticResource RoundedButton}"
-                            Click="AddDisplayButton_Click">
-                        <TextBlock Margin="0,-3,0,0"
-                                   FontSize="{StaticResource TextDisplay}"
-                                   FontWeight="Light"
-                                   Text="+"/>
-                    </Button>
-                </StackPanel>
+                <Border Margin="24,24,24,16"
+                        CornerRadius="12"
+                        Background="{StaticResource CanvasDotBrush}"
+                        BorderBrush="{StaticResource HairlineBrush}"
+                        BorderThickness="1"
+                        ClipToBounds="True">
+                    <Canvas x:Name="DisplayCanvas"
+                            Background="Transparent"
+                            ClipToBounds="True"
+                            SizeChanged="DisplayCanvas_SizeChanged"/>
+                </Border>
 
-                <StackPanel Margin="20,0,0,16"
-                            HorizontalAlignment="Left"
-                            VerticalAlignment="Bottom"
-                            Panel.ZIndex="50"
-                            Orientation="Horizontal">
-                    <Button x:Name="TouchpadCardButton"
-                            Width="112"
-                            Height="78"
-                            Margin="0,0,12,0"
-                            Padding="8"
-                            HorizontalContentAlignment="Stretch"
-                            VerticalContentAlignment="Stretch"
-                            Visibility="Collapsed"
-                            ToolTip="{DynamicResource Touchpad.Title}"
-                            Style="{StaticResource RoundedButton}"
-                            Click="TouchpadCardButton_Click">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <TextBlock HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       FontFamily="Segoe Fluent Icons"
-                                       FontSize="24"
-                                       Text="&#xE7C9;"/>
-                            <TextBlock                                       Grid.Row="1"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{StaticResource MutedTextBrush}"
-                                       FontSize="{StaticResource TextCaption}"
-                                       TextTrimming="CharacterEllipsis"
-                                       Text="{DynamicResource AddMode.Touchpad}"/>
-                        </Grid>
-                    </Button>
-
-                    <Grid>
-                        <Button x:Name="MediaPanelCardButton"
-                                Width="112"
-                                Height="78"
-                                Padding="8"
-                                HorizontalContentAlignment="Stretch"
-                                VerticalContentAlignment="Stretch"
-                                Visibility="Collapsed"
-                                Style="{StaticResource RoundedButton}"
-                                Click="MediaPanelCardButton_Click">
+                <!-- Modes and the one way to add more, on one line. -->
+                <Grid Grid.Row="1" Margin="24,0,24,24">
+                    <StackPanel HorizontalAlignment="Left"
+                                Orientation="Horizontal">
+                        <Button x:Name="TouchpadCardButton"
+                                ToolTip="{DynamicResource Touchpad.Title}"
+                                Style="{StaticResource ModeCard}"
+                                Click="TouchpadCardButton_Click">
                             <Grid>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="*"/>
-                                    <RowDefinition Height="Auto"/>
-                                </Grid.RowDefinitions>
-                                <TextBlock HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"
-                                           FontFamily="Segoe Fluent Icons"
-                                           FontSize="24"
-                                           Text="&#xE91B;"/>
-                                <TextBlock x:Name="MediaPanelCardText"
-                                           Grid.Row="1"
-                                           HorizontalAlignment="Center"
-                                           Foreground="{StaticResource MutedTextBrush}"
-                                           FontSize="{StaticResource TextCaption}"
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentControl Width="16" Height="26" Style="{StaticResource PhoneIcon}" Tag="{StaticResource PhoneArtTouchpad}"/>
+                                <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis"
-                                           Text="{DynamicResource AddMode.MediaPanel}"/>
+                                           Text="{DynamicResource AddMode.Touchpad}"/>
+                                <Ellipse Style="{StaticResource ModeTally}"/>
                             </Grid>
                         </Button>
 
-                        <Popup x:Name="MediaPanelListPopup"
-                               PlacementTarget="{Binding ElementName=MediaPanelCardButton}"
-                               Placement="Top"
-                               VerticalOffset="-8"
-                               StaysOpen="False"
-                               AllowsTransparency="True"
-                               PopupAnimation="Slide">
-                            <Border Width="198"
-                                    Padding="6"
-                                    CornerRadius="{StaticResource RadiusCard}"
-                                    Background="{StaticResource CardBrush}"
-                                    BorderBrush="{StaticResource BorderBrush}"
-                                    BorderThickness="1">
-                                <Border.Effect>
-                                    <DropShadowEffect BlurRadius="26"
-                                                      Opacity="0.55"
-                                                      ShadowDepth="8"
-                                                      Color="#000000"/>
-                                </Border.Effect>
-                                <ScrollViewer MaxHeight="300"
-                                              VerticalScrollBarVisibility="Auto">
-                                    <StackPanel x:Name="MediaPanelListPanel"/>
-                                </ScrollViewer>
-                            </Border>
-                        </Popup>
-                    </Grid>
-
-                    <Button x:Name="VirtualDeckCardButton"
-                            Width="112"
-                            Height="78"
-                            Margin="12,0,0,0"
-                            Padding="8"
-                            HorizontalContentAlignment="Stretch"
-                            VerticalContentAlignment="Stretch"
-                            Visibility="Collapsed"
-                            ToolTip="{DynamicResource VirtualDeck.Title}"
-                            Style="{StaticResource RoundedButton}"
-                            Click="VirtualDeckCardButton_Click">
                         <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
-                            <TextBlock HorizontalAlignment="Center"
-                                       VerticalAlignment="Center"
-                                       FontFamily="Segoe Fluent Icons"
-                                       FontSize="26"
-                                       Text="&#xE950;"/>
-                            <TextBlock Grid.Row="1"
-                                       HorizontalAlignment="Center"
-                                       Foreground="{StaticResource MutedTextBrush}"
-                                       FontSize="{StaticResource TextCaption}"
-                                       TextTrimming="CharacterEllipsis"
-                                       Text="{DynamicResource AddMode.VirtualDeck}"/>
+                            <Button x:Name="MediaPanelCardButton"
+                                    Style="{StaticResource ModeCard}"
+                                    Click="MediaPanelCardButton_Click">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <ContentControl Width="16" Height="26" Style="{StaticResource PhoneIcon}" Tag="{StaticResource PhoneArtMedia}"/>
+                                    <TextBlock x:Name="MediaPanelCardText"
+                                               Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                                               TextTrimming="CharacterEllipsis"
+                                               Text="{DynamicResource AddMode.MediaPanel}"/>
+                                    <Ellipse Style="{StaticResource ModeTally}"/>
+                                </Grid>
+                            </Button>
+
+                            <Popup x:Name="MediaPanelListPopup"
+                                   PlacementTarget="{Binding ElementName=MediaPanelCardButton}"
+                                   Placement="Top"
+                                   VerticalOffset="-8"
+                                   StaysOpen="False"
+                                   AllowsTransparency="True"
+                                   PopupAnimation="Fade">
+                                <Border Width="220"
+                                        Margin="0,0,0,12"
+                                        Padding="4"
+                                        CornerRadius="{StaticResource RadiusCard}"
+                                        Background="{StaticResource CardBrush}"
+                                        BorderBrush="{StaticResource BorderBrush}"
+                                        BorderThickness="1">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="24"
+                                                          Opacity="0.5"
+                                                          ShadowDepth="8"
+                                                          Color="#000000"/>
+                                    </Border.Effect>
+                                    <ScrollViewer MaxHeight="300"
+                                                  VerticalScrollBarVisibility="Auto">
+                                        <StackPanel x:Name="MediaPanelListPanel"/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
                         </Grid>
+
+                        <Button x:Name="VirtualDeckCardButton"
+                                ToolTip="{DynamicResource VirtualDeck.Title}"
+                                Style="{StaticResource ModeCard}"
+                                Click="VirtualDeckCardButton_Click">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <ContentControl Width="16" Height="26" Style="{StaticResource PhoneIcon}" Tag="{StaticResource PhoneArtDeck}"/>
+                                <TextBlock Grid.Column="1" Margin="12,0,0,0" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"
+                                           Text="{DynamicResource AddMode.VirtualDeck}"/>
+                                <Ellipse Style="{StaticResource ModeTally}"/>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+
+                    <!-- Square, as tall as the mode cards beside it. -->
+                    <Button x:Name="AddDisplayButton"
+                            Width="56"
+                            Height="56"
+                            Padding="0"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            ToolTip="{DynamicResource Main.AddDisplay}"
+                            AutomationProperties.Name="{DynamicResource Common.Add}"
+                            Style="{StaticResource RoundedButton}"
+                            Click="AddDisplayButton_Click">
+                        <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   FontFamily="Segoe Fluent Icons" FontSize="18" FontWeight="Normal"
+                                   Text="&#xE710;"/>
                     </Button>
-                </StackPanel>
+                </Grid>
             </Grid>
 
             <Border x:Name="SettingsPanel"
                     Grid.Column="1"
-                    Width="350"
-                    Padding="16"
+                    Width="360"
                     Visibility="Collapsed"
                     Background="{StaticResource PanelBrush}"
-                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderBrush="{StaticResource HairlineBrush}"
                     BorderThickness="1,0,0,0">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -480,7 +487,7 @@
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
 
-                    <Grid Grid.Row="0" Margin="2,0,0,10">
+                    <Grid Grid.Row="0" Margin="20,16,12,16">
                         <TextBlock x:Name="SettingsPanelTitle"
                                    VerticalAlignment="Center"
                                    Foreground="{StaticResource TextBrush}"
@@ -489,404 +496,293 @@
                                    Text="{DynamicResource Main.DisplaySettings}"/>
                         <StackPanel HorizontalAlignment="Right"
                                     Orientation="Horizontal">
-                            <Button                                    Width="30"
-                                    Height="30"
-                                    Margin="0,0,8,0"
-                                    Padding="0"
-                                    ToolTip="{DynamicResource Common.MoreActions}"
+                            <Button ToolTip="{DynamicResource Common.MoreActions}"
                                     AutomationProperties.Name="{DynamicResource Common.MoreActions}"
-                                    Style="{StaticResource IconButton}"
+                                    Style="{StaticResource BareIconButton}"
                                     Click="DisplayMenuButton_Click">
                                 <TextBlock FontFamily="Segoe Fluent Icons"
-                                           FontSize="13"
+                                           FontSize="14"
                                            Text="&#xE712;"/>
                                 <Button.ContextMenu>
                                     <ContextMenu>
                                         <MenuItem x:Name="RemoveDisplayMenuItem"
-                                                  Foreground="#EF8C96"
+                                                  Foreground="{StaticResource DangerBrush}"
                                                   Header="{DynamicResource Main.RemoveDisplay}"
                                                   Click="RemoveDisplayButton_Click"/>
                                     </ContextMenu>
                                 </Button.ContextMenu>
                             </Button>
-                            <Button Width="30"
-                                    Height="30"
-                                    Padding="0"
-                                    ToolTip="{DynamicResource Main.CloseSettings}"
-                                    Style="{StaticResource IconButton}"
+                            <Button ToolTip="{DynamicResource Main.CloseSettings}"
+                                    AutomationProperties.Name="{DynamicResource Main.CloseSettings}"
+                                    Style="{StaticResource BareIconButton}"
                                     Click="CloseSettingsButton_Click">
                                 <TextBlock FontFamily="Segoe Fluent Icons"
-                                           FontSize="11"
+                                           FontSize="12"
                                            Text="&#xE711;"/>
                             </Button>
                         </StackPanel>
                     </Grid>
 
                     <ScrollViewer Grid.Row="1"
+                                  Padding="20,0,20,0"
                                   VerticalScrollBarVisibility="Auto">
                         <Grid>
                         <StackPanel x:Name="DisplaySettingsContent">
-                            <Border Style="{StaticResource SettingsSection}">
+                            <TextBlock Style="{StaticResource PanelGroupTitle}" Text="{DynamicResource Main.Display}"/>
+                            <Border Style="{StaticResource PanelGroup}">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource SettingsSectionTitle}"
-                                               Text="{DynamicResource Main.Display}"/>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Main.Resolution}"/>
-                                        <Border Grid.Column="1"
-                                                Padding="2"
-                                                CornerRadius="{StaticResource RadiusCard}"
-                                                Background="#14FFFFFF">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Button x:Name="LandscapeButton"
-                                                        Style="{StaticResource SegmentButton}"
-                                                        Click="OrientationButton_Click"
-                                                        Content="{DynamicResource Main.Landscape}"/>
-                                                <Button x:Name="PortraitButton"
-                                                        Style="{StaticResource SegmentButton}"
-                                                        Click="OrientationButton_Click"
-                                                        Content="{DynamicResource Main.Portrait}"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </Grid>
-                                    <ComboBox x:Name="ResolutionComboBox"
-                                              Margin="0,7,0,0"
-                                              SelectionChanged="ResolutionComboBox_SelectionChanged"/>
-
-                                    <TextBlock Margin="0,14,0,0"
-                                               Style="{StaticResource SettingsLabel}"
-                                               Text="{DynamicResource Main.RefreshRate}"/>
-                                    <ComboBox x:Name="FpsComboBox"
-                                              Margin="0,7,0,0"/>
-                                </StackPanel>
-                            </Border>
-
-                            <Border Style="{StaticResource SettingsSection}">
-                                <StackPanel>
-                                    <TextBlock Style="{StaticResource SettingsSectionTitle}"
-                                               Text="{DynamicResource Main.Performance}"/>
-                                    <TextBlock Style="{StaticResource SettingsLabel}"
-                                               Text="{DynamicResource Main.Bitrate}"/>
-                                    <ComboBox x:Name="BitrateComboBox"
-                                              Margin="0,7,0,0"/>
-
-                                    <TextBlock Margin="0,14,0,0"
-                                               Style="{StaticResource SettingsLabel}"
-                                               Text="{DynamicResource Main.Codec}"/>
-                                    <ComboBox x:Name="CodecComboBox"
-                                              Margin="0,7,0,0"/>
-
-                                    <Grid Margin="0,14,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Top"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="GPU"/>
-                                        <TextBlock x:Name="GpuNameText"
-                                                   Grid.Column="1"
-                                                   Margin="16,0,0,0"
-                                                   HorizontalAlignment="Right"
-                                                   TextAlignment="Right"
-                                                   Foreground="{StaticResource MutedTextBrush}"
-                                                   FontSize="{StaticResource TextBody}"
-                                                   TextWrapping="Wrap"
-                                                   Text="{DynamicResource Main.Detecting}"/>
-                                    </Grid>
-                                </StackPanel>
-                            </Border>
-
-                            <Border Style="{StaticResource SettingsSection}"
-                                    BorderThickness="0">
-                                <StackPanel>
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsSectionTitle}"
-                                                   Margin="0"
-                                                   Text="{DynamicResource Main.Device}"/>
-                                        <Button Grid.Column="1"
-                                                Width="26"
-                                                Height="26"
-                                                Padding="0"
-                                                ToolTip="{DynamicResource Main.RefreshDevices}"
-                                                Style="{StaticResource IconButton}"
-                                                Click="RefreshDevicesButton_Click">
-                                            <TextBlock FontFamily="Segoe Fluent Icons"
-                                                       FontSize="11"
-                                                       Text="&#xE72C;"/>
-                                        </Button>
-                                    </Grid>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Main.AndroidDevice}"/>
-                                        <Border Grid.Column="1"
-                                                Padding="2"
-                                                CornerRadius="{StaticResource RadiusCard}"
-                                                Background="#14FFFFFF">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Button x:Name="UsbTransportButton"
-                                                        Style="{StaticResource SegmentButton}"
-                                                        Click="TransportButton_Click"
-                                                        Content="USB"/>
-                                                <Button x:Name="NetworkTransportButton"
-                                                        Style="{StaticResource SegmentButton}"
-                                                        Click="TransportButton_Click"
-                                                        Content="Wi-Fi"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </Grid>
-                                    <ComboBox x:Name="DeviceComboBox"
-                                              Margin="0,7,0,0"
-                                              ItemContainerStyle="{StaticResource DeviceChoiceItem}"
-                                              ItemTemplate="{StaticResource DeviceChoiceTemplate}"
-                                              SelectionChanged="DeviceComboBox_SelectionChanged"/>
-                                    <Grid Margin="0,16,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Main.Touch}"/>
-                                        <CheckBox x:Name="TouchEnabledCheckBox"
-                                                  Grid.Column="1"
+                                    <Border Style="{StaticResource PanelRow}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Main.Resolution}"/>
+                                            <Border Style="{StaticResource SegmentTrack}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button x:Name="LandscapeButton"
+                                                            Style="{StaticResource SegmentButton}"
+                                                            Click="OrientationButton_Click"
+                                                            Content="{DynamicResource Main.Landscape}"/>
+                                                    <Button x:Name="PortraitButton"
+                                                            Style="{StaticResource SegmentButton}"
+                                                            Click="OrientationButton_Click"
+                                                            Content="{DynamicResource Main.Portrait}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}">
+                                        <ComboBox x:Name="ResolutionComboBox"
                                                   VerticalAlignment="Center"
-                                                  IsChecked="True"
-                                                  ToolTip="{DynamicResource Main.TouchHint}"
-                                                  Style="{StaticResource ToggleSwitch}"/>
-                                    </Grid>
+                                                  SelectionChanged="ResolutionComboBox_SelectionChanged"/>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Main.RefreshRate}"/>
+                                            <ComboBox x:Name="FpsComboBox" Style="{StaticResource PanelRowCombo}"/>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <TextBlock Style="{StaticResource PanelGroupTitle}" Text="{DynamicResource Main.Performance}"/>
+                            <Border Style="{StaticResource PanelGroup}">
+                                <StackPanel>
+                                    <Border Style="{StaticResource PanelRow}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Main.Bitrate}"/>
+                                            <ComboBox x:Name="BitrateComboBox" Style="{StaticResource PanelRowCombo}"/>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Main.Codec}"/>
+                                            <ComboBox x:Name="CodecComboBox" Style="{StaticResource PanelRowCombo}"/>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="GPU"/>
+                                            <TextBlock x:Name="GpuNameText"
+                                                       Grid.Column="1"
+                                                       Margin="16,0,0,0"
+                                                       VerticalAlignment="Center"
+                                                       HorizontalAlignment="Right"
+                                                       TextAlignment="Right"
+                                                       Foreground="{StaticResource MutedTextBrush}"
+                                                       FontSize="{StaticResource TextBody}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       Text="{DynamicResource Main.Detecting}"/>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
+
+                            <Grid>
+                                <TextBlock Style="{StaticResource PanelGroupTitle}" Text="{DynamicResource Main.Device}"/>
+                                <Button Margin="0,-8,-6,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        ToolTip="{DynamicResource Main.RefreshDevices}"
+                                        AutomationProperties.Name="{DynamicResource Main.RefreshDevices}"
+                                        Style="{StaticResource BareIconButton}"
+                                        Click="RefreshDevicesButton_Click">
+                                    <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE72C;"/>
+                                </Button>
+                            </Grid>
+                            <Border Style="{StaticResource PanelGroup}">
+                                <StackPanel>
+                                    <Border Style="{StaticResource PanelRow}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Main.AndroidDevice}"/>
+                                            <Border Style="{StaticResource SegmentTrack}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button x:Name="UsbTransportButton"
+                                                            Style="{StaticResource SegmentButton}"
+                                                            Click="TransportButton_Click"
+                                                            Content="USB"/>
+                                                    <Button x:Name="NetworkTransportButton"
+                                                            Style="{StaticResource SegmentButton}"
+                                                            Click="TransportButton_Click"
+                                                            Content="Wi-Fi"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}">
+                                        <ComboBox x:Name="DeviceComboBox"
+                                                  VerticalAlignment="Center"
+                                                  ItemContainerStyle="{StaticResource DeviceChoiceItem}"
+                                                  ItemTemplate="{StaticResource DeviceChoiceTemplate}"
+                                                  SelectionChanged="DeviceComboBox_SelectionChanged"/>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}" ToolTip="{DynamicResource Main.TouchHint}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Main.Touch}"/>
+                                            <CheckBox x:Name="TouchEnabledCheckBox"
+                                                      Grid.Column="1"
+                                                      VerticalAlignment="Center"
+                                                      IsChecked="True"
+                                                      Style="{StaticResource ToggleSwitch}"/>
+                                        </Grid>
+                                    </Border>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
 
                         <StackPanel x:Name="TouchpadSettingsContent"
                                     Visibility="Collapsed">
-                            <Border Style="{StaticResource SettingsSection}">
+                            <Grid>
+                                <TextBlock Style="{StaticResource PanelGroupTitle}" Text="{DynamicResource Touchpad.Connection}"/>
+                                <Button Margin="0,-8,-6,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        ToolTip="{DynamicResource Main.RefreshDevices}"
+                                        AutomationProperties.Name="{DynamicResource Main.RefreshDevices}"
+                                        Style="{StaticResource BareIconButton}"
+                                        Click="RefreshDevicesButton_Click">
+                                    <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE72C;"/>
+                                </Button>
+                            </Grid>
+                            <Border Style="{StaticResource PanelGroup}">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource SettingsSectionTitle}"
-                                               Text="{DynamicResource Touchpad.Connection}"/>
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Main.AndroidDevice}"/>
-                                        <Button Grid.Column="1"
-                                                Width="26"
-                                                Height="26"
-                                                Padding="0"
-                                                ToolTip="{DynamicResource Main.RefreshDevices}"
-                                                Style="{StaticResource IconButton}"
-                                                Click="RefreshDevicesButton_Click">
-                                            <TextBlock FontFamily="Segoe Fluent Icons"
-                                                       FontSize="11"
-                                                       Text="&#xE72C;"/>
-                                        </Button>
-                                    </Grid>
-                                    <Grid Margin="0,10,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Main.AndroidDevice}"/>
-                                        <Border Grid.Column="1"
-                                                Padding="2"
-                                                CornerRadius="{StaticResource RadiusCard}"
-                                                Background="#14FFFFFF">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Button x:Name="TouchpadUsbTransportButton"
-                                                        Style="{StaticResource SegmentButton}"
-                                                        Click="TouchpadTransportButton_Click"
-                                                        Content="USB"/>
-                                                <Button x:Name="TouchpadNetworkTransportButton"
-                                                        Style="{StaticResource SegmentButton}"
-                                                        Click="TouchpadTransportButton_Click"
-                                                        Content="Wi-Fi"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </Grid>
-                                    <ComboBox x:Name="TouchpadDeviceComboBox"
-                                              Margin="0,7,0,0"
-                                              SelectedValuePath="Serial"
-                                              ItemContainerStyle="{StaticResource DeviceChoiceItem}"
-                                              ItemTemplate="{StaticResource DeviceChoiceTemplate}"/>
-                                 </StackPanel>
-                             </Border>
+                                    <Border Style="{StaticResource PanelRow}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Main.AndroidDevice}"/>
+                                            <Border Style="{StaticResource SegmentTrack}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button x:Name="TouchpadUsbTransportButton"
+                                                            Style="{StaticResource SegmentButton}"
+                                                            Click="TouchpadTransportButton_Click"
+                                                            Content="USB"/>
+                                                    <Button x:Name="TouchpadNetworkTransportButton"
+                                                            Style="{StaticResource SegmentButton}"
+                                                            Click="TouchpadTransportButton_Click"
+                                                            Content="Wi-Fi"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}">
+                                        <ComboBox x:Name="TouchpadDeviceComboBox"
+                                                  VerticalAlignment="Center"
+                                                  SelectedValuePath="Serial"
+                                                  ItemContainerStyle="{StaticResource DeviceChoiceItem}"
+                                                  ItemTemplate="{StaticResource DeviceChoiceTemplate}"/>
+                                    </Border>
+                                </StackPanel>
+                            </Border>
 
-                            <Border Style="{StaticResource SettingsSection}"
-                                     BorderThickness="0">
+                            <TextBlock Style="{StaticResource PanelGroupTitle}" Text="{DynamicResource Touchpad.Pointing}"/>
+                            <Border Style="{StaticResource PanelGroup}">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource SettingsSectionTitle}"
-                                               Text="{DynamicResource Touchpad.Pointing}"/>
-
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Touchpad.PointerSpeed}"/>
-                                        <TextBlock x:Name="PointerSpeedText"
-                                                   Grid.Column="1"
-                                                   VerticalAlignment="Center"
-                                                   Foreground="{StaticResource MutedTextBrush}"
-                                                   FontFamily="Cascadia Mono, Consolas"
-                                                   FontSize="{StaticResource TextCaption}"
-                                                   Text="1.00"/>
-                                    </Grid>
-                                    <Slider x:Name="PointerSpeedSlider"
-                                            Margin="0,6,0,0"
-                                            Minimum="0.35"
-                                            Maximum="3"
-                                            SmallChange="0.05"
-                                            LargeChange="0.25"
-                                            TickFrequency="0.05"
-                                            ValueChanged="PointerSpeedSlider_ValueChanged"/>
-
-                                    <Grid Margin="0,20,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Touchpad.NaturalScroll}"/>
-                                        <CheckBox x:Name="NaturalScrollCheckBox"
-                                                  Grid.Column="1"
-                                                  VerticalAlignment="Center"
-                                                  Style="{StaticResource ToggleSwitch}"/>
-                                    </Grid>
-
-                                    <Grid Margin="0,20,0,0"
-                                          ToolTip="{DynamicResource Touchpad.TapToClickHint}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Margin="0,0,12,0"
-                                                   VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Touchpad.TapToClick}"/>
-                                        <CheckBox x:Name="TapToClickCheckBox"
-                                                  Grid.Column="1"
-                                                  VerticalAlignment="Center"
-                                                  Style="{StaticResource ToggleSwitch}"/>
-                                    </Grid>
-
-                                    <Grid Margin="0,20,0,0"
-                                          ToolTip="{DynamicResource Touchpad.TapDragHint}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Margin="0,0,12,0"
-                                                   VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Touchpad.TapDrag}"/>
-                                        <CheckBox x:Name="TapDragCheckBox"
-                                                  Grid.Column="1"
-                                                  VerticalAlignment="Center"
-                                                  Style="{StaticResource ToggleSwitch}"/>
-                                    </Grid>
-
-                                    <Grid Margin="0,20,0,0"
-                                          ToolTip="{DynamicResource Touchpad.ThreeFingerDragHint}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Margin="0,0,12,0"
-                                                   VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Touchpad.ThreeFingerDrag}"/>
-                                        <CheckBox x:Name="ThreeFingerDragCheckBox"
-                                                  Grid.Column="1"
-                                                  VerticalAlignment="Center"
-                                                  Style="{StaticResource ToggleSwitch}"/>
-                                    </Grid>
-
-                                    <Grid Margin="0,20,0,0"
-                                          ToolTip="{DynamicResource Touchpad.GesturesHint}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock Margin="0,0,12,0"
-                                                   VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Touchpad.Gestures}"/>
-                                        <CheckBox x:Name="GesturesCheckBox"
-                                                  Grid.Column="1"
-                                                  VerticalAlignment="Center"
-                                                  Style="{StaticResource ToggleSwitch}"/>
-                                    </Grid>
-
-                                    <Grid Margin="0,20,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Touchpad.Haptics}"/>
-                                        <CheckBox x:Name="HapticsCheckBox"
-                                                  Grid.Column="1"
-                                                  VerticalAlignment="Center"
-                                                  Style="{StaticResource ToggleSwitch}"/>
-                                    </Grid>
+                                    <Border Style="{StaticResource PanelRow}" Padding="12,10">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                                <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Touchpad.PointerSpeed}"/>
+                                                <TextBlock x:Name="PointerSpeedText"
+                                                           Grid.Column="1"
+                                                           VerticalAlignment="Center"
+                                                           Foreground="{StaticResource MutedTextBrush}"
+                                                           FontFamily="{StaticResource MonoFontFamily}"
+                                                           FontSize="{StaticResource TextCaption}"
+                                                           Text="1.00"/>
+                                            </Grid>
+                                            <Slider x:Name="PointerSpeedSlider"
+                                                    Margin="0,4,0,0"
+                                                    Minimum="0.35"
+                                                    Maximum="3"
+                                                    SmallChange="0.05"
+                                                    LargeChange="0.25"
+                                                    TickFrequency="0.05"
+                                                    ValueChanged="PointerSpeedSlider_ValueChanged"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Touchpad.NaturalScroll}"/>
+                                            <CheckBox x:Name="NaturalScrollCheckBox" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ToggleSwitch}"/>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}" ToolTip="{DynamicResource Touchpad.TapToClickHint}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Touchpad.TapToClick}"/>
+                                            <CheckBox x:Name="TapToClickCheckBox" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ToggleSwitch}"/>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}" ToolTip="{DynamicResource Touchpad.TapDragHint}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Touchpad.TapDrag}"/>
+                                            <CheckBox x:Name="TapDragCheckBox" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ToggleSwitch}"/>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}" ToolTip="{DynamicResource Touchpad.ThreeFingerDragHint}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Touchpad.ThreeFingerDrag}"/>
+                                            <CheckBox x:Name="ThreeFingerDragCheckBox" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ToggleSwitch}"/>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}" ToolTip="{DynamicResource Touchpad.GesturesHint}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Touchpad.Gestures}"/>
+                                            <CheckBox x:Name="GesturesCheckBox" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ToggleSwitch}"/>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Touchpad.Haptics}"/>
+                                            <CheckBox x:Name="HapticsCheckBox" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ToggleSwitch}"/>
+                                        </Grid>
+                                    </Border>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
 
                         <StackPanel x:Name="MediaPanelSettingsContent"
                                     Visibility="Collapsed">
-                            <Border Style="{StaticResource SettingsSection}">
-                                <StackPanel>
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsSectionTitle}"
-                                                   Margin="0"
-                                                   Text="{DynamicResource Touchpad.Connection}"/>
-                                        <Button Grid.Column="1"
-                                                Width="26"
-                                                Height="26"
-                                                Padding="0"
-                                                ToolTip="{DynamicResource Main.RefreshDevices}"
-                                                Style="{StaticResource IconButton}"
-                                                Click="RefreshDevicesButton_Click">
-                                            <TextBlock FontFamily="Segoe Fluent Icons"
-                                                       FontSize="11"
-                                                       Text="&#xE72C;"/>
-                                        </Button>
-                                    </Grid>
-                                    <TextBlock Style="{StaticResource SettingsLabel}"
-                                               Text="{DynamicResource Main.AndroidDevice}"/>
+                            <Grid>
+                                <TextBlock Style="{StaticResource PanelGroupTitle}" Text="{DynamicResource Touchpad.Connection}"/>
+                                <Button Margin="0,-8,-6,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        ToolTip="{DynamicResource Main.RefreshDevices}"
+                                        AutomationProperties.Name="{DynamicResource Main.RefreshDevices}"
+                                        Style="{StaticResource BareIconButton}"
+                                        Click="RefreshDevicesButton_Click">
+                                    <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE72C;"/>
+                                </Button>
+                            </Grid>
+                            <Border Style="{StaticResource PanelGroup}">
+                                <Border Style="{StaticResource PanelRow}">
                                     <ComboBox x:Name="MediaPanelDeviceComboBox"
-                                              Margin="0,7,0,0"
+                                              VerticalAlignment="Center"
+                                              ToolTip="{DynamicResource Main.AndroidDevice}"
                                               SelectedValuePath="Serial">
                                         <ComboBox.ItemTemplate>
                                             <DataTemplate>
@@ -899,7 +795,7 @@
                                                                 <DataTrigger Binding="{Binding IsStreaming}"
                                                                              Value="True">
                                                                     <Setter Property="Foreground"
-                                                                            Value="#FFD8A25E"/>
+                                                                            Value="{StaticResource WarningBrush}"/>
                                                                 </DataTrigger>
                                                                 <DataTrigger Binding="{Binding IsSelectable}"
                                                                              Value="False">
@@ -913,30 +809,24 @@
                                             </DataTemplate>
                                         </ComboBox.ItemTemplate>
                                     </ComboBox>
-                                </StackPanel>
+                                </Border>
                             </Border>
 
-                            <Border Style="{StaticResource SettingsSection}"
-                                    BorderThickness="0">
+                            <TextBlock Style="{StaticResource PanelGroupTitle}" Text="{DynamicResource MediaPanel.Content}"/>
+                            <Border Style="{StaticResource PanelGroup}">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource SettingsSectionTitle}"
-                                               Text="{DynamicResource MediaPanel.Content}"/>
-                                    <TextBlock Style="{StaticResource SettingsLabel}"
-                                               Text="{DynamicResource MediaPanel.Name}"/>
-                                    <TextBox x:Name="MediaPanelNameTextBox"
-                                             Margin="0,7,0,14"
-                                             MaxLength="80"/>
-                                    <TextBlock Margin="0,0,0,7"
-                                               Style="{StaticResource SettingsLabel}"
-                                               Text="{DynamicResource MediaPanel.MediaFile}"/>
+                                    <Border Style="{StaticResource PanelRow}" ToolTip="{DynamicResource MediaPanel.Name}">
+                                        <TextBox x:Name="MediaPanelNameTextBox"
+                                                 VerticalAlignment="Center"
+                                                 MaxLength="80"/>
+                                    </Border>
                                     <Border x:Name="MediaDropZone"
-                                            Padding="10"
-                                            CornerRadius="{StaticResource RadiusCard}"
+                                            Padding="12,8"
                                             AllowDrop="True"
                                             Cursor="Hand"
-                                            Background="#14FFFFFF"
-                                            BorderBrush="{StaticResource BorderBrush}"
-                                            BorderThickness="1"
+                                            Background="Transparent"
+                                            BorderBrush="{StaticResource HairlineBrush}"
+                                            BorderThickness="0,1,0,0"
                                             ToolTip="{DynamicResource MediaPanel.OpenLibraryHint}"
                                             DragOver="MediaDropZone_DragOver"
                                             DragLeave="MediaDropZone_DragLeave"
@@ -948,18 +838,18 @@
                                                 <ColumnDefinition Width="*"/>
                                                 <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
-                                            <Border Width="52"
-                                                    Height="52"
-                                                    CornerRadius="{StaticResource RadiusCard}"
-                                                    Background="#18000000"
+                                            <Border Width="40"
+                                                    Height="40"
+                                                    CornerRadius="6"
+                                                    Background="{StaticResource WellBrush}"
                                                     ClipToBounds="True">
                                                 <Grid>
                                                     <TextBlock x:Name="MediaPreviewGlyph"
                                                                HorizontalAlignment="Center"
                                                                VerticalAlignment="Center"
                                                                FontFamily="Segoe Fluent Icons"
-                                                               FontSize="18"
-                                                               Foreground="{StaticResource MutedTextBrush}"
+                                                               FontSize="16"
+                                                               Foreground="{StaticResource FaintTextBrush}"
                                                                Text="&#xE91B;"/>
                                                     <Image x:Name="MediaPreviewImage"
                                                            Stretch="UniformToFill"
@@ -974,140 +864,108 @@
                                                            FontSize="{StaticResource TextBody}"
                                                            TextTrimming="CharacterEllipsis"/>
                                                 <TextBlock x:Name="MediaFileInfoText"
-                                                           Margin="0,4,0,0"
-                                                           Foreground="{StaticResource MutedTextBrush}"
+                                                           Margin="0,2,0,0"
+                                                           Foreground="{StaticResource FaintTextBrush}"
+                                                           FontFamily="{StaticResource MonoFontFamily}"
                                                            FontSize="{StaticResource TextCaption}"
                                                            TextTrimming="CharacterEllipsis"/>
                                             </StackPanel>
-                                            <TextBlock Grid.Column="2"
-                                                       VerticalAlignment="Center"
-                                                       FontFamily="Segoe Fluent Icons"
-                                                       FontSize="12"
-                                                       Foreground="{StaticResource MutedTextBrush}"
-                                                       Text="&#xE76C;"/>
+                                            <TextBlock Style="{StaticResource RowChevron}"/>
                                         </Grid>
                                     </Border>
-
-                                    <Grid Margin="0,20,0,0"
-                                          ToolTip="{DynamicResource MediaPanel.AutoStartHint}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource MediaPanel.AutoStart}"/>
-                                        <CheckBox x:Name="MediaPanelAutoStartCheckBox"
-                                                  Grid.Column="1"
-                                                  VerticalAlignment="Center"
-                                                  Style="{StaticResource ToggleSwitch}"/>
-                                    </Grid>
+                                    <Border Style="{StaticResource PanelRowNext}" ToolTip="{DynamicResource MediaPanel.AutoStartHint}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource MediaPanel.AutoStart}"/>
+                                            <CheckBox x:Name="MediaPanelAutoStartCheckBox" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ToggleSwitch}"/>
+                                        </Grid>
+                                    </Border>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
 
                         <StackPanel x:Name="VirtualDeckSettingsContent"
                                     Visibility="Collapsed">
-                            <Border Style="{StaticResource SettingsSection}">
+                            <Grid>
+                                <TextBlock Style="{StaticResource PanelGroupTitle}" Text="{DynamicResource VirtualDeck.Connection}"/>
+                                <Button Margin="0,-8,-6,0" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                        ToolTip="{DynamicResource Main.RefreshDevices}"
+                                        AutomationProperties.Name="{DynamicResource Main.RefreshDevices}"
+                                        Style="{StaticResource BareIconButton}"
+                                        Click="RefreshDevicesButton_Click">
+                                    <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE72C;"/>
+                                </Button>
+                            </Grid>
+                            <Border Style="{StaticResource PanelGroup}">
                                 <StackPanel>
-                                    <Grid Margin="0,0,0,10">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Margin="0"
-                                                   Style="{StaticResource SettingsSectionTitle}"
-                                                   Text="{DynamicResource VirtualDeck.Connection}"/>
-                                        <Button Grid.Column="1"
-                                                Width="26" Height="26" Padding="0"
-                                                ToolTip="{DynamicResource Main.RefreshDevices}"
-                                                Style="{StaticResource IconButton}"
-                                                Click="RefreshDevicesButton_Click">
-                                            <TextBlock FontFamily="Segoe Fluent Icons"
-                                                       FontSize="11" Text="&#xE72C;"/>
-                                        </Button>
-                                    </Grid>
-                                    <Grid Margin="0,10,0,0">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBlock VerticalAlignment="Center"
-                                                   Style="{StaticResource SettingsLabel}"
-                                                   Text="{DynamicResource Main.AndroidDevice}"/>
-                                        <Border Grid.Column="1"
-                                                Padding="2"
-                                                CornerRadius="{StaticResource RadiusCard}"
-                                                Background="#14FFFFFF">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Button x:Name="VirtualDeckUsbTransportButton"
-                                                        Style="{StaticResource SegmentButton}"
-                                                        Click="VirtualDeckTransportButton_Click"
-                                                        Content="USB"/>
-                                                <Button x:Name="VirtualDeckNetworkTransportButton"
-                                                        Style="{StaticResource SegmentButton}"
-                                                        Click="VirtualDeckTransportButton_Click"
-                                                        Content="Wi-Fi"/>
-                                            </StackPanel>
-                                        </Border>
-                                    </Grid>
-                                    <ComboBox x:Name="VirtualDeckDeviceComboBox"
-                                              Margin="0,7,0,0"
-                                              SelectedValuePath="Serial"
-                                              ItemContainerStyle="{StaticResource DeviceChoiceItem}"
-                                              ItemTemplate="{StaticResource DeviceChoiceTemplate}"/>
+                                    <Border Style="{StaticResource PanelRow}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Main.AndroidDevice}"/>
+                                            <Border Style="{StaticResource SegmentTrack}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <Button x:Name="VirtualDeckUsbTransportButton"
+                                                            Style="{StaticResource SegmentButton}"
+                                                            Click="VirtualDeckTransportButton_Click"
+                                                            Content="USB"/>
+                                                    <Button x:Name="VirtualDeckNetworkTransportButton"
+                                                            Style="{StaticResource SegmentButton}"
+                                                            Click="VirtualDeckTransportButton_Click"
+                                                            Content="Wi-Fi"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </Grid>
+                                    </Border>
+                                    <Border Style="{StaticResource PanelRowNext}">
+                                        <ComboBox x:Name="VirtualDeckDeviceComboBox"
+                                                  VerticalAlignment="Center"
+                                                  SelectedValuePath="Serial"
+                                                  ItemContainerStyle="{StaticResource DeviceChoiceItem}"
+                                                  ItemTemplate="{StaticResource DeviceChoiceTemplate}"/>
+                                    </Border>
                                 </StackPanel>
                             </Border>
-                            <Border Style="{StaticResource SettingsSection}"
-                                    BorderThickness="0">
+
+                            <TextBlock Style="{StaticResource PanelGroupTitle}" Text="{DynamicResource VirtualDeck.Title}"/>
+                            <Border Style="{StaticResource PanelGroup}">
                                 <StackPanel>
-                                    <TextBlock Style="{StaticResource SettingsSectionTitle}"
-                                               Margin="0,0,0,10"
-                                               Text="{DynamicResource VirtualDeck.Title}"/>
-                                    <Button HorizontalContentAlignment="Center"
-                                            Style="{StaticResource RoundedButton}"
+                                    <Button Style="{StaticResource PanelRowButton}" BorderThickness="0" Tag="10,10,0,0"
                                             Click="EditVirtualDeckButton_Click">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Margin="0,0,8,0"
-                                                       FontFamily="Segoe Fluent Icons"
-                                                       FontSize="15" Text="&#xE70F;"/>
-                                            <TextBlock Text="{DynamicResource VirtualDeck.Edit}"/>
-                                        </StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Margin="0,0,12,0" VerticalAlignment="Center" FontFamily="Segoe Fluent Icons" FontSize="14"
+                                                       Foreground="{StaticResource FaintTextBrush}" Text="&#xE70F;"/>
+                                            <TextBlock Grid.Column="1" Style="{StaticResource PanelRowLabel}" Text="{DynamicResource VirtualDeck.Edit}"/>
+                                            <TextBlock Style="{StaticResource RowChevron}"/>
+                                        </Grid>
                                     </Button>
-                                    <Button Margin="0,8,0,0"
-                                            HorizontalContentAlignment="Center"
-                                            Style="{StaticResource RoundedButton}"
+                                    <Button Style="{StaticResource PanelRowButton}" BorderThickness="0,1,0,0" Tag="0,0,10,10"
                                             Click="OpenVirtualDeckOverlayButton_Click">
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Margin="0,0,8,0"
-                                                       FontFamily="Segoe Fluent Icons"
-                                                       FontSize="15" Text="&#xE7F4;"/>
-                                            <TextBlock Text="{DynamicResource VirtualDeck.DesktopOverlay}"/>
-                                        </StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Margin="0,0,12,0" VerticalAlignment="Center" FontFamily="Segoe Fluent Icons" FontSize="14"
+                                                       Foreground="{StaticResource FaintTextBrush}" Text="&#xE7F4;"/>
+                                            <TextBlock Grid.Column="1" Style="{StaticResource PanelRowLabel}" Text="{DynamicResource VirtualDeck.DesktopOverlay}"/>
+                                            <TextBlock Style="{StaticResource RowChevron}"/>
+                                        </Grid>
                                     </Button>
-                                    <TextBlock Margin="0,6,0,0"
-                                               HorizontalAlignment="Center"
-                                               FontSize="{StaticResource TextCaption}"
-                                               Foreground="{StaticResource MutedTextBrush}"
-                                               Text="{DynamicResource VirtualDeck.DesktopOverlayShortcut}"/>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
                         </Grid>
                     </ScrollViewer>
 
-                    <StackPanel Grid.Row="2" Margin="2,12,2,0">
+                    <Border Grid.Row="2"
+                            Padding="20,12,20,20"
+                            BorderBrush="{StaticResource HairlineBrush}"
+                            BorderThickness="0,1,0,0">
+                        <StackPanel>
                         <Border x:Name="StreamStatusRow"
-                                MinHeight="51"
-                                Padding="10,7"
-                                CornerRadius="{StaticResource RadiusCard}"
-                                Background="#0CFFFFFF"
-                                BorderBrush="{StaticResource BorderBrush}"
-                                BorderThickness="1">
+                                Margin="0,0,0,12"
+                                Background="Transparent">
                             <Grid>
                                 <Grid.RowDefinitions>
-                                    <RowDefinition Height="18"/>
+                                    <RowDefinition Height="20"/>
                                     <RowDefinition Height="Auto"/>
                                 </Grid.RowDefinitions>
                                 <Grid.ColumnDefinitions>
@@ -1115,23 +973,23 @@
                                     <ColumnDefinition Width="*"/>
                                 </Grid.ColumnDefinitions>
                                 <Ellipse x:Name="StreamStateDot"
-                                         Width="7"
-                                         Height="7"
+                                         Width="8"
+                                         Height="8"
                                          Margin="0,0,8,0"
                                          VerticalAlignment="Center"
-                                         Fill="{StaticResource MutedTextBrush}"/>
+                                         Fill="{StaticResource FaintTextBrush}"/>
                                 <TextBlock x:Name="StreamStateText"
                                            Grid.Column="1"
                                            VerticalAlignment="Center"
+                                           Foreground="{StaticResource MutedTextBrush}"
                                            FontSize="{StaticResource TextBody}"
-                                           FontWeight="SemiBold"
                                            TextTrimming="CharacterEllipsis"
                                            Text="{DynamicResource Main.Idle}"/>
                                 <Grid Grid.Row="1"
                                       Grid.Column="1">
                                     <TextBlock x:Name="StreamDetailText"
                                                VerticalAlignment="Center"
-                                               Foreground="{StaticResource MutedTextBrush}"
+                                               Foreground="{StaticResource FaintTextBrush}"
                                                FontSize="{StaticResource TextCaption}"
                                                TextTrimming="CharacterEllipsis"/>
                                     <UniformGrid x:Name="StreamMetricsGrid"
@@ -1250,26 +1108,29 @@
                                 </Grid>
                             </Grid>
                         </Border>
-                        <Grid Margin="0,10,0,0">
+                        <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="10"/>
-                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="8"/>
+                                <ColumnDefinition Width="2*"/>
                             </Grid.ColumnDefinitions>
                             <Button x:Name="ApplySettingsButton"
                                     Grid.Column="0"
-                                    Padding="0,12"
+                                    Height="36"
+                                    Padding="0"
                                     Style="{StaticResource RoundedButton}"
                                     Click="ApplySettingsButton_Click"
                                     Content="{DynamicResource Common.Apply}"/>
                             <Button x:Name="StreamButton"
                                     Grid.Column="2"
-                                    Padding="0,12"
+                                    Height="36"
+                                    Padding="0"
                                     Style="{StaticResource AccentButton}"
                                     Click="StreamButton_Click"
                                     Content="{DynamicResource Main.StartStreaming}"/>
                         </Grid>
-                    </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Border>
         </Grid>

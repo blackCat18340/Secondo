@@ -1,7 +1,4 @@
-﻿using System.Text.Json;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media;
+﻿using System.Windows.Controls.Primitives;
 using System.Windows.Media.Imaging;
 
 namespace ScreenBridge.App;
@@ -113,7 +110,7 @@ public sealed class VirtualDeckTrackListFace : UserControl
         double scale = cell / 96;
         _ballDiameter = Math.Clamp(12 * scale, 12, 16);
         ConfigureScrollBall();
-        _corner = Math.Max(0, cell * VirtualDeckStyle.CornerRatio - Math.Max(1, cell * VirtualDeckStyle.BorderRatio));
+        _corner = VirtualDeckStyle.LcdCorner(cell);
         double font = Math.Max(1, VirtualDeckTrackListOptions.FontSize(key) * scale);
         double cover = Math.Max(1, VirtualDeckTrackListOptions.CoverSize(key) * scale);
         bool artist = VirtualDeckTrackListOptions.ShowArtist(key);

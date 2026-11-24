@@ -1,7 +1,4 @@
-﻿using System.Windows;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
+﻿using System.Windows.Media.Imaging;
 
 namespace ScreenBridge.App;
 
@@ -58,14 +55,18 @@ internal sealed class VirtualDeckColorFace : FrameworkElement
         drawing.DrawImage(Palette, palette);
         drawing.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)Math.Round((1 - _value) * 255), 0, 0, 0)),
             null, palette);
-        string caption = ShowTitle && Title.Length > 0 ? Title : SelectedColor;
-        var text = new FormattedText(caption, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
-            new Typeface("Segoe UI Variable"), font, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip)
-        { MaxTextWidth = Math.Max(1, ActualWidth - unit * .17), Trimming = TextTrimming.CharacterEllipsis };
-        double textX = (ActualWidth - text.Width) / 2;
-        drawing.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(180, 0, 0, 0)), null,
-            new Rect(textX - font * .5, unit * .04, text.Width + font, text.Height + font * .4), font * .4, font * .4);
-        drawing.DrawText(text, new Point(textX, unit * .04 + font * .2));
+        // A titled key names itself over the palette; an untitled one shows
+        // only the colour, as the receiver does, not its hex code.
+        if (ShowTitle && Title.Length > 0)
+        {
+            var text = new FormattedText(Title, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface("Segoe UI Variable"), font, Brushes.White, VisualTreeHelper.GetDpi(this).PixelsPerDip)
+            { MaxTextWidth = Math.Max(1, ActualWidth - unit * .17), Trimming = TextTrimming.CharacterEllipsis };
+            double textX = (ActualWidth - text.Width) / 2;
+            drawing.DrawRoundedRectangle(new SolidColorBrush(Color.FromArgb(180, 0, 0, 0)), null,
+                new Rect(textX - font * .5, unit * .04, text.Width + font, text.Height + font * .4), font * .4, font * .4);
+            drawing.DrawText(text, new Point(textX, unit * .04 + font * .2));
+        }
         var marker = new Point(palette.Left + _hue / 360 * palette.Width,
             palette.Top + (1 - _saturation) * palette.Height);
         double markerRadius = Math.Max(4, unit * .023);

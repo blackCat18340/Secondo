@@ -13,22 +13,26 @@ internal sealed class ScreenBridgeDialog : Window
         string caption,
         MessageBoxButton buttons,
         MessageBoxImage image,
-        MessageBoxResult defaultResult = MessageBoxResult.None)
+        MessageBoxResult defaultResult = MessageBoxResult.None,
+        string? affirmativeLabel = null,
+        string? negativeLabel = null)
     {
         _buttons = buttons;
         Title = caption;
-        Width = 470;
+        Width = 440;
         MaxHeight = 620;
         SizeToContent = SizeToContent.Height;
         WindowStyle = WindowStyle.None;
         ResizeMode = ResizeMode.NoResize;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         ShowInTaskbar = false;
-        Background = (Brush)FindResource("PanelBrush");
-        Foreground = (Brush)FindResource("TextBrush");
+        Background = (Brush)FindResource("EditorCanvasBrush");
+        Foreground = (Brush)FindResource("EditorInkBrush");
+        FontFamily = (FontFamily)FindResource("EditorFontFamily");
         WindowChrome.SetWindowChrome(this, new WindowChrome
         {
-            CaptionHeight = 52,
+            CaptionHeight = 20,
+            CornerRadius = new CornerRadius(12),
             ResizeBorderThickness = new Thickness(0),
             GlassFrameThickness = new Thickness(-1),
             UseAeroCaptionButtons = false,
@@ -36,15 +40,13 @@ internal sealed class ScreenBridgeDialog : Window
 
         var root = new Border
         {
-            Background = (Brush)FindResource("PanelBrush"),
-            BorderBrush = (Brush)FindResource("BorderBrush"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = (CornerRadius)FindResource("RadiusWindow"),
+            Style = (Style)FindResource("DialogSurface"),
+            Padding = new Thickness(24, 20, 24, 24),
         };
         var layout = new Grid();
         layout.RowDefinitions.Add(new RowDefinition
         {
-            Height = new GridLength(52),
+            Height = GridLength.Auto,
         });
         layout.RowDefinitions.Add(new RowDefinition
         {
@@ -55,52 +57,20 @@ internal sealed class ScreenBridgeDialog : Window
             Height = GridLength.Auto,
         });
 
-        var header = new Grid
-        {
-            Margin = new Thickness(20, 0, 10, 0),
-        };
+        var header = new Grid();
         header.Children.Add(new TextBlock
         {
             Text = caption,
             VerticalAlignment = VerticalAlignment.Center,
-            FontSize = TextScale.Subhead,
-            FontWeight = FontWeights.SemiBold,
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            Style = (Style)FindResource("DialogTitle"),
         });
-        var close = new Button
-        {
-            Width = 34,
-            Height = 34,
-            Padding = new Thickness(0),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Style = (Style)FindResource("IconButton"),
-            ToolTip = ResourceText("Common.Close", "Close"),
-            Content = new TextBlock
-            {
-                Text = "\uE711",
-                FontFamily = new FontFamily("Segoe Fluent Icons"),
-                FontSize = 11,
-            },
-        };
-        AutomationProperties.SetName(
-            close,
-            ResourceText("Common.Close", "Close"));
-        WindowChrome.SetIsHitTestVisibleInChrome(close, true);
-        close.Click += (_, _) => CloseWith(DefaultCloseResult());
-        header.Children.Add(close);
-        layout.Children.Add(new Border
-        {
-            BorderBrush = (Brush)FindResource("BorderBrush"),
-            BorderThickness = new Thickness(0, 0, 0, 1),
-            Child = header,
-        });
+        layout.Children.Add(header);
 
         (string glyph, Brush foreground, Brush background) =
             VisualFor(image);
         var body = new Grid
         {
-            Margin = new Thickness(24, 24, 24, 22),
+            Margin = new Thickness(0, 16, 0, 0),
         };
         body.ColumnDefinitions.Add(new ColumnDefinition
         {
@@ -112,19 +82,19 @@ internal sealed class ScreenBridgeDialog : Window
         });
         var icon = new Border
         {
-            Width = 44,
-            Height = 44,
-            Margin = new Thickness(0, 0, 18, 0),
+            Width = 20,
+            Height = 24,
+            Margin = new Thickness(0, 0, 10, 0),
             VerticalAlignment = VerticalAlignment.Top,
-            Background = background,
-            CornerRadius = new CornerRadius(22),
+            Visibility = image is MessageBoxImage.Warning or MessageBoxImage.Error
+                ? Visibility.Visible : Visibility.Collapsed,
             Child = new TextBlock
             {
                 Text = glyph,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Center,
                 FontFamily = new FontFamily("Segoe Fluent Icons"),
-                FontSize = 19,
+                FontSize = 16,
                 Foreground = foreground,
             },
         };
@@ -137,8 +107,8 @@ internal sealed class ScreenBridgeDialog : Window
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
-            Foreground = (Brush)FindResource("TextBrush"),
-            FontSize = TextScale.Body,
+            Foreground = (Brush)FindResource("EditorInkBrush"),
+            FontSize = 13,
             TextWrapping = TextWrapping.Wrap,
             IsReadOnly = true,
             IsReadOnlyCaretVisible = true,
@@ -162,12 +132,11 @@ internal sealed class ScreenBridgeDialog : Window
                 : result == defaultResult;
             var action = new Button
             {
-                MinWidth = 92,
-                Margin = new Thickness(actions.Children.Count == 0 ? 0 : 10, 0, 0, 0),
-                Padding = new Thickness(16, 9, 16, 9),
-                Content = label,
+                Margin = new Thickness(actions.Children.Count == 0 ? 0 : 8, 0, 0, 0),
+                Content = result is MessageBoxResult.Yes or MessageBoxResult.OK
+                    ? affirmativeLabel ?? label : negativeLabel ?? label,
                 Style = (Style)FindResource(
-                    primary ? "AccentButton" : "RoundedButton"),
+                    primary ? "DialogPrimaryButton" : "DialogButton"),
                 IsDefault = primary,
                 IsCancel = result is MessageBoxResult.Cancel or MessageBoxResult.No,
             };
@@ -175,11 +144,10 @@ internal sealed class ScreenBridgeDialog : Window
             action.Click += (_, _) => CloseWith(selected);
             actions.Children.Add(action);
         }
+        // No footer band: the buttons sit under the message they answer.
         var footer = new Border
         {
-            Padding = new Thickness(24, 14, 24, 14),
-            BorderBrush = (Brush)FindResource("BorderBrush"),
-            BorderThickness = new Thickness(0, 1, 0, 0),
+            Margin = new Thickness(0, 24, 0, 0),
             Child = actions,
         };
         Grid.SetRow(footer, 2);
@@ -244,13 +212,17 @@ internal sealed class ScreenBridgeDialog : Window
         string messageBoxText,
         string caption,
         MessageBoxButton button,
-        MessageBoxImage icon)
+        MessageBoxImage icon,
+        string? affirmativeLabel = null,
+        string? negativeLabel = null)
     {
         var dialog = new ScreenBridgeDialog(
             messageBoxText,
             caption,
             button,
-            icon);
+            icon,
+            affirmativeLabel: affirmativeLabel,
+            negativeLabel: negativeLabel);
         if (owner != null && owner.IsLoaded)
         {
             dialog.Owner = owner;
@@ -291,16 +263,24 @@ internal sealed class ScreenBridgeDialog : Window
 
     internal static Window CreatePreview(
         MessageBoxButton buttons,
-        MessageBoxImage image) =>
+        MessageBoxImage image,
+        string? message = null,
+        string? caption = null,
+        MessageBoxResult defaultResult = MessageBoxResult.None,
+        string? affirmativeLabel = null,
+        string? negativeLabel = null) =>
         new ScreenBridgeDialog(
-            LocalizationManager.Text(
+            message ?? LocalizationManager.Text(
                 "這是一則 ScreenBridge 訊息。詳細內容保持可閱讀，也可以選取複製。",
                 "This is a ScreenBridge message. Details remain readable and can be selected for copying."),
-            image == MessageBoxImage.Error
+            caption ?? (image == MessageBoxImage.Error
                 ? LocalizationManager.Text("發生錯誤", "Something went wrong")
-                : LocalizationManager.Text("確認操作", "Confirm action"),
+                : LocalizationManager.Text("確認操作", "Confirm action")),
             buttons,
-            image);
+            image,
+            defaultResult,
+            affirmativeLabel,
+            negativeLabel);
 
     // Operational failures must not disable a topmost Desktop Deck. Keep
     // errors visible in front of their owner without starting a modal loop.

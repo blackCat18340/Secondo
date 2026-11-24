@@ -10,7 +10,6 @@ global using System.Diagnostics;
 global using System.Globalization;
 global using System.IO;
 global using System.Linq;
-global using System.Net.Http.Json;
 global using System.Net.Http;
 global using System.Net.NetworkInformation;
 global using System.Net.Sockets;

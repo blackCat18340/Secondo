@@ -58,7 +58,7 @@ internal static class WindowActions
         Focus(window);
         try
         {
-            VirtualDeckActionExecutor.SendChordPublic(chord);
+            VirtualDeckActionExecutor.SendChord(chord);
         }
         finally
         {

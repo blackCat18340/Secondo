@@ -7,7 +7,7 @@
     Height="660"
     MinWidth="1030"
     MinHeight="600"
-    Icon="Assets/ScreenBridge-Windows.ico"
+    Icon="Assets/ScreenBridge.ico"
     WindowStyle="None"
     ResizeMode="CanResize"
     WindowStartupLocation="CenterOwner"
@@ -25,15 +25,6 @@
             UseAeroCaptionButtons="False" />
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
-        <SolidColorBrush
-            x:Key="FieldFocusBrush"
-            Color="#8C847A" />
-        <SolidColorBrush
-            x:Key="ListPopupBrush"
-            Color="#262320" />
-        <SolidColorBrush
-            x:Key="ListPopupBorderBrush"
-            Color="#3A3531" />
         <Style
             TargetType="TextBlock"
             BasedOn="{StaticResource {x:Type TextBlock}}">
@@ -42,9 +33,6 @@
                 Value="{StaticResource EditorInkBrush}" />
         </Style>
         <!-- Share the Deck editor's field and action components. -->
-        <SolidColorBrush x:Key="SegmentSelectedBrush" Color="#3A3531" />
-        <SolidColorBrush x:Key="ToggleOnBrush" Color="#EDEAE4" />
-        <SolidColorBrush x:Key="ToggleThumbOnBrush" Color="#1A1816" />
         <Style x:Key="MediaImportButton" TargetType="Button" BasedOn="{StaticResource EditorGhostButton}">
             <Setter Property="MinHeight" Value="36" />
         </Style>
@@ -360,7 +348,7 @@
                                             Padding="0"
                                             Background="Transparent"
                                             BorderThickness="0"
-                                            Foreground="#EF8C96"
+                                            Foreground="{StaticResource DangerBrush}"
                                             Style="{StaticResource IconButton}"
                                             Tag="{Binding}"
                                             Loaded="LayoutRowRemove_Loaded"
@@ -389,7 +377,7 @@
                         shell:WindowChrome.IsHitTestVisibleInChrome="True">
                         <Button
                             MinWidth="78"
-                            Height="34"
+                            Height="36"
                             Padding="14,0"
                             Margin="0,0,8,0"
                             Content="{DynamicResource Common.Cancel}"
@@ -397,11 +385,11 @@
                             Click="CancelButton_Click" />
                         <Button
                             MinWidth="78"
-                            Height="34"
+                            Height="36"
                             Padding="14,0"
                             Margin="0,0,10,0"
                             FontWeight="SemiBold"
-                            Foreground="#1A1816"
+                            Foreground="{StaticResource PageBrush}"
                             Background="{StaticResource EditorInkBrush}"
                             Content="{DynamicResource Common.Save}"
                             Style="{StaticResource RoundedButton}"
@@ -518,7 +506,7 @@
                                         x:Name="MonitorTrayScroll"
                                         HorizontalScrollBarVisibility="Disabled"
                                         VerticalScrollBarVisibility="Disabled">
-                                        <StackPanel
+                                        <WrapPanel
                                             x:Name="MonitorTrayPanel"
                                             Margin="0,8,0,0" />
                                     </ScrollViewer>
@@ -537,7 +525,7 @@
                     Grid.Row="0"
                     Grid.RowSpan="2"
                     MouseLeftButtonDown="Stage_MouseLeftButtonDown"
-                    Background="{StaticResource EditorCanvasBrush}"
+                    Background="{StaticResource CanvasDotBrush}"
                     BorderBrush="{StaticResource BorderBrush}"
                     BorderThickness="1,0,0,0" />
                 <!-- The same handle the deck editor has: it stands on the
@@ -605,20 +593,30 @@
                                     x:Name="CanvasHost"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center">
+                                    <!-- The device around the screen: a bezel drawn
+                                         behind the frame, so the frame keeps the
+                                         layout's exact size. -->
                                     <Border
-                                        x:Name="CanvasFrame"
-                                        CornerRadius="{StaticResource RadiusCard}"
-                                        Background="{StaticResource WellBrush}"
+                                        Margin="-10"
+                                        CornerRadius="22"
+                                        Background="#0B0B0C"
                                         BorderBrush="{StaticResource BorderBrush}"
                                         BorderThickness="1"
-                                        ClipToBounds="True">
+                                        IsHitTestVisible="False">
                                         <Border.Effect>
                                             <DropShadowEffect
-                                                BlurRadius="28"
-                                                Opacity="0.55"
-                                                ShadowDepth="0"
+                                                BlurRadius="40"
+                                                Opacity="0.45"
+                                                ShadowDepth="12"
+                                                Direction="270"
                                                 Color="#000000" />
                                         </Border.Effect>
+                                    </Border>
+                                    <Border
+                                        x:Name="CanvasFrame"
+                                        CornerRadius="12"
+                                        Background="{StaticResource WellBrush}"
+                                        ClipToBounds="True">
                                         <Canvas
                                             x:Name="LayerCanvas"
                                             IsHitTestVisible="False" />
@@ -662,16 +660,25 @@
                     x:Name="PanelSettingsButton"
                     Grid.Column="1"
                     Grid.Row="0"
-                    Margin="0,0,0,22"
-                    Height="32"
-                    Padding="12,4"
+                    Margin="0,0,0,24"
+                    Height="40"
+                    Padding="14,0,16,0"
                     FontSize="13"
                     Panel.ZIndex="5"
                     HorizontalAlignment="Center"
                     VerticalAlignment="Bottom"
+                    Background="{StaticResource CardBrush}"
                     Style="{StaticResource RoundedButton}"
-                    Click="PanelSettings_Click"
-                    Content="{DynamicResource MediaLayout.PanelSettings}" />
+                    Click="PanelSettings_Click">
+                    <Button.Effect>
+                        <DropShadowEffect BlurRadius="24" Opacity="0.4" ShadowDepth="8" Direction="270" Color="#000000" />
+                    </Button.Effect>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Margin="0,0,8,0" VerticalAlignment="Center" FontFamily="Segoe Fluent Icons" FontSize="14"
+                                   FontWeight="Normal" Foreground="{StaticResource MutedTextBrush}" Text="&#xE9E9;" />
+                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource MediaLayout.PanelSettings}" />
+                    </StackPanel>
+                </Button>
                 <Border
                     x:Name="LayerTools"
                     Grid.Column="1"
@@ -844,14 +851,14 @@
                       MouseLeftButtonDown="PanelSettingsBackdrop_MouseDown" KeyboardNavigation.TabNavigation="Cycle">
                     <Border x:Name="LayerRail" Width="460" MaxHeight="580" Margin="24"
                             VerticalAlignment="Center" HorizontalAlignment="Center"
-                            Background="{StaticResource EditorPanelBrush}" BorderBrush="{StaticResource EditorRuleBrush}"
-                            BorderThickness="1" CornerRadius="{StaticResource RadiusCard}">
+                            Background="{StaticResource EditorCanvasBrush}" BorderBrush="{StaticResource EditorRuleBrush}"
+                            BorderThickness="1" CornerRadius="16">
                         <DockPanel>
                             <TextBlock DockPanel.Dock="Top" Margin="24,20,24,12" FontSize="{StaticResource TextSubhead}"
                                        FontWeight="SemiBold" Text="{DynamicResource MediaLayout.PanelSettings}" />
                             <Button x:Name="ClosePanelSettingsButton" DockPanel.Dock="Bottom" HorizontalAlignment="Right"
-                                    Margin="24,12" Height="36" Padding="16,0" FontSize="{StaticResource TextBody}"
-                                    Style="{StaticResource RoundedButton}" Content="{DynamicResource Common.Close}"
+                                    Margin="24,18,24,22"
+                                    Style="{StaticResource DialogPrimaryButton}" Content="{DynamicResource Common.Close}"
                                     Click="ClosePanelSettings_Click" />
                             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="24,0,24,0">
                                 <StackPanel Margin="0,0,4,0">

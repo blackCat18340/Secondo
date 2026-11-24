@@ -1,6 +1,6 @@
 ﻿# Third-party notices
 
-This inventory applies to **ScreenBridge 0.8.1**.
+This inventory applies to **ScreenBridge 0.9.0**.
 ScreenBridge includes or is built with the following third-party components.
 This file does not change the license of ScreenBridge's original code.
 
@@ -32,6 +32,16 @@ packages.
 
 Source: <https://github.com/intel/libvpl>
 
+## AMD Advanced Media Framework
+
+The AMD encoding path includes AMF's API headers under
+`windows/native/ScreenBridge.Capture/third_party/amf`, distributed under the
+MIT License. The AMF runtime itself is not redistributed: it ships with the
+AMD display driver and is loaded only when one is present. The licence is
+included under `licenses/amf` in application packages.
+
+Source: <https://github.com/GPUOpen-LibrariesAndSDKs/AMF>
+
 ## Android Debug Bridge
 
 The packaged ADB runtime comes from Android SDK Platform-Tools. Its accompanying
@@ -48,7 +58,7 @@ Source: <https://github.com/Shane32/QRCoder>
 ## Microsoft WebView2 SDK
 
 The retained Virtual Deck property-inspector host uses the Microsoft WebView2
-SDK for plugin settings pages. The plugin manager entry is hidden in 0.8.1;
+SDK for plugin settings pages. The plugin manager entry is hidden in 0.9.0;
 the SDK remains a packaged dependency. It is distributed under its three-clause
 BSD license, included under `licenses/webview2` in application packages.
 
@@ -116,6 +126,16 @@ The Spotify client-protocol helper in `rust/screenbridge-spotify` is built
 on librespot (<https://github.com/librespot-org/librespot>), licensed under
 the MIT License. librespot is an independent reimplementation of the Spotify
 client protocol and is not affiliated with or endorsed by Spotify AB.
+
+## Flutter mobile receiver
+
+The Android and iOS receiver uses Flutter and Dart (BSD-style licenses),
+`bonsoir` (MIT), `pointycastle` (Bouncy Castle license), `flutter_secure_storage`
+(BSD 3-Clause), `flutter_svg` (MIT), and the Flutter `path_provider` and
+`video_player` packages (BSD-style licenses). Flutter embeds the resolved
+dependencies' license texts in its license registry. The receiver's Licenses
+screen exposes those texts. Dependency versions are recorded in
+`mobile/pubspec.lock`.
 
 ## Phosphor Icons
 

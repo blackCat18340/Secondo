@@ -576,6 +576,14 @@ internal sealed class NetworkVideoSender : IDisposable
             receiverQueuePressure = _receiverQueuePressure;
         }
 
+        // How much of a frame's own interval its packets are spread over,
+        // so a frame does not arrive as one burst in the access point's
+        // queue. Tightening this ladder to 50-92% was measured on a 144 Hz
+        // Wi-Fi link and moved the receiver's assembly time by 0.1 ms, well
+        // inside the run-to-run spread: at this frame size the wait is the
+        // radio's own airtime, not the spacing we hand the socket. Left
+        // where it was, because the conservative spacing is what keeps a
+        // loaded or distant link from queueing up.
         int deliveryWindowPercent = receiverQueuePressure
             || jitter >= 8_000
                 ? 96

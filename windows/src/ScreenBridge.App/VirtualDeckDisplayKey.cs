@@ -1,7 +1,4 @@
-﻿using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
+﻿using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 
 namespace ScreenBridge.App;
@@ -12,11 +9,11 @@ internal static class VirtualDeckDisplayKey
         BitmapImage? art, Brush accent, double cell, string glyph)
     {
         content.Tag = ("nowPlayingMetrics", cell);
-        // Same inner face and proportional metrics as the Android canvas.
-        double width = cell * (key.ColumnSpan + (key.ColumnSpan - 1) * VirtualDeckStyle.GapRatio
-            - 2 * VirtualDeckStyle.BorderRatio);
-        double height = cell * (key.RowSpan + (key.RowSpan - 1) * VirtualDeckStyle.GapRatio
-            - 2 * VirtualDeckStyle.BorderRatio);
+        // Same LCD and proportional metrics as the Android canvas.
+        double width = cell * (key.ColumnSpan + (key.ColumnSpan - 1) * VirtualDeckStyle.GapRatio)
+            - 2 * VirtualDeckStyle.LcdInset(cell);
+        double height = cell * (key.RowSpan + (key.RowSpan - 1) * VirtualDeckStyle.GapRatio)
+            - 2 * VirtualDeckStyle.LcdInset(cell);
         if (ScreenBridge.Host.Input.SpotifyClient.ButtonOperation(key) == "play"
             && !VirtualDeckButtonSemantics.HasVisibleTitle(key))
         {
@@ -40,6 +37,11 @@ internal static class VirtualDeckDisplayKey
         bool compact = key.ColumnSpan == 1 && key.RowSpan == 1;
         string title = string.IsNullOrWhiteSpace(state?.Title) ? key.Title : state!.Title;
         string artist = compact ? "" : state?.Subtitle ?? "";
+        if (art != null)
+        {
+            Bleed(content, state, art, title, artist, cell);
+            return;
+        }
         double titleSize = cell * (compact ? .14 : VirtualDeckStyle.PlaybackTitle);
         double artistSize = cell * VirtualDeckStyle.PlaybackArtist;
         double seekHeight = cell * VirtualDeckStyle.PlaybackSeekTarget;
@@ -88,6 +90,52 @@ internal static class VirtualDeckDisplayKey
             Grid.SetRow(track, 1); Grid.SetColumnSpan(track, 2); grid.Children.Add(track);
         }
         content.Children.Add(grid);
+    }
+
+    /// <summary>
+    /// With a cover the art is the LCD, edge to edge, and the song sits over
+    /// its darkened foot: the receiver's DeckPlaybackFace draws the same.
+    /// </summary>
+    private static void Bleed(Grid content, VirtualDeckState? state, BitmapImage art,
+        string title, string artist, double cell)
+    {
+        content.Children.Add(new Border { Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill } });
+        content.Children.Add(new Border
+        {
+            Background = new LinearGradientBrush(
+                new GradientStopCollection
+                {
+                    new GradientStop(Color.FromArgb(0, 0, 0, 0), .3),
+                    new GradientStop(Color.FromArgb(0xD9, 0, 0, 0), 1),
+                },
+                new Point(0, 0), new Point(0, 1)),
+        });
+        var foot = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(cell * .14, 0, cell * .14, cell * .04),
+        };
+        foot.Children.Add(new VirtualDeckMarquee(title, cell * .18, FontWeights.SemiBold, Brushes.White, centered: false)
+        {
+            Height = cell * .18 * 1.35,
+            Effect = VirtualDeckStyle.TitleShadow(),
+        });
+        if (artist.Length > 0)
+        {
+            foot.Children.Add(new VirtualDeckMarquee(artist, cell * .145, FontWeights.Normal,
+                new SolidColorBrush(Color.FromArgb(0xBF, 255, 255, 255)), centered: false)
+            {
+                Height = cell * .145 * 1.4,
+                Effect = VirtualDeckStyle.TitleShadow(),
+            });
+        }
+        if (state?.Progress >= 0)
+        {
+            Grid track = Track(state.Progress, state.Active, cell);
+            track.Height = cell * .2;
+            foot.Children.Add(track);
+        }
+        content.Children.Add(foot);
     }
 
     private static Grid Track(double position, bool playing, double cell)

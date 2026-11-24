@@ -255,9 +255,21 @@ public partial class VirtualDeckEditor
     {
         if (IconChoicesListBox == null) return;
         string search = IconSearchTextBox.Text.Trim();
+        // A heading shows while anything under it does.
+        ListBoxItem? heading = null;
         foreach (ListBoxItem item in IconChoicesListBox.Items)
-            item.Visibility = search.Length == 0 || (item.Tag as string ?? "").Contains(search, StringComparison.OrdinalIgnoreCase)
-                || (item.ToolTip as string ?? "").Contains(search, StringComparison.OrdinalIgnoreCase) ? Visibility.Visible : Visibility.Collapsed;
+        {
+            if (item.Tag is not string name)
+            {
+                heading = item;
+                item.Visibility = search.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+                continue;
+            }
+            bool match = search.Length == 0 || name.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || (item.ToolTip as string ?? "").Contains(search, StringComparison.OrdinalIgnoreCase);
+            item.Visibility = match ? Visibility.Visible : Visibility.Collapsed;
+            if (match && heading != null) heading.Visibility = Visibility.Visible;
+        }
     }
 
     private void KeyPicker_ColorChanged(object? sender, EventArgs args)

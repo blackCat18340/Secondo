@@ -571,7 +571,7 @@ public partial class MainWindow
             device.AppVersionName,
             device.NetworkUpdateVersion,
             device.VirtualDeckProtocolVersion,
-            device.IsStreaming);
+            device.IsStreaming) { Platform = device.Platform };
     }
 
     /// <summary>
@@ -1217,14 +1217,15 @@ public partial class MainWindow
     /// appeared twice, told apart only by a suffix, and a row that could not
     /// be used was merely faint -- it still took the click.
     ///
-    /// The transport follows the phone that is already assigned, and falls
-    /// back to whichever side has anything on it, so a feature set up over
-    /// Wi-Fi opens on Wi-Fi.
+    /// Initialization follows the saved device and falls back to an available
+    /// transport. Refreshing an explicitly selected transport keeps it, even
+    /// when its device list is empty.
     /// </remarks>
     private AdbDeviceInfo[] BuildDeviceChoices(
         string sessionKey,
         string preferredSerial,
-        ref DeviceTransport transport)
+        ref DeviceTransport transport,
+        bool initializeTransport = true)
     {
         StreamProcessState? active = GetActiveStream(sessionKey);
         AdbDeviceInfo[] available = _adbDevices
@@ -1252,19 +1253,22 @@ public partial class MainWindow
             })
             .ToArray();
 
-        AdbDeviceInfo? assigned = available.FirstOrDefault(
-            device => device.IsSelectable
-                && device.Serial.Equals(preferredSerial, StringComparison.OrdinalIgnoreCase));
-        if (assigned != null)
+        if (initializeTransport)
         {
-            transport = assigned.Transport;
-        }
-        else
-        {
-            DeviceTransport current = transport;
-            if (!available.Any(device => device.Transport == current))
+            AdbDeviceInfo? assigned = available.FirstOrDefault(
+                device => device.IsSelectable
+                    && device.Serial.Equals(preferredSerial, StringComparison.OrdinalIgnoreCase));
+            if (assigned != null)
             {
-                transport = available.FirstOrDefault()?.Transport ?? DeviceTransport.Usb;
+                transport = assigned.Transport;
+            }
+            else
+            {
+                DeviceTransport current = transport;
+                if (!available.Any(device => device.Transport == current))
+                {
+                    transport = available.FirstOrDefault()?.Transport ?? DeviceTransport.Usb;
+                }
             }
         }
 
@@ -1277,6 +1281,18 @@ public partial class MainWindow
             .ToArray();
     }
 
-    /// <summary>Which phones a feature could reach, whatever it is set to.</summary>
-    private AdbDeviceInfo[] AvailableDevicesForTransportButtons() => _adbDevices.ToArray();
+    /// <summary>
+    /// Lists the devices a USB/Wi-Fi switch just chose and selects the first
+    /// usable one, without the selection counting as a settings change.
+    /// </summary>
+    private void ShowDeviceChoices(ComboBox combo, AdbDeviceInfo[] devices)
+    {
+        _updatingSettings = true;
+        try
+        {
+            combo.ItemsSource = devices;
+            combo.SelectedItem = devices.FirstOrDefault(device => device.IsSelectable);
+        }
+        finally { _updatingSettings = false; }
+    }
 }

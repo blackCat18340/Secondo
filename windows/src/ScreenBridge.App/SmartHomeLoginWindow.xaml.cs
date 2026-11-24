@@ -1,11 +1,4 @@
-﻿using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Security.Cryptography;
-using System.Runtime.InteropServices;
-using System.Threading.Tasks;
-using System.Windows;
-using Microsoft.Web.WebView2.Core;
+﻿using Microsoft.Web.WebView2.Core;
 using ScreenBridge.Host.SmartHome;
 
 namespace ScreenBridge.App;

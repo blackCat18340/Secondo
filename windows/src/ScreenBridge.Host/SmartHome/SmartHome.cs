@@ -20,13 +20,10 @@ namespace ScreenBridge.Host.SmartHome;
 internal static partial class SmartHome
 {
     private static IReadOnlyList<SmartHomeDevice> _devices = SmartHomeStore.LoadDevices();
-    private static DateTime _scanned = DateTime.MinValue;
     private static bool _readHardware = true;
 
     /// <summary>What the last scan found, without starting a new one.</summary>
     internal static IReadOnlyList<SmartHomeDevice> Known => _devices;
-
-    internal static DateTime LastScan => _scanned;
 
     /// <summary>
     /// Stand in for a scan, so the editor can be drawn without hardware.
@@ -38,7 +35,6 @@ internal static partial class SmartHome
     internal static void SeedForPreview(IReadOnlyList<SmartHomeDevice> devices, bool readHardware = false)
     {
         _devices = devices;
-        _scanned = DateTime.UtcNow;
         _readHardware = readHardware;
     }
 
@@ -93,7 +89,6 @@ internal static partial class SmartHome
                 cancellationToken)
             .ConfigureAwait(false);
         _devices = merged;
-        _scanned = DateTime.UtcNow;
         SmartHomeStore.SaveDevices(merged);
         return merged;
     }
@@ -261,7 +256,14 @@ internal static partial class SmartHome
         Interlocked.Increment(ref access.CommandsWaiting);
         try
         {
+            var queued = System.Diagnostics.Stopwatch.StartNew();
             await access.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // A press waits for a read of the same device already under way.
+            if (queued.ElapsedMilliseconds > 500)
+            {
+                DiagnosticLog.Warning("SmartHomeCommandQueued", string.Create(CultureInfo.InvariantCulture,
+                    $"{action.GetSetting("device")}: waited {queued.ElapsedMilliseconds} ms behind a read of the same device."));
+            }
             try { return await ExecuteCoreAsync(action, level, cancellationToken).ConfigureAwait(false); }
             finally { access.Gate.Release(); }
         }
@@ -307,6 +309,10 @@ internal static partial class SmartHome
                 ? action.Value
                 : SmartHomeOperations.DefaultFor(capability);
 
+        // Where a slow press spent its time, for the log: reading the state
+        // first, finding a moved device, and sending the command.
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        long readMs = 0, findMs = 0;
         if (device.Id.StartsWith("miio:", StringComparison.Ordinal)
             && DateTime.UtcNow - Access(device.Id).ReadAt > TimeSpan.FromSeconds(3)
             && operation is SmartHomeOperations.Toggle
@@ -316,6 +322,12 @@ internal static partial class SmartHome
         {
             device = await SmartHomeCommands.RefreshMiioAsync(device, cancellationToken)
                 .ConfigureAwait(false);
+            readMs = clock.ElapsedMilliseconds;
+            // Answered by the cloud means the LAN address is stale: find the
+            // bulb now, so this command goes to it directly.
+            if (await FindIfLostAsync(device, Access(device.Id), cancellationToken).ConfigureAwait(false) is { } moved)
+                device = moved;
+            findMs = clock.ElapsedMilliseconds - readMs;
             Remember(device);
             Access(device.Id).ReadAt = DateTime.UtcNow;
             capability = device.Capability(capability.Id) ?? capability;
@@ -396,13 +408,28 @@ internal static partial class SmartHome
             target,
             levelWanted,
             colour);
+        long sendFrom = clock.ElapsedMilliseconds;
         SmartHomeDevice? after = await SmartHomeCommands
             .ApplyAsync(device, request, cancellationToken)
             .ConfigureAwait(false);
         ExpectChange(device.Id);
+        if (clock.ElapsedMilliseconds > 1000)
+        {
+            bool miio = device.Id.StartsWith("miio:", StringComparison.Ordinal);
+            DiagnosticLog.Warning("SmartHomeSlowCommand", FormattableString.Invariant(
+                $"{device.Name} ({device.Id} at {device.Address}): read {readMs} ms, find {findMs} ms, send {clock.ElapsedMilliseconds - sendFrom} ms")
+                + (miio ? device.XiaomiLocalAvailable ? " over the LAN" : " with the cloud as fallback" : string.Empty)
+                + (after == null ? "; no answer." : "."));
+        }
         if (after == null)
         {
-            return Failed(device.Name + SmartHomeText.Pick("沒有回應", " did not answer"));
+            // The background reader normally finds a moved device before
+            // anyone presses; this covers a press in the seconds before it.
+            // Relocation only succeeds when the address changed, so the retry
+            // cannot loop: a second miss at the new address fails for real.
+            return await RelocateAsync(device, cancellationToken).ConfigureAwait(false) != null
+                ? await ExecuteCoreAsync(action, level, cancellationToken).ConfigureAwait(false)
+                : Failed(device.Name + SmartHomeText.Pick("沒有回應", " did not answer"));
         }
 
         if (capability.IsColour || capability.IsColourTemperature)
@@ -466,7 +493,7 @@ internal static partial class SmartHome
         {
             state.Active = device.CurrentLightMode == "rgb";
             state.StateKnown = device.CurrentLightMode != null;
-            state.Icon = device.CurrentLightMode == "white" ? "brightness" : "lightmode";
+            state.Icon = device.CurrentLightMode == "white" ? "brightness" : "palette";
             state.Title = device.CurrentLightMode switch
             {
                 "rgb" => SmartHomeText.Pick("彩光", "Colour"),
@@ -515,14 +542,62 @@ internal static partial class SmartHome
                 KasaProtocol.SysInfoRequest,
                 cancellationToken)
             .ConfigureAwait(false);
+        // No answer is null, so the reader can count it: handing the cached
+        // device back kept an outlet "online" at an address long gone.
         if (json == null)
         {
-            return device;
+            return null;
         }
         List<SmartHomeDevice> fresh = KasaProtocol.Parse(device.Address, json);
         return fresh.FirstOrDefault(
                 candidate => candidate.Id.Equals(device.Id, StringComparison.OrdinalIgnoreCase))
             ?? device;
+    }
+
+    /// <summary>
+    /// The same device at the address the router has given it since the scan.
+    /// </summary>
+    /// <remarks>
+    /// DHCP moves a plug or bulb now and then, and the cached address then
+    /// points at nothing: every press waited out the timeout and did nothing.
+    /// These ids carry a hardware address or serial, so one sweep of the
+    /// device's own protocol, about three seconds, finds it again where a full
+    /// scan would take fifteen. Null when it did not answer or has not moved.
+    /// </remarks>
+    private static async Task<SmartHomeDevice?> RelocateAsync(
+        SmartHomeDevice device, CancellationToken cancellationToken)
+    {
+        SmartHomeLan lan = SmartHomeLan.Current();
+        string? miioAddress = device.Id.StartsWith("miio:", StringComparison.Ordinal)
+            ? await KeyedProtocols.MiioLocateAsync(lan, device.Id["miio:".Length..], cancellationToken)
+                .ConfigureAwait(false)
+            : null;
+        List<SmartHomeDevice> found = device.Id.Split(':')[0] switch
+        {
+            "kasa" => await KasaProtocol.DiscoverAsync(lan, cancellationToken).ConfigureAwait(false),
+            "yeelight" => await BulbProtocols.YeelightAsync(lan, cancellationToken).ConfigureAwait(false),
+            "wiz" => await BulbProtocols.WizAsync(lan, cancellationToken).ConfigureAwait(false),
+            "lifx" => await BulbProtocols.LifxAsync(lan, cancellationToken).ConfigureAwait(false),
+            // A miIO device that answers its hello is reachable on the LAN
+            // again, so local commands go to it rather than the cloud.
+            "miio" when miioAddress != null =>
+                [device with { Address = miioAddress, XiaomiLocalAvailable = true }],
+            _ => [],
+        };
+        SmartHomeDevice? moved = found.FirstOrDefault(
+            candidate => candidate.Id.Equals(device.Id, StringComparison.OrdinalIgnoreCase));
+        if (moved == null || moved.Address == device.Address && device.XiaomiLocalAvailable == moved.XiaomiLocalAvailable)
+            return null;
+        moved = device with
+        {
+            Address = moved.Address,
+            IsOn = moved.IsOn ?? device.IsOn,
+            Brightness = moved.Brightness ?? device.Brightness,
+            XiaomiLocalAvailable = moved.XiaomiLocalAvailable || device.XiaomiLocalAvailable,
+            Offline = false,
+        };
+        Remember(moved);
+        return moved;
     }
 
     private static void Remember(SmartHomeDevice device)

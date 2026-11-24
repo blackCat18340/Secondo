@@ -100,6 +100,44 @@ internal static partial class Program
                     exit = ProfileChecks.Run();
                     return;
                 }
+                if (Scenario == "session-resume")
+                {
+                    exit = CheckSessionResume(output);
+                    return;
+                }
+                if (Scenario == "deck-transport")
+                {
+                    CheckDeckTransportSwitch(output);
+                    return;
+                }
+                if (Scenario == "dialog-checks")
+                {
+                    CheckMessageDialogActions();
+                    return;
+                }
+                if (Scenario == "dialog-editor-cards")
+                {
+                    SpotifyStore.TargetName = "ScreenBridge/UIAudit/" + Guid.NewGuid().ToString("N");
+                    RenderDialogEditorCards(output);
+                    return;
+                }
+                if (Scenario is "pairing" or "pairing-long")
+                {
+                    Pairing(output);
+                    return;
+                }
+                if (Scenario == "widget-gallery")
+                {
+                    RenderWidgetGallery(output);
+                    return;
+                }
+                if (Scenario == "add-mode")
+                {
+                    var addMode = new AddModeDialog(true, true, true, false);
+                    addMode.Loaded += (_, _) => addMode.TouchpadModeButton.Focus();
+                    RenderWindow(addMode, output);
+                    return;
+                }
                 if (Scenario == "picker")
                 {
                     Picker(output);
@@ -184,6 +222,16 @@ internal static partial class Program
                 if (Scenario == "smarthome-render")
                 {
                     RenderSmartHome(output);
+                    return;
+                }
+                if (Scenario == "icon-migration")
+                {
+                    TestIconMigration();
+                    return;
+                }
+                if (Scenario == "user-deck")
+                {
+                    RenderUserDeck(output);
                     return;
                 }
                 if (Scenario == "light-modes")
@@ -970,7 +1018,8 @@ internal static partial class Program
             ShowBorder = kind != "text",
             Color = "#56C8DA",
             SecondaryColor = "#9BC4D5",
-            TrackColor = "#2B393F",
+            // Unset, as the component library makes it: the faint default track.
+            TrackColor = string.Empty,
             Width = kind is "ring" or "dual-ring" ? 0.42 : 0.58,
             Height = kind is "bar" or "chart" ? 0.24 : 0.36,
             StrokeWidth = kind == "chart" ? 0.018 : 0.08,
@@ -1175,9 +1224,9 @@ internal static partial class Program
     {
         Window window = name switch
         {
-            "settings" => new SettingsDialog(
+            "settings" or "settings-about" => new SettingsDialog(
                 new ApplicationPreferences(),
-                "v0.8.1"),
+                "v0.9.0"),
             "add-mode" => new AddModeDialog(true, true, true, true),
             "pairing" => new PairingDialog(
                 "Samsung SM-A715F",
@@ -1187,7 +1236,7 @@ internal static partial class Program
                 "Profile name",
                 "Apex controls"),
             "logs" => new LogViewerWindow(),
-            "media-editor" => new MediaLayoutEditor(
+            "media-editor" or "media-editor-open" => new MediaLayoutEditor(
                 new MediaLibraryStore(),
                 new MediaLayout(),
                 1080,
@@ -1197,11 +1246,12 @@ internal static partial class Program
                 PreviewPlugins()),
             "android-download" => new AndroidAppDownloadDialog(
                 Path.GetFullPath(
-                    "android/app/build/outputs/apk/release/app-release.apk")),
+                    "mobile/build/app/outputs/flutter-apk/app-release.apk")),
             "spotify-app" or "spotify-app-filled" or "spotify-app-error" or "spotify-app-small"
                 or "spotify-app-unpaired" or "spotify-app-paired" or "spotify-app-pairing"
                 => CreateSpotifyAppPreview(name),
             "smarthome-login-xiaomi" => new XiaomiQrLoginWindow(previewOnly: true),
+            "smarthome-setup" => new SmartHomeSetupWindow(),
             "smarthome-login-switchbot" => new SmartHomeLoginWindow(
                 SmartHomeLoginWindow.Target.SwitchBot,
                 previewOnly: true),
@@ -1229,6 +1279,20 @@ internal static partial class Program
             "dialog-confirm" => ScreenBridgeDialog.CreatePreview(
                 MessageBoxButton.YesNoCancel,
                 MessageBoxImage.Question),
+            "dialog-update" => ScreenBridgeDialog.CreatePreview(
+                MessageBoxButton.YesNo,
+                MessageBoxImage.Information,
+                LocalizationManager.Text(
+                    "無法透過 Wi-Fi 更新「samsung SM-A715F」。\n是否開啟 QR 下載視窗改用手動安裝？",
+                    "“samsung SM-A715F” cannot be updated over Wi-Fi.\nOpen the QR download window to install it by hand?"),
+                LocalizationManager.Text("更新 Android ScreenBridge", "Update Android ScreenBridge"),
+                affirmativeLabel: LocalizationManager.Text("開啟下載", "Open download"),
+                negativeLabel: LocalizationManager.Text("取消", "Cancel")),
+            "dialog-long" => ScreenBridgeDialog.CreatePreview(
+                MessageBoxButton.OK,
+                MessageBoxImage.Error,
+                string.Join(Environment.NewLine, Enumerable.Repeat(
+                    "The connection was interrupted. Check the local Wi-Fi connection and try again. Error 0x80131501.", 36))),
             _ when name.StartsWith(
                 "media-widget-",
                 StringComparison.Ordinal) => CreateMediaWidgetEditor(
@@ -1240,6 +1304,10 @@ internal static partial class Program
                 "Unknown auxiliary window."),
         };
 
+        if (name == "media-editor-open")
+            window.Loaded += (_, _) => { foreach (Expander category in AuditChildren(window).OfType<Expander>()) category.IsExpanded = true; };
+        if (name == "settings-about")
+            window.Loaded += (_, _) => AuditChildren(window).OfType<RadioButton>().Last().IsChecked = true;
         RenderWindow(output, window);
     }
 
@@ -1309,6 +1377,8 @@ internal static partial class Program
             96,
             PixelFormats.Pbgra32);
         target.Render(window);
+        if (Scenario.StartsWith("window-", StringComparison.Ordinal) || Scenario == "deck-transport")
+            CaptureDialogGeometry(output, window);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(target));
         Directory.CreateDirectory(
@@ -1485,6 +1555,79 @@ internal static partial class Program
 
     /// <summary>The playlist picker, with rows that have no cover to load
     /// (the shape is what matters here, not the artwork).</summary>
+    /// The pairing window as the person sees it while they compare six
+    /// digits with the phone in their other hand. Rendered so the receiver's
+    /// own pairing screen can be held against it.
+    private static void Pairing(string output)
+    {
+        var window = new PairingDialog(
+            Scenario == "pairing-long"
+                ? "LENOVO TB373FU Living Room Windows Workstation 2026"
+                : "LENOVO TB373FU", "123456")
+        {
+            ShowInTaskbar = false,
+            Left = -4000,
+            Top = -4000,
+        };
+        window.Show();
+        Pump();
+        var target = new RenderTargetBitmap(
+            (int)Math.Ceiling(window.ActualWidth * 2),
+            (int)Math.Ceiling(window.ActualHeight * 2),
+            192,
+            192,
+            PixelFormats.Pbgra32);
+        target.Render(window);
+        var elements = new[] { "PairingHeader", "DeviceNameHost", "RequestText", "PairingCodeDigits", "RememberDeviceCheckBox", "PairButton", "CancelButton" }
+            .Select(name =>
+            {
+                var element = (FrameworkElement)window.FindName(name);
+                Point point = element.TranslatePoint(new Point(), window);
+                return new { name, x = point.X, y = point.Y, width = element.ActualWidth, height = element.ActualHeight };
+            }).ToArray();
+        if (elements.Any(element => element.x < 0 || element.y < 0
+            || element.x + element.width > window.ActualWidth + 1
+            || element.y + element.height > window.ActualHeight + 1))
+            throw new InvalidOperationException("A pairing control is outside the window.");
+        File.WriteAllText(Path.ChangeExtension(output, ".json"), JsonSerializer.Serialize(new {
+            source = "WPF production visual tree", width = window.ActualWidth, height = window.ActualHeight, elements }));
+        CheckPairingMotion(window, target, output);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(target));
+        using (FileStream file = File.Create(output))
+        {
+            encoder.Save(file);
+        }
+        window.Close();
+        Console.WriteLine($"{output}  {target.PixelWidth}x{target.PixelHeight}");
+    }
+
+    private static void CheckPairingMotion(Window window, RenderTargetBitmap target, string output)
+    {
+        if (Scenario == "pairing-long")
+        {
+            var request = (FrameworkElement)window.FindName("RequestText");
+            Point fixedBefore = request.TranslatePoint(new Point(), window);
+            var frame = new System.Windows.Threading.DispatcherFrame();
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2600) };
+            timer.Tick += (_, _) => { timer.Stop(); frame.Continue = false; };
+            timer.Start();
+            System.Windows.Threading.Dispatcher.PushFrame(frame);
+            Pump();
+            var marquee = (Decorator)((Border)window.FindName("DeviceNameHost")).Child;
+            double offset = ((TranslateTransform)marquee.Child.RenderTransform).X;
+            if (request.TranslatePoint(new Point(), window) != fixedBefore || offset >= -0.5)
+                throw new InvalidOperationException("The pairing name must scroll without moving the request.");
+            var moving = new RenderTargetBitmap(target.PixelWidth, target.PixelHeight, 192, 192, PixelFormats.Pbgra32);
+            moving.Render(window);
+            var movingEncoder = new PngBitmapEncoder();
+            movingEncoder.Frames.Add(BitmapFrame.Create(moving));
+            using FileStream movingFile = File.Create(Path.Combine(Path.GetDirectoryName(output)!, Path.GetFileNameWithoutExtension(output) + "-moving.png"));
+            movingEncoder.Save(movingFile);
+            Console.WriteLine($"PASS name offset {offset:F1}; request fixed at {fixedBefore}");
+        }
+    }
+
     private static void Picker(string output)
     {
         SpotifyClient.SpotifyPlaylist[] rows =
@@ -1501,12 +1644,15 @@ internal static partial class Program
             new("\u9a0e\u8eca\u6e05\u55ae", "spotify:playlist:5",
                 string.Empty, "playlist", 1, "bymin"),
         ];
-        var window = new VirtualDeckPlaylistWindow(rows)
-        {
-            ShowInTaskbar = false,
-            Left = -4000,
-            Top = -4000,
-        };
+        RenderWindow(new VirtualDeckPlaylistWindow(rows), output);
+    }
+
+    private static void RenderWindow(Window window, string output)
+    {
+        window.ShowInTaskbar = false;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        window.Left = -4000;
+        window.Top = -4000;
         window.Show();
         Pump();
         var target = new RenderTargetBitmap(

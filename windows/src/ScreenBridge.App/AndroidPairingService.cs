@@ -1,13 +1,9 @@
-using System.Net;
-using System.Net.Sockets;
-using System.Text.Json;
-
 namespace ScreenBridge.App;
 
 internal sealed class AndroidPairingService
 {
-    internal const int PackagedVersionCode = 53;
-    internal const string PackagedVersionName = "0.8.1";
+    internal const int PackagedVersionCode = 62;
+    internal const string PackagedVersionName = "0.9.0";
 
     private const int PairingPort = 28184;
 

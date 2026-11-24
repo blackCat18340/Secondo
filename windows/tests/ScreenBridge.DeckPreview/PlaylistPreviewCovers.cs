@@ -63,8 +63,9 @@ internal static partial class Program
             Check("duplicate URI and share-link keys share one cover load and one bitmap",
                 ReferenceEquals(Art("morning"), Art("duplicate")) && attempts[morning] == 2);
             Check("cover completion preserves the key's existing drag and click container", ReferenceEquals(firstView, View("morning")));
-            Check("playlist keys remain neutral instead of being red toggle switches",
-                ((SolidColorBrush)View("morning").BorderBrush).Color != FromStyle(VirtualDeckStyle.ToggleOffBorder));
+            Check("playlist keys keep a plain LCD instead of being drawn as switches",
+                View("morning").Background is RadialGradientBrush lcd
+                && lcd.GradientStops[0].Color == VirtualDeckStyle.FromSpec(VirtualDeckStyle.Lcd));
             Check("cover loading is bounded to three concurrent reads", peak <= 3);
 
             delayed.SetResult("data:image/png;base64," + covers[focus]);

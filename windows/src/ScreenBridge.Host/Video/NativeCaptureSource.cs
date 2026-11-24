@@ -121,6 +121,17 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             {
                 return;
             }
+            // The capture process reports its own timings this way: they
+            // belong in the log next to the receiver's counters, not in the
+            // tail kept for explaining a crash.
+            if (eventArgs.Data.StartsWith("stats ", StringComparison.Ordinal))
+            {
+                DiagnosticLog.Debug(
+                    "CaptureStats",
+                    eventArgs.Data["stats ".Length..],
+                    CaptureLogContext);
+                return;
+            }
             lock (_errorGate)
             {
                 _errorTail.Enqueue(eventArgs.Data);

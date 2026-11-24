@@ -1,0 +1,318 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride, TargetPlatform;
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
+import 'package:screenbridge_receiver/protocol/packet.dart';
+import 'package:screenbridge_receiver/protocol/security.dart';
+import 'package:screenbridge_receiver/receiver/models.dart';
+import 'package:screenbridge_receiver/receiver/native_bridge.dart';
+import 'package:screenbridge_receiver/receiver/session.dart';
+import 'package:screenbridge_receiver/receiver/storage.dart';
+import 'package:screenbridge_receiver/ui/input_surface.dart';
+
+class StartupEvents implements ReceiverEvents {
+  void Function()? onAuthorized, onComposition, onVideo;
+  final authorizedSignal = Completer<void>();
+  final compositions = <ActiveComposition>[];
+  final compositionChanges = StreamController<ActiveComposition>.broadcast();
+  Object? failure;
+  @override
+  void pairing(PairingPrompt? prompt) => prompt?.respond(true, false);
+  @override
+  void authorized(ReceiverMode mode, String host, Map<String, dynamic> hello) {
+    onAuthorized?.call();
+    authorizedSignal.complete();
+  }
+
+  @override
+  void composition(ReceiverMode mode, ActiveComposition composition) {
+    compositions.add(composition);
+    compositionChanges.add(composition);
+    onComposition?.call();
+  }
+
+  @override
+  void videoConfigured(Map<String, dynamic> value) => onVideo?.call();
+  @override
+  void closed(ReceiverSession session, Object? error) => failure = error;
+  @override
+  void state(Map<String, dynamic> value) {}
+  @override
+  void metrics(Map<String, dynamic> value) {}
+}
+
+class StartupLink {
+  late Directory directory;
+  late ServerSocket server;
+  late PacketConnection host;
+  late ReceiverSession receiver;
+  late Future<void> running;
+  final events = StartupEvents();
+  final assets = ReceiverAssets();
+
+  Future<void> open(
+    String mode, {
+    Map<String, dynamic> extra = const {},
+  }) async {
+    directory = await Directory.systemTemp.createTemp('sb-startup-');
+    await assets.initialize(directory: directory);
+    final identity = ReceiverIdentity();
+    await identity.initialize(legacyId: 'startup-device');
+    await identity.remember('startup-host', 'fixture-token', false);
+    server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    final accepted = server.first;
+    host = PacketConnection(
+      await Socket.connect(InternetAddress.loopbackIPv4, server.port),
+    );
+    receiver = ReceiverSession(
+      PacketConnection(await accepted),
+      identity,
+      assets,
+      ReceiverNative(),
+      events,
+      {'deviceName': 'Startup receiver'},
+    );
+    running = receiver.run();
+    await host.json(PacketType.hello, {
+      'hostId': 'startup-host',
+      'host': 'Windows',
+      'purpose': mode,
+      'pairingToken': 'fixture-token',
+      ...extra,
+    });
+    expect((await read()).type, PacketType.capabilities);
+    await events.authorizedSignal.future;
+  }
+
+  Future<WirePacket> read() => host.read().timeout(const Duration(seconds: 5));
+  Future<void> close() async {
+    await receiver.close();
+    await running;
+    await host.close();
+    await server.close();
+    await events.compositionChanges.close();
+    await directory.delete(recursive: true);
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    for (final channel in [ReceiverNative.channel, ReceiverNative.frames]) {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (_) async => null);
+    }
+  });
+
+  final image = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+  );
+  final hash = BridgeSecurity.hash(image)
+      .map((b) => b.toRadixString(16).padLeft(2, '0'))
+      .join();
+  final descriptor = <String, dynamic>{
+    'mime': 'image/png',
+    'length': image.length,
+    'sha256': hash,
+  };
+
+  testWidgets('Android video SurfaceView uses hierarchy composition', (
+    tester,
+  ) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    // Both composition paths put the SurfaceView in Android's own view
+    // hierarchy; what differs is who composites it. A texture or a virtual
+    // display can decode a SurfaceView while showing black, so neither
+    // path may fall back to one.
+    for (final hybrid in [false, true]) {
+      final channel = hybrid
+          ? SystemChannels.platform_views_2
+          : SystemChannels.platform_views;
+      Map<dynamic, dynamic>? creation;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            if (call.method == 'create') creation = call.arguments as Map;
+            return null;
+          });
+      try {
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: SizedBox(
+              width: 320,
+              height: 180,
+              child: AndroidVideoSurface(hybrid: hybrid),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(creation?['viewType'], 'screenbridge/video');
+        expect(creation?['hybrid'], true);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      } finally {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null);
+      }
+    }
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  for (final withImage in [false, true]) {
+    test(
+      'Deck result precedes immediate visibility and input (${withImage ? 'cold and cached image' : 'no assets'})',
+      () async {
+        final link = StartupLink();
+        await link.open('deck');
+        addTearDown(link.close);
+        link.events.onComposition = () => link.receiver.event({
+          'buttonId': 'home',
+          'event': 'view',
+          'active': false,
+        });
+        // Old/retiring widgets can still report while the next layout loads.
+        link.receiver.event({'buttonId': 'early', 'event': 'press'});
+        for (final cached in withImage ? [false, true] : [false]) {
+          await link.host.json(PacketType.deckConfig, {
+            'version': 3,
+            'columns': 3,
+            'rows': 2,
+            'reportVisibility': true,
+            'pages': [
+              {'id': 'home', 'buttons': <Object>[]},
+            ],
+            'assets': [
+              if (withImage) {'id': 'cover', ...descriptor, 'cached': cached},
+            ],
+          });
+          if (withImage && !cached) {
+            await link.host.send(PacketType.mediaChunk, image);
+            await link.host.send(PacketType.mediaCommit, []);
+          }
+          final result = await link.read();
+          expect(
+            result.type,
+            PacketType.deckResult,
+            reason: 'The Windows host is still waiting in ReadDeckResultAsync.',
+          );
+          expect(result.json['accepted'], true);
+          final visible = await link.read();
+          expect(visible.type, PacketType.deckEvent);
+          expect(visible.json['event'], 'view');
+          link.receiver.event({
+            'buttonId': 'key',
+            'event': 'press',
+            'active': false,
+          });
+          expect((await link.read()).json['event'], 'press');
+        }
+        expect(link.events.failure, isNull);
+      },
+    );
+  }
+
+  for (final withImage in [false, true]) {
+    test(
+      'Windows unversioned media configuration activates (${withImage ? 'cold and cached image' : 'widgets only'})',
+      () async {
+        final link = StartupLink();
+        await link.open(
+          'media',
+          extra: {
+            'media': {
+              'layers': [if (withImage) descriptor],
+            },
+          },
+        );
+        addTearDown(link.close);
+        for (final cached in withImage ? [false, true] : [false]) {
+          // This is the actual RunMediaPanelAsync shape: no version field.
+          final shown = link.events.compositionChanges.stream.first;
+          await link.host.json(PacketType.mediaConfig, {
+            'name': 'Media Panel',
+            'orientation': 'landscape',
+            'backgroundColor': '#000000',
+            'layers': [
+              if (withImage) {...descriptor, 'cached': cached},
+            ],
+            'widgets': [
+              {'id': 'cpu', 'kind': 'text', 'metric': 'cpu.usage'},
+            ],
+          });
+          if (withImage && !cached) {
+            await link.host.send(PacketType.mediaChunk, image);
+            await link.host.send(PacketType.mediaCommit, []);
+          }
+          final result = await link.read();
+          expect(result.type, PacketType.mediaResult);
+          expect(result.json['accepted'], true);
+          await shown;
+        }
+        expect(link.events.compositions.length, withImage ? 2 : 1);
+        if (withImage) {
+          expect(
+            await link.events.compositions.last.files['0']!.readAsBytes(),
+            image,
+          );
+        }
+        expect(link.events.failure, isNull);
+      },
+    );
+  }
+
+  test('USB display waits for configuration before sending touch or decoding TCP frames', () async {
+    final link = StartupLink();
+    final configuring = Completer<void>(),
+        configure = Completer<void>(),
+        frame = Completer<void>();
+    var ready = false;
+    // Configuration and frames are answered on the frames channel, which
+    // Android serves off the UI thread.
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(ReceiverNative.frames, (call) async {
+          if (call.method == 'configureVideo') {
+            configuring.complete();
+            await configure.future;
+            ready = true;
+          } else if (call.method == 'videoFrame') {
+            expect(ready, true);
+            expect((call.arguments as Map)['encrypted'], false);
+            frame.complete();
+            return true;
+          }
+          return null;
+        });
+    await link.open('stream', extra: {'touchEnabled': true});
+    addTearDown(link.close);
+    final touch = Uint8List(12);
+    link.receiver.input(PacketType.touch, touch);
+    link.events.onVideo = () => link.receiver.input(PacketType.touch, touch);
+    await link.host.json(PacketType.videoConfig, {
+      'mime': 'video/avc',
+      'width': 640,
+      'height': 360,
+      'fps': 30,
+      'annexB': true,
+    });
+    await configuring.future;
+    await link.host.send(PacketType.videoFrame, [0, 0, 0, 1, 0x65]);
+    await link.host.send(PacketType.timeSync, Uint8List(24));
+    configure.complete();
+    await frame.future;
+    expect(
+      (await link.read()).type,
+      PacketType.timeSync,
+      reason: 'No premature touch may overtake video configuration.',
+    );
+    link.receiver.input(PacketType.touch, touch);
+    expect((await link.read()).type, PacketType.touch);
+    expect(link.events.failure, isNull);
+  });
+}

@@ -1,8 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
-using System.Security.Cryptography;
-using System.Text.Json;
-
 namespace ScreenBridge.App;
 
 internal sealed class NetworkUpdateService
@@ -16,10 +11,17 @@ internal sealed class NetworkUpdateService
         _port = port;
     }
 
+    /// <param name="byLink">
+    /// Send a link to the build instead of the build itself, for a receiver
+    /// that asked for one. A Flutter release is several times the single
+    /// packet limit, so this is the only way it reaches the device over
+    /// Wi-Fi; the device fetches it from this machine and checks the hash.
+    /// </param>
     internal async Task SendAsync(
         string hostId,
         string pairingToken,
         string apkPath,
+        bool byLink,
         CancellationToken cancellationToken)
     {
         var package = new FileInfo(apkPath);
@@ -30,7 +32,8 @@ internal sealed class NetworkUpdateService
                 apkPath);
         }
         if (package.Length <= 0
-            || package.Length > ProtocolConstants.MaxPayloadSize)
+            || (!byLink
+                && package.Length > ProtocolConstants.MaxPayloadSize))
         {
             throw new InvalidDataException(
                 "The packaged Android APK exceeds the update limit.");
@@ -110,27 +113,65 @@ internal sealed class NetworkUpdateService
             reader.EnableEncryption(
                 sessionKeys.DeviceToHostControlKey);
 
-            byte[] packageData = await File.ReadAllBytesAsync(
-                    apkPath,
-                    cancellationToken)
-                .ConfigureAwait(false);
-            try
+            using LocalApkDownloadServer? download = byLink
+                ? LocalApkDownloadServer.Start(apkPath)
+                : null;
+            if (download != null)
             {
+                // The address this very connection is using, so the link is
+                // reachable from the device without guessing which of this
+                // machine's networks it is on.
+                var local =
+                    (IPEndPoint)client.Client.LocalEndPoint!;
+                await using FileStream contents = File.OpenRead(apkPath);
+                byte[] link = JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    url = download
+                        .GetDownloadUri(local.Address)
+                        .AbsoluteUri,
+                    length = package.Length,
+                    sha256 = Convert.ToHexString(
+                            await SHA256.HashDataAsync(
+                                    contents,
+                                    cancellationToken)
+                                .ConfigureAwait(false))
+                        .ToLowerInvariant(),
+                });
                 await writer.WriteAsync(
                         PacketType.UpdatePackage,
-                        packageData,
+                        link,
                         PacketFlags.None,
                         cancellationToken)
                     .ConfigureAwait(false);
             }
-            finally
+            else
             {
-                CryptographicOperations.ZeroMemory(packageData);
+                byte[] packageData = await File.ReadAllBytesAsync(
+                        apkPath,
+                        cancellationToken)
+                    .ConfigureAwait(false);
+                try
+                {
+                    await writer.WriteAsync(
+                            PacketType.UpdatePackage,
+                            packageData,
+                            PacketFlags.None,
+                            cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                finally
+                {
+                    CryptographicOperations.ZeroMemory(packageData);
+                }
             }
 
+            // The device downloads the build before it answers, so the wait
+            // covers a transfer over the same Wi-Fi, not just an install.
             Packet result = await DeviceJson.ReadWithTimeoutAsync(
                     reader,
-                    TimeSpan.FromSeconds(30),
+                    byLink
+                        ? TimeSpan.FromMinutes(5)
+                        : TimeSpan.FromSeconds(30),
                     "Android did not complete the Wi-Fi update in time.",
                     cancellationToken)
                 .ConfigureAwait(false);

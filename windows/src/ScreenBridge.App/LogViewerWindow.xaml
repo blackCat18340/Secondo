@@ -7,11 +7,11 @@
         Height="700"
         MinWidth="820"
         MinHeight="520"
-        Icon="Assets/ScreenBridge-Windows.ico"
+        Icon="Assets/ScreenBridge.ico"
         WindowStyle="None"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False">
+        ShowInTaskbar="False" FontFamily="{StaticResource EditorFontFamily}">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="52"
                             ResizeBorderThickness="6"
@@ -26,7 +26,7 @@
             <Setter Property="Margin" Value="0,0,14,0"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
-            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource EditorMutedBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
@@ -67,21 +67,21 @@
         </Style>
 
         <Style x:Key="LogTextBox" TargetType="TextBox">
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="Background" Value="{StaticResource CardBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource EditorInkBrush}"/>
+            <Setter Property="Background" Value="{StaticResource EditorRailBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource EditorRuleBrush}"/>
             <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CaretBrush" Value="{StaticResource TextBrush}"/>
+            <Setter Property="CaretBrush" Value="{StaticResource EditorInkBrush}"/>
             <Setter Property="SelectionBrush" Value="{StaticResource AccentBrush}"/>
             <Setter Property="SelectionOpacity" Value="0.72"/>
         </Style>
     </Window.Resources>
 
-    <Border            TextElement.Foreground="{StaticResource TextBrush}"
-            Background="{StaticResource PanelBrush}"
-            BorderBrush="{StaticResource BorderBrush}"
+    <Border            TextElement.Foreground="{StaticResource EditorInkBrush}"
+            Background="{StaticResource EditorCanvasBrush}"
+            BorderBrush="{StaticResource EditorRuleBrush}"
             BorderThickness="1"
-            CornerRadius="{StaticResource RadiusCard}">
+            CornerRadius="16">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="52"/>
@@ -91,20 +91,20 @@
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <Border BorderBrush="{StaticResource BorderBrush}"
+            <Border BorderBrush="{StaticResource EditorRuleBrush}"
                     BorderThickness="0,0,0,1">
-                <Grid Margin="20,0,10,0">
+                <Grid Margin="28,0,28,0">
                     <StackPanel VerticalAlignment="Center"
                                 Orientation="Horizontal">
                         <TextBlock VerticalAlignment="Center"
-                                   Foreground="{StaticResource TextBrush}"
+                                   Foreground="{StaticResource EditorInkBrush}"
                                    FontSize="{StaticResource TextSubhead}"
                                    FontWeight="SemiBold"
                                    Text="{DynamicResource Logs.Title}"/>
                         <TextBlock x:Name="EntryCountText"
                                    Margin="12,0,0,0"
                                    VerticalAlignment="Center"
-                                   Foreground="{StaticResource MutedTextBrush}"
+                                   Foreground="{StaticResource EditorMutedBrush}"
                                    FontSize="{StaticResource TextBody}"/>
                         <Button x:Name="ClearFilterButton"
                                 Margin="10,0,0,0"
@@ -118,18 +118,7 @@
                                 Click="ClearFilterButton_Click"
                                 Content="{DynamicResource Logs.ClearFilters}"/>
                     </StackPanel>
-                    <Button Width="34"
-                            Height="34"
-                            Padding="0"
-                            HorizontalAlignment="Right"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="{DynamicResource Common.Close}"
-                            Style="{StaticResource IconButton}"
-                            Click="CloseButton_Click">
-                        <TextBlock FontFamily="Segoe Fluent Icons"
-                                   FontSize="11"
-                                   Text="&#xE711;"/>
-                    </Button>
+                    
                 </Grid>
             </Border>
 
@@ -150,7 +139,7 @@
                 <TextBlock IsHitTestVisible="False"
                            Margin="11,0,0,0"
                            VerticalAlignment="Center"
-                           Foreground="{StaticResource MutedTextBrush}"
+                           Foreground="{StaticResource EditorMutedBrush}"
                            FontSize="{StaticResource TextBody}"
                            Text="{DynamicResource Logs.Search}">
                     <TextBlock.Style>
@@ -188,7 +177,7 @@
                               Unchecked="FilterChanged"/>
                     <CheckBox x:Name="InfoFilter"
                               IsChecked="True"
-                              Foreground="{StaticResource TextBrush}"
+                              Foreground="{StaticResource EditorInkBrush}"
                               Content="{DynamicResource Logs.LevelInfo}"
                               Style="{StaticResource LevelFilter}"
                               Checked="FilterChanged"
@@ -228,8 +217,8 @@
                     <Border Width="250"
                             Padding="16"
                             CornerRadius="{StaticResource RadiusCard}"
-                            Background="{StaticResource CardBrush}"
-                            BorderBrush="{StaticResource BorderBrush}"
+                            Background="{StaticResource EditorRailBrush}"
+                            BorderBrush="{StaticResource EditorRuleBrush}"
                             BorderThickness="1">
                         <Border.Effect>
                             <DropShadowEffect BlurRadius="24"
@@ -267,7 +256,7 @@
             <Grid Grid.Row="2">
                 <ListBox x:Name="LogList"
                          Background="Transparent"
-                         Foreground="{StaticResource TextBrush}"
+                         Foreground="{StaticResource EditorInkBrush}"
                          BorderThickness="0"
                          SelectionMode="Extended"
                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -310,20 +299,20 @@
                                 <TextBlock Grid.Column="1"
                                            Margin="15,0,14,0"
                                            VerticalAlignment="Center"
-                                           Foreground="{StaticResource MutedTextBrush}"
+                                           Foreground="{StaticResource EditorMutedBrush}"
                                            FontFamily="Cascadia Mono, Consolas"
                                            FontSize="{StaticResource TextCaption}"
                                            Text="{Binding LocalTime}"/>
                                 <TextBlock Grid.Column="2"
                                            Margin="0,0,14,0"
                                            VerticalAlignment="Center"
-                                           Foreground="{StaticResource TextBrush}"
+                                           Foreground="{StaticResource EditorInkBrush}"
                                            FontSize="{StaticResource TextBody}"
                                            Text="{Binding Component}"/>
                                 <TextBlock Grid.Column="3"
                                            Margin="0,0,14,0"
                                            VerticalAlignment="Center"
-                                           Foreground="{StaticResource MutedTextBrush}"
+                                           Foreground="{StaticResource EditorMutedBrush}"
                                            FontSize="{StaticResource TextBody}"
                                            Text="{Binding EventName}"/>
                                 <TextBlock Grid.Column="4"
@@ -340,7 +329,7 @@
                 <TextBlock x:Name="EmptyText"
                            HorizontalAlignment="Center"
                            VerticalAlignment="Center"
-                           Foreground="{StaticResource MutedTextBrush}"
+                           Foreground="{StaticResource EditorMutedBrush}"
                            Text="{DynamicResource Logs.Empty}"
                            Visibility="Collapsed"/>
             </Grid>
@@ -349,7 +338,7 @@
                     Grid.Row="3"
                     Padding="18,12"
                     Visibility="Collapsed"
-                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderBrush="{StaticResource EditorRuleBrush}"
                     BorderThickness="0,1,0,0">
                 <TextBox x:Name="DetailsText"
                          MaxHeight="150"
@@ -366,12 +355,12 @@
 
             <Border Grid.Row="4"
                     Padding="18,12"
-                    BorderBrush="{StaticResource BorderBrush}"
+                    BorderBrush="{StaticResource EditorRuleBrush}"
                     BorderThickness="0,1,0,0">
                 <Grid>
                     <CheckBox x:Name="AutoScrollCheckBox"
                               VerticalAlignment="Center"
-                              Foreground="{StaticResource MutedTextBrush}"
+                              Foreground="{StaticResource EditorMutedBrush}"
                               FontSize="{StaticResource TextBody}"
                               IsChecked="True"
                               Content="{DynamicResource Logs.AutoScroll}"/>
@@ -385,7 +374,7 @@
                                 Content="{DynamicResource Logs.Copy}"/>
                         <Button Margin="8,0,0,0"
                                 Padding="12,8"
-                                Style="{StaticResource AccentButton}"
+                                Style="{StaticResource DialogPrimaryButton}"
                                 Click="ExportButton_Click"
                                 Content="{DynamicResource Logs.Export}"/>
                         <Button                                Width="34"
@@ -410,6 +399,8 @@
                                 </ContextMenu>
                             </Button.ContextMenu>
                         </Button>
+                        <Button Margin="8,0,0,0" Style="{StaticResource DialogButton}" IsCancel="True"
+                                Click="CloseButton_Click" Content="{DynamicResource Common.Close}"/>
                     </StackPanel>
                 </Grid>
             </Border>

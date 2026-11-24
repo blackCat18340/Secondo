@@ -2,6 +2,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using ScreenBridge.Protocol;
+using ScreenBridge.Windows.Diagnostics;
 
 namespace ScreenBridge.Host.Network;
 
@@ -18,6 +19,8 @@ internal sealed class NetworkSessionMetrics
     private double _readyLatencyMs;
     private double _presentLatencyMs;
     private double _decodeLatencyMs;
+    private double _inputLatencyMs;
+    private string _decoderName = string.Empty;
     private double _assemblyP95Ms;
     private double _jitterP95Ms;
     private long _recoveredFragments;
@@ -96,6 +99,9 @@ internal sealed class NetworkSessionMetrics
                     : null,
                 DecodeLatencyMs = _decodeLatencyMs > 0
                     ? _decodeLatencyMs
+                    : null,
+                InputLatencyMs = _inputLatencyMs > 0
+                    ? _inputLatencyMs
                     : null,
                 JitterP95Ms = _jitterP95Ms,
                 AssemblyP95Ms = _assemblyP95Ms,
@@ -197,6 +203,25 @@ internal sealed class NetworkSessionMetrics
                 if (decodeLatencyUs is > 0 and < 500_000)
                 {
                     _decodeLatencyMs = decodeLatencyUs / 1_000.0;
+                }
+                long inputLatencyUs = ReadInt64(root, "inputLatencyUs");
+                if (inputLatencyUs is > 0 and < 500_000)
+                {
+                    _inputLatencyMs = inputLatencyUs / 1_000.0;
+                }
+                // Reported once: which decoder the receiver was actually
+                // given, which no other field says.
+                string decoder =
+                    root.TryGetProperty("decoderName", out JsonElement name)
+                    && name.ValueKind == JsonValueKind.String
+                        ? name.GetString() ?? string.Empty
+                        : string.Empty;
+                if (decoder.Length > 0 && decoder != _decoderName)
+                {
+                    _decoderName = decoder;
+                    DiagnosticLog.Info(
+                        "ReceiverDecoder",
+                        $"The receiver is decoding with '{decoder}'.");
                 }
                 if (_hasClockOffset
                     && senderTimestampUs > 0

@@ -798,12 +798,10 @@ internal static class VirtualDeckActionExecutor
         });
     }
 
-    internal static void SendChordPublic(string chord) => SendChord(chord);
-
-    private static void SendChord(string chord)
+    internal static void SendChord(string chord)
     {
         ushort[] keys = ChordKeys(chord);
-        var inputs = new INPUT[keys.Length * 2];
+        var inputs = new NativeInput[keys.Length * 2];
         for (int index = 0; index < keys.Length; index++)
         {
             inputs[index] = KeyboardInput(keys[index], 0);
@@ -848,7 +846,7 @@ internal static class VirtualDeckActionExecutor
     private static void HoldChord(string chord, bool down)
     {
         ushort[] keys = ChordKeys(chord);
-        var inputs = new INPUT[keys.Length];
+        var inputs = new NativeInput[keys.Length];
         for (int index = 0; index < keys.Length; index++)
         {
             ushort key = down ? keys[index] : keys[keys.Length - 1 - index];
@@ -948,7 +946,7 @@ internal static class VirtualDeckActionExecutor
             throw new InvalidOperationException(
                 "Virtual Deck text is too long.");
         }
-        var inputs = new List<INPUT>(value.Length * 2);
+        var inputs = new List<NativeInput>(value.Length * 2);
         foreach (char character in value)
         {
             inputs.Add(UnicodeInput(character, 0));
@@ -960,14 +958,14 @@ internal static class VirtualDeckActionExecutor
         }
     }
 
-    private static INPUT UnicodeInput(char character, uint flags)
+    private static NativeInput UnicodeInput(char character, uint flags)
     {
-        return new INPUT
+        return new NativeInput
         {
             Type = InputKeyboard,
-            Data = new INPUTUNION
+            Data = new NativeInputUnion
             {
-                Keyboard = new KEYBDINPUT
+                Keyboard = new NativeKeyboardInput
                 {
                     ScanCode = character,
                     Flags = flags | Unicode,
@@ -976,7 +974,7 @@ internal static class VirtualDeckActionExecutor
         };
     }
 
-    private static INPUT KeyboardInput(ushort key, uint flags)
+    private static NativeInput KeyboardInput(ushort key, uint flags)
     {
         // The scan code matters: a game reading the keyboard through
         // DirectInput or raw input never sees a virtual key on its own, so
@@ -987,12 +985,12 @@ internal static class VirtualDeckActionExecutor
         {
             flags |= ExtendedKey;
         }
-        return new INPUT
+        return new NativeInput
         {
             Type = InputKeyboard,
-            Data = new INPUTUNION
+            Data = new NativeInputUnion
             {
-                Keyboard = new KEYBDINPUT
+                Keyboard = new NativeKeyboardInput
                 {
                     VirtualKey = key,
                     ScanCode = scan,
@@ -1007,72 +1005,14 @@ internal static class VirtualDeckActionExecutor
     [DllImport("user32.dll", SetLastError = false)]
     private static extern uint MapVirtualKey(uint code, uint mapType);
 
-    private static void Send(INPUT[] inputs)
+    private static void Send(NativeInput[] inputs)
     {
-        uint sent = SendInput(
-            checked((uint)inputs.Length),
-            inputs,
-            Marshal.SizeOf<INPUT>());
+        uint sent = NativeInput.Send(inputs);
         if (sent != (uint)inputs.Length)
         {
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct INPUT
-    {
-        internal uint Type;
-        internal INPUTUNION Data;
-    }
-
-    [StructLayout(LayoutKind.Explicit)]
-    private struct INPUTUNION
-    {
-        [FieldOffset(0)]
-        internal MOUSEINPUT Mouse;
-
-        [FieldOffset(0)]
-        internal KEYBDINPUT Keyboard;
-
-        [FieldOffset(0)]
-        internal HARDWAREINPUT Hardware;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MOUSEINPUT
-    {
-        internal int X;
-        internal int Y;
-        internal uint MouseData;
-        internal uint Flags;
-        internal uint Time;
-        internal nuint ExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct KEYBDINPUT
-    {
-        internal ushort VirtualKey;
-        internal ushort ScanCode;
-        internal uint Flags;
-        internal uint Time;
-        internal nuint ExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct HARDWAREINPUT
-    {
-        internal uint Message;
-        internal ushort ParameterLow;
-        internal ushort ParameterHigh;
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(
-        uint inputCount,
-        [In] INPUT[] inputs,
-        int inputSize);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

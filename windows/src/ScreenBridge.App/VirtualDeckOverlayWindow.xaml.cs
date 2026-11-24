@@ -1,6 +1,4 @@
-﻿using System.Globalization;
-using System.Text.Json;
-using System.Windows.Media.Imaging;
+﻿using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using ScreenBridge.Host.Input;
 using ScreenBridge.Monitoring;
@@ -370,11 +368,11 @@ public partial class VirtualDeckOverlayWindow : Window
     {
         double gap = _cellSize * VirtualDeckStyle.GapRatio;
         view.Margin = new Thickness(gap / 2);
-        view.BorderThickness = new Thickness(Math.Max(
-            1,
-            _cellSize * VirtualDeckStyle.BorderRatio));
-        view.Template = KeyTemplate(
-            _cellSize * VirtualDeckStyle.CornerRatio);
+        // The border band is the cap; what it frames is the LCD. A knob has
+        // neither: it is drawn straight on the panel.
+        bool knob = key.Control == VirtualDeckButton.DialControl;
+        view.BorderThickness = new Thickness(knob ? 0 : VirtualDeckStyle.LcdInset(_cellSize));
+        view.Template = KeyTemplate(_cellSize, lcd: !knob);
         ApplyKeyContentMetrics(view, key);
     }
 
@@ -438,10 +436,11 @@ public partial class VirtualDeckOverlayWindow : Window
         }
         foreach (UIElement item in content.Children)
         {
-            if (item is Image image)
+            // A photo fills the LCD; an app icon takes the icon box, a logo
+            // the smaller box a built-in mark is drawn in.
+            if (item is Image image && (image.Tag as string) != "keypicture")
             {
-                image.Width = iconBox;
-                image.Height = iconBox;
+                image.Width = image.Height = iconBox * ((image.Tag as string) == "keylogo" ? VirtualDeckStyle.LogoShare : 1);
             }
             else if (item is TextBlock text
                 && (text.Tag as string) == "title")
@@ -502,7 +501,6 @@ public partial class VirtualDeckOverlayWindow : Window
         }
         bool toggle = VirtualDeckButtonSemantics.HasToggleState(key);
         bool lit = VirtualDeckButtonSemantics.LightsWhenActive(key);
-        bool mode = VirtualDeckButtonSemantics.IsLightMode(key);
         bool knownToggle = !_toggleStates.ContainsKey(key.Id)
             && (state is { Enabled: true, StateKnown: true, Quality: "confirmed" }
                 || lit && state is { Enabled: true, Quality: "stale" });
@@ -569,7 +567,7 @@ public partial class VirtualDeckOverlayWindow : Window
                 picker.ColorChanged += selectedColor =>
                 {
                     key.Color = selectedColor;
-                    ApplyColorEdge(button, selectedColor);
+                    VirtualDeckStyle.ShowLed(button, true, LedColor(selectedColor));
                     _ = SendColorAsync(key, selectedColor);
                 };
                 picker.ColorCommitted += selectedColor => _ = SendColorAsync(key, selectedColor);
@@ -608,21 +606,32 @@ public partial class VirtualDeckOverlayWindow : Window
                 StringComparison.OrdinalIgnoreCase)
             && File.Exists(asset.Path))
         {
-            content.Children.Add(new Image
-            {
-                Source = new BitmapImage(new Uri(asset.Path)),
-                Stretch = Stretch.Uniform,
-                HorizontalAlignment = HorizontalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center,
-                Tag = "keyimage",
-            });
+            // A photo is the key's face, edge to edge; an app icon or a logo
+            // stands on the LCD (see VirtualDeckAsset.Art).
+            content.Children.Add(asset.Art == "photo"
+                ? new Image
+                {
+                    Source = new BitmapImage(new Uri(asset.Path)),
+                    Stretch = Stretch.UniformToFill,
+                    Tag = "keypicture",
+                }
+                : new Image
+                {
+                    Source = new BitmapImage(new Uri(asset.Path)),
+                    Stretch = Stretch.Uniform,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Tag = asset.Art == "logo" ? "keylogo" : "keyimage",
+                });
         }
         else
         {
+            // A switch that is off greys its mark; it does not go red.
+            bool switchedOff = toggle && knownToggle && !active && !lit;
             content.Children.Add(new System.Windows.Shapes.Path
             {
                 Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For(iconName)),
-                Fill = Brush(color),
+                Fill = switchedOff ? VirtualDeckStyle.GlyphOffBrush : Brush(color),
                 Stretch = Stretch.Uniform,
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -646,6 +655,8 @@ public partial class VirtualDeckOverlayWindow : Window
                     4,
                     state is { Progress: >= 0 } ? 9 : 5),
                 Foreground = System.Windows.Media.Brushes.White,
+                FontWeight = FontWeights.SemiBold,
+                Effect = VirtualDeckStyle.TitleShadow(),
                 Tag = "title",
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 HorizontalAlignment = HorizontalAlignment.Center,
@@ -656,61 +667,41 @@ public partial class VirtualDeckOverlayWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(button, key.Title);
         System.Windows.Automation.AutomationProperties.SetItemStatus(button, toggle && knownToggle && !lit
             ? active ? LocalizationManager.Text("開啟", "On") : LocalizationManager.Text("關閉", "Off") : "");
-        if (mode) VirtualDeckToggleBadge.BuildMode(content, _cellSize);
         // A key that only reports "this is the one playing" lights when it is
         // and is an ordinary key when it is not: no red face for a playlist
         // that simply is not the one running.
         toggle = toggle && knownToggle && (active || !lit);
+        // The glass over the art; a knob, drawn on the panel, has none.
+        if (key.Control != VirtualDeckButton.DialControl)
+            content.Children.Add(VirtualDeckStyle.Glass(_layout.LcdStyle, _cellSize));
         button.Content = content;
         if (colorFocused) _ = content.Children.OfType<VirtualDeckColorFace>().FirstOrDefault()?.Focus();
         button.IsEnabled = state?.Enabled ?? true;
         button.Opacity = button.IsEnabled ? 1 : .38;
-        button.Background = new LinearGradientBrush(
-                VirtualDeckStyle.FromSpec(toggle
-                    ? active
-                        ? VirtualDeckStyle.ToggleOnTop
-                        : VirtualDeckStyle.ToggleOffTop
-                    : active
-                        ? VirtualDeckStyle.ActiveTop
-                        : VirtualDeckStyle.FaceTop),
-                VirtualDeckStyle.FromSpec(toggle
-                    ? active
-                        ? VirtualDeckStyle.ToggleOnBottom
-                        : VirtualDeckStyle.ToggleOffBottom
-                    : active
-                        ? VirtualDeckStyle.ActiveBottom
-                        : VirtualDeckStyle.FaceBottom),
-                90);
-        button.BorderBrush = new SolidColorBrush(VirtualDeckStyle.FromSpec(toggle
-                ? active
-                    ? VirtualDeckStyle.ToggleOnBorder
-                    : VirtualDeckStyle.ToggleOffBorder
-                : active
-                    ? VirtualDeckStyle.ActiveBorder
-                    : VirtualDeckStyle.FaceBorder));
-        button.Effect = new System.Windows.Media.Effects.DropShadowEffect
+        // The LCD: lit in the key's colour while it is switched on, dark
+        // glass otherwise. A colour key's art is its colour already.
+        button.Background = !button.IsEnabled
+            ? VirtualDeckStyle.LcdBrush(VirtualDeckStyle.LcdDisabled, VirtualDeckStyle.LcdDisabled)
+            : toggle && active && !colored
+                ? VirtualDeckStyle.LitLcd(((SolidColorBrush)Brush(color)).Color)
+                : VirtualDeckStyle.LcdBrush();
+        button.BorderBrush = VirtualDeckStyle.CapBrush;
+        VirtualDeckStyle.ShowLed(button, colored || toggle, colored
+            ? button.IsEnabled ? LedColor(color) : null
+            : active ? VirtualDeckStyle.FromSpec(VirtualDeckStyle.SwitchOn) : null);
+        button.Effect = VirtualDeckStyle.CapShadow();
+        if (key.Control == VirtualDeckButton.DialControl)
         {
-            BlurRadius = toggle ? 20 : 4,
-            ShadowDepth = toggle ? 0 : 1,
-            Opacity = toggle ? 0.82 : 0.32,
-            Color = toggle
-                ? VirtualDeckStyle.FromSpec(active
-                    ? VirtualDeckStyle.ToggleOnBorder
-                    : VirtualDeckStyle.ToggleOffBorder)
-                : Colors.Black,
-        };
-        if (colored && button.IsEnabled) ApplyColorEdge(button, color);
+            // The knob is drawn straight on the panel: no LCD, no cap.
+            button.Background = Brushes.Transparent;
+            button.BorderBrush = Brushes.Transparent;
+            button.Effect = null;
+        }
         ApplyKeyContentMetrics(button, key);
     }
 
-    private static void ApplyColorEdge(Button button, string color)
-    {
-        if (!VirtualDeckColor.TryParse(color, out int rgb)) return;
-        Color edge = VirtualDeckColorFace.ColorFromRgb(rgb);
-        button.BorderBrush = new SolidColorBrush(edge);
-        button.Effect = new System.Windows.Media.Effects.DropShadowEffect
-        { Color = edge, BlurRadius = 20, ShadowDepth = 0, Opacity = .82 };
-    }
+    private static Color? LedColor(string color) =>
+        VirtualDeckColor.TryParse(color, out int rgb) ? VirtualDeckColorFace.ColorFromRgb(rgb) : null;
 
     private async Task SendColorAsync(VirtualDeckButton key, string color)
     {
@@ -749,26 +740,18 @@ public partial class VirtualDeckOverlayWindow : Window
         }
     }
 
-    private static Button CreateEmptyKey(VirtualDeckButton key)
+    private Button CreateEmptyKey(VirtualDeckButton key)
     {
         return new Button
         {
             Tag = key,
-            Content = new Grid(),
+            Content = new Grid { Children = { VirtualDeckStyle.Glass(_layout.LcdStyle, _cellSize) } },
             IsHitTestVisible = false,
-            Background = new LinearGradientBrush(
-                VirtualDeckStyle.FromSpec(VirtualDeckStyle.FaceTop),
-                VirtualDeckStyle.FromSpec(VirtualDeckStyle.FaceBottom),
-                90),
-            BorderBrush = new SolidColorBrush(
-                VirtualDeckStyle.FromSpec(VirtualDeckStyle.FaceBorder)),
-            Effect = new System.Windows.Media.Effects.DropShadowEffect
-            {
-                BlurRadius = 4,
-                ShadowDepth = 1,
-                Opacity = 0.32,
-                Color = Colors.Black,
-            },
+            // An empty slot is still a key: a cap around an LCD with
+            // nothing on it.
+            Background = VirtualDeckStyle.LcdBrush(VirtualDeckStyle.LcdEmpty, VirtualDeckStyle.LcdEmpty),
+            BorderBrush = VirtualDeckStyle.CapBrush,
+            Effect = VirtualDeckStyle.CapShadow(),
         };
     }
 
@@ -883,18 +866,20 @@ public partial class VirtualDeckOverlayWindow : Window
     /// A button template whose chrome is a single rounded, filled border, so
     /// the key face matches the receiver and the editor exactly.
     /// </summary>
-    private static ControlTemplate KeyTemplate(double corner)
+    private static ControlTemplate KeyTemplate(double cell, bool lcd = true)
     {
-        var border = new FrameworkElementFactory(typeof(Border));
-        border.Name = "Face";
-        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(corner));
-        border.SetValue(UIElement.ClipToBoundsProperty, true);
-        border.SetValue(
+        var root = new FrameworkElementFactory(typeof(Grid));
+        root.Name = "Key";
+        root.SetValue(
             UIElement.RenderTransformOriginProperty,
             new Point(0.5, 0.5));
-        border.SetValue(
+        root.SetValue(
             UIElement.RenderTransformProperty,
             new ScaleTransform(1, 1));
+        var border = new FrameworkElementFactory(typeof(Border));
+        border.Name = "Face";
+        border.SetValue(Border.CornerRadiusProperty, new CornerRadius(cell * VirtualDeckStyle.CornerRatio));
+        border.SetValue(UIElement.ClipToBoundsProperty, true);
         border.SetBinding(
             Border.BackgroundProperty,
             new System.Windows.Data.Binding(nameof(Control.Background))
@@ -920,10 +905,50 @@ public partial class VirtualDeckOverlayWindow : Window
         presenter.SetValue(
             FrameworkElement.VerticalAlignmentProperty,
             VerticalAlignment.Stretch);
+        // Art that runs to the LCD's edge -- a fill, a photo, a history --
+        // keeps the LCD's rounded corners rather than squaring them off.
+        presenter.SetValue(FrameworkElement.TagProperty, VirtualDeckStyle.LcdCorner(cell));
+        presenter.AddHandler(FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler((sender, e) =>
+        {
+            if (sender is FrameworkElement lcd && lcd.Tag is double radius)
+                lcd.Clip = new RectangleGeometry(new Rect(e.NewSize), radius, radius);
+        }));
         border.AppendChild(presenter);
+        root.AppendChild(border);
+        // The status LED, set into the cap's lower band below the glass. Its
+        // glow is a blurred copy of it, drawn outside the cap's clip so the
+        // light spills onto the cap and the panel the way a lit LED's does.
+        double ledWidth = cell * VirtualDeckStyle.LedWidthRatio;
+        double ledHeight = Math.Max(2, cell * VirtualDeckStyle.LedHeightRatio);
+        double ledBottom = (VirtualDeckStyle.LcdInset(cell) - ledHeight) / 2;
+        FrameworkElementFactory Led(DependencyProperty fill, double grow, double blur)
+        {
+            var led = new FrameworkElementFactory(typeof(System.Windows.Shapes.Rectangle));
+            led.SetValue(FrameworkElement.WidthProperty, ledWidth + grow * 2);
+            led.SetValue(FrameworkElement.HeightProperty, ledHeight + grow);
+            led.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Bottom);
+            led.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            led.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 0, ledBottom - grow / 2));
+            led.SetValue(System.Windows.Shapes.Rectangle.RadiusXProperty, (ledHeight + grow) / 2);
+            led.SetValue(System.Windows.Shapes.Rectangle.RadiusYProperty, (ledHeight + grow) / 2);
+            led.SetValue(UIElement.IsHitTestVisibleProperty, false);
+            if (blur > 0) led.SetValue(UIElement.EffectProperty, new System.Windows.Media.Effects.BlurEffect { Radius = blur });
+            led.SetBinding(System.Windows.Shapes.Shape.FillProperty, new System.Windows.Data.Binding
+            {
+                Path = new PropertyPath(fill),
+                RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent,
+            });
+            return led;
+        }
+        if (lcd)
+        {
+            root.AppendChild(Led(VirtualDeckStyle.LedGlowProperty, ledHeight * 2, cell * .12));
+            root.AppendChild(Led(VirtualDeckStyle.LedGlowProperty, ledHeight * .6, cell * .04));
+            root.AppendChild(Led(VirtualDeckStyle.LedProperty, 0, 0));
+        }
         var template = new ControlTemplate(typeof(Button))
         {
-            VisualTree = border,
+            VisualTree = root,
         };
         var hover = new Trigger
         {
@@ -932,12 +957,10 @@ public partial class VirtualDeckOverlayWindow : Window
         };
         hover.Setters.Add(new Setter(
             Border.BackgroundProperty,
-            new LinearGradientBrush(
-                VirtualDeckStyle.FromSpec(VirtualDeckStyle.HoverTop),
-                VirtualDeckStyle.FromSpec(VirtualDeckStyle.HoverBottom),
-                90),
+            VirtualDeckStyle.LcdBrush(VirtualDeckStyle.LcdHover),
             "Face"));
-        template.Triggers.Add(hover);
+        // A knob has no LCD to light up under the pointer.
+        if (lcd) template.Triggers.Add(hover);
 
         var pressed = new Trigger
         {
@@ -949,14 +972,14 @@ public partial class VirtualDeckOverlayWindow : Window
             new ScaleTransform(
                 VirtualDeckStyle.PressedScale,
                 VirtualDeckStyle.PressedScale),
-            "Face"));
-        pressed.Setters.Add(new Setter(
-            Border.BackgroundProperty,
-            new LinearGradientBrush(
-                VirtualDeckStyle.FromSpec(VirtualDeckStyle.PressedTop),
-                VirtualDeckStyle.FromSpec(VirtualDeckStyle.PressedBottom),
-                90),
-            "Face"));
+            "Key"));
+        if (lcd)
+        {
+            pressed.Setters.Add(new Setter(
+                Border.BackgroundProperty,
+                VirtualDeckStyle.LcdBrush(VirtualDeckStyle.LcdPressed, VirtualDeckStyle.LcdPressedEdge),
+                "Face"));
+        }
         template.Triggers.Add(pressed);
         return template;
     }

@@ -1,7 +1,4 @@
-﻿using System.Security.Cryptography;
-using System.Text.Json;
-
-namespace ScreenBridge.App;
+﻿namespace ScreenBridge.App;
 
 internal sealed class MediaLibraryStore
 {

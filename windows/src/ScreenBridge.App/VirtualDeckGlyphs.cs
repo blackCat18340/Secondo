@@ -1,8 +1,4 @@
-﻿using System.Collections.Generic;
-using System.IO;
-using System.Reflection;
-using System.Text.Json;
-using System.Windows.Media;
+﻿using System.Reflection;
 
 namespace ScreenBridge.App;
 
@@ -28,9 +24,6 @@ namespace ScreenBridge.App;
 /// </remarks>
 internal static class VirtualDeckGlyphs
 {
-    /// <summary>The grid every drawing is laid out on.</summary>
-    internal const double DesignSize = 256;
-
     /// <summary>
     /// How much of an icon's nominal size the ink actually takes.
     /// </summary>

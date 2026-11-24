@@ -1,7 +1,4 @@
-﻿using System.Windows;
-using System.Windows.Controls;
-
-namespace ScreenBridge.App;
+﻿namespace ScreenBridge.App;
 
 /// <summary>Whether a row in the action list is a thing to select.</summary>
 internal sealed class ActionRowSelectableConverter : System.Windows.Data.IValueConverter

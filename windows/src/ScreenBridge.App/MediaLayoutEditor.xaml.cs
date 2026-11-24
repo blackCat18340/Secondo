@@ -106,7 +106,9 @@ public partial class MediaLayoutEditor : Window
         _flipped = layout.IsFlipped;
         _layers.Clear();
         _widgets.Clear();
-        _widgets.AddRange(layout.Widgets);
+        // Saved value widgets predate fitted boxes; fit them as they open.
+        double edgeOverWidth = _shortEdge / (_portrait ? _shortEdge : _longEdge);
+        _widgets.AddRange(layout.Widgets.Select(widget => MediaWidgetGeometry.FitValue(widget, edgeOverWidth)));
         foreach (MediaLayer layer in layout.Layers)
         {
             if (_assets.TryGetValue(layer.Path, out MediaLibraryItem? asset))

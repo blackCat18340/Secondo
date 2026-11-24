@@ -294,10 +294,7 @@ internal sealed class TouchInjector : IDisposable
         {
             inputs = [targetInput];
         }
-        _ = SendInput(
-            checked((uint)inputs.Length),
-            inputs,
-            Marshal.SizeOf<NativeInput>());
+        _ = NativeInput.Send(inputs);
     }
 
     private static NativeInput CreateMouseMoveInput(
@@ -310,7 +307,7 @@ internal sealed class TouchInjector : IDisposable
             Type = InputMouse,
             Data = new NativeInputUnion
             {
-                Mouse = new MouseInput
+                Mouse = new NativeMouseInput
                 {
                     X = NormalizeAbsoluteCoordinate(
                         point.X,
@@ -427,31 +424,6 @@ internal sealed class TouchInjector : IDisposable
         internal PointerTouchInfo TouchInfo;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeInput
-    {
-        internal uint Type;
-        internal NativeInputUnion Data;
-    }
-
-    [StructLayout(LayoutKind.Explicit)]
-    private struct NativeInputUnion
-    {
-        [FieldOffset(0)]
-        internal MouseInput Mouse;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct MouseInput
-    {
-        internal int X;
-        internal int Y;
-        internal uint MouseData;
-        internal uint Flags;
-        internal uint Time;
-        internal UIntPtr ExtraInfo;
-    }
-
     [DllImport("user32.dll", SetLastError = true)]
     private static extern IntPtr CreateSyntheticPointerDevice(
         int pointerType,
@@ -468,12 +440,6 @@ internal sealed class TouchInjector : IDisposable
         IntPtr device,
         [In] PointerTypeInfo[] contacts,
         uint contactCount);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern uint SendInput(
-        uint inputCount,
-        [In] NativeInput[] inputs,
-        int inputSize);
 
     [DllImport("user32.dll")]
     private static extern int GetSystemMetrics(int index);

@@ -231,8 +231,10 @@ internal static partial class Program
                 Click(editor, "KeyIconButton");
                 Check("icon selection uses a searchable wall, not a dropdown", Find<Popup>(editor, "KeyIconPopup").IsOpen && editor.FindName("IconComboBox") == null);
                 var icons = Find<ListBox>(editor, "IconChoicesListBox");
+                SavePopup("icons-all", Find<Popup>(editor, "KeyIconPopup"));
                 Find<TextBox>(editor, "IconSearchTextBox").Text = "folder"; Pump();
                 Check("icon search filters actual choices", icons.Items.OfType<ListBoxItem>().Any(i => i.Visibility == Visibility.Collapsed) && icons.Items.OfType<ListBoxItem>().Any(i => i.Visibility == Visibility.Visible));
+                Check("icon search keeps only the heading of the group it found", icons.Items.OfType<ListBoxItem>().Count(i => i.Tag is not string && i.Visibility == Visibility.Visible) == 1);
                 icons.SelectedItem = icons.Items.OfType<ListBoxItem>().Single(i => Equals(i.Tag, "folder")); Pump();
                 Check("choosing an icon does not reset the key size", key.Icon == "folder" && key.ColumnSpan == 2);
                 SavePopup("icons", Find<Popup>(editor, "KeyIconPopup"));
@@ -373,8 +375,15 @@ internal static partial class Program
                 playlists.SelectedIndex = 0; Pump();
                 Check("choosing a playlist stores its URI and name and closes the inline list", key.Actions[0].Settings["uri"] == "spotify:playlist:morning" && key.Actions[0].Settings["targetName"] == "Morning" && !Find<Border>(editor, "SpotifyInlinePicker").IsVisible);
                 Check("editing does not mutate the caller's saved layout", JsonSerializer.Serialize(source) == original);
-                var typeface = new Typeface(editor.FontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
-                Check("Chinese typography resolves to a bundled resource", typeface.TryGetGlyphTypeface(out var glyphs) && glyphs.FontUri.ToString().Contains("ScreenBridge.App", StringComparison.OrdinalIgnoreCase));
+                // The family is a fallback list (Segoe UI for Latin, then the
+                // bundled Noto Sans TC); Chinese is drawn by the first family
+                // that has the glyph, so that one must be the bundled font.
+                Uri? cjkFont = editor.FontFamily.Source.Split(',')
+                    .Select(name => new Typeface(new FontFamily(editor.FontFamily.BaseUri ?? new Uri("pack://application:,,,/"), name.Trim()),
+                        FontStyles.Normal, FontWeights.Normal, FontStretches.Normal))
+                    .Select(face => face.TryGetGlyphTypeface(out var glyphs) && glyphs.CharacterToGlyphMap.ContainsKey('中') ? glyphs.FontUri : null)
+                    .FirstOrDefault(uri => uri != null);
+                Check("Chinese typography resolves to a bundled resource", cjkFont?.ToString().Contains("ScreenBridge.App", StringComparison.OrdinalIgnoreCase) == true);
 
                 void Select(VirtualDeckButton button)
                 {

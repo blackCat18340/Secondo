@@ -1,10 +1,66 @@
-namespace ScreenBridge.App;
+﻿namespace ScreenBridge.App;
 
 /// <summary>
 /// Starting and stopping a display stream, including getting the Android device ready over USB or Wi-Fi.
 /// </summary>
 public partial class MainWindow
 {
+    private Task RunTouchpadActionAsync(Func<Task> action) => RunModeActionAsync(
+        action, SettingsPanelMode.Touchpad, UpdateTouchpadCard, PopulateTouchpadSettingsPanel);
+
+    private Task RunMediaPanelActionAsync(Func<Task> action) => RunModeActionAsync(
+        action, SettingsPanelMode.MediaPanel, UpdateMediaPanelCards, PopulateMediaPanelSettingsPanel);
+
+    private Task RunVirtualDeckActionAsync(Func<Task> action) => RunModeActionAsync(
+        action, SettingsPanelMode.VirtualDeck, UpdateVirtualDeckCard, PopulateVirtualDeckSettingsPanel);
+
+    /// <summary>
+    /// Runs a touchpad, media panel or Virtual Deck action with the window
+    /// busy, puts a failure in the status line, and redraws that mode's card
+    /// and, while it is open, its settings panel.
+    /// </summary>
+    private async Task RunModeActionAsync(
+        Func<Task> action,
+        SettingsPanelMode mode,
+        Action updateCard,
+        Action populatePanel)
+    {
+        _busy = true;
+        UpdateActionStates();
+        try
+        {
+            await action();
+        }
+        catch (PairingCancelledException)
+        {
+            SetStreamStatus(
+                StreamStatusKind.Error,
+                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
+        }
+        catch (AndroidUpdatePendingException)
+        {
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "等待 Android App 更新",
+                    "Waiting for the Android app update"));
+        }
+        catch (Exception error)
+        {
+            SetStreamStatus(StreamStatusKind.Error, error.Message);
+        }
+        finally
+        {
+            _busy = false;
+            updateCard();
+            if (_settingsMode == mode)
+            {
+                populatePanel();
+            }
+            UpdateActionStates();
+        }
+    }
+
     private async void StreamButton_Click(
         object sender,
         RoutedEventArgs eventArgs)
@@ -244,6 +300,9 @@ public partial class MainWindow
                 + $"@ {preference.Fps} FPS using "
                 + $"{NormalizeCodec(preference.Codec).ToUpperInvariant()} "
                 + $"at {preference.BitrateMbps} Mbps.");
+        RememberSession(
+            display.DeviceName,
+            () => StartStreamingAsync(display.DeviceName, preference));
         StreamButton.Content = LocalizationManager.Text(
             "停止串流",
             "Stop streaming");
@@ -361,8 +420,8 @@ public partial class MainWindow
             SetStreamStatus(
                 StreamStatusKind.Busy,
                 LocalizationManager.Text(
-                    "等待 Android 裝置確認配對…",
-                    "Waiting for the Android device to confirm pairing…"));
+                    "等待裝置確認配對…",
+                    "Waiting for the device to confirm pairing…"));
             return new PairingDecision(rememberOnWindows);
         }
 
@@ -409,8 +468,12 @@ public partial class MainWindow
     {
         bool requiresUpdate = device.RequiresUpdate
             || (requireVirtualDeck && !device.SupportsVirtualDeck);
+        bool directUpdate = device.TakesUpdateLink
+            || (device.SupportsNetworkUpdate
+                && new FileInfo(ToolLocator.FindAndroidApk()).Length
+                    <= ProtocolConstants.MaxPayloadSize);
         if (requiresUpdate
-            && !device.SupportsNetworkUpdate)
+            && !directUpdate)
         {
             MessageBoxResult openDownload = MessageBox.Show(
                 this,
@@ -514,7 +577,7 @@ public partial class MainWindow
             _pairingStore.Forget(device.Serial);
         }
 
-        if (requiresUpdate)
+        if (requiresUpdate && directUpdate)
         {
             string installedVersion =
                 string.IsNullOrWhiteSpace(device.AppVersionName)
@@ -569,6 +632,7 @@ public partial class MainWindow
                     credential.HostId,
                     credential.PairingToken,
                     ToolLocator.FindAndroidApk(),
+                    device.TakesUpdateLink,
                     CancellationToken.None);
             }
             catch (AndroidAlreadyCurrentException)
@@ -619,6 +683,7 @@ public partial class MainWindow
 
     private async Task StopStreamingAsync(string displayDeviceName)
     {
+        ForgetSession(displayDeviceName);
         if (!_streamProcesses.Remove(
                 displayDeviceName,
                 out StreamProcessState? state))

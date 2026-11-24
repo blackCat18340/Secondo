@@ -1,0 +1,7 @@
+flutter_launcher_icons:
+  android: true
+  ios: true
+  image_path: ../assets/screenbridge.png
+  min_sdk_android: 30
+  remove_alpha_ios: true
+  background_color_ios: "#102442"

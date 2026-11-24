@@ -1,9 +1,9 @@
 ﻿using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using ScreenBridge.Windows;
 
 namespace ScreenBridge.Host.SmartHome;
 
@@ -65,8 +65,6 @@ internal sealed class SmartHomeSettings
 internal static class SmartHomeStore
 {
     private const string TargetName = "ScreenBridge.SmartHome";
-    private const uint GenericCredential = 1;
-    private const uint PersistLocalMachine = 2;
 
     private static SmartHomeSettings? _cached;
 
@@ -74,24 +72,10 @@ internal static class SmartHomeStore
 
     internal static SmartHomeSettings Load()
     {
-        byte[]? data = ReadCredential(TargetName);
-        if (data == null)
-        {
-            return new SmartHomeSettings();
-        }
+        byte[]? data = CredentialVault.Read(TargetName);
+        if (data == null) return new SmartHomeSettings();
         try
         {
-            if (Manifest(data) is { } manifest)
-            {
-                using var assembled = new MemoryStream();
-                for (int index = 0; index < manifest.Chunks; index++)
-                {
-                    byte[]? part = ReadCredential(PartName(manifest, index));
-                    if (part == null) return new SmartHomeSettings();
-                    assembled.Write(part);
-                }
-                data = assembled.ToArray();
-            }
             return JsonSerializer.Deserialize<SmartHomeSettings>(data)
                 ?? new SmartHomeSettings();
         }
@@ -103,101 +87,14 @@ internal static class SmartHomeStore
 
     internal static void Save(SmartHomeSettings settings)
     {
-        byte[] data = JsonSerializer.SerializeToUtf8Bytes(settings);
-        CredentialManifest? previous = Manifest(ReadCredential(TargetName));
-        const int chunkSize = 2400;
-        var next = new CredentialManifest(Guid.NewGuid().ToString("N"),
-            (data.Length + chunkSize - 1) / chunkSize);
-        int written = 0;
-        try
-        {
-            for (; written < next.Chunks; written++)
-            {
-                int offset = written * chunkSize;
-                WriteCredential(PartName(next, written), data.AsSpan(offset,
-                    Math.Min(chunkSize, data.Length - offset)).ToArray());
-            }
-            WriteCredential(TargetName, JsonSerializer.SerializeToUtf8Bytes(next));
-        }
-        catch
-        {
-            for (int index = 0; index < written; index++)
-                _ = CredDelete(PartName(next, index), GenericCredential, 0);
-            throw;
-        }
+        CredentialVault.Write(TargetName, JsonSerializer.SerializeToUtf8Bytes(settings));
         _cached = settings;
-        DeleteParts(previous);
-    }
-
-    private sealed record CredentialManifest(string Generation, int Chunks);
-
-    private static CredentialManifest? Manifest(byte[]? data)
-    {
-        if (data == null) return null;
-        try
-        {
-            var manifest = JsonSerializer.Deserialize<CredentialManifest>(data);
-            return manifest is { Generation.Length: 32, Chunks: > 0 and <= 4096 }
-                && Guid.TryParseExact(manifest.Generation, "N", out _) ? manifest : null;
-        }
-        catch (JsonException) { return null; }
-    }
-
-    private static string PartName(CredentialManifest manifest, int index) =>
-        TargetName + "." + manifest.Generation + "." + index;
-
-    private static void DeleteParts(CredentialManifest? manifest)
-    {
-        if (manifest == null) return;
-        for (int index = 0; index < manifest.Chunks; index++)
-            _ = CredDelete(PartName(manifest, index), GenericCredential, 0);
-    }
-
-    private static byte[]? ReadCredential(string target)
-    {
-        if (!CredRead(target, GenericCredential, 0, out nint pointer)) return null;
-        try
-        {
-            Credential credential = Marshal.PtrToStructure<Credential>(pointer);
-            if (credential.CredentialBlob == 0 || credential.CredentialBlobSize == 0) return null;
-            byte[] data = new byte[credential.CredentialBlobSize];
-            Marshal.Copy(credential.CredentialBlob, data, 0, data.Length);
-            return data;
-        }
-        finally { CredFree(pointer); }
-    }
-
-    private static void WriteCredential(string target, byte[] data)
-    {
-        nint blob = Marshal.AllocHGlobal(data.Length);
-        try
-        {
-            Marshal.Copy(data, 0, blob, data.Length);
-            var credential = new Credential
-            {
-                Type = GenericCredential,
-                TargetName = target,
-                CredentialBlobSize = checked((uint)data.Length),
-                CredentialBlob = blob,
-                Persist = PersistLocalMachine,
-                UserName = Environment.UserName,
-            };
-            if (!CredWrite(ref credential, 0))
-            {
-                throw new IOException("The smart home keys could not be stored.");
-            }
-        }
-        finally
-        {
-            Marshal.FreeHGlobal(blob);
-        }
     }
 
     internal static void Clear()
     {
         _cached = null;
-        DeleteParts(Manifest(ReadCredential(TargetName)));
-        _ = CredDelete(TargetName, GenericCredential, 0);
+        CredentialVault.Delete(TargetName);
     }
 
     // ------------------------------------------------------------ device cache
@@ -240,38 +137,5 @@ internal static class SmartHomeStore
         {
             return [];
         }
-    }
-
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CredRead(
-        string target,
-        uint type,
-        uint reservedFlag,
-        out nint credential);
-
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CredWrite(ref Credential credential, uint flags);
-
-    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool CredDelete(string target, uint type, uint flags);
-
-    [DllImport("advapi32.dll")]
-    private static extern void CredFree(nint buffer);
-
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct Credential
-    {
-        public uint Flags;
-        public uint Type;
-        [MarshalAs(UnmanagedType.LPWStr)] public string TargetName;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? Comment;
-        public long LastWritten;
-        public uint CredentialBlobSize;
-        public nint CredentialBlob;
-        public uint Persist;
-        public uint AttributeCount;
-        public nint Attributes;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? TargetAlias;
-        [MarshalAs(UnmanagedType.LPWStr)] public string UserName;
     }
 }

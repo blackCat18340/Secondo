@@ -7,13 +7,14 @@
         Height="680"
         MinWidth="420"
         MinHeight="520"
-        Icon="Assets/ScreenBridge-Windows.ico"
+        Icon="Assets/ScreenBridge.ico"
         WindowStyle="None"
         ResizeMode="CanResize"
         WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False"
-        Background="{StaticResource PageBrush}"
-        Foreground="{StaticResource TextBrush}">
+        Background="{StaticResource EditorCanvasBrush}"
+        Foreground="{StaticResource EditorInkBrush}"
+        FontFamily="{StaticResource EditorFontFamily}">
     <shell:WindowChrome.WindowChrome>
         <shell:WindowChrome CaptionHeight="52"
                             ResizeBorderThickness="6"
@@ -21,20 +22,21 @@
                             UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
-    <Border Background="{StaticResource PanelBrush}"
-            BorderBrush="{StaticResource BorderBrush}"
+    <Border Background="{StaticResource EditorCanvasBrush}"
+            BorderBrush="{StaticResource EditorRuleBrush}"
             BorderThickness="1"
-            CornerRadius="{StaticResource RadiusWindow}">
+            CornerRadius="16">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="52"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
 
-            <Border BorderBrush="{StaticResource BorderBrush}"
+            <Border BorderBrush="{StaticResource EditorRuleBrush}"
                     BorderThickness="0,0,0,1">
-                <Grid Margin="20,0,10,0">
+                <Grid Margin="28,0,28,0">
                     <StackPanel VerticalAlignment="Center"
                                 Orientation="Horizontal">
                         <Border Width="28"
@@ -57,25 +59,14 @@
                                    Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"/>
                     </StackPanel>
 
-                    <Button Width="34"
-                            Height="34"
-                            Padding="0"
-                            HorizontalAlignment="Right"
-                            ToolTip="{DynamicResource Common.Close}"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                            Style="{StaticResource IconButton}"
-                            Click="CloseButton_Click">
-                        <TextBlock FontFamily="Segoe Fluent Icons"
-                                   FontSize="11"
-                                   Text="&#xE711;"/>
-                    </Button>
+                    
                 </Grid>
             </Border>
 
             <Border Grid.Row="1"
                     Margin="16,16,16,0"
-                    Background="{StaticResource WellBrush}"
-                    BorderBrush="{StaticResource BorderBrush}"
+                    Background="{StaticResource EditorRailBrush}"
+                    BorderBrush="{StaticResource EditorRuleBrush}"
                     BorderThickness="1"
                     CornerRadius="{StaticResource RadiusCard}"
                     ClipToBounds="True">
@@ -88,8 +79,8 @@
             <Border Grid.Row="2"
                     Margin="16"
                     Padding="12,10"
-                    Background="{StaticResource CardBrush}"
-                    BorderBrush="{StaticResource BorderBrush}"
+                    Background="{StaticResource EditorRailBrush}"
+                    BorderBrush="{StaticResource EditorRuleBrush}"
                     BorderThickness="1"
                     CornerRadius="{StaticResource RadiusCard}">
                 <Grid>
@@ -106,9 +97,14 @@
                     <TextBlock x:Name="StatusText"
                                Grid.Column="1"
                                FontSize="{StaticResource TextBody}"
-                               Foreground="{StaticResource MutedTextBrush}"
+                               Foreground="{StaticResource EditorMutedBrush}"
                                TextWrapping="Wrap"/>
                 </Grid>
+            </Border>
+
+            <Border Grid.Row="3" Padding="28,12" BorderBrush="{StaticResource EditorRuleBrush}" BorderThickness="0,1,0,0">
+                <Button HorizontalAlignment="Right" Style="{StaticResource DialogButton}" IsCancel="True"
+                        Click="CloseButton_Click" Content="{DynamicResource Common.Cancel}"/>
             </Border>
         </Grid>
     </Border>

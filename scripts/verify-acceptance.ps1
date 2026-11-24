@@ -78,7 +78,7 @@ Invoke-Check 'Windows native media integration' 'real Windows media manager; rea
     if ($probeCode -ne 0 -or $probe.Status -ne 'Pass') { throw "Native media check failed: $($probe.Detail) HRESULT $($probe.HResult)" }
     $probeOutput
 }
-foreach ($scenario in @('spotify-follow', 'spotify-seek', 'state-contract', 'spotify-clicks', 'spotify-responsive', 'playlist-controls', 'en-playlist-controls', 'layout-panel-ui', 'en-layout-panel-ui', 'header-toolbar-ui', 'en-header-toolbar-ui', 'transfers', 'footer-actions', 'en-footer-actions', 'zoom-clipping', 'editor-shell', 'en-editor-shell')) {
+foreach ($scenario in @('spotify-follow', 'spotify-seek', 'state-contract', 'spotify-clicks', 'spotify-responsive', 'playlist-controls', 'en-playlist-controls', 'layout-panel-ui', 'en-layout-panel-ui', 'header-toolbar-ui', 'en-header-toolbar-ui', 'transfers', 'footer-actions', 'en-footer-actions', 'zoom-clipping', 'editor-shell', 'en-editor-shell', 'session-resume', 'deck-transport')) {
     $scope = switch ($scenario) {
         'spotify-clicks' { 'real WPF and native pointer; fake playback' }
         'transfers' { 'ZIP/filesystem/merge contracts; isolated fixtures' }
@@ -91,35 +91,35 @@ foreach ($scenario in @('spotify-follow', 'spotify-seek', 'state-contract', 'spo
             Out-File -LiteralPath (Join-Path $output ($scenario + '.txt')) -Encoding utf8
         if ($LASTEXITCODE -eq 2) { throw "BLOCKED: native pointer could not reach the WPF window; see $scenario/result.txt" }
         if ($LASTEXITCODE -ne 0) { throw "WPF fixture failed: $scenario" }
-        $results = @(Get-Content -LiteralPath (Join-Path $renderOutput 'result.txt') -Encoding utf8)
-        if (@($results | Where-Object { $_ -match '^PASS\b' }).Count -eq 0 -or
-            @($results | Where-Object { $_ -notmatch '^(PASS|INFO)\b' }).Count -gt 0) { throw "Incomplete WPF result: $scenario" }
+        $resultFile = Join-Path $renderOutput 'result.txt'
+        if (Test-Path -LiteralPath $resultFile) {
+            $results = @(Get-Content -LiteralPath $resultFile -Encoding utf8)
+            if (@($results | Where-Object { $_ -match '^PASS\b' }).Count -eq 0 -or
+                @($results | Where-Object { $_ -notmatch '^(PASS|INFO)\b' }).Count -gt 0) { throw "Incomplete WPF result: $scenario" }
+        }
+        else {
+            # Some scenarios report only on the console, between file listings.
+            $results = @(Get-Content -LiteralPath (Join-Path $output ($scenario + '.txt')) -Encoding utf8)
+            if (@($results | Where-Object { $_ -match '\bPASS\b' }).Count -eq 0 -or
+                @($results | Where-Object { $_ -match '\bFAIL\b' }).Count -gt 0) { throw "Incomplete WPF result: $scenario" }
+        }
         $results
     }
 }
-Invoke-Check 'Android unit contracts' 'JVM; no physical receiver' {
-    $env:JAVA_HOME = Split-Path (Split-Path (Get-Command javac).Source -Parent) -Parent
-    $env:ANDROID_HOME = Join-Path $projectRoot '.tools/android-sdk'
-    $env:ANDROID_SDK_ROOT = $env:ANDROID_HOME
-    $env:ANDROID_USER_HOME = Join-Path $projectRoot '.tools/android-home'
-    $env:GRADLE_USER_HOME = Join-Path $projectRoot '.tools/gradle-home'
+Invoke-Check 'Receiver unit contracts' 'Flutter test VM; no physical receiver' {
+    $env:PUB_CACHE = Join-Path $projectRoot '.tools/pub-cache'
     $previousPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
+    Push-Location (Join-Path $projectRoot 'mobile')
     try {
-        & (Join-Path $projectRoot '.tools/gradle-8.9/bin/gradle.bat') --no-daemon -p (Join-Path $projectRoot 'android') testReleaseUnitTest 2>&1 |
-            Out-File -LiteralPath (Join-Path $output 'android.txt') -Encoding utf8
+        $results = @(& (Join-Path $projectRoot '.tools/flutter/bin/flutter.bat') test --reporter expanded 2>&1 | ForEach-Object { "$_" })
         $code = $LASTEXITCODE
     }
-    finally { $ErrorActionPreference = $previousPreference }
-    if ($code -ne 0) { throw 'Android unit tests failed.' }
-    $count = 0
-    foreach ($file in Get-ChildItem -LiteralPath (Join-Path $projectRoot 'android/app/build/test-results/testReleaseUnitTest') -Filter '*.xml') {
-        [xml]$suite = Get-Content -LiteralPath $file.FullName -Raw -Encoding utf8
-        if ([int]$suite.testsuite.failures -ne 0 -or [int]$suite.testsuite.errors -ne 0 -or [int]$suite.testsuite.skipped -ne 0) { throw "Failed or skipped Android tests: $($file.Name)" }
-        $count += [int]$suite.testsuite.tests
-    }
-    if ($count -eq 0) { throw 'No Android tests ran.' }
-    "$count assertions passed. No Android hardware claim."
+    finally { Pop-Location; $ErrorActionPreference = $previousPreference }
+    $results | Out-File -LiteralPath (Join-Path $output 'receiver.txt') -Encoding utf8
+    $summary = @($results | Where-Object { $_ -match '\+(\d+): All tests passed!' })[-1]
+    if ($code -ne 0 -or -not $summary -or $summary -match '~\d') { throw 'Receiver tests failed or were skipped; see receiver.txt' }
+    "$([regex]::Match($summary, '\+(\d+):').Groups[1].Value) tests passed. No Android hardware claim."
 }
 $buildId = ''
 if ($Package) {

@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="utf-8"?>
+﻿<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build"
          xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
@@ -41,7 +41,7 @@
 
   <PropertyGroup>
     <TargetName>ScreenBridge.Capture</TargetName>
-    <IncludePath>$(ProjectDir)third_party;$(ProjectDir)third_party\onevpl\include;$(IncludePath)</IncludePath>
+    <IncludePath>$(ProjectDir)third_party;$(ProjectDir)third_party\onevpl\include;$(ProjectDir)third_party\amf\include;$(IncludePath)</IncludePath>
     <LibraryPath>$(ProjectDir)third_party\onevpl\lib;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
 
@@ -64,12 +64,14 @@
   </ItemDefinitionGroup>
 
   <ItemGroup>
+    <ClCompile Include="AmfEncoder.cpp" />
     <ClCompile Include="MfH264Encoder.cpp" />
     <ClCompile Include="main.cpp" />
     <ClCompile Include="VplH264Encoder.cpp" />
   </ItemGroup>
 
   <ItemGroup>
+    <ClInclude Include="AmfEncoder.h" />
     <ClInclude Include="MfH264Encoder.h" />
     <ClInclude Include="VideoEncoder.h" />
     <ClInclude Include="VplH264Encoder.h" />

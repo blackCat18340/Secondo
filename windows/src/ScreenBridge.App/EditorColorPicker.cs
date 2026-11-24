@@ -1,4 +1,3 @@
-using ScreenBridge.Protocol;
 using System.Windows.Automation;
 
 namespace ScreenBridge.App;

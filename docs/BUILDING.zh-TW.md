@@ -2,7 +2,7 @@
 
 [English](BUILDING.md) | **繁體中文**
 
-Windows 與 Android 版本：**0.8.1**；Android 版本碼：**53**。
+Windows 與行動端原始碼版本：**0.9.0**；Flutter 接收端版本碼：**62**。
 以下命令皆在 Windows 11 x64 的專案根目錄執行。
 
 ## 建置環境
@@ -14,19 +14,20 @@ Windows 與 Android 版本：**0.8.1**；Android 版本碼：**53**。
 - Rust stable，使用 MSVC target
 - Inno Setup 6 或 7
 
-準備專案內的 Android SDK 35 與 Gradle 8.9：
+準備專案內的 Android 工具與固定版本 Flutter SDK：
 
 ```powershell
 .\scripts\setup-android.ps1
+.\scripts\setup-flutter.ps1
 ```
 
 ## Android Release 簽署
 
-Windows 安裝程式包含已簽署的 Android Release APK。建置前，使用自己的 keystore
-建立 `android/signing.properties`：
+Windows 安裝程式包含已簽署的 Android Release APK。建置前，在自己的 keystore
+旁建立 `secrets/android/signing.properties`：
 
 ```properties
-storeFile=../secrets/android/screenbridge-release.jks
+storeFile=screenbridge-release.jks
 storePassword=<keystore password>
 keyAlias=screenbridge
 keyPassword=<key password>
@@ -37,7 +38,7 @@ keystore 與簽署設定不得納入版本控制。後續 APK 更新須沿用相
 ## 建置 Windows 安裝程式
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.8.1
+.\scripts\build-installer.ps1 -Version 0.9.0
 ```
 
 腳本會建置 Windows 應用程式與代理、原生擷取及麥克風 APO、顯示與輸入驅動程式、
@@ -46,9 +47,9 @@ Rust Spotify 輔助程式及 Android 接收端。受控應用程式以自包含 
 輸出位置：
 
 ```text
-artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe
-artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe.json
-artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe.manifest.json
+artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe
+artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe.json
+artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe.manifest.json
 ```
 
 兩份 JSON 記錄安裝檔及套件內檔案的雜湊值，請與安裝程式一起保留，供安裝驗證使用。
@@ -79,7 +80,7 @@ artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe.manifest.json
 建立應用程式套件，輸出至 `artifacts/ScreenBridge`：
 
 ```powershell
-.\scripts\build-package.ps1 -Version 0.8.1 -Configuration Release
+.\scripts\build-package.ps1 -Version 0.9.0 -Configuration Release
 ```
 
 套件包含 `app/`、`android/`、`driver/`、`scripts/`、`licenses/` 及
@@ -92,9 +93,13 @@ artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe.manifest.json
 .\scripts\build-android.ps1 -Release
 ```
 
-APK 分別輸出至 `android/app/build/outputs/apk/debug/app-debug.apk` 與
-`android/app/build/outputs/apk/release/app-release.apk`。Debug 建置不需要 Release
+APK 分別輸出至 `mobile/build/app/outputs/flutter-apk/app-debug.apk` 與
+`mobile/build/app/outputs/flutter-apk/app-release.apk`。Debug 建置不需要 Release
 簽署設定。
+
+行動接收端從 [`mobile/`](../mobile/README.md) 建置，使用 Flutter 3.47.8、Android SDK 36
+及 `mobile/android/` 內的 Gradle wrapper。iPhone／iPad 請使用根目錄的 `codemagic.yaml`
+在 macOS runner 建置；行動端說明包含無簽署編譯檢查與 TestFlight 簽署設定。
 
 使用版本控制內的相依套件鎖定檔，只建置 Spotify 輔助程式：
 
@@ -114,7 +119,7 @@ cargo build --release --locked --manifest-path .\rust\screenbridge-spotify\Cargo
 
 ```powershell
 .\scripts\verify-acceptance.ps1 `
-  -Installer artifacts\installer\ScreenBridge-0.8.1-win-x64-setup.exe `
+  -Installer artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe `
   -Installed 'C:\Program Files\ScreenBridge'
 ```
 
@@ -125,7 +130,7 @@ cargo build --release --locked --manifest-path .\rust\screenbridge-spotify\Cargo
 | 檔案 | 欄位 |
 | --- | --- |
 | `windows/Directory.Build.props` | 受控應用程式版本 |
-| `android/app/build.gradle.kts` | `versionName` 與遞增的 `versionCode` |
+| `mobile/pubspec.yaml` | `version`：版本名稱與遞增的建置碼 |
 | `windows/src/ScreenBridge.App/AndroidPairingService.cs` | 隨附接收端版本名稱與版本碼 |
 | `scripts/build-installer.ps1` | 預設安裝程式版本 |
 | `scripts/install-local.ps1` | 預設安裝檔名稱 |

@@ -45,6 +45,13 @@ internal static class SmartHomeDeckControls
     {
         if (capability.IsColour)
         {
+            // Older colour controls used the white-light icon by default.
+            if (button.Icon is "brightness" or "lightmode")
+            {
+                button.Icon = "palette";
+                if (action.Settings.ContainsKey("generatedIcon"))
+                    action.Settings["generatedIcon"] = button.Icon;
+            }
             action.Settings["colorMode"] = "rgb";
             action.Settings.TryGetValue("option", out string? selected);
             int rgb = VirtualDeckColor.TryParse(selected, out int stored) ? stored

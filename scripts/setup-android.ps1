@@ -8,9 +8,7 @@ $toolsRoot = Join-Path $projectRoot '.tools'
 $downloadsRoot = Join-Path $toolsRoot 'downloads'
 $androidSdkRoot = Join-Path $toolsRoot 'android-sdk'
 $commandToolsRoot = Join-Path $androidSdkRoot 'cmdline-tools\latest'
-$gradleRoot = Join-Path $toolsRoot 'gradle-8.9'
 $commandToolsZip = Join-Path $downloadsRoot 'commandlinetools-win-15859902_latest.zip'
-$gradleZip = Join-Path $downloadsRoot 'gradle-8.9-bin.zip'
 
 New-Item -ItemType Directory -Path $downloadsRoot -Force | Out-Null
 New-Item -ItemType Directory -Path $androidSdkRoot -Force | Out-Null
@@ -53,24 +51,7 @@ $sdkManager = Join-Path $commandToolsRoot 'bin\sdkmanager.bat'
     'platforms;android-35' `
     'build-tools;35.0.0'
 
-if (-not (Test-Path -LiteralPath (Join-Path $gradleRoot 'bin\gradle.bat'))) {
-    if (-not (Test-Path -LiteralPath $gradleZip)) {
-        Invoke-WebRequest `
-            -UseBasicParsing `
-            -Uri 'https://services.gradle.org/distributions/gradle-8.9-bin.zip' `
-            -OutFile $gradleZip
-    }
-    Expand-Archive -LiteralPath $gradleZip -DestinationPath $toolsRoot
-}
-
-$localProperties = Join-Path $projectRoot 'android\local.properties'
-$escapedSdkPath = $androidSdkRoot.Replace('\', '\\').Replace(':', '\:')
-[System.IO.File]::WriteAllText(
-    $localProperties,
-    "sdk.dir=$escapedSdkPath`n",
-    [System.Text.UTF8Encoding]::new($false)
-)
-
+# Gradle comes from the Flutter project's own wrapper, and Flutter writes
+# mobile\android\local.properties from ANDROID_HOME on every build.
 Write-Host "Android SDK: $androidSdkRoot"
-Write-Host "Gradle: $gradleRoot"
 Write-Host "JDK: $jdkRoot"

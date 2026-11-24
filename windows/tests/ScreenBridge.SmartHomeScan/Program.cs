@@ -56,6 +56,31 @@ internal static class Program
             return await ToggleAsync(args[flag + 1]).ConfigureAwait(false);
         }
 
+        if (args.Contains("--relocate"))
+        {
+            return await RelocateAsync().ConfigureAwait(false);
+        }
+
+        if (args.Contains("--read-time"))
+        {
+            // Read-only: how long reading each saved miIO bulb takes, and
+            // whether the LAN or the cloud answered. Nothing is switched.
+            foreach (SmartHomeDevice bulb in SmartHome.Known
+                .Where(device => device.Id.StartsWith("miio:", StringComparison.Ordinal) && device.Address.Length > 0))
+            {
+                for (int round = 1; round <= 3; round++)
+                {
+                    using var readWindow = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+                    var readClock = Stopwatch.StartNew();
+                    SmartHomeDevice read = await SmartHomeCommands.RefreshMiioAsync(bulb, readWindow.Token).ConfigureAwait(false);
+                    Console.WriteLine("{0}  {1}  #{2}  {3,6:0} ms  {4}{5}", bulb.Name, bulb.Address, round,
+                        readClock.Elapsed.TotalMilliseconds, read.Offline ? "沒有回應" : read.XiaomiLocalAvailable ? "區網" : "雲端",
+                        YeelightMiio.Supports(bulb) ? "（Yeelight 原生）" : "");
+                }
+            }
+            return 0;
+        }
+
         if (Array.IndexOf(args, "--time") is int timed && timed >= 0
             && args.Length > timed + 2)
         {
@@ -157,6 +182,32 @@ internal static class Program
     /// same call a key press makes, rather than a shortcut — a control path that
     /// is only ever tested by a bespoke script is not the path that ships.
     /// </remarks>
+    /// <summary>
+    /// Read every saved Kasa outlet once, as the background reader does, and
+    /// say whether an address the router changed was found again by that one
+    /// read, before any key is pressed. Read-only.
+    /// </summary>
+    private static async Task<int> RelocateAsync()
+    {
+        string[] ids = [.. SmartHome.Known
+            .Where(device => device.Id.StartsWith("kasa:", StringComparison.Ordinal)
+                || device.Id.StartsWith("miio:", StringComparison.Ordinal))
+            .Select(device => device.Id)];
+        var before = ids.ToDictionary(id => id, id => SmartHome.Find(id)!.Address);
+        using var window = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        await SmartHome.RefreshKnownAsync(window.Token).ConfigureAwait(false);
+        foreach (string id in ids)
+        {
+            SmartHomeDevice device = SmartHome.Find(id)!;
+            Console.WriteLine("{0}  {1} -> {2}  {3}{4}", device.Name, before[id], device.Address,
+                device.Offline ? "離線" : "在線",
+                id.StartsWith("miio:", StringComparison.Ordinal)
+                    ? device.XiaomiLocalAvailable ? "，區網直連" : "，只走雲端" : "");
+        }
+        return ids.Where(id => id.StartsWith("kasa:", StringComparison.Ordinal))
+            .All(id => SmartHome.Find(id)!.Offline is false) ? 0 : 1;
+    }
+
     private static async Task<int> ToggleAsync(string id)
     {
         using var window = new CancellationTokenSource(TimeSpan.FromSeconds(120));

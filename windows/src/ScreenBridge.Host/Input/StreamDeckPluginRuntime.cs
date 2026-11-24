@@ -250,29 +250,10 @@ internal static class StreamDeckPluginRuntime
         return (pluginId, actionId);
     }
 
-    private static string StorageRoot = Path.Combine(
+    private static readonly string StorageRoot = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "ScreenBridge");
     private static string PluginRoot => Path.Combine(StorageRoot, "DeckPlugins");
-
-    // Only changes file locations, not the plugin protocol or executable.
-    // Diagnostic processes must not install into or overwrite a user's store.
-    internal static IDisposable UseStorage(string root)
-    {
-        if (!Hosts.IsEmpty) throw new InvalidOperationException("Stop plugin hosts before changing storage.");
-        string previous = StorageRoot;
-        StorageRoot = Path.GetFullPath(root);
-        return new StorageScope(previous);
-    }
-
-    private sealed class StorageScope(string previous) : IDisposable
-    {
-        public void Dispose()
-        {
-            if (!Hosts.IsEmpty) throw new InvalidOperationException("Stop plugin hosts before restoring storage.");
-            StorageRoot = previous;
-        }
-    }
 
     private static PluginManifest ReadManifest(string pluginId)
     {

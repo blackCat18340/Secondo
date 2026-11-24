@@ -1,9 +1,3 @@
-using System.Net;
-using System.Net.NetworkInformation;
-using System.Net.Sockets;
-using System.Text;
-using System.Text.Json;
-
 namespace ScreenBridge.App;
 
 internal static class NetworkDeviceDiscovery
@@ -16,6 +10,8 @@ internal static class NetworkDeviceDiscovery
             TimeSpan timeout,
             CancellationToken cancellationToken)
     {
+        Task<IReadOnlyList<NetworkDeviceInfo>> bonjour =
+            BonjourDeviceDiscovery.DiscoverAsync(timeout, cancellationToken);
         string nonce = Guid.NewGuid().ToString("N");
         byte[] request = Encoding.UTF8.GetBytes(RequestPrefix + nonce);
         using var client = new UdpClient(AddressFamily.InterNetwork);
@@ -116,12 +112,16 @@ internal static class NetworkDeviceDiscovery
                 devices[device.DeviceId] = device;
             }
         }
+        foreach (NetworkDeviceInfo device in await bonjour.ConfigureAwait(false))
+        {
+            devices[device.DeviceId] = device;
+        }
         return devices.Values
             .OrderBy(device => device.DeviceName)
             .ToArray();
     }
 
-    private static NetworkDeviceInfo? ParseResponse(
+    internal static NetworkDeviceInfo? ParseResponse(
         byte[] payload,
         IPAddress address,
         string nonce)
@@ -147,7 +147,7 @@ internal static class NetworkDeviceDiscovery
             if (deviceName.Length == 0)
             {
                 deviceName = model.Length == 0
-                    ? "Android"
+                    ? "ScreenBridge"
                     : model;
             }
             return new NetworkDeviceInfo(
@@ -164,7 +164,10 @@ internal static class NetworkDeviceDiscovery
                 DeviceJson.OptionalString(root, "versionName"),
                 PositiveInt(root, "networkUpdateVersion"),
                 PositiveInt(root, "virtualDeckProtocol"),
-                DeviceJson.OptionalBoolean(root, "streaming"));
+                DeviceJson.OptionalBoolean(root, "streaming"))
+            {
+                Platform = DeviceJson.OptionalString(root, "platform") is "ios" ? "ios" : "android",
+            };
         }
         catch (JsonException)
         {
@@ -232,4 +235,7 @@ internal sealed record NetworkDeviceInfo(
     string AppVersionName,
     int NetworkUpdateVersion,
     int VirtualDeckProtocolVersion,
-    bool IsStreaming);
+    bool IsStreaming)
+{
+    internal string Platform { get; init; } = "android";
+}

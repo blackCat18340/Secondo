@@ -203,9 +203,6 @@ internal sealed class SmartHomeLan
     /// <summary>Every address that answered ARP, with its hardware address.</summary>
     public IEnumerable<KeyValuePair<string, string>> Neighbours => _macs;
 
-    public string? MacFor(string address) =>
-        _macs.TryGetValue(address, out string? mac) ? mac : null;
-
     /// <summary>
     /// Send one payload to every host and to the broadcast address, then
     /// collect whatever answers within <paramref name="listen"/>.

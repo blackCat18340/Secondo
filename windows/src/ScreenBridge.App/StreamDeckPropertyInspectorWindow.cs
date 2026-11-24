@@ -1,5 +1,4 @@
-﻿using System.Text.Json;
-using System.Windows.Shell;
+﻿using System.Windows.Shell;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using ScreenBridge.Host.Input;
@@ -49,7 +48,7 @@ internal sealed class StreamDeckPropertyInspectorWindow : Window
             UseAeroCaptionButtons = false,
         });
         FontFamily = (FontFamily)FindResource("EditorFontFamily");
-        Background = (Brush)FindResource("EditorPanelBrush");
+        Background = (Brush)FindResource("EditorCanvasBrush");
         Foreground = (Brush)FindResource("EditorInkBrush");
         _status.Foreground = (Brush)FindResource("EditorMutedBrush");
         _status.FontSize = TextScale.Caption;
@@ -57,7 +56,7 @@ internal sealed class StreamDeckPropertyInspectorWindow : Window
 
         var root = new Grid
         {
-            Background = (Brush)FindResource("EditorPanelBrush"),
+            Background = (Brush)FindResource("EditorCanvasBrush"),
         };
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition());
@@ -91,26 +90,6 @@ internal sealed class StreamDeckPropertyInspectorWindow : Window
             });
         }
         header.Children.Add(heading);
-        var close = new Button
-        {
-            Content = new TextBlock
-            {
-                Text = "\uE711",
-                FontFamily = new FontFamily("Segoe Fluent Icons"),
-                FontSize = 11,
-                Foreground = (Brush)FindResource("EditorMutedBrush"),
-            },
-            Width = 32,
-            Height = 32,
-            Padding = new Thickness(0),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Style = (Style)FindResource("IconButton"),
-            ToolTip = FindResource("Common.Close"),
-        };
-        WindowChrome.SetIsHitTestVisibleInChrome(close, true);
-        close.Click += (_, _) => Close();
-        header.Children.Add(close);
         root.Children.Add(new Border
         {
             BorderBrush = (Brush)FindResource("EditorRuleBrush"),
@@ -140,14 +119,13 @@ internal sealed class StreamDeckPropertyInspectorWindow : Window
         var done = new Button
         {
             Content = FindResource("Common.Done"),
-            MinWidth = 96,
-            MinHeight = 36,
+            IsCancel = true,
             Padding = new Thickness(18, 0, 18, 0),
             HorizontalAlignment = HorizontalAlignment.Right,
             FontWeight = FontWeights.SemiBold,
             Foreground = new SolidColorBrush(Color.FromRgb(0x1A, 0x18, 0x16)),
             Background = (Brush)FindResource("EditorInkBrush"),
-            Style = (Style)FindResource("RoundedButton"),
+            Style = (Style)FindResource("DialogPrimaryButton"),
         };
         done.Click += (_, _) => Close();
         var footer = new Border

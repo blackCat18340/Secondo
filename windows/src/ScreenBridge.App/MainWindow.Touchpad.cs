@@ -1,4 +1,4 @@
-namespace ScreenBridge.App;
+﻿namespace ScreenBridge.App;
 
 /// <summary>
 /// Touchpad accessory mode: its settings panel, card, and host session.
@@ -34,18 +34,22 @@ public partial class MainWindow
         RemoveDisplayMenuItem.Header = LocalizationManager.Text(
             "移除觸控板",
             "Remove touchpad");
-        PopulateTouchpadSettingsPanel();
+        PopulateTouchpadSettingsPanelCore(restoreSavedSelection: true);
         RenderDisplayTopology();
         UpdateTouchpadCard();
         UpdateVirtualDeckCard();
     }
 
     private void PopulateTouchpadSettingsPanel()
+        => PopulateTouchpadSettingsPanelCore(restoreSavedSelection: false);
+
+    private void PopulateTouchpadSettingsPanelCore(bool restoreSavedSelection)
     {
         _updatingSettings = true;
         try
         {
-            AdbDeviceInfo[] devices = BuildTouchpadDeviceChoices();
+            AdbDeviceInfo[] devices = BuildTouchpadDeviceChoices(
+                initializeTransport: restoreSavedSelection);
             TouchpadDeviceComboBox.ItemsSource = devices;
             TouchpadDeviceComboBox.SelectedValue =
                 _touchpadPreference.DeviceSerial;
@@ -134,38 +138,6 @@ public partial class MainWindow
             CultureInfo.InvariantCulture);
     }
 
-    private async Task RunTouchpadActionAsync(Func<Task> action)
-    {
-        _busy = true;
-        UpdateActionStates();
-        try
-        {
-            await action();
-        }
-        catch (PairingCancelledException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Error,
-                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
-        }
-        catch (Exception error)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Error,
-                error.Message);
-        }
-        finally
-        {
-            _busy = false;
-            UpdateTouchpadCard();
-            if (_settingsMode == SettingsPanelMode.Touchpad)
-            {
-                PopulateTouchpadSettingsPanel();
-            }
-            UpdateActionStates();
-        }
-    }
-
     private async Task ApplyTouchpadSettingsAsync(bool restartSession)
     {
         _touchpadPreference = ReadTouchpadSettingsPanel();
@@ -178,12 +150,15 @@ public partial class MainWindow
         await StartTouchpadAsync(_touchpadPreference);
     }
 
-    private AdbDeviceInfo[] BuildTouchpadDeviceChoices()
+    // Only opening the panel follows the saved phone; a refresh or a click
+    // keeps the transport, or USB/Wi-Fi snaps straight back to it.
+    private AdbDeviceInfo[] BuildTouchpadDeviceChoices(bool initializeTransport = false)
     {
         AdbDeviceInfo[] listed = BuildDeviceChoices(TouchpadSessionKey,
-            _touchpadPreference.DeviceSerial, ref _touchpadTransport);
+            _touchpadPreference.DeviceSerial, ref _touchpadTransport,
+            initializeTransport);
         UpdateTransportButtons(TouchpadUsbTransportButton, TouchpadNetworkTransportButton,
-            _touchpadTransport, AvailableDevicesForTransportButtons());
+            _touchpadTransport, _adbDevices);
         return listed;
     }
 
@@ -199,15 +174,7 @@ public partial class MainWindow
             : DeviceTransport.Usb;
         if (_touchpadTransport == transport) return;
         _touchpadTransport = transport;
-        _updatingSettings = true;
-        try
-        {
-            AdbDeviceInfo[] devices = BuildTouchpadDeviceChoices();
-            TouchpadDeviceComboBox.ItemsSource = devices;
-            TouchpadDeviceComboBox.SelectedItem =
-                devices.FirstOrDefault(device => device.IsSelectable);
-        }
-        finally { _updatingSettings = false; }
+        ShowDeviceChoices(TouchpadDeviceComboBox, BuildTouchpadDeviceChoices());
     }
 
 
@@ -317,6 +284,7 @@ public partial class MainWindow
             sessionId,
             "TouchpadStarted",
             "A touchpad session was started.");
+        RememberSession(TouchpadSessionKey, () => StartTouchpadAsync(preference));
         UpdateTouchpadCard();
         UpdateActionStates();
     }
@@ -347,7 +315,7 @@ public partial class MainWindow
             GetActiveStream(TouchpadSessionKey);
         if (active == null)
         {
-            TouchpadCardButton.Effect = null;
+            ShowCardStatus(TouchpadCardButton, null);
             TouchpadCardButton.ToolTip = LocalizationManager.Text(
                 "觸控板 · 尚未連線",
                 "Touchpad · Not connected");
@@ -357,11 +325,7 @@ public partial class MainWindow
         SolidColorBrush statusBrush = active.IsReady
             ? ConnectedBrush
             : WaitingBrush;
-        TouchpadCardButton.Effect = CreateStatusGlow(statusBrush.Color);
-        if (!selected)
-        {
-            TouchpadCardButton.BorderBrush = statusBrush;
-        }
+        ShowCardStatus(TouchpadCardButton, statusBrush);
         TouchpadCardButton.ToolTip = active.IsReady
             ? LocalizationManager.Text(
                 $"{active.DeviceDisplayName} · 已就緒",

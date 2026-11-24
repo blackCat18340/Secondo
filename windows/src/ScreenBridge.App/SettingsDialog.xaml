@@ -3,306 +3,273 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
         Title="{DynamicResource Common.Settings}"
-        Width="560"
-        Height="650"
-        Icon="Assets/ScreenBridge-Windows.ico"
+        Width="760"
+        Height="520"
+        Icon="Assets/ScreenBridge.ico"
         WindowStyle="None"
         ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner"
-        ShowInTaskbar="False">
+        ShowInTaskbar="False"
+        FontFamily="{StaticResource EditorFontFamily}">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="52"
+        <shell:WindowChrome CaptionHeight="48"
                             ResizeBorderThickness="0"
                             GlassFrameThickness="-1"
                             UseAeroCaptionButtons="False"/>
     </shell:WindowChrome.WindowChrome>
 
-    <Border x:Name="DialogRoot"
-            TextElement.Foreground="{StaticResource TextBrush}"
-            Background="{StaticResource PanelBrush}"
-            BorderBrush="{StaticResource BorderBrush}"
-            BorderThickness="1"
-            CornerRadius="{StaticResource RadiusCard}">
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="52"/>
-                <RowDefinition Height="*"/>
-                <RowDefinition Height="Auto"/>
-            </Grid.RowDefinitions>
+    <Window.Resources>
+        <!-- Left navigation: one page at a time, the chosen one raised. -->
+        <Style x:Key="NavItem" TargetType="RadioButton">
+            <Setter Property="GroupName" Value="SettingsPages"/>
+            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Item" Height="36" Margin="0,0,0,2" Padding="12,0" CornerRadius="6"
+                                Background="Transparent" BorderBrush="Transparent" BorderThickness="1">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Item" Property="Background" Value="{StaticResource CardBrush}"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Item" Property="Background" Value="{StaticResource CardHoverBrush}"/>
+                                <Setter TargetName="Item" Property="BorderBrush" Value="{StaticResource HairlineBrush}"/>
+                                <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Item" Property="BorderBrush" Value="{StaticResource AccentBrush}"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="NavGlyph" TargetType="TextBlock">
+            <Setter Property="Width" Value="16"/>
+            <Setter Property="Margin" Value="0,0,12,0"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Foreground" Value="{StaticResource FaintTextBrush}"/>
+        </Style>
+        <Style x:Key="PageTitle" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,0,0,20"/>
+            <Setter Property="FontSize" Value="{StaticResource TextTitle}"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+        </Style>
+        <Style x:Key="RowButton" TargetType="Button" BasedOn="{StaticResource RoundedButton}">
+            <Setter Property="Grid.Column" Value="1"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Padding" Value="12,0"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
 
-            <Border BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="0,0,0,1">
-                <Grid Margin="20,0,10,0">
-                    <StackPanel VerticalAlignment="Center"
-                                Orientation="Horizontal">
-                        <TextBlock FontFamily="Segoe Fluent Icons"
-                                   FontSize="16"
-                                   Foreground="{StaticResource MutedTextBrush}"
-                                   Text="&#xE713;"/>
-                        <TextBlock Margin="10,0,0,0"
-                                   VerticalAlignment="Center"
-                                   Foreground="{StaticResource TextBrush}"
-                                   FontSize="{StaticResource TextSubhead}"
-                                   FontWeight="SemiBold"
+    <Border x:Name="DialogRoot" Style="{StaticResource DialogSurface}">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="208"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Background="{StaticResource WellBrush}"
+                    CornerRadius="12,0,0,12"
+                    BorderBrush="{StaticResource HairlineBrush}"
+                    BorderThickness="0,0,1,0"
+                    Padding="12">
+                <DockPanel>
+                    <StackPanel DockPanel.Dock="Top" Height="36" Margin="12,0,0,12" Orientation="Horizontal">
+                        <Image Width="20" Height="20" Margin="0,0,10,0" VerticalAlignment="Center"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="Assets/ScreenBridge.png"/>
+                        <TextBlock VerticalAlignment="Center" FontSize="14" FontWeight="SemiBold"
                                    Text="{DynamicResource Common.Settings}"/>
                     </StackPanel>
-
-                    <Button Width="34"
-                            Height="34"
-                            Padding="0"
-                            HorizontalAlignment="Right"
-                            ToolTip="{DynamicResource Common.Close}"
-                            shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                            Style="{StaticResource IconButton}"
-                            Click="CancelButton_Click">
-                        <TextBlock FontFamily="Segoe Fluent Icons"
-                                   FontSize="11"
-                                   Text="&#xE711;"/>
-                    </Button>
-                </Grid>
-            </Border>
-
-            <ScrollViewer Grid.Row="1"
-                          Padding="24,20,24,20"
-                          VerticalScrollBarVisibility="Auto">
-                <StackPanel Grid.IsSharedSizeScope="True">
-                    <TextBlock Style="{StaticResource SettingsGroupTitle}"
-                               Margin="0,0,0,4"
-                               Text="{DynamicResource Settings.General}"/>
-
-                    <Border Style="{StaticResource SettingsRow}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,24,0"
-                                    VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource SettingsRowTitle}"
-                                       Text="{DynamicResource Settings.RunInBackground}"/>
-                            <TextBlock Style="{StaticResource SettingsRowHint}"
-                                       Text="{DynamicResource Settings.RunInBackgroundHint}"/>
-                        </StackPanel>
-                        <CheckBox x:Name="RunInBackgroundCheckBox"
-                                  Grid.Column="1"
-                                  VerticalAlignment="Center"
-                                  Style="{StaticResource ToggleSwitch}"/>
-                    </Grid>
-                    </Border>
-
-                    <Border Style="{StaticResource SettingsRow}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,24,0"
-                                    VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource SettingsRowTitle}"
-                                       Text="{DynamicResource Settings.AutoDetect}"/>
-                        </StackPanel>
-                        <CheckBox x:Name="AutoDetectDevicesCheckBox"
-                                  Grid.Column="1"
-                                  VerticalAlignment="Center"
-                                  Style="{StaticResource ToggleSwitch}"/>
-                    </Grid>
-                    </Border>
-
-                    <Border Style="{StaticResource SettingsRow}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,24,0"
-                                    VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource SettingsRowTitle}"
-                                       Text="{DynamicResource Settings.StartWithWindows}"/>
-                            <TextBlock                                       Style="{StaticResource SettingsRowHint}"
-                                       Text="{DynamicResource Settings.StartWithWindowsHint}"/>
-                        </StackPanel>
-                        <CheckBox x:Name="StartWithWindowsCheckBox"
-                                  Grid.Column="1"
-                                  VerticalAlignment="Center"
-                                  Style="{StaticResource ToggleSwitch}"/>
-                    </Grid>
-                    </Border>
-
-                    <Border Style="{StaticResource SettingsRowLast}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,24,0"
-                                    VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource SettingsRowTitle}"
-                                       Text="{DynamicResource Settings.Language}"/>
-                        </StackPanel>
-                        <ComboBox x:Name="LanguageComboBox"
-                                  Grid.Column="1"
-                                  Width="164"
-                                  VerticalAlignment="Center"
-                                  DisplayMemberPath="DisplayName"
-                                  SelectedValuePath="Code"/>
-                    </Grid>
-                    </Border>
-
-                    <TextBlock Style="{StaticResource SettingsGroupTitle}"
-                               Text="{DynamicResource Settings.Application}"/>
-
-                    <Border Style="{StaticResource SettingsRow}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"
-                                              SharedSizeGroup="SettingsAction"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,24,0"
-                                    VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource SettingsRowTitle}"
-                                       Text="{DynamicResource Settings.AndroidApp}"/>
-                        </StackPanel>
-                        <Button Grid.Column="1"
-                                MinWidth="96"
-                                Padding="14,8"
-                                VerticalAlignment="Center"
-                                FontSize="{StaticResource TextBody}"
-                                Style="{StaticResource RoundedButton}"
-                                Click="GetAndroidAppButton_Click"
-                                Content="{DynamicResource Settings.GetAndroidApp}"/>
-                    </Grid>
-                    </Border>
-
-                    <Border Style="{StaticResource SettingsRow}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"
-                                              SharedSizeGroup="SettingsAction"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,24,0"
-                                    VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource SettingsRowTitle}"
-                                       Text="{DynamicResource Settings.Update}"/>
-                            <TextBlock x:Name="UpdateStatusText"
-                                       Style="{StaticResource SettingsRowHint}"/>
-                        </StackPanel>
-                        <Button x:Name="CheckUpdateButton"
-                                Grid.Column="1"
-                                MinWidth="96"
-                                Padding="14,8"
-                                VerticalAlignment="Center"
-                                FontSize="{StaticResource TextBody}"
-                                Style="{StaticResource RoundedButton}"
-                                Click="CheckUpdateButton_Click"
-                                Content="{DynamicResource Settings.CheckUpdates}"/>
-                    </Grid>
-                    </Border>
-
-                    <Border Style="{StaticResource SettingsRowLast}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <StackPanel Margin="0,0,24,0"
-                                    VerticalAlignment="Center">
-                            <TextBlock Style="{StaticResource SettingsRowTitle}"
-                                       Text="{DynamicResource Settings.Uninstall}"/>
-                            <TextBlock x:Name="UninstallStatusText"
-                                       Style="{StaticResource SettingsRowHint}"
-                                       Text="{DynamicResource Settings.UninstallHint}"/>
-                        </StackPanel>
-                        <Button Grid.Column="1"
-                                VerticalAlignment="Center"
-                                Style="{StaticResource DangerTextButton}"
-                                Click="UninstallButton_Click"
-                                Content="{DynamicResource Settings.Uninstall}"/>
-                    </Grid>
-                    </Border>
-
-                    <TextBlock Style="{StaticResource SettingsGroupTitle}"
-                               Text="{DynamicResource Settings.Diagnostics}"/>
-
-                    <Border Style="{StaticResource SettingsRowLast}">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"
-                                              SharedSizeGroup="SettingsAction"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Margin="0,0,24,0"
-                                   VerticalAlignment="Center"
-                                   Style="{StaticResource SettingsRowTitle}"
-                                   Text="{DynamicResource Settings.Logs}"/>
-                        <Button Grid.Column="1"
-                                MinWidth="96"
-                                Padding="14,8"
-                                VerticalAlignment="Center"
-                                FontSize="{StaticResource TextBody}"
-                                Style="{StaticResource RoundedButton}"
-                                Click="ViewLogsButton_Click"
-                                Content="{DynamicResource Settings.ViewLogs}"/>
-                    </Grid>
-                    </Border>
-
-                    <TextBlock Style="{StaticResource SettingsGroupTitle}"
-                               Text="{DynamicResource Settings.About}"/>
-
-                    <Grid Margin="0,4,0,0">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                        </Grid.ColumnDefinitions>
-                        <Image Width="40"
-                               Height="40"
-                               VerticalAlignment="Top"
-                               RenderOptions.BitmapScalingMode="HighQuality"
-                               Source="Assets/ScreenBridge-Windows.png"/>
-                        <StackPanel Grid.Column="1"
-                                    Margin="14,0,0,0">
+                    <TextBlock x:Name="VersionText"
+                               DockPanel.Dock="Bottom"
+                               Margin="12,0,0,4"
+                               Foreground="{StaticResource FaintTextBrush}"
+                               FontFamily="{StaticResource MonoFontFamily}"
+                               FontSize="{StaticResource TextCaption}"/>
+                    <StackPanel>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="GeneralPage" IsChecked="True" Checked="NavItem_Checked">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock FontSize="{StaticResource TextBody}"
-                                           FontWeight="SemiBold"
-                                           Text="ScreenBridge"/>
-                                <TextBlock x:Name="VersionText"
-                                           Margin="8,0,0,0"
-                                           VerticalAlignment="Center"
-                                           Foreground="{StaticResource MutedTextBrush}"
-                                           FontSize="{StaticResource TextBody}"/>
+                                <TextBlock Style="{StaticResource NavGlyph}" Text="&#xE9E9;"/>
+                                <TextBlock Text="{DynamicResource Settings.General}"/>
                             </StackPanel>
-                            <TextBlock Margin="0,5,0,0"
-                                       Foreground="{StaticResource MutedTextBrush}"
-                                       FontSize="{StaticResource TextBody}"
-                                       TextWrapping="Wrap"
-                                       Text="{DynamicResource Settings.Description}"/>
-                        </StackPanel>
-                    </Grid>
-                </StackPanel>
-            </ScrollViewer>
-
-            <Border Grid.Row="2"
-                    Padding="24,14"
-                    BorderBrush="{StaticResource BorderBrush}"
-                    BorderThickness="0,1,0,0">
-                <StackPanel HorizontalAlignment="Right"
-                            Orientation="Horizontal">
-                    <Button MinWidth="94"
-                            Padding="16,10"
-                            IsCancel="True"
-                            Style="{StaticResource RoundedButton}"
-                            Click="CancelButton_Click"
-                            Content="{DynamicResource Common.Cancel}"/>
-                    <Button MinWidth="94"
-                            Margin="10,0,0,0"
-                            Padding="16,10"
-                            IsDefault="True"
-                            Style="{StaticResource AccentButton}"
-                            Click="SaveButton_Click"
-                            Content="{DynamicResource Common.Save}"/>
-                </StackPanel>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="ApplicationPage" Checked="NavItem_Checked">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource NavGlyph}" Text="&#xE7B8;"/>
+                                <TextBlock Text="{DynamicResource Settings.Application}"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="DiagnosticsPage" Checked="NavItem_Checked">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource NavGlyph}" Text="&#xE9D9;"/>
+                                <TextBlock Text="{DynamicResource Settings.Diagnostics}"/>
+                            </StackPanel>
+                        </RadioButton>
+                        <RadioButton Style="{StaticResource NavItem}" Tag="AboutPage" Checked="NavItem_Checked">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource NavGlyph}" Text="&#xE946;"/>
+                                <TextBlock Text="{DynamicResource Settings.About}"/>
+                            </StackPanel>
+                        </RadioButton>
+                    </StackPanel>
+                </DockPanel>
             </Border>
+
+            <!-- Changes apply as they are made, so there is no footer: the
+                 close button, Esc, or clicking away all keep them. -->
+            <Button Grid.Column="1"
+                    Margin="0,12,12,0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Panel.ZIndex="1"
+                    IsCancel="True"
+                    ToolTip="{DynamicResource Common.Close}"
+                    AutomationProperties.Name="{DynamicResource Common.Close}"
+                    shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                    Style="{StaticResource BareIconButton}"
+                    Click="CloseButton_Click">
+                <TextBlock FontFamily="Segoe Fluent Icons" FontSize="12" Text="&#xE711;"/>
+            </Button>
+
+            <Grid Grid.Column="1" Margin="32,32,32,24">
+                <StackPanel x:Name="GeneralPage">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.General}"/>
+                    <Border Style="{StaticResource PanelGroup}">
+                        <StackPanel>
+                            <Border Style="{StaticResource PanelRow}" ToolTip="{DynamicResource Settings.RunInBackgroundHint}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Settings.RunInBackground}"/>
+                                    <CheckBox x:Name="RunInBackgroundCheckBox" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ToggleSwitch}"/>
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource PanelRowNext}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Settings.AutoDetect}"/>
+                                    <CheckBox x:Name="AutoDetectDevicesCheckBox" Grid.Column="1" VerticalAlignment="Center" Style="{StaticResource ToggleSwitch}"/>
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource PanelRowNext}" ToolTip="{DynamicResource Settings.StartWithWindowsHint}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Settings.StartWithWindows}"/>
+                                    <CheckBox x:Name="StartWithWindowsCheckBox" Grid.Column="1" VerticalAlignment="Center"
+                                              Style="{StaticResource ToggleSwitch}" Click="StartWithWindowsCheckBox_Click"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                    <Border Style="{StaticResource PanelGroup}">
+                        <Border Style="{StaticResource PanelRow}">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Settings.Language}"/>
+                                <ComboBox x:Name="LanguageComboBox"
+                                          Grid.Column="1"
+                                          Width="168"
+                                          VerticalAlignment="Center"
+                                          DisplayMemberPath="DisplayName"
+                                          SelectedValuePath="Code"/>
+                            </Grid>
+                        </Border>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel x:Name="ApplicationPage" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.Application}"/>
+                    <Border Style="{StaticResource PanelGroup}">
+                        <StackPanel>
+                            <Border Style="{StaticResource PanelRow}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Settings.AndroidApp}"/>
+                                    <Button Style="{StaticResource RowButton}" Click="GetAndroidAppButton_Click"
+                                            Content="{DynamicResource Settings.GetAndroidApp}"/>
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource PanelRowNext}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Settings.Update}"/>
+                                        <TextBlock x:Name="UpdateStatusText"
+                                                   Foreground="{StaticResource FaintTextBrush}"
+                                                   FontSize="{StaticResource TextCaption}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                    </StackPanel>
+                                    <Button x:Name="CheckUpdateButton" Style="{StaticResource RowButton}" Click="CheckUpdateButton_Click"
+                                            Content="{DynamicResource Settings.CheckUpdates}"/>
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource PanelRowNext}" ToolTip="{DynamicResource Settings.UninstallHint}">
+                                <Grid>
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Settings.Uninstall}"/>
+                                        <TextBlock x:Name="UninstallStatusText"
+                                                   Foreground="{StaticResource FaintTextBrush}"
+                                                   FontSize="{StaticResource TextCaption}"
+                                                   TextWrapping="Wrap"
+                                                   Visibility="Collapsed"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource DangerTextButton}"
+                                            Click="UninstallButton_Click"
+                                            Content="{DynamicResource Settings.Uninstall}"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel x:Name="DiagnosticsPage" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.Diagnostics}"/>
+                    <Border Style="{StaticResource PanelGroup}">
+                        <Border Style="{StaticResource PanelRow}">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Settings.Logs}"/>
+                                <Button Style="{StaticResource RowButton}" Click="ViewLogsButton_Click"
+                                        Content="{DynamicResource Settings.ViewLogs}"/>
+                            </Grid>
+                        </Border>
+                    </Border>
+                </StackPanel>
+
+                <StackPanel x:Name="AboutPage" Visibility="Collapsed">
+                    <TextBlock Style="{StaticResource PageTitle}" Text="{DynamicResource Settings.About}"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Image Width="48" Height="48"
+                               RenderOptions.BitmapScalingMode="HighQuality"
+                               Source="Assets/ScreenBridge.png"/>
+                        <StackPanel Margin="16,0,0,0" VerticalAlignment="Center">
+                            <TextBlock FontSize="16" FontWeight="SemiBold" Text="ScreenBridge"/>
+                            <TextBlock x:Name="AboutVersionText"
+                                       Margin="0,2,0,0"
+                                       Foreground="{StaticResource FaintTextBrush}"
+                                       FontFamily="{StaticResource MonoFontFamily}"
+                                       FontSize="{StaticResource TextCaption}"/>
+                        </StackPanel>
+                    </StackPanel>
+                    <TextBlock Margin="0,16,0,0"
+                               Foreground="{StaticResource MutedTextBrush}"
+                               FontSize="{StaticResource TextBody}"
+                               TextWrapping="Wrap"
+                               Text="{DynamicResource Settings.Description}"/>
+                </StackPanel>
+            </Grid>
         </Grid>
     </Border>
 </Window>

@@ -1,5 +1,4 @@
 ﻿using System.IO.Compression;
-using System.Text.Json;
 using PluginManifest = ScreenBridge.Protocol.VirtualDeckPluginManifest;
 
 namespace ScreenBridge.App;

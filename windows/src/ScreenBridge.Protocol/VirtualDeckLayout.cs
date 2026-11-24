@@ -29,6 +29,19 @@ public sealed class VirtualDeckLayout
     public double PanelOpacity { get; set; } = 0.92;
     public string FrameColor { get; set; } = "#16181A";
     public bool HideEmptyKeys { get; set; }
+
+    /// <summary>
+    /// How a key's LCD reads: "glass", dark recessed glass with a sheen, or
+    /// "pixels", the same with a faint pixel grid over it. The person
+    /// chooses; anything else is glass.
+    /// </summary>
+    public string LcdStyle
+    {
+        get => _lcdStyle;
+        set => _lcdStyle = value == "pixels" ? "pixels" : "glass";
+    }
+
+    private string _lcdStyle = "glass";
     public List<VirtualDeckPage> Pages { get; set; } = [];
     public string DefaultProfileId { get; set; } = string.Empty;
     public List<VirtualDeckProfile> Profiles { get; set; } = [];
@@ -68,6 +81,25 @@ public sealed class VirtualDeckAsset
     [JsonIgnore]
     public bool IsImage => Mime?.ToLowerInvariant() is
         "image/png" or "image/jpeg" or "image/gif" or "image/webp" or "image/svg+xml";
+
+    /// <summary>
+    /// How a key draws this image: "photo" fills the LCD edge to edge;
+    /// "appicon" stands on it in the icon box; "logo" stands on it in the
+    /// smaller box a built-in mark uses. Empty for anything not an image.
+    /// </summary>
+    /// <remarks>
+    /// A photo is a JPEG: the format photos come in and marks do not. An
+    /// icon pulled from a program (kept in deck-icons) carries its own
+    /// padding, so the icon box draws it at a mark's size. A logo somebody
+    /// added -- a PNG, WebP or SVG cut to its edges -- has none: filled it
+    /// swamped the key, and in the icon box it stood a size larger than the
+    /// app icons beside it, so it takes a built-in mark's box instead.
+    /// </remarks>
+    [JsonIgnore]
+    public string Art => !IsImage ? string.Empty
+        : Path.Replace('/', '\\').Contains("\\deck-icons\\", StringComparison.OrdinalIgnoreCase) ? "appicon"
+        : Mime.Equals("image/jpeg", StringComparison.OrdinalIgnoreCase) ? "photo"
+        : "logo";
 
     [JsonIgnore]
     public bool IsAudio => Mime?.ToLowerInvariant() is
@@ -145,6 +177,9 @@ public sealed class VirtualDeckButton
         Actions.Count > 0
             ? Actions
             : [new VirtualDeckAction { Type = Action, Value = Value }];
+
+    public bool HasAction(string type) => EffectiveActions().Any(action =>
+        action.Type.Equals(type, StringComparison.OrdinalIgnoreCase));
 
     public const string SequenceMode = "sequence";
 

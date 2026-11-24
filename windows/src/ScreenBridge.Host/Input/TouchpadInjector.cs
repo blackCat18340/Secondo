@@ -1193,11 +1193,7 @@ internal sealed class TouchpadInjector : IDisposable
             CreateKeyInput(key, false),
             CreateKeyInput(key, true),
         ];
-        if (SendInput(
-                (uint)inputs.Length,
-                inputs,
-                Marshal.SizeOf<NativeInput>())
-            != inputs.Length)
+        if (NativeInput.Send(inputs) != inputs.Length)
         {
             throw new Win32Exception(
                 Marshal.GetLastWin32Error(),
@@ -1220,7 +1216,7 @@ internal sealed class TouchpadInjector : IDisposable
         var input = new NativeInput
         {
             Type = InputMouse,
-            Value = new NativeInputUnion
+            Data = new NativeInputUnion
             {
                 Mouse = new NativeMouseInput
                 {
@@ -1231,13 +1227,13 @@ internal sealed class TouchpadInjector : IDisposable
                 },
             },
         };
-        Send(ref input);
+        Send(input);
     }
 
     private void SendKey(ushort virtualKey, bool up)
     {
         NativeInput input = CreateKeyInput(virtualKey, up);
-        Send(ref input);
+        Send(input);
     }
 
     private static NativeInput CreateKeyInput(
@@ -1247,7 +1243,7 @@ internal sealed class TouchpadInjector : IDisposable
         return new NativeInput
         {
             Type = InputKeyboard,
-            Value = new NativeInputUnion
+            Data = new NativeInputUnion
             {
                 Keyboard = new NativeKeyboardInput
                 {
@@ -1258,12 +1254,9 @@ internal sealed class TouchpadInjector : IDisposable
         };
     }
 
-    private static void Send(ref NativeInput input)
+    private static void Send(NativeInput input)
     {
-        if (SendInput(
-                1,
-                ref input,
-                Marshal.SizeOf<NativeInput>()) != 1)
+        if (NativeInput.Send([input]) != 1)
         {
             throw new Win32Exception(
                 Marshal.GetLastWin32Error(),
@@ -1333,58 +1326,4 @@ internal sealed class TouchpadInjector : IDisposable
             return new Point(left.X - right.X, left.Y - right.Y);
         }
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeInput
-    {
-        internal uint Type;
-        internal NativeInputUnion Value;
-    }
-
-    [StructLayout(LayoutKind.Explicit)]
-    private struct NativeInputUnion
-    {
-        [FieldOffset(0)]
-        internal NativeMouseInput Mouse;
-
-        [FieldOffset(0)]
-        internal NativeKeyboardInput Keyboard;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeMouseInput
-    {
-        internal int X;
-        internal int Y;
-        internal uint MouseData;
-        internal uint Flags;
-        internal uint Time;
-        internal UIntPtr ExtraInfo;
-    }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct NativeKeyboardInput
-    {
-        internal ushort VirtualKey;
-        internal ushort ScanCode;
-        internal uint Flags;
-        internal uint Time;
-        internal UIntPtr ExtraInfo;
-    }
-
-    [DllImport(
-        "user32.dll",
-        SetLastError = true)]
-    private static extern uint SendInput(
-        uint inputCount,
-        [In] ref NativeInput inputs,
-        int inputSize);
-
-    [DllImport(
-        "user32.dll",
-        SetLastError = true)]
-    private static extern uint SendInput(
-        uint inputCount,
-        [In] NativeInput[] inputs,
-        int inputSize);
 }

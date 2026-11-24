@@ -1,5 +1,4 @@
 ﻿using System.Windows.Shapes;
-using System.Windows.Controls.Primitives;
 using ScreenBridge.Monitoring;
 
 namespace ScreenBridge.App;
@@ -53,6 +52,17 @@ public partial class MediaLayoutEditor
         Choice("network.upload", "網路上傳", "Network Upload", 1000),
     ];
 
+    /// <summary>How a widget is drawn, from MediaWidgetStyle.Looks.</summary>
+    private static MonitorChoice[] LookChoices =>
+    [
+        Choice("instrument", "儀表", "Instrument"),
+        Choice("matrix", "LED 點陣", "LED matrix"),
+        Choice("minimal", "極簡", "Minimal"),
+        Choice("analog", "指針", "Analog"),
+        Choice("segment", "七段顯示", "Seven-segment"),
+        Choice("terminal", "終端機", "Terminal"),
+    ];
+
     private static MonitorChoice Choice(
         string key, string chinese, string english, double maximum = 100)
     {
@@ -79,10 +89,11 @@ public partial class MediaLayoutEditor
 
     private Button CreateWidgetLibraryRow(MonitorChoice kind)
     {
-        var content = new Grid();
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(54) });
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(20) });
+        // A tile: the widget drawn small above its name, three to a row.
+        var content = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+        };
         bool round = kind.Key is "ring" or "dual-ring";
         double glyphWidth = round ? 32 : 42;
         double glyphHeight = kind.Key switch
@@ -101,9 +112,9 @@ public partial class MediaLayoutEditor
             Text = "Aa",
             ShowTitle = false,
             ShowLegend = false,
-            Color = "#5baab8",
-            SecondaryColor = "#9bacb5",
-            TrackColor = "#2b393f",
+            Color = "#f2a93b",
+            SecondaryColor = "#a1a1a6",
+            TrackColor = "#2a2a2d",
             StrokeWidth = 0.1,
         }, new Dictionary<string, double>
         {
@@ -117,37 +128,26 @@ public partial class MediaLayoutEditor
         };
         content.Children.Add(new Border
         {
-            Width = 46,
-            Height = 38,
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Center,
-            Background = (Brush)FindResource("CardBrush"),
-            CornerRadius = new CornerRadius(6),
+            Height = 36,
+            HorizontalAlignment = HorizontalAlignment.Center,
             Child = glyph,
         });
-        var label = new TextBlock
+        content.Children.Add(new TextBlock
         {
             Text = kind.Label,
-            FontSize = 13,
-            Foreground = (Brush)FindResource("TextBrush"),
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        Grid.SetColumn(label, 1);
-        content.Children.Add(label);
-        var add = new TextBlock
-        {
-            Text = "+",
-            FontSize = 17,
+            Margin = new Thickness(0, 6, 0, 0),
+            FontSize = 12,
             Foreground = (Brush)FindResource("MutedTextBrush"),
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        Grid.SetColumn(add, 2);
-        content.Children.Add(add);
+            HorizontalAlignment = HorizontalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        });
         var button = new Button
         {
-            Height = 54,
-            Margin = new Thickness(0, 0, 0, 4),
+            Width = 82,
+            Height = 76,
+            Margin = new Thickness(0, 0, 6, 6),
+            Padding = new Thickness(4),
+            Background = (Brush)FindResource("WellBrush"),
             Style = (Style)FindResource("EditorLibraryRow"),
             Content = content,
             ToolTip = LocalizationManager.Text($"加入{kind.Label}", $"Add {kind.Label}"),
@@ -219,8 +219,10 @@ public partial class MediaLayoutEditor
                     ? MetricChoices.First(choice => choice.Key == "gpu.temperature").Label : string.Empty,
                 OuterLabel = MetricChoices.First(choice => choice.Key == source).Label,
             }.Normalized(kind),
-            Color = "#147d8e",
-            ShowBorder = kind != "text",
+            Color = "#f2a93b",
+            ShowBorder = false,
+            SecondaryColor = "#ededed",
+            TrackColor = string.Empty,
             StrokeWidth = kind switch
             {
                 "ring" => 0.06, "dual-ring" or "arc" => 0.04,
@@ -238,7 +240,7 @@ public partial class MediaLayoutEditor
             CenterY = Math.Clamp(centerY, 0, 1),
             Width = 0.4,
         });
-        widget = ClampWidget(widget);
+        widget = ClampWidget(MediaWidgetGeometry.FitValue(widget, EdgeOverWidth, anchor: false));
         _widgets.Add(widget);
         SelectOnlyWidget(widget);
         if (kind != "text")
@@ -474,8 +476,12 @@ public partial class MediaLayoutEditor
         return true;
     }
 
+    /// <summary>The canvas short edge over its width: Width's unit in CenterX's.</summary>
+    private double EdgeOverWidth => Math.Min(CanvasFrame.Width, CanvasFrame.Height) / Math.Max(1, CanvasFrame.Width);
+
     private MediaWidget ClampWidget(MediaWidget widget)
     {
+        widget = MediaWidgetGeometry.FitValue(widget, EdgeOverWidth);
         Rect bounds = WidgetBounds(widget);
         double scale = Math.Min(1, Math.Min(CanvasFrame.Width / bounds.Width,
             CanvasFrame.Height / bounds.Height));
@@ -669,6 +675,8 @@ public partial class MediaLayoutEditor
                         ? MetricChoices.First(source => source.Key == "gpu.temperature").Label : entry.Style.CenterLabel,
                 }).Normalized(choice.Key),
             }), true));
+        AddWidgetChoice("風格", "Look", LookChoices, style.Look,
+            choice => ChangeWidgetStyle(entry => entry with { Look = choice.Key }, true));
         if (widget.Kind == "text")
             AddWidgetText("文字", "Text", widget.Text,
                 text => ChangeWidget(entry => entry with { Text = text }), true);
@@ -715,9 +723,16 @@ public partial class MediaLayoutEditor
             () => AddWidgetNumber("Y（%）", "Y (%)", widget.CenterY * 100, -100, 200,
                 value => ChangeWidget(entry => entry with { CenterY = value / 100 })));
         PairWidgetFields(
-            () => AddWidgetNumber("寬度（px）", "Width (px)", widget.Width * _shortEdge, _shortEdge * 0.04, _shortEdge * 2,
-                value => ChangeWidget(entry => MediaWidgetGeometry.Gauge(entry)
-                    ? FitWidget(entry with { Width = value / _shortEdge }) : entry with { Width = value / _shortEdge })),
+            () =>
+            {
+                // A value widget's width follows its reading; set its height.
+                if (widget.Kind == "value")
+                    AddWidgetReadOnly("寬度（px）", "Width (px)", (widget.Width * _shortEdge).ToString("0", CultureInfo.CurrentCulture));
+                else
+                    AddWidgetNumber("寬度（px）", "Width (px)", widget.Width * _shortEdge, _shortEdge * 0.04, _shortEdge * 2,
+                        value => ChangeWidget(entry => MediaWidgetGeometry.Gauge(entry)
+                            ? FitWidget(entry with { Width = value / _shortEdge }) : entry with { Width = value / _shortEdge }));
+            },
             () =>
             {
                 if (!MediaWidgetGeometry.Gauge(widget))

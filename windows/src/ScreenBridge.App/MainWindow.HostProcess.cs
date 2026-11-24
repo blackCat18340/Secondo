@@ -372,8 +372,7 @@ public partial class MainWindow
                         TouchpadSessionKey,
                         StringComparison.OrdinalIgnoreCase))
                 {
-                    TouchpadCardButton.Effect = CreateStatusGlow(
-                        StatusErrorBrush.Color);
+                    ShowCardStatus(TouchpadCardButton, StatusErrorBrush);
                     TouchpadCardButton.ToolTip = failureDetail;
                 }
                 if (IsMediaPanelSession(state.DisplayDeviceName)
@@ -381,8 +380,7 @@ public partial class MainWindow
                         state.DisplayDeviceName,
                         out Button? mediaPanelButton))
                 {
-                    mediaPanelButton.Effect = CreateStatusGlow(
-                        StatusErrorBrush.Color);
+                    ShowCardStatus(mediaPanelButton, StatusErrorBrush);
                     mediaPanelButton.ToolTip = failureDetail;
                 }
                 if (string.Equals(
@@ -452,6 +450,14 @@ public partial class MainWindow
                 SetDeviceStreamingState(
                     state.DeviceAssignmentKey,
                     false);
+                // A session still registered here was not switched off:
+                // stopping on purpose removes it first. A reported failure
+                // has a cause the user can see and act on, so only a link
+                // that went away by itself is worth chasing.
+                if (state.FailureStatus == null)
+                {
+                    ScheduleResume(state.DisplayDeviceName);
+                }
                 if (state.DisplayDeviceName.Equals(
                         TouchpadSessionKey,
                         StringComparison.OrdinalIgnoreCase))

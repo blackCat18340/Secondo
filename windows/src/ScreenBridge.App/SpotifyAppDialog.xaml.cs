@@ -1,7 +1,4 @@
-﻿using System.Diagnostics;
-using System.Windows;
-using System.Windows.Input;
-using ScreenBridge.Host.Input;
+﻿using ScreenBridge.Host.Input;
 
 namespace ScreenBridge.App;
 

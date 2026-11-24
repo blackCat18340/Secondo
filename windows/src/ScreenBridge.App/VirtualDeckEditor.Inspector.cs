@@ -1,12 +1,4 @@
-﻿using System.Globalization;
-using System.Linq;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Animation;
-using System.Text.Json;
-using Microsoft.Win32;
+﻿using Microsoft.Win32;
 using ScreenBridge.Host.SmartHome;
 using ScreenBridge.Host.Input;
 using ScreenBridge.Audio;
@@ -164,6 +156,12 @@ public partial class VirtualDeckEditor
             ButtonSizeErrorText.Visibility = Visibility.Visible;
             return;
         }
+        if (_selected.Control == VirtualDeckButton.DialControl && width != height)
+        {
+            ButtonSizeErrorText.Text = LocalizationManager.Text("旋鈕固定 1:1，寬和高要一樣。", "A knob is square: width and height must match.");
+            ButtonSizeErrorText.Visibility = Visibility.Visible;
+            return;
+        }
         int column = Math.Min(_selected.Column, _layout.Columns - width);
         int row = Math.Min(_selected.Row, _layout.Rows - height);
         if (Overlaps(_selected, column, row, width, height))
@@ -178,47 +176,6 @@ public partial class VirtualDeckEditor
         _selected.RowSpan = height;
         RefreshButtonSizeChoices();
         RenderDeck();
-    }
-
-    private static string FriendlyIconName(string name)
-    {
-        (string Zh, string En) label = name.ToLowerInvariant() switch
-        {
-            "hotkey" => ("鍵盤", "Keyboard"), "switch" => ("切換", "Switch"),
-            "smarthome" => ("燈泡", "Light bulb"), "smartplug" => ("插座", "Power socket"),
-            "brightness" => ("亮度", "Brightness"), "lightmode" => ("日光／彩光", "White / colour"),
-            "play" => ("播放", "Play"), "pause" => ("暫停", "Pause"), "stop" => ("停止", "Stop"),
-            "previous" => ("上一首", "Previous"), "next" => ("下一首", "Next"),
-            "volume" => ("音量", "Volume"), "volumeup" => ("提高音量", "Volume up"), "volumedown" => ("降低音量", "Volume down"),
-            "mic" => ("麥克風", "Microphone"), "mute" => ("靜音", "Mute"),
-            "folder" => ("資料夾", "Folder"), "launch" => ("程式", "Application"), "url" => ("網站", "Website"),
-            "back" => ("返回", "Back"), "home" => ("首頁", "Home"), "text" => ("文字", "Text"),
-            "monitor" or "gauge" => ("監控", "Monitor"), "desktop" => ("桌面", "Desktop"),
-            "heart" => ("收藏", "Favourite"), "shuffle" => ("隨機播放", "Shuffle"), "repeat" => ("重複播放", "Repeat"),
-            "power" => ("電源", "Power"), "lock" => ("鎖定", "Lock"), "settings" => ("設定", "Settings"),
-            "windowmove" => ("視窗位置", "Window placement"), "windowhotkey" => ("視窗快捷鍵", "Window shortcut"),
-            "audiodevice" => ("音訊裝置", "Audio device"), "appvolume" => ("應用程式音量", "App volume"),
-            "sleep" => ("睡眠", "Sleep"), "restart" => ("重新啟動", "Restart"), "shutdown" => ("關機", "Shut down"),
-            "signout" => ("登出", "Sign out"), "displayoff" => ("關閉螢幕", "Displays off"), "display" => ("螢幕配置", "Display layout"),
-            "midi" => ("MIDI", "MIDI"), "script" => ("命令", "Command"), "plugin" => ("外掛", "Plugin"),
-            "jump" => ("跳頁", "Jump to page"), "tasklist" => ("工作管理員", "Task Manager"),
-            "cloud" => ("雲端", "Cloud"), "layers" => ("圖層", "Layers"), "record" => ("錄製", "Record"),
-            "broadcast" => ("直播", "Broadcast"), "replay" => ("重播", "Replay"), "transition" => ("轉場", "Transition"),
-            "micoff" => ("麥克風靜音", "Microphone muted"), "micon" => ("開啟麥克風", "Microphone on"),
-            "memory" => ("記憶體", "Memory"), "spotifyvolume" => ("Spotify 音量", "Spotify volume"),
-            "seekforward" or "spotifyseek" => ("快轉", "Seek forward"), "seekback" => ("倒轉", "Seek back"),
-            "save" => ("儲存", "Save"), "scene" => ("場景", "Scene"), "preview" => ("預覽", "Preview"),
-            "visibility" => ("可見狀態", "Visibility"), "filter" => ("濾鏡", "Filter"), "screenshot" => ("截圖", "Screenshot"),
-            "marker" => ("標記", "Marker"), "camera" => ("攝影機", "Camera"), "screenshare" => ("分享畫面", "Share screen"),
-            "disconnect" => ("中斷連線", "Disconnect"), "soundboard-play" => ("播放音效", "Play sound"),
-            "soundboard-stop" => ("停止音效", "Stop sounds"), "chip" => ("晶片", "Chip"), "delay" => ("延遲", "Delay"),
-            "close" => ("關閉", "Close"), "spotify" => ("Spotify", "Spotify"),
-            "spotifylike" => ("Spotify 收藏", "Spotify favourites"), "spotifyshuffle" => ("隨機播放", "Shuffle"),
-            "spotifylist" => ("播放清單", "Playlist"), "spotifynow" => ("目前播放", "Now playing"),
-            "spotifyrepeat" => ("重複播放", "Repeat"), "repeatone" => ("單曲循環", "Repeat one"),
-            _ => (name, string.Concat(name.Select((c, i) => i > 0 && char.IsUpper(c) ? " " + c : c.ToString())))
-        };
-        return LocalizationManager.Text(label.Zh, label.En.Length > 0 ? char.ToUpperInvariant(label.En[0]) + label.En[1..] : name);
     }
 
     private void UpdateStructuredActionEditor(VirtualDeckAction? action)

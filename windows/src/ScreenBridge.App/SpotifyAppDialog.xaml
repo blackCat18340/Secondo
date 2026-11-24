@@ -5,9 +5,9 @@
         Title="{DynamicResource SpotifyApp.Title}"
         Width="620" SizeToContent="Height"
         MaxHeight="{Binding Source={x:Static SystemParameters.WorkArea}, Path=Height}"
-        Background="{StaticResource PageBrush}" Foreground="{StaticResource TextBrush}"
-        FontFamily="Segoe UI Variable Text, Segoe UI"
-        Icon="Assets/ScreenBridge-Windows.ico"
+        Background="{StaticResource EditorCanvasBrush}" Foreground="{StaticResource EditorInkBrush}"
+        FontFamily="{StaticResource EditorFontFamily}"
+        Icon="Assets/ScreenBridge.ico"
         WindowStyle="None" ResizeMode="NoResize"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
         UseLayoutRounding="True" PreviewKeyDown="Window_PreviewKeyDown">
@@ -20,19 +20,19 @@
         <Style x:Key="FieldLabel" TargetType="TextBlock">
             <Setter Property="FontSize" Value="{StaticResource TextSubhead}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource EditorInkBrush}"/>
         </Style>
         <Style x:Key="FieldHint" TargetType="TextBlock">
             <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
-            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource EditorMutedBrush}"/>
             <Setter Property="TextWrapping" Value="Wrap"/>
         </Style>
         <Style x:Key="SetupExpanderStyle" TargetType="Expander">
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Expander">
-                        <Border Background="{StaticResource WellBrush}" BorderBrush="{StaticResource BorderBrush}"
-                                BorderThickness="1" CornerRadius="{StaticResource RadiusCard}">
+                        <Border Background="{StaticResource EditorRailBrush}" BorderBrush="{StaticResource EditorRuleBrush}"
+                                BorderThickness="1" CornerRadius="16">
                             <StackPanel>
                                 <ToggleButton x:Name="SetupToggle" MinHeight="52" Cursor="Hand"
                                               IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
@@ -47,7 +47,7 @@
                                                                Style="{StaticResource FieldLabel}"/>
                                                     <Path x:Name="Chevron" HorizontalAlignment="Right"
                                                           VerticalAlignment="Center" Width="10" Height="6"
-                                                          Data="M 0,0 L 5,5 L 10,0" Stroke="{StaticResource MutedTextBrush}"
+                                                          Data="M 0,0 L 5,5 L 10,0" Stroke="{StaticResource EditorMutedBrush}"
                                                           StrokeThickness="1.5" RenderTransformOrigin="0.5,0.5"/>
                                                 </Grid>
                                             </Border>
@@ -84,7 +84,7 @@
         </Style>
     </Window.Resources>
 
-    <Border Background="{StaticResource PageBrush}" BorderBrush="{StaticResource BorderBrush}"
+    <Border Background="{StaticResource EditorCanvasBrush}" BorderBrush="{StaticResource EditorRuleBrush}"
             BorderThickness="1" CornerRadius="{StaticResource RadiusWindow}">
         <Grid>
             <Grid.RowDefinitions>
@@ -95,18 +95,12 @@
             <Grid Margin="28,24,20,0">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="40"/>
+                    <ColumnDefinition Width="0"/>
                 </Grid.ColumnDefinitions>
-                <TextBlock VerticalAlignment="Center" Foreground="{StaticResource TextBrush}"
-                           FontSize="{StaticResource TextTitle}" FontWeight="SemiBold"
+                <TextBlock VerticalAlignment="Center" Foreground="{StaticResource EditorInkBrush}"
+                           FontSize="16" FontWeight="SemiBold"
                            Text="{DynamicResource SpotifyApp.Title}"/>
-                <Button Grid.Column="1" Width="36" Height="36" Background="Transparent"
-                        BorderBrush="Transparent" BorderThickness="1"
-                        ToolTip="{DynamicResource Common.Close}" shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                        Style="{StaticResource IconButton}" Click="CancelButton_Click">
-                    <Path Width="12" Height="12" Stretch="Uniform" Data="M 0,0 L 12,12 M 0,12 L 12,0"
-                          Stroke="{StaticResource MutedTextBrush}" StrokeThickness="1.5"/>
-                </Button>
+                
             </Grid>
 
             <ScrollViewer x:Name="BodyScrollViewer" Grid.Row="1" VerticalScrollBarVisibility="Auto"
@@ -123,7 +117,7 @@
                                 </Grid.ColumnDefinitions>
                                 <StackPanel VerticalAlignment="Center">
                                     <TextBlock FontSize="{StaticResource TextBody}" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextBrush}" Text="{DynamicResource SpotifyApp.Step1}"/>
+                                               Foreground="{StaticResource EditorInkBrush}" Text="{DynamicResource SpotifyApp.Step1}"/>
                                     <TextBlock Margin="0,4,0,0" Style="{StaticResource FieldHint}"
                                                Text="{DynamicResource SpotifyApp.Step1Hint}"/>
                                 </StackPanel>
@@ -134,14 +128,14 @@
                                         <TextBlock Text="{DynamicResource SpotifyApp.OpenDashboard}"/>
                                         <Path Margin="10,0,0,0" Width="12" Height="12" VerticalAlignment="Center" Stretch="Uniform"
                                               Data="M 3,1 L 11,1 L 11,9 M 11,1 L 1,11"
-                                              Stroke="{StaticResource TextBrush}" StrokeThickness="1.5"/>
+                                              Stroke="{StaticResource EditorInkBrush}" StrokeThickness="1.5"/>
                                     </StackPanel>
                                 </Button>
                             </Grid>
                             <TextBlock x:Name="DashboardStatusText" Margin="0,8,0,0"
                                        Style="{StaticResource FieldHint}" Visibility="Collapsed"/>
                             <TextBlock x:Name="RedirectLabel" Margin="0,20,0,8" FontSize="{StaticResource TextBody}"
-                                       FontWeight="SemiBold" Foreground="{StaticResource TextBrush}"
+                                       FontWeight="SemiBold" Foreground="{StaticResource EditorInkBrush}"
                                        Text="{DynamicResource SpotifyApp.Step2}"/>
                             <Grid>
                                 <Grid.ColumnDefinitions>
@@ -150,7 +144,7 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <TextBox x:Name="RedirectTextBox" MinHeight="44" IsReadOnly="True"
-                                         Background="{StaticResource CardBrush}" FontFamily="Consolas"
+                                         Background="{StaticResource EditorRailBrush}" FontFamily="Consolas"
                                          FontSize="{StaticResource TextBody}"
                                          AutomationProperties.LabeledBy="{Binding ElementName=RedirectLabel}"/>
                                 <Button x:Name="CopyRedirectButton" Grid.Column="2" MinWidth="88" MinHeight="44" Padding="12,8"
@@ -165,7 +159,7 @@
                     <TextBlock x:Name="ClientIdLabel" Margin="0,24,0,8" Style="{StaticResource FieldLabel}"
                                Text="{DynamicResource SpotifyApp.Step3}"/>
                     <TextBox x:Name="ClientIdTextBox" MinHeight="48" Padding="14,10" MaxLength="64"
-                             Background="{StaticResource WellBrush}" FontFamily="Consolas" FontSize="{StaticResource TextSubhead}"
+                             Background="{StaticResource EditorRailBrush}" FontFamily="Consolas" FontSize="{StaticResource TextSubhead}"
                              AutomationProperties.LabeledBy="{Binding ElementName=ClientIdLabel}"
                              AutomationProperties.HelpText="{DynamicResource SpotifyApp.Step3Hint}"
                              TextChanged="ClientIdTextBox_TextChanged" LostKeyboardFocus="ClientIdTextBox_LostKeyboardFocus"/>
@@ -178,8 +172,8 @@
                          with an empty line under that waiting for a status
                          it only had while pairing. -->
                     <Border Margin="0,24,0,0" Padding="18"
-                            Background="{StaticResource WellBrush}"
-                            BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                            Background="{StaticResource EditorRailBrush}"
+                            BorderBrush="{StaticResource EditorRuleBrush}" BorderThickness="1"
                             CornerRadius="{StaticResource RadiusCard}">
                         <StackPanel>
                             <Grid>
@@ -191,7 +185,7 @@
                                 <StackPanel VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal">
                                         <TextBlock FontSize="{StaticResource TextBody}" FontWeight="SemiBold"
-                                                   Foreground="{StaticResource TextBrush}"
+                                                   Foreground="{StaticResource EditorInkBrush}"
                                                    Text="{DynamicResource SpotifyApp.Full}"/>
                                         <Ellipse x:Name="PairDot" Width="7" Height="7" Margin="12,0,7,0"
                                                  VerticalAlignment="Center" Visibility="Collapsed"
@@ -201,12 +195,12 @@
                                                    AutomationProperties.LiveSetting="Polite"/>
                                         <Border x:Name="PairCodeChip" Visibility="Collapsed"
                                                 Margin="12,0,0,0" Padding="10,2" VerticalAlignment="Center"
-                                                Background="{StaticResource CardBrush}"
-                                                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+                                                Background="{StaticResource EditorRailBrush}"
+                                                BorderBrush="{StaticResource EditorRuleBrush}" BorderThickness="1"
                                                 CornerRadius="{StaticResource RadiusControl}">
                                             <TextBlock x:Name="PairCodeText" FontFamily="Consolas"
                                                        FontWeight="SemiBold" FontSize="{StaticResource TextBody}"
-                                                       Foreground="{StaticResource TextBrush}"/>
+                                                       Foreground="{StaticResource EditorInkBrush}"/>
                                         </Border>
                                     </StackPanel>
                                     <TextBlock x:Name="PairWhyText" Margin="0,4,0,0"
@@ -224,15 +218,14 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <Border Grid.Row="2" BorderBrush="{StaticResource BorderBrush}" BorderThickness="0,1,0,0" Padding="28,16,28,20">
+            <Border Grid.Row="2" BorderBrush="{StaticResource EditorRuleBrush}" BorderThickness="0,1,0,0" Padding="28,12">
                 <Grid>
                     <Button x:Name="CancelButton" MinHeight="44" Padding="18,8" HorizontalAlignment="Left"
-                            FontSize="{StaticResource TextBody}" Background="Transparent"
-                            BorderBrush="Transparent" BorderThickness="1"
-                            Style="{StaticResource RoundedButton}" Content="{DynamicResource Common.Cancel}" Click="CancelButton_Click"/>
+                            FontSize="13" IsCancel="True"
+                            Style="{StaticResource DialogButton}" Content="{DynamicResource Common.Cancel}" Click="CancelButton_Click"/>
                     <Button x:Name="ConnectButton" MinWidth="132" MinHeight="44" Padding="20,8" HorizontalAlignment="Right"
-                            FontSize="{StaticResource TextSubhead}" IsDefault="True" IsEnabled="False"
-                            Style="{StaticResource AccentButton}" Content="{DynamicResource SpotifyApp.Connect}" Click="ConnectButton_Click"/>
+                            FontSize="13" IsDefault="True" IsEnabled="False"
+                            Style="{StaticResource DialogPrimaryButton}" Content="{DynamicResource SpotifyApp.Connect}" Click="ConnectButton_Click"/>
                 </Grid>
             </Border>
         </Grid>

@@ -1,10 +1,4 @@
-﻿using System.Collections.Generic;
-using System.Linq;
-using System.Windows;
-using System.Windows.Controls;
-using ScreenBridge.Protocol;
-
-namespace ScreenBridge.App;
+﻿namespace ScreenBridge.App;
 
 public partial class VirtualDeckEditor
 {
@@ -63,6 +57,7 @@ public partial class VirtualDeckEditor
         if (!supported.Contains(operation)) return;
         bool continuous = operation is VirtualDeckButton.FaderControl or VirtualDeckButton.DialControl;
         _selected.Control = continuous ? operation : VirtualDeckButton.KeyControl;
+        KeepDialSquare(_selected);
         action.Value = action.Type switch
         {
             "spotify" => "volume",
@@ -76,5 +71,16 @@ public partial class VirtualDeckEditor
         SyncLegacyAction();
         RenderDeck();
         UpdateInspector();
+    }
+
+    /// <summary>
+    /// A knob is round, so its key is square: 1×1 or 2×2, never a strip.
+    /// A dial made from a taller or wider key keeps its shorter side.
+    /// </summary>
+    private static void KeepDialSquare(VirtualDeckButton key)
+    {
+        if (key.Control != VirtualDeckButton.DialControl) return;
+        int side = Math.Min(key.ColumnSpan, key.RowSpan);
+        (key.ColumnSpan, key.RowSpan) = (side, side);
     }
 }

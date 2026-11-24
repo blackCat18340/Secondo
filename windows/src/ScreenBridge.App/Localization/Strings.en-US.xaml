@@ -35,7 +35,7 @@
     <sys:String x:Key="Main.Detecting">Detecting…</sys:String>
     <sys:String x:Key="Main.Device">Device</sys:String>
     <sys:String x:Key="Main.RefreshDevices">Refresh devices</sys:String>
-    <sys:String x:Key="Main.AndroidDevice">Android device</sys:String>
+    <sys:String x:Key="Main.AndroidDevice">Receiver device</sys:String>
     <sys:String x:Key="Main.DeviceStreaming">(Streaming)</sys:String>
     <sys:String x:Key="Main.DeviceUpdateRequired">(Update required)</sys:String>
     <sys:String x:Key="Main.Touch">Touch</sys:String>
@@ -69,7 +69,7 @@
     <sys:String x:Key="Settings.Logs">Diagnostic logs</sys:String>
     <sys:String x:Key="Settings.ViewLogs">View logs</sys:String>
     <sys:String x:Key="Settings.About">About</sys:String>
-    <sys:String x:Key="Settings.Description">Turn an Android device into a wired USB external display for Windows.</sys:String>
+    <sys:String x:Key="Settings.Description">Use an Android phone or tablet as a display, touchpad or control deck for Windows</sys:String>
 
     <sys:String x:Key="Logs.Title">Diagnostic logs</sys:String>
     <sys:String x:Key="Logs.Search">Search logs</sys:String>
@@ -105,15 +105,15 @@
     <sys:String x:Key="AndroidDownload.Ready">Waiting for the Android device. Keep this window open.</sys:String>
 
     <sys:String x:Key="Pairing.Title">Pair device</sys:String>
-    <sys:String x:Key="Pairing.Hint">Confirm that this code matches the Android device.</sys:String>
-    <sys:String x:Key="Pairing.Remember">Remember this device</sys:String>
+    <sys:String x:Key="Pairing.Hint">Check that your device shows the same code.</sys:String>
+    <sys:String x:Key="Pairing.Remember">Remember device</sys:String>
     <sys:String x:Key="Pairing.Pair">Pair</sys:String>
 
     <sys:String x:Key="AddMode.Title">Add to ScreenBridge</sys:String>
     <sys:String x:Key="AddMode.Display">Display</sys:String>
-    <sys:String x:Key="AddMode.DisplayHint">Create a Windows external display and stream it to Android.</sys:String>
+    <sys:String x:Key="AddMode.DisplayHint">Create an extra Windows display and stream it to Android</sys:String>
     <sys:String x:Key="AddMode.Touchpad">Touchpad</sys:String>
-    <sys:String x:Key="AddMode.TouchpadHint">Use the whole Android screen as a wireless or USB touchpad.</sys:String>
+    <sys:String x:Key="AddMode.TouchpadHint">Use the whole Android screen as a wireless or USB touchpad</sys:String>
 
     <sys:String x:Key="Touchpad.Title">Touchpad settings</sys:String>
     <sys:String x:Key="Touchpad.Connection">Connection</sys:String>
@@ -130,7 +130,7 @@
     <sys:String x:Key="Touchpad.GesturesHint">Enable two-finger page navigation, task view, desktop switching, zoom, and app switching</sys:String>
     <sys:String x:Key="Touchpad.Haptics">Haptic feedback</sys:String>
     <sys:String x:Key="AddMode.MediaPanel">Media Panel</sys:String>
-    <sys:String x:Key="AddMode.MediaPanelHint">Show an image, animation, or video on an Android device without creating a Windows display.</sys:String>
+    <sys:String x:Key="AddMode.MediaPanelHint">Show an image, animation or video without a Windows display</sys:String>
     <sys:String x:Key="MediaPanel.Name">Device setting name</sys:String>
     <sys:String x:Key="MediaPanel.Content">Content</sys:String>
     <sys:String x:Key="MediaPanel.MediaFile">Image, animation, or video</sys:String>
@@ -290,6 +290,7 @@
     <sys:String x:Key="VirtualDeck.EmptyHint">Add a control, then drag it into place.</sys:String>
     <sys:String x:Key="VirtualDeck.ButtonSettings">Button</sys:String>
     <sys:String x:Key="VirtualDeck.ButtonTitle">Title</sys:String>
+    <sys:String x:Key="VirtualDeck.TitleRoom">Wide characters used of those that fit this key</sys:String>
     <sys:String x:Key="VirtualDeck.ShowTitle">Show title</sys:String>
     <sys:String x:Key="VirtualDeck.Icon">Icon</sys:String>
     <sys:String x:Key="VirtualDeck.ButtonSize">Button size</sys:String>
@@ -327,7 +328,6 @@
     <sys:String x:Key="VirtualDeck.Condition">Condition</sys:String>
     <sys:String x:Key="VirtualDeck.Pinned">Pin on every page</sys:String>
     <sys:String x:Key="VirtualDeck.DesktopOverlay">Open desktop deck</sys:String>
-    <sys:String x:Key="VirtualDeck.DesktopOverlayShortcut">Ctrl + Shift + Space</sys:String>
     <sys:String x:Key="VirtualDeck.Plugins">Plugins</sys:String>
     <sys:String x:Key="VirtualDeck.ConfigurePlugin">Configure</sys:String>
     <sys:String x:Key="VirtualDeck.PluginSettings">Plugin settings</sys:String>
@@ -408,6 +408,9 @@
     <sys:String x:Key="VirtualDeck.PanelOpacity">Panel opacity</sys:String>
     <sys:String x:Key="VirtualDeck.FrameColor">Frame color</sys:String>
     <sys:String x:Key="VirtualDeck.HideEmptyKeys">Hide empty keys</sys:String>
+    <sys:String x:Key="VirtualDeck.LcdStyle">LCD look</sys:String>
+    <sys:String x:Key="VirtualDeck.LcdGlass">Glass</sys:String>
+    <sys:String x:Key="VirtualDeck.LcdPixels">Glass with pixels</sys:String>
     <sys:String x:Key="VirtualDeck.KeyImage">Key image</sys:String>
     <sys:String x:Key="VirtualDeck.TextAction">Text</sys:String>
     <sys:String x:Key="VirtualDeck.Webhook">HTTP / Webhook</sys:String>

@@ -32,9 +32,9 @@ function Remove-ScreenBridgeBuildIntermediates {
     }
 
     @(
-        'android\.gradle',
-        'android\app\build',
-        'android\build',
+        'mobile\build',
+        'mobile\android\.gradle',
+        'mobile\android\.kotlin',
         'rust\screenbridge-spotify\target',
         'windows\driver\x64',
         'windows\driver\ScreenBridgeIdd\x64',
@@ -101,7 +101,14 @@ function Remove-ScreenBridgeBuildIntermediates {
     $removed = 0
     foreach ($path in @($targets) | Sort-Object Length -Descending) {
         if (-not (Test-Path -LiteralPath $path)) { continue }
-        Remove-Item -LiteralPath $path -Recurse -Force
+        try {
+            Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction Stop
+        }
+        catch {
+            # PowerShell 5.1 gives up past MAX_PATH, which Gradle's dex
+            # intermediates under mobile\build reach; the \\?\ form does not.
+            [IO.Directory]::Delete('\\?\' + $path, $true)
+        }
         $removed++
     }
     foreach ($emptyParent in @(

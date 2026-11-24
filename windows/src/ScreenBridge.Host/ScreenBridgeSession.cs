@@ -759,6 +759,7 @@ internal static class ScreenBridgeSession
             || button.ActiveIcon.Length > 160
             || button.ExecutionMode?.Trim().ToLowerInvariant() is not (
                 VirtualDeckButton.SequenceMode
+                or VirtualDeckButton.ParallelMode
                 or VirtualDeckButton.RandomMode
                 or VirtualDeckButton.SwitchMode)
             || button.Value.Length > 16_384
@@ -1006,16 +1007,10 @@ internal static class ScreenBridgeSession
                     or "sourcevisibility" or "filter")
             .ToArray();
         VirtualDeckButton[] spotifyKeys = allKeys
-            .Where(button => button.EffectiveActions().Any(action =>
-                action.Type.Equals(
-                    "spotify",
-                    StringComparison.OrdinalIgnoreCase)))
+            .Where(button => button.HasAction("spotify"))
             .ToArray();
         VirtualDeckButton[] smartHomeKeys = allKeys
-            .Where(button => button.EffectiveActions().Any(action =>
-                action.Type.Equals(
-                    "smarthome",
-                    StringComparison.OrdinalIgnoreCase)))
+            .Where(button => button.HasAction("smarthome"))
             .ToArray();
         if (audioKeys.Length == 0
             && monitorKeys.Length == 0
@@ -1423,6 +1418,8 @@ internal static class ScreenBridgeSession
                 length = asset.Length,
                 sha256 = asset.Sha256,
                 cached = cachedHashes.Contains(asset.Sha256),
+                // A photo fills the key; an app icon or a logo stands on it.
+                art = asset.Art,
             }).ToArray(),
             version = VirtualDeckLayout.CurrentVersion,
             name = VirtualDeckName(options),
@@ -1434,6 +1431,7 @@ internal static class ScreenBridgeSession
             panelOpacity = layout.PanelOpacity,
             frameColor = layout.FrameColor,
             hideEmptyKeys = layout.HideEmptyKeys,
+            lcdStyle = layout.LcdStyle,
             defaultProfileId,
             reportVisibility,
             profiles = profiles.Select(profile => new
@@ -1571,8 +1569,7 @@ internal static class ScreenBridgeSession
                     controls.Writer.TryWrite(deckEvent);
                     continue;
                 }
-                bool holdEvent = deckEvent.Event is "down" or "up";
-                if (holdEvent)
+                if (deckEvent.Event is "down" or "up")
                 {
                     throw new InvalidDataException(
                         "The Android device sent a hold event for a non-hold action.");
@@ -1583,9 +1580,7 @@ internal static class ScreenBridgeSession
                     VirtualDeckState? state =
                         await VirtualDeckActionExecutor.ExecuteWithStateAsync(
                             button,
-                            holdEvent
-                                ? deckEvent.Event == "down"
-                                : deckEvent.Active,
+                            deckEvent.Active,
                             deckEvent.Event switch
                             {
                                 "double" => VirtualDeckAction.DoublePress,
@@ -1596,9 +1591,9 @@ internal static class ScreenBridgeSession
                             cancellationToken)
                         .ConfigureAwait(false);
                     command.Dispose();
-                    if (button.EffectiveActions().Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)))
+                    if (button.HasAction("spotify"))
                         SpotifyClient.RequestObserverRefresh();
-                    if (state != null && !button.EffectiveActions().Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)))
+                    if (state != null && !button.HasAction("spotify"))
                     {
                         state.ButtonId = button.Id;
                         await PublishDeckStateAsync(writer, stateFlow, state, "command", cancellationToken).ConfigureAwait(false);
@@ -1644,7 +1639,7 @@ internal static class ScreenBridgeSession
         {
             if (lastSentAt != 0)
             {
-                double interval = button.EffectiveActions().Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase))
+                double interval = button.HasAction("spotify")
                     ? (await SpotifyClient.ContinuousControlIntervalAsync(button, cancellationToken).ConfigureAwait(false)).TotalMilliseconds : 80;
                 double remaining = interval - Stopwatch.GetElapsedTime(lastSentAt).TotalMilliseconds;
                 if (remaining > 0) await Task.Delay(TimeSpan.FromMilliseconds(remaining), cancellationToken).ConfigureAwait(false);
@@ -1660,10 +1655,10 @@ internal static class ScreenBridgeSession
                     ? await VirtualDeckActionExecutor.ExecuteColorAsync(button, latest.Color, cancellationToken).ConfigureAwait(false)
                     : await VirtualDeckActionExecutor.ExecuteLevelAsync(button, latest.Level!.Value, null, cancellationToken).ConfigureAwait(false);
                 command.Dispose();
-                if (button.EffectiveActions().Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)))
+                if (button.HasAction("spotify"))
                     SpotifyClient.RequestObserverRefresh();
                 if (state == null || reader.TryPeek(out _)
-                    || button.EffectiveActions().Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase))) continue;
+                    || button.HasAction("spotify")) continue;
                 state.ButtonId = button.Id;
                 await PublishDeckStateAsync(writer, stateFlow, state, "command", cancellationToken).ConfigureAwait(false);
             }
@@ -2055,15 +2050,11 @@ internal static class ScreenBridgeSession
             throw new InvalidDataException(
                 "The Android receiver returned an invalid UDP video port.");
         }
-        string sessionText = capabilities.TryGetProperty(
+        if (!capabilities.TryGetProperty(
                 "videoSession",
                 out JsonElement sessionElement)
-            ? sessionElement.GetString() ?? string.Empty
-            : string.Empty;
-        if (!ulong.TryParse(
-                sessionText,
-                NumberStyles.AllowHexSpecifier,
-                CultureInfo.InvariantCulture,
+            || !NetworkVideoProtocol.TryReadSessionId(
+                sessionElement,
                 out ulong sessionId))
         {
             throw new InvalidDataException(

@@ -198,7 +198,7 @@ internal static partial class Program
                 Check("confirmed playback retains the requested position", states[nowPlaying.Id].Progress > .70);
                 Check("scrubbing never triggers play or pause", api.PauseRequests == pauses && api.PlayRequests == plays);
                 deck.Width += 40; Pump();
-                var metrics = (ValueTuple<string, double, double>)((Grid)music.Content).Tag;
+                var metrics = (ValueTuple<string, double>)((Grid)music.Content).Tag;
                 double cell = (double)typeof(VirtualDeckOverlayWindow).GetField("_cellSize", flags)!.GetValue(deck)!;
                 FrameworkElement resized = (FrameworkElement)findTrack.Invoke(null, [music, "progress"])!;
                 Check("resize uses current playback metrics and does not reset progress", Math.Abs(metrics.Item2 - cell) < .01

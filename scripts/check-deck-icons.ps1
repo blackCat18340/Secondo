@@ -22,13 +22,11 @@ $editor = Join-Path $app 'VirtualDeckEditor.xaml.cs'
 $overlay = Join-Path $app 'VirtualDeckOverlayWindow.xaml.cs'
 $renderer = Join-Path $app 'VirtualDeckIconRenderer.cs'
 $glyphs = Join-Path $app 'VirtualDeckGlyphs.cs'
-$android = Join-Path $projectRoot (
-    'android\app\src\main\java\com\screenbridge\client\VirtualDeckView.java')
-$androidIcons = Join-Path $projectRoot (
-    'android\app\src\main\java\com\screenbridge\client\DeckIcons.java')
+$phone = Join-Path $projectRoot 'mobile\lib\ui\deck.dart'
+$phoneGlyphs = Join-Path $projectRoot 'mobile\lib\ui\deck_glyph.dart'
 $shared = Join-Path $projectRoot 'assets\deck-icons.json'
 
-foreach ($file in $editor, $overlay, $renderer, $glyphs, $android, $androidIcons, $shared) {
+foreach ($file in $editor, $overlay, $renderer, $glyphs, $phone, $phoneGlyphs, $shared) {
     if (-not (Test-Path -LiteralPath $file)) {
         throw "Icon check cannot find $file"
     }
@@ -65,7 +63,7 @@ foreach ($line in $library -split "`n") {
 
 # The smart home tiles are built from whatever a scan found rather than written
 # into the library, so the parser cannot see their icons.
-foreach ($dynamic in 'smarthome', 'smartplug', 'lightmode', 'pause', 'repeatone',
+foreach ($dynamic in 'smarthome', 'lightbulb', 'smartplug', 'lightmode', 'pause', 'repeatone',
     'power', 'settings', 'heart', 'repeat') {
     [void]$wanted.Add($dynamic)
 }
@@ -76,18 +74,39 @@ if ($missing.Count -gt 0) {
         ($missing -join ', '))
 }
 
+# The icon picker offers every drawing exactly once: a name that only
+# aliases another's drawing stays out of it, and nothing drawn is left out.
+$pickerStart = $editorText.IndexOf('IconGroups =')
+$pickerEnd = $editorText.IndexOf('private void PopulateIconChoices')
+if ($pickerStart -lt 0 -or $pickerEnd -lt $pickerStart) {
+    throw 'Icon check cannot locate the icon picker groups.'
+}
+$offered = @([regex]::Matches($editorText.Substring($pickerStart, $pickerEnd - $pickerStart),
+        '\("([a-z0-9-]+)", "') | ForEach-Object { $_.Groups[1].Value })
+$unknown = @($offered | Where-Object { -not $have.Contains($_) })
+if ($unknown.Count -gt 0) { throw ('Icon picker offers icons with no drawing: ' + ($unknown -join ', ')) }
+$shown = @{}
+foreach ($name in $offered) {
+    $drawing = $drawings.$name
+    if ($shown.ContainsKey($drawing)) { throw "Icon picker shows one drawing twice: $($shown[$drawing]) and $name" }
+    $shown[$drawing] = $name
+}
+$distinct = @($drawings.PSObject.Properties | ForEach-Object { $_.Value } | Sort-Object -Unique).Count
+if ($shown.Count -ne $distinct) {
+    throw "Icon picker offers $($shown.Count) drawings of $distinct; every drawing belongs in it once."
+}
+
 # Neither side may grow a table of its own again.
 $glyphText = Get-Content -LiteralPath $glyphs -Raw
 if ($glyphText -notmatch 'deck-icons\.json') {
     throw 'Icon check: VirtualDeckGlyphs must read assets\deck-icons.json.'
 }
-$androidText = Get-Content -LiteralPath $androidIcons -Raw
-if ($androidText -notmatch 'deck-icons\.json') {
-    throw 'Icon check: DeckIcons must read assets\deck-icons.json.'
+if ((Get-Content -LiteralPath $phone -Raw) -notmatch 'screenbridge_assets/deck-icons\.json') {
+    throw 'Icon check: the phone deck must read assets\deck-icons.json.'
 }
 foreach ($platform in @(
         @{ Path = $glyphs; Pattern = '"\\u[0-9A-Fa-f]{4}"'; What = 'font code points' },
-        @{ Path = $android; Pattern = '(?m)^\s+case "[a-z0-9-]+":\s*$'; What = 'per-icon drawing arms' })) {
+        @{ Path = $phoneGlyphs; Pattern = "(?m)^\s+case '[a-z0-9-]+':\s*$"; What = 'per-icon drawing arms' })) {
     $text = Get-Content -LiteralPath $platform.Path -Raw
     $found = [regex]::Matches($text, $platform.Pattern).Count
     if ($found -gt 0) {
@@ -106,10 +125,10 @@ foreach ($consumer in $editor, $overlay, $renderer) {
 }
 
 # The phone has to be given the file, not just told about it.
-$gradle = Get-Content -LiteralPath (
-    Join-Path $projectRoot 'android\app\build.gradle.kts') -Raw
-if ($gradle -notmatch 'assets\.srcDir') {
-    throw 'Icon check: the Android build must carry assets\deck-icons.json.'
+$assetPackage = Get-Content -LiteralPath (Join-Path $projectRoot 'assets\pubspec.yaml') -Raw
+$receiver = Get-Content -LiteralPath (Join-Path $projectRoot 'mobile\pubspec.yaml') -Raw
+if ($assetPackage -notmatch '(?m)^\s+- deck-icons\.json' -or $receiver -notmatch 'screenbridge_assets:') {
+    throw 'Icon check: the phone build must carry assets\deck-icons.json.'
 }
 $csproj = Get-Content -LiteralPath (Join-Path $app 'ScreenBridge.App.csproj') -Raw
 if ($csproj -notmatch 'deck-icons\.json') {

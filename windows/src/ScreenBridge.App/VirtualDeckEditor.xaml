@@ -1,4 +1,4 @@
-﻿<Window
+<Window
     x:Class="ScreenBridge.App.VirtualDeckEditor" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework" xmlns:local="clr-namespace:ScreenBridge.App"
     FontFamily="{StaticResource EditorFontFamily}"
     Title="{DynamicResource VirtualDeck.EditorTitle}"
@@ -345,6 +345,8 @@
         </Style>
         <BooleanToVisibilityConverter
             x:Key="BooleanToVisible" />
+        <local:VirtualDeckLibraryGroupArt
+            x:Key="LibraryGroupArt" />
         <!-- A category is a thing you can put away.
 
              Forty-six components in nine categories is a wall to scroll past
@@ -382,10 +384,27 @@
                                     <ColumnDefinition
                                         Width="16" />
                                     <ColumnDefinition
+                                        Width="Auto" />
+                                    <ColumnDefinition
                                         Width="*" />
                                     <ColumnDefinition
                                         Width="Auto" />
                                 </Grid.ColumnDefinitions>
+                                <!-- The category's tile, as the Stream Deck app tiles
+                                     each plugin's actions: its colour and its mark. -->
+                                <Border
+                                    Grid.Column="1"
+                                    Width="20"
+                                    Height="20"
+                                    Margin="0,0,8,0"
+                                    CornerRadius="5"
+                                    Background="{Binding Converter={StaticResource LibraryGroupArt}}">
+                                    <Path
+                                        Margin="4"
+                                        Stretch="Uniform"
+                                        Fill="White"
+                                        Data="{Binding Converter={StaticResource LibraryGroupArt}, ConverterParameter=glyph}" />
+                                </Border>
                                 <Path
                                     x:Name="Chevron"
                                     Width="7"
@@ -406,13 +425,13 @@
                                     </Path.RenderTransform>
                                 </Path>
                                 <TextBlock
-                                    Grid.Column="1"
+                                    Grid.Column="2"
                                     VerticalAlignment="Center"
                                     FontSize="{StaticResource TextCaption}"
                                     Foreground="{StaticResource MutedTextBrush}"
                                     Text="{TemplateBinding Content}" />
                                 <TextBlock
-                                    Grid.Column="2"
+                                    Grid.Column="3"
                                     VerticalAlignment="Center"
                                     FontSize="{StaticResource TextCaption}"
                                     Opacity="0.75"
@@ -542,6 +561,8 @@
                             Width="12" />
                         <ColumnDefinition
                             Width="*" />
+                        <ColumnDefinition
+                            Width="Auto" />
                     </Grid.ColumnDefinitions>
                     <Grid
                         Width="24"
@@ -550,15 +571,18 @@
                             Source="{Binding PreviewImage}"
                             Stretch="Uniform"
                             Visibility="{Binding ImageVisibility}" />
-                        <Viewbox
-                            Width="24"
-                            Height="24"
-                            Stretch="Uniform"
+                        <!-- The action's mark in white on its category's tile,
+                             as the Stream Deck app lists actions. -->
+                        <Border
+                            CornerRadius="6"
+                            Background="{Binding Group, Converter={StaticResource LibraryGroupArt}}"
                             Visibility="{Binding GlyphVisibility}">
                             <Path
-                                Fill="{Binding Color}"
+                                Margin="5"
+                                Stretch="Uniform"
+                                Fill="White"
                                 Data="{Binding TileGlyph,&#xD;&#xA;                                      Converter={StaticResource GlyphGeometry}}" />
-                        </Viewbox>
+                        </Border>
                     </Grid>
                     <TextBlock
                         Grid.Column="2"
@@ -571,6 +595,15 @@
                         TextAlignment="Left"
                         TextTrimming="CharacterEllipsis"
                         TextWrapping="Wrap" />
+                    <!-- A device's live state: green answering, grey not. -->
+                    <Ellipse
+                        Grid.Column="3"
+                        Width="8"
+                        Height="8"
+                        Margin="8,0,2,0"
+                        VerticalAlignment="Center"
+                        Fill="{Binding PresenceBrush}"
+                        Visibility="{Binding PresenceVisibility}" />
                 </Grid>
             </Button>
         </DataTemplate>
@@ -635,15 +668,16 @@
                             Source="{Binding Image}"
                             Stretch="Uniform"
                             Visibility="{Binding ImageVisibility}" />
-                        <Viewbox
-                            Width="24"
-                            Height="24"
-                            Stretch="Uniform"
+                        <Border
+                            CornerRadius="6"
+                            Background="{Binding Source=sound, Converter={StaticResource LibraryGroupArt}}"
                             Visibility="{Binding GlyphVisibility}">
                             <Path
-                                Fill="{Binding Accent}"
+                                Margin="5"
+                                Stretch="Uniform"
+                                Fill="White"
                                 Data="{Binding Glyph,&#xD;&#xA;                                      Converter={StaticResource GlyphGeometry}}" />
-                        </Viewbox>
+                        </Border>
                     </Grid>
                     <TextBlock
                         Grid.Column="2"
@@ -1991,10 +2025,10 @@
                         Margin="24"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        Background="{StaticResource EditorPanelBrush}"
+                        Background="{StaticResource EditorCanvasBrush}"
                         BorderBrush="{StaticResource EditorRuleBrush}"
                         BorderThickness="1"
-                        CornerRadius="10">
+                        CornerRadius="16">
                         <DockPanel>
                             <TextBlock
                                 DockPanel.Dock="Top"
@@ -2009,7 +2043,7 @@
                                 HorizontalAlignment="Right"
                                 Margin="24,16"
                                 Content="{DynamicResource Common.Close}"
-                                Style="{StaticResource RoundedButton}"
+                                Style="{StaticResource DialogPrimaryButton}"
                                 Click="CloseDeckSettings_Click" />
                             <ScrollViewer
                                 VerticalScrollBarVisibility="Auto"
@@ -2090,6 +2124,23 @@
                                             Checked="HideEmptyKeysCheckBox_Changed"
                                             Unchecked="HideEmptyKeysCheckBox_Changed" />
                                     </Grid>
+                                    <!-- How the keys' LCDs read: recessed glass, or the
+                                         same with a faint pixel grid. -->
+                                    <TextBlock
+                                        Margin="0,12,0,0"
+                                        Style="{StaticResource SettingsLabel}"
+                                        Text="{DynamicResource VirtualDeck.LcdStyle}" />
+                                    <ComboBox
+                                        x:Name="LcdStyleComboBox"
+                                        Margin="0,6,0,0"
+                                        SelectionChanged="LcdStyleComboBox_SelectionChanged">
+                                        <ComboBoxItem
+                                            Content="{DynamicResource VirtualDeck.LcdGlass}"
+                                            Tag="glass" />
+                                        <ComboBoxItem
+                                            Content="{DynamicResource VirtualDeck.LcdPixels}"
+                                            Tag="pixels" />
+                                    </ComboBox>
                                     <TextBlock
                                         Margin="0,12,0,0"
                                         Style="{StaticResource SettingsLabel}"
@@ -2254,6 +2305,17 @@
                                 BorderThickness="0"
                                 MaxLength="80"
                                 TextChanged="Inspector_Changed" />
+                            <!-- How much of the key's room the title uses: a title
+                                 keeps one size on the key, so the field stops at
+                                 what fits rather than the key shrinking it. -->
+                            <TextBlock
+                                x:Name="ButtonTitleCount"
+                                Margin="4,0,0,0"
+                                VerticalAlignment="Center"
+                                FontFamily="Cascadia Mono, Consolas"
+                                FontSize="{StaticResource TextCaption}"
+                                Foreground="{StaticResource EditorMutedBrush}"
+                                ToolTip="{DynamicResource VirtualDeck.TitleRoom}" />
                             <Border
                                 Width="1"
                                 Margin="14,6"
@@ -2586,7 +2648,7 @@
                                 AutomationProperties.Name="{DynamicResource VirtualDeck.Icon}" />
                             <ListBox
                                 x:Name="IconChoicesListBox"
-                                MaxHeight="240"
+                                MaxHeight="290"
                                 ItemContainerStyle="{StaticResource EditorChoiceItem}"
                                 SelectionChanged="IconChoice_Changed"
                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -2787,10 +2849,10 @@
                         Padding="22,20,22,16"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        Background="{StaticResource EditorPanelBrush}"
+                        Background="{StaticResource EditorCanvasBrush}"
                         BorderBrush="{StaticResource EditorRuleBrush}"
                         BorderThickness="1"
-                        CornerRadius="10">
+                        CornerRadius="16">
                         <DockPanel>
                             <Grid
                                 DockPanel.Dock="Top"
@@ -2798,7 +2860,7 @@
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock
                                         x:Name="ActionSheetTitleText"
-                                        FontSize="20"
+                                        FontSize="16"
                                         FontWeight="SemiBold"
                                         Text="{DynamicResource VirtualDeck.Actions}" />
                                     <TextBlock
@@ -2808,19 +2870,6 @@
                                         FontSize="{StaticResource TextCaption}"
                                         Foreground="{StaticResource EditorMutedBrush}" />
                                 </StackPanel>
-                                <Button
-                                    HorizontalAlignment="Right"
-                                    Width="32"
-                                    Height="32"
-                                    Padding="0"
-                                    Style="{StaticResource IconButton}"
-                                    Click="CloseEditorSheet_Click"
-                                    ToolTip="{DynamicResource Common.Close}">
-                                    <TextBlock
-                                        FontFamily="Segoe Fluent Icons"
-                                        FontSize="12"
-                                        Text="" />
-                                </Button>
                             </Grid>
                             <Border
                                 DockPanel.Dock="Bottom"
@@ -2832,12 +2881,12 @@
                                 <Button
                                     HorizontalAlignment="Right"
                                     MinWidth="96"
-                                    MinHeight="36"
+                                    MinHeight="42"
                                     Padding="18,0"
                                     FontWeight="SemiBold"
                                     Foreground="#1A1816"
                                     Background="{StaticResource EditorInkBrush}"
-                                    Style="{StaticResource RoundedButton}"
+                                    Style="{StaticResource DialogPrimaryButton}"
                                     Content="{DynamicResource Common.Close}"
                                     Click="CloseEditorSheet_Click" />
                             </Border>
@@ -4477,32 +4526,24 @@
                         Padding="24"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
-                        Background="{StaticResource EditorPanelBrush}"
+                        Background="{StaticResource EditorCanvasBrush}"
                         BorderBrush="{StaticResource EditorRuleBrush}"
                         BorderThickness="1"
-                        CornerRadius="10">
+                        CornerRadius="16">
                         <DockPanel>
                             <Grid
                                 DockPanel.Dock="Top"
                                 Margin="0,0,0,20">
                                 <TextBlock
-                                    FontSize="20"
+                                    FontSize="16"
                                     FontWeight="SemiBold"
                                     Text="{DynamicResource VirtualDeck.SoundLibraryEntry}" />
-                                <Button
-                                    HorizontalAlignment="Right"
-                                    Width="32"
-                                    Height="32"
-                                    Padding="0"
-                                    Style="{StaticResource IconButton}"
-                                    Click="CloseEditorSheet_Click"
-                                    ToolTip="{DynamicResource Common.Close}">
-                                    <TextBlock
-                                        FontFamily="Segoe Fluent Icons"
-                                        FontSize="12"
-                                        Text="" />
-                                </Button>
                             </Grid>
+                            <Border DockPanel.Dock="Bottom" Margin="0,18,0,0" Padding="0,18,0,0"
+                                    BorderBrush="{StaticResource EditorRuleBrush}" BorderThickness="0,1,0,0">
+                                <Button HorizontalAlignment="Right" Style="{StaticResource DialogPrimaryButton}"
+                                        Content="{DynamicResource Common.Close}" Click="CloseEditorSheet_Click"/>
+                            </Border>
                             <ScrollViewer
                                 x:Name="SoundInspectorPanel"
                                 VerticalScrollBarVisibility="Auto"

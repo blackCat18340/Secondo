@@ -6,8 +6,8 @@ function Get-ScreenBridgeSourceFingerprint([string]$Root) {
     if ($LASTEXITCODE -ne 0) { throw 'Cannot enumerate source files.' }
     $lines = foreach ($name in ($names | Sort-Object -Unique)) {
         if ($name -match '^(artifacts|\.agents|\.claude|\.codex|err|err2|vid)/' -or
-            $name -notmatch '\.(cs|csproj|props|targets|java|kts|gradle|properties|xaml|xml|resx|manifest|c|cc|cpp|cxx|h|hpp|vcxproj|sln|ps1|iss|md|txt|inf|rc|json|config|yaml|yml|toml|html|css|js|ts|svg|ico|png|gif|jpg|jpeg|webp|ttf|otf|woff|woff2|dll|lib|jar|zip)$') { continue }
-        if ($name -match '\.(png|gif|jpg|jpeg|webp)$' -and $name -notmatch '^(windows|android)/') { continue }
+            $name -notmatch '\.(cs|csproj|props|targets|java|kt|kts|gradle|properties|dart|swift|pbxproj|plist|xcconfig|xcscheme|lock|xaml|xml|resx|manifest|c|cc|cpp|cxx|h|hpp|vcxproj|sln|ps1|iss|md|txt|inf|rc|json|config|yaml|yml|toml|html|css|js|ts|svg|ico|png|gif|jpg|jpeg|webp|ttf|otf|woff|woff2|dll|lib|jar|zip)$') { continue }
+        if ($name -match '\.(png|gif|jpg|jpeg|webp)$' -and $name -notmatch '^(windows|mobile)/' -and $name -ne 'assets/screenbridge.png') { continue }
         $file = Join-Path $Root $name
         if (Test-Path -LiteralPath $file -PathType Leaf) {
             $name + ':' + (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
