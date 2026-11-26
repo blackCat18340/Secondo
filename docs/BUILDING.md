@@ -48,8 +48,9 @@ same signing key for subsequent APK updates.
 
 This builds the Windows applications and agents, native capture and
 microphone APO, display and input drivers, Rust Spotify helper, and Android
-receiver. The managed applications are published as self-contained `win-x64`
-files.
+receiver. The five managed programs are published for `win-x64` and share
+one private .NET runtime in `app\dotnet`, which they find relative to
+themselves; nothing depends on a .NET install on the user's machine.
 
 Output:
 

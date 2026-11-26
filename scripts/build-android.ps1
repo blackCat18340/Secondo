@@ -42,7 +42,9 @@ try {
     Push-Location (Join-Path $projectRoot 'mobile')
     & $flutter pub get --enforce-lockfile
     if ($LASTEXITCODE -ne 0) { throw 'Flutter dependency restore failed.' }
-    & $flutter build apk "--$variant" --no-pub
+    # Phones only: 32- and 64-bit ARM. The x86_64 build (emulators and
+    # Chromebooks) was a third of the APK and no phone loads it.
+    & $flutter build apk "--$variant" --no-pub --target-platform android-arm,android-arm64
 }
 finally {
     Pop-Location

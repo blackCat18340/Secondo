@@ -51,17 +51,27 @@ internal static partial class Program
                 Check("rapid reversal finishes open with no held animation clock", Near(rail.Width, 292)
                     && Near(offset.X, 292) && !rail.HasAnimatedProperties && !offset.HasAnimatedProperties);
 
-                var group = (StackPanel)editor.FindName("GeneralLibraryGroup");
-                var category = group.Children.OfType<ToggleButton>().Single();
+                // Design D: the library opens only the category the selected
+                // key's action comes from.
+                ToggleButton[] headers = [.. new[] { "General", "Media", "System", "Navigation", "Monitoring", "Obs", "Spotify", "SmartHome", "Automation" }
+                    .Select(name => ((StackPanel)editor.FindName(name + "LibraryGroup")).Children.OfType<ToggleButton>().Single())];
+                var chosen = (VirtualDeckButton?)typeof(VirtualDeckEditor).GetField("_selected", flags)!.GetValue(editor);
+                string? inUse = chosen?.Actions.FirstOrDefault() is { } first
+                    ? (string)typeof(VirtualDeckEditor).GetMethod("ActionGroup", flags)!.Invoke(editor, [first])! : null;
+                Check($"only the category in use starts open ({inUse ?? "none"})",
+                    headers.All(header => (header.IsChecked == true) == Equals(header.DataContext, inUse)));
+                var mediaHeader = headers[1];
+                mediaHeader.IsChecked = !mediaHeader.IsChecked; Pump();
+                bool mediaByHand = mediaHeader.IsChecked == true;
+                typeof(VirtualDeckEditor).GetMethod("UpdateInspector", flags)!.Invoke(editor, null); Pump();
+                Check("a category opened or shut by hand stays so while the key's category holds", (mediaHeader.IsChecked == true) == mediaByHand);
+                var category = headers[0];
                 category.IsChecked = false; Pump();
-                var store = new VirtualDeckComponentStore(storage);
-                Check("user-collapsed categories are saved", store.LoadCollapsedCategories().Contains("general"));
                 var search = (TextBox)editor.FindName("ActionSearchTextBox");
                 search.Text = "hotkey"; Pump();
-                Check("search reveals matching closed categories without overwriting their preference",
-                    category.IsChecked == true && store.LoadCollapsedCategories().Contains("general"));
+                Check("search reveals matching closed categories", category.IsChecked == true);
                 search.Clear(); Pump();
-                Check("clearing search restores the saved collapsed state", category.IsChecked == false);
+                Check("clearing search restores the closed state", category.IsChecked == false);
 
                 var columns = (TextBox)editor.FindName("ColumnCountTextBox");
                 var rows = (TextBox)editor.FindName("RowCountTextBox");
@@ -268,7 +278,7 @@ internal static partial class Program
                     && media.FindName("MonitorTabButton") == null);
                 category.IsExpanded = true; Pump();
                 Check("media categories expose their count and real widget controls", Convert.ToInt32(category.Tag) > 0
-                    && ((StackPanel)media.FindName("MonitorTrayPanel")).Children.Count > 0);
+                    && ((Panel)media.FindName("MonitorTrayPanel")).Children.Count > 0);
                 var rail = (Border)media.FindName("DropSurface");
                 var handle = (Button)media.FindName("LibraryHandle");
                 Click(handle); Settle(300);

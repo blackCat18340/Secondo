@@ -108,25 +108,22 @@ public partial class VirtualDeckEditor
     }
 
     /// <summary>
-    /// The sheet is about one action, so it says which one.
+    /// The sheet is about one key and one of its presses: the key as the
+    /// deck draws it, its name, and the press being edited.
     /// </summary>
     private void ShowActionSheetTitle()
     {
-        if (ActionSheetTitleText == null) return;
-        VirtualDeckAction? action = SelectedAction();
-        int count = _selected?.Actions.Count ?? 0;
-        int index = action == null ? -1 : (_selected?.Actions.IndexOf(action) ?? -1);
-        ActionSheetTitleText.Text = action == null
-            ? (string)FindResource("VirtualDeck.Actions")
-            : ActionDisplayName(action);
-        ActionSheetSubtitleText.Text = action == null || _selected == null
-            ? string.Empty
-            : string.Format(
-                System.Globalization.CultureInfo.CurrentCulture,
-                LocalizationManager.Text("{0} 的第 {1} 個動作，共 {2} 個", "{0} · action {1} of {2}"),
-                _selected.Title.Length > 0 ? _selected.Title : LocalizationManager.Text("這顆鍵", "this key"),
-                index + 1,
-                count);
+        if (ActionSheetTitleText == null || _selected == null) return;
+        ActionSheetTitleText.Text = _selected.Title.Length > 0
+            ? _selected.Title
+            : LocalizationManager.Text("這顆鍵", "This key");
+        string press = PressHeading(_actionPress);
+        ActionSheetSubtitleText.Text = LocalizationManager.Text(press + "時", "On " + press.ToLowerInvariant());
+        ImageSource? image = LoadAssetImage(_selected.Icon);
+        ActionSheetKeyImage.Source = image;
+        ActionSheetKeyGlyph.Visibility = image == null ? Visibility.Visible : Visibility.Collapsed;
+        ActionSheetKeyGlyph.Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For(_selected.Icon));
+        ActionSheetKeyGlyph.Fill = new SolidColorBrush(ParseColor(_selected.Color));
     }
 
     private void KeyActions_Click(object sender, RoutedEventArgs args)
@@ -135,6 +132,9 @@ public partial class VirtualDeckEditor
         _sheetReturnFocus = Keyboard.FocusedElement;
         CloseKeyPopovers();
         SelectSound(null);
+        // Open on the first press that does something, single press if none.
+        _actionPress = PressOrder.FirstOrDefault(press => _selected.Actions.Any(action => PressKey(action) == press))
+            ?? VirtualDeckAction.SinglePress;
         UpdateInspector();
         KeyActionsOverlay.Visibility = Visibility.Visible;
         ShowActionSheetTitle();
@@ -251,6 +251,15 @@ public partial class VirtualDeckEditor
         PruneAssets(); RenderDeck(); UpdateInspector();
     }
 
+    private void IconSize_Changed(object sender, RoutedPropertyChangedEventArgs<double> args)
+    {
+        if (IconSizeText == null) return;
+        IconSizeText.Text = $"{args.NewValue:0}%";
+        if (_updatingInspector || _selected == null) return;
+        _selected.IconScale = args.NewValue / 100;
+        RenderDeck();
+    }
+
     private void IconSearch_TextChanged(object sender, TextChangedEventArgs args)
     {
         if (IconChoicesListBox == null) return;
@@ -345,52 +354,6 @@ public partial class VirtualDeckEditor
         return last;
     }
 
-    private void ActionRowUp_Click(object sender, RoutedEventArgs args) => MoveRowAction(sender, args, -1);
-
-    private void ActionRowDown_Click(object sender, RoutedEventArgs args) => MoveRowAction(sender, args, 1);
-
-    /// <summary>Moves a row within its own group. Which group it is in is
-    /// changed in the editor, not by nudging it past a boundary.</summary>
-    private void MoveRowAction(object sender, RoutedEventArgs args, int delta)
-    {
-        args.Handled = true;
-        if (_selected == null || sender is not Button button || RowAction(button) is not { } action) return;
-        string press = PressKey(action);
-        int[] siblings = [.. Enumerable.Range(0, _selected.Actions.Count)
-            .Where(index => PressKey(_selected.Actions[index]) == press)];
-        int at = Array.IndexOf(siblings, _selected.Actions.IndexOf(action));
-        if (at < 0) return;
-        int next = at + delta;
-        if (next >= 0 && next < siblings.Length)
-        {
-            int from = siblings[at];
-            int to = siblings[next];
-            _selected.Actions.RemoveAt(from);
-            _selected.Actions.Insert(to, action);
-            RefreshActions(to);
-            SyncLegacyAction();
-            RenderDeck();
-            return;
-        }
-    }
-
-    private void ActionRowRemove_Click(object sender, RoutedEventArgs args)
-    {
-        args.Handled = true;
-        if (_selected == null || sender is not Button button || RowAction(button) is not { } action
-            || _selected.Actions.Count <= 1) return;
-        int index = _selected.Actions.IndexOf(action);
-        if (index < 0) return;
-        _selected.Actions.Remove(action);
-        RefreshActions(Math.Min(index, _selected.Actions.Count - 1));
-        SyncLegacyAction();
-    }
-
-    /// <summary>The action a row's own control belongs to, which is not
-    /// necessarily the selected row.</summary>
-    private static VirtualDeckAction? RowAction(Button button) =>
-        (button.Tag as ActionListEntry)?.Action;
-
     /// <summary>The same choices as the row's own controls, for anyone who
     /// reaches for the right button out of habit. Which trigger an action
     /// belongs to is not here: that is which group it sits in.</summary>
@@ -410,6 +373,14 @@ public partial class VirtualDeckEditor
         var remove = new MenuItem { Header = FindResource("Common.Remove"), IsEnabled = count > 1 };
         remove.Click += (_, _) => RemoveActionButton_Click(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         menu.Items.Add(remove);
+        // The same as dropping the step on another press mark.
+        menu.Items.Add(new Separator());
+        foreach (string press in PressOrder.Where(press => press != PressKey(action)))
+        {
+            var move = new MenuItem { Header = LocalizationManager.Text("移到" + PressHeading(press), "Move to " + PressHeading(press).ToLowerInvariant()) };
+            move.Click += (_, _) => MoveActionToPress(action, press);
+            menu.Items.Add(move);
+        }
         ActionsListBox.ContextMenu = menu;
         menu.PlacementTarget = ActionsListBox;
         menu.IsOpen = true;

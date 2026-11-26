@@ -1,10 +1,7 @@
 ﻿using System.Collections.Concurrent;
-using System.Linq;
 using System.Text.Json;
 using System.Threading.Channels;
 using ScreenBridge.Protocol;
-using System.Threading;
-using System.Threading.Tasks;
 
 namespace ScreenBridge.Host.SmartHome;
 
@@ -161,7 +158,7 @@ internal static partial class SmartHome
                 : TimeSpan.FromSeconds(3));
             device = id.Split(':')[0] switch
             {
-                "kasa" => await ReadKasaAsync(device, null, timeout.Token).ConfigureAwait(false)
+                "kasa" => await ReadKasaAsync(device, timeout.Token).ConfigureAwait(false)
                     ?? device with { Offline = true },
                 "miio" => await SmartHomeCommands.RefreshMiioAsync(device, timeout.Token).ConfigureAwait(false),
                 "switchbot" => await SwitchBotCloud.ReadStateAsync(device, timeout.Token).ConfigureAwait(false),

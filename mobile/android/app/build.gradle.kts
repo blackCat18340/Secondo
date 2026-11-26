@@ -39,6 +39,11 @@ android {
         versionName = flutter.versionName
     }
 
+    // Phones only (scripts/build-android.ps1). A plugin still ships an x86_64
+    // library; left in, an x86_64 device would pick that ABI and find no
+    // Flutter engine for it.
+    packaging { jniLibs { excludes += "lib/x86_64/**" } }
+
     buildTypes {
         release {
             if (signingFile.isFile) signingConfig = signingConfigs.create("screenbridgeRelease") {

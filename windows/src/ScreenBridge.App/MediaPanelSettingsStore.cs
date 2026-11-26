@@ -182,7 +182,7 @@ internal sealed class MediaPanelSettingsStore
     {
         return preference with
         {
-            Id = NormalizeId(preference.Id),
+            Id = MediaLayoutRules.Id(preference.Id),
             Name = NormalizeName(preference.Name),
             DeviceSerial = preference.DeviceSerial?.Trim() ?? string.Empty,
             Width = Math.Clamp(preference.Width, 64, 8192),
@@ -191,12 +191,6 @@ internal sealed class MediaPanelSettingsStore
         };
     }
 
-    private static string NormalizeId(string? value)
-    {
-        return Guid.TryParse(value, out Guid id)
-            ? id.ToString("N")
-            : Guid.NewGuid().ToString("N");
-    }
 
     private static string NormalizeName(string? value)
     {

@@ -25,6 +25,9 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 final class NetworkVideoReceiver implements AutoCloseable {
+    /** A session key is AES-256: pairing and the key exchange happen in Dart. */
+    private static final int KEY_SIZE = 32;
+
     interface FrameListener {
         boolean onFrame(
             byte[] data,
@@ -165,7 +168,7 @@ final class NetworkVideoReceiver implements AutoCloseable {
     }
 
     void configureSecurity(byte[] key) throws IOException {
-        if (key == null || key.length != NetworkSecurity.KEY_SIZE) {
+        if (key == null || key.length != KEY_SIZE) {
             throw new IOException(
                 "Network video requires a 256-bit session key"
             );

@@ -51,7 +51,6 @@ public partial class VirtualDeckEditor
             1,
             Math.Min(KeyPreviewWidth / width, KeyPreviewHeight / height));
         cell *= scale;
-        gap *= scale;
         width *= scale;
         height *= scale;
 

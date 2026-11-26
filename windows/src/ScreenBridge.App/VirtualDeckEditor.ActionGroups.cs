@@ -29,13 +29,11 @@ internal sealed class ActionIconFontConverter : System.Windows.Data.IValueConver
 }
 
 /// <summary>
-/// Picks the look of one row in the action list: a trigger heading, an
-/// action under it, or the row that adds another action to that trigger.
+/// Picks the look of one entry in a press's row of steps: a step, or the
+/// slot that adds another.
 /// </summary>
 internal sealed class ActionRowTemplateSelector : DataTemplateSelector
 {
-    public DataTemplate? GroupTemplate { get; set; }
-
     public DataTemplate? ActionTemplate { get; set; }
 
     public DataTemplate? AddTemplate { get; set; }
@@ -45,7 +43,6 @@ internal sealed class ActionRowTemplateSelector : DataTemplateSelector
         _ = container;
         return item switch
         {
-            VirtualDeckEditor.ActionGroupRow => GroupTemplate,
             VirtualDeckEditor.ActionAddRow => AddTemplate,
             _ => ActionTemplate,
         };
@@ -54,23 +51,6 @@ internal sealed class ActionRowTemplateSelector : DataTemplateSelector
 
 public partial class VirtualDeckEditor
 {
-    /// <summary>
-    /// One of the three presses a key answers, with whatever actions are on
-    /// it. The three are always shown, empty or not: the set is closed and
-    /// a key cannot have two of the same, so there is nothing to create and
-    /// an empty one is where the first action of that press goes. Stream
-    /// Deck's Key Logic and Touch Portal's On Press / On Hold both lay the
-    /// slots out this way.
-    /// </summary>
-    internal sealed class ActionGroupRow(string press, string name, int count)
-    {
-        internal string Press { get; } = press;
-
-        public string Name { get; } = name;
-
-        public string Count { get; } = count == 0 ? string.Empty : count.ToString();
-    }
-
     /// <summary>The row that adds another action to one trigger.</summary>
     internal sealed class ActionAddRow(string press)
     {
@@ -101,37 +81,129 @@ public partial class VirtualDeckEditor
                 _ => VirtualDeckAction.SinglePress,
             };
 
-    /// <summary>The list as it is shown: heading, its actions, its add row,
-    /// three times over.</summary>
-    private object[] ActionRows()
+    /// <summary>The press the sheet is showing; its press mark is raised.</summary>
+    private string _actionPress = VirtualDeckAction.SinglePress;
+
+    /// <summary>The steps as they are shown: the chosen press's, in the order
+    /// they run, then the slot that adds another.</summary>
+    private object[] TrayRows()
     {
         if (_selected == null) return [];
-        var rows = new List<object>();
-        foreach (string press in PressOrder)
-        {
-            VirtualDeckAction[] inGroup = [.. _selected.Actions.Where(action => PressKey(action) == press)];
-            rows.Add(new ActionGroupRow(press, PressHeading(press), inGroup.Length));
-            foreach (VirtualDeckAction action in inGroup) rows.Add(new ActionListEntry(this, action));
-            rows.Add(new ActionAddRow(press));
-        }
-        return [.. rows];
+        return [.. _selected.Actions.Where(action => PressKey(action) == _actionPress)
+            .Select(action => (object)new ActionListEntry(this, action)), new ActionAddRow(_actionPress)];
     }
 
-    /// <summary>Whether this action has a neighbour to trade places with
-    /// inside its own group.</summary>
-    private bool CanMoveAction(VirtualDeckAction action, int delta)
+    /// <summary>
+    /// The three presses beside the key's name -- one tap, two taps, a tap
+    /// held -- each with how many steps it holds. The one being edited is
+    /// raised with its count in amber; dropping a step on another moves it
+    /// there.
+    /// </summary>
+    private void RefreshPressMarks()
     {
-        if (_selected == null) return false;
-        string press = PressKey(action);
-        VirtualDeckAction[] siblings = [.. _selected.Actions.Where(entry => PressKey(entry) == press)];
-        int at = Array.IndexOf(siblings, action);
-        return at >= 0 && at + delta >= 0 && at + delta < siblings.Length;
+        if (PressMarksPanel == null) return;
+        PressMarksPanel.Children.Clear();
+        if (_selected == null) return;
+        Brush muted = (Brush)FindResource("EditorMutedBrush");
+        foreach (string press in PressOrder)
+        {
+            bool on = press == _actionPress;
+            int count = _selected.Actions.Count(action => PressKey(action) == press);
+            Brush ink = on ? (Brush)FindResource("EditorInkBrush") : muted;
+            var marks = new Canvas { Width = 15, Height = 14, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            void Dot(double x)
+            {
+                var dot = new System.Windows.Shapes.Ellipse { Width = 6, Height = 6, Fill = ink };
+                Canvas.SetLeft(dot, x);
+                Canvas.SetTop(dot, 4);
+                marks.Children.Add(dot);
+            }
+            switch (press)
+            {
+                case VirtualDeckAction.DoublePress:
+                    Dot(1); Dot(9);
+                    break;
+                case VirtualDeckAction.LongPress:
+                    Dot(1);
+                    var hold = new System.Windows.Shapes.Rectangle { Width = 7, Height = 3, RadiusX = 1.5, RadiusY = 1.5, Fill = ink };
+                    Canvas.SetLeft(hold, 8);
+                    Canvas.SetTop(hold, 5.5);
+                    marks.Children.Add(hold);
+                    break;
+                default:
+                    Dot(4.5);
+                    break;
+            }
+            var face = new Grid { Width = 34, Height = 30 };
+            face.Children.Add(new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                Background = on ? new SolidColorBrush(Color.FromRgb(0x3A, 0x3A, 0x3D)) : Brushes.Transparent,
+            });
+            face.Children.Add(marks);
+            if (count > 0)
+            {
+                face.Children.Add(new TextBlock
+                {
+                    Text = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    FontSize = 10,
+                    Foreground = on ? (Brush)FindResource("AccentBrush") : muted,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 1, 4, 0),
+                });
+            }
+            var mark = new Button
+            {
+                Content = face,
+                Tag = press,
+                Width = 36,
+                Height = 32,
+                Margin = new Thickness(2, 0, 0, 0),
+                Style = (Style)FindResource("BareIconButton"),
+                ToolTip = PressHeading(press),
+                AllowDrop = true,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(mark, PressHeading(press));
+            mark.Click += PressMark_Click;
+            mark.Drop += PressMark_Drop;
+            PressMarksPanel.Children.Add(mark);
+        }
+    }
+
+    private void PressMark_Click(object sender, RoutedEventArgs args)
+    {
+        if (_selected == null || sender is not Button { Tag: string press }) return;
+        _actionPress = press;
+        RefreshActions(-1);
+        args.Handled = true;
+    }
+
+    /// <summary>A step dropped on another press runs on that press, last.</summary>
+    private void PressMark_Drop(object sender, DragEventArgs args)
+    {
+        if (_selected == null || sender is not Button { Tag: string press }
+            || args.Data.GetData("ScreenBridge.EditorAction") is not VirtualDeckAction action
+            || !_selected.Actions.Contains(action)) return;
+        MoveActionToPress(action, press);
+        args.Effects = DragDropEffects.Move;
+        args.Handled = true;
+    }
+
+    private void MoveActionToPress(VirtualDeckAction action, string press)
+    {
+        if (_selected == null || PressKey(action) == press) return;
+        action.Press = press;
+        _selected.Actions.Remove(action);
+        _selected.Actions.Insert(Math.Clamp(LastIndexOfPress(press) + 1, 0, _selected.Actions.Count), action);
+        RefreshActions(_selected.Actions.IndexOf(action));
+        SyncLegacyAction();
+        RenderDeck();
     }
 
     /// <summary>Which trigger a dropped or added action belongs to.</summary>
     private static string PressOfRow(object? row) => row switch
     {
-        ActionGroupRow group => group.Press,
         ActionAddRow add => add.Press,
         ActionListEntry entry => PressKey(entry.Action),
         _ => VirtualDeckAction.SinglePress,

@@ -1,8 +1,5 @@
-﻿using System.Collections.Generic;
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.Json;
-using System.Threading.Tasks;
-using System.Threading;
 
 namespace ScreenBridge.Host.SmartHome;
 

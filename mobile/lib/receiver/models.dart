@@ -39,11 +39,6 @@ final class DeckStateOrder {
     _sequences[key] = sequence;
     return true;
   }
-
-  void reset() {
-    _epoch = null;
-    _sequences.clear();
-  }
 }
 
 final class ActiveComposition {

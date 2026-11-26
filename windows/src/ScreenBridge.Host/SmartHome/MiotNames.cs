@@ -1,6 +1,4 @@
-﻿using System.Collections.Generic;
-
-namespace ScreenBridge.Host.SmartHome;
+﻿namespace ScreenBridge.Host.SmartHome;
 
 /// <summary>
 /// What a Mi device's controls are called, in the language the app is in.

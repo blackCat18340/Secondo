@@ -123,7 +123,7 @@ Invoke-Check 'Receiver unit contracts' 'Flutter test VM; no physical receiver' {
 }
 $buildId = ''
 if ($Package) {
-    Invoke-Check 'Package integrity' 'all packaged bytes and self-contained runtimes' {
+    Invoke-Check 'Package integrity' 'all packaged bytes and the private .NET runtime' {
         $manifest = Test-ScreenBridgePackageManifest $Package (Join-Path $Package 'package-manifest.json')
         if ($manifest.SourceFingerprint -ne $fingerprint) { throw 'Package was built from different source.' }
         $script:buildId = $manifest.BuildId

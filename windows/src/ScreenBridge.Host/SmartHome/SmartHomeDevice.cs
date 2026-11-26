@@ -1,7 +1,4 @@
-﻿using System.Collections.Generic;
-using System.Linq;
-
-namespace ScreenBridge.Host.SmartHome;
+﻿namespace ScreenBridge.Host.SmartHome;
 
 /// <summary>
 /// Whether a found device can be driven right now.

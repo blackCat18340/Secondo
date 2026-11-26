@@ -109,6 +109,22 @@ internal static partial class Program
                 || sensor.Group.Contains("GPU", StringComparison.OrdinalIgnoreCase)
                 || sensor.Group.Contains("Memory", StringComparison.OrdinalIgnoreCase)).Take(8).ToArray();
             typeof(VirtualDeckEditor).GetMethod("MergeMonitorSensors", flags)!.Invoke(editor, [catalog]);
+            // The sensor list lives in the key's action sheet.
+            ((Button)editor.FindName("KeyActionsButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump();
+            primary.IsDropDownOpen = true; Pump();
+            var popup = (System.Windows.Controls.Primitives.Popup)primary.Template.FindName("PART_Popup", primary);
+            ScrollViewer list = Descendants(popup.Child).OfType<ScrollViewer>().First();
+            list.ScrollToEnd(); Pump();
+            // Scrolled a group at a time, the extent was the two groups and
+            // the end of the list was the top of the second one.
+            Check($"sensor list scrolls through every reading to the last one (extent {list.ExtentHeight:0}, viewport {list.ViewportHeight:0}, offset {list.VerticalOffset:0})", list.ExtentHeight > list.ViewportHeight * 4
+                && list.VerticalOffset > list.ViewportHeight * 2);
+            var names = catalog.Where(sensor => sensor.Name.StartsWith("CPU Core #", StringComparison.Ordinal))
+                .Select(sensor => sensor.Name).ToList();
+            int two = names.FindIndex(name => name.StartsWith("CPU Core #2", StringComparison.Ordinal)),
+                ten = names.FindIndex(name => name.StartsWith("CPU Core #10", StringComparison.Ordinal));
+            Check("sensors are numbered in order, Core #2 before Core #10", ten < 0 || two < ten);
+            primary.IsDropDownOpen = false; Pump();
             foreach (HardwareSensorDescriptor sensor in discovered)
             {
                 primary.SelectedValue = sensor.Key; Pump();
@@ -191,7 +207,7 @@ internal static partial class Program
             using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(45));
             Task producer = (Task)hostAssembly.GetType("ScreenBridge.Host.ScreenBridgeSession")!
                 .GetMethod("PushVirtualDeckStateAsync", BindingFlags.NonPublic | BindingFlags.Static)!
-                .Invoke(null, [writer, liveKeys, liveLayout, hostOptions, lifetime.Token])!;
+                .Invoke(null, [writer, new VirtualDeckStateFlow(), liveKeys, liveLayout, hostOptions, lifetime.Token, null])!;
             bool samplingStarted = false;
             while (!producer.IsCompleted)
             {
@@ -235,25 +251,48 @@ internal static partial class Program
                     var view = new VirtualDeckMonitorView(state, "#63DFC9") { Width = size.Item1, Height = size.Item2 };
                     if (kind == "circle")
                     {
-                        view.Measure(new Size(size.Item1, size.Item2));
-                        view.Arrange(new Rect(0, 0, size.Item1, size.Item2));
-                        view.UpdateLayout();
-                        var bitmap = CaptureAuditElement(view, size.Item1, size.Item2);
-                        byte[] pixels = new byte[size.Item1 * size.Item2 * 4];
-                        bitmap.CopyPixels(pixels, size.Item1 * 4, 0);
-                        int headerBottom = -1, ringTop = size.Item2;
+                        // The name is what changes when it is hidden; the ring
+                        // is its track, drawn whole when there is no reading.
+                        byte[] Pixels(VirtualDeckMonitorState shown, bool named)
+                        {
+                            var probe = new VirtualDeckMonitorView(shown, "#63DFC9", named) { Width = size.Item1, Height = size.Item2 };
+                            probe.Measure(new Size(size.Item1, size.Item2));
+                            probe.Arrange(new Rect(0, 0, size.Item1, size.Item2));
+                            probe.UpdateLayout();
+                            byte[] data = new byte[size.Item1 * size.Item2 * 4];
+                            CaptureAuditElement(probe, size.Item1, size.Item2).CopyPixels(data, size.Item1 * 4, 0);
+                            return data;
+                        }
+                        var unread = JsonSerializer.Deserialize<VirtualDeckMonitorState>(JsonSerializer.Serialize(state))!;
+                        unread.Value = null;
+                        byte[] withName = Pixels(state, true), withoutName = Pixels(state, false), ring = Pixels(unread, false);
+                        string trackHex = string.IsNullOrEmpty(state.TrackColor) || state.TrackColor.Equals("#2B393F", StringComparison.OrdinalIgnoreCase)
+                            ? "#2E2E33" : state.TrackColor;
+                        var trackColor = (Color)ColorConverter.ConvertFromString(trackHex);
+                        int nameBottom = -1, nameRight = -1, ringTop = size.Item2, ringLeft = size.Item1;
                         for (int y = 0; y < size.Item2; y++)
                             for (int x = 0; x < size.Item1; x++)
                             {
                                 int p = (y * size.Item1 + x) * 4;
-                                if (pixels[p + 3] < 200) continue;
-                                bool Near(int r, int g, int b) => Math.Abs(pixels[p + 2] - r) < 3
-                                    && Math.Abs(pixels[p + 1] - g) < 3 && Math.Abs(pixels[p] - b) < 3;
-                                if (Near(0xA8, 0xB5, 0xBC)) headerBottom = Math.Max(headerBottom, y);
-                                if (Near(0x2B, 0x39, 0x3F) || Near(0x63, 0xDF, 0xC9)) ringTop = Math.Min(ringTop, y);
+                                if (Math.Abs(withName[p] - withoutName[p]) + Math.Abs(withName[p + 1] - withoutName[p + 1])
+                                    + Math.Abs(withName[p + 2] - withoutName[p + 2]) > 60)
+                                {
+                                    nameBottom = Math.Max(nameBottom, y);
+                                    nameRight = Math.Max(nameRight, x);
+                                }
+                                if (ring[p + 3] >= 200 && Math.Abs(ring[p + 2] - trackColor.R) < 3
+                                    && Math.Abs(ring[p + 1] - trackColor.G) < 3 && Math.Abs(ring[p] - trackColor.B) < 3)
+                                {
+                                    ringTop = Math.Min(ringTop, y);
+                                    ringLeft = Math.Min(ringLeft, x);
+                                }
                             }
-                        Check($"Circle {size} rendered header and ring have clear separation", headerBottom >= 0
-                            && ringTop < size.Item2 && ringTop - headerBottom >= Math.Min(size.Item1, size.Item2) * .045);
+                        // Under the name on most keys; beside it on one at
+                        // least twice as wide as it is tall.
+                        double clear = Math.Min(size.Item1, size.Item2) * .045;
+                        bool beside = size.Item1 > size.Item2 * 2.0;
+                        Check($"Circle {size} rendered name and ring have clear separation", nameBottom >= 0 && ringTop < size.Item2
+                            && (beside ? ringLeft - nameRight >= clear : ringTop - nameBottom >= clear));
                     }
                     sheet.Children.Add(new Border { Child = view, BorderThickness = new Thickness(1), BorderBrush = Brushes.DimGray, Margin = new Thickness(4) });
                     Check(kind + $" {size} preserves the live sensor identity", state.Label == AutoLabel("gpu.usage") && state.Metric == "gpu.usage");
@@ -264,7 +303,8 @@ internal static partial class Program
             {
                 var state = new VirtualDeckMonitorState { Metric = "cpu.clock", Label = AutoLabel("cpu.clock"),
                     Unit = "MHz", Value = actual["cpu.clock"], Visualization = "circle", Maximum = 6000 };
-                var view = new VirtualDeckMonitorView(state, "#63DFC9") { Width = size, Height = size };
+                // Without the name, which is white like the reading.
+                var view = new VirtualDeckMonitorView(state, "#63DFC9", false) { Width = size, Height = size };
                 view.Measure(new Size(size, size)); view.Arrange(new Rect(0, 0, size, size)); view.UpdateLayout();
                 var bitmap = CaptureAuditElement(view, size, size);
                 byte[] pixels = new byte[size * size * 4]; bitmap.CopyPixels(pixels, size * 4, 0);
@@ -272,14 +312,15 @@ internal static partial class Program
                 for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
                 {
                     int p = (y * size + x) * 4;
-                    if (pixels[p + 3] < 250 || Math.Abs(pixels[p + 2] - 0xF2) > 2
-                        || Math.Abs(pixels[p + 1] - 0xF5) > 2 || Math.Abs(pixels[p] - 0xF7) > 2) continue;
+                    if (pixels[p + 3] < 250 || pixels[p + 2] < 0xF0 || pixels[p + 1] < 0xF0 || pixels[p] < 0xF0) continue;
                     valuePixels++;
-                    double dx = x + .5 - size * .5, dy = y + .5 - size * .60;
-                    fits &= dx * dx + dy * dy < Math.Pow(size * .25, 2);
+                    // Inside the gauge: centred at .69 of the key, radius .32
+                    // less half its .077 stroke (VirtualDeckMonitorView).
+                    double dx = x + .5 - size * .5, dy = y + .5 - size * .69;
+                    fits &= dx * dx + dy * dy < Math.Pow(size * (.32 - .077 / 2), 2);
                 }
-                Check($"Circle {size} real CPU clock and MHz fit inside the ring", valuePixels > 0 && fits);
                 SaveAuditBitmap(Path.Combine(output, $"circle-clock-{size}.png"), bitmap);
+                Check($"Circle {size} real CPU clock and MHz fit inside the ring", valuePixels > 0 && fits);
             }
             File.WriteAllLines(Path.Combine(output, "result.txt"), results);
         }

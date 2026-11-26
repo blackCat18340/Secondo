@@ -1,10 +1,5 @@
-﻿using System.Collections.Generic;
-using System.Globalization;
-using System.Linq;
-using System.Net.Http;
+﻿using System.Globalization;
 using System.Text.Json;
-using System.Threading.Tasks;
-using System.Threading;
 
 namespace ScreenBridge.Host.SmartHome;
 
@@ -207,7 +202,7 @@ internal static class MiotSpec
             {
                 foreach (JsonElement property in properties.EnumerateArray())
                 {
-                    if (Property(siid, serviceName, property)
+                    if (Property(siid, property)
                         is SmartHomeCapability capability)
                     {
                         owners[capability.Id] = serviceName;
@@ -237,7 +232,7 @@ internal static class MiotSpec
                     owners[actionId] = serviceName;
                     found.Add(new SmartHomeCapability(
                         actionId,
-                        Label(serviceName, name),
+                        name,
                         SmartHomeControl.Action)
                     {
                         Consequential = true,
@@ -250,7 +245,6 @@ internal static class MiotSpec
 
     private static SmartHomeCapability? Property(
         int siid,
-        string serviceName,
         JsonElement property)
     {
         int piid = Number(property, "iid") ?? 0;
@@ -277,13 +271,11 @@ internal static class MiotSpec
         bool writable = access.Contains("write");
         bool readable = access.Contains("read");
         string id = "miot:" + siid + "." + piid;
-        string label = Label(serviceName, name);
-
         if (!writable)
         {
             // Worth showing, not worth a key that does nothing.
             return readable
-                ? new SmartHomeCapability(id, label, SmartHomeControl.Reading)
+                ? new SmartHomeCapability(id, name, SmartHomeControl.Reading)
                 {
                     CanRead = true,
                     PropertyType = type,
@@ -293,7 +285,7 @@ internal static class MiotSpec
 
         if (format.Equals("bool", StringComparison.OrdinalIgnoreCase))
         {
-            return new SmartHomeCapability(id, label, SmartHomeControl.Toggle)
+            return new SmartHomeCapability(id, name, SmartHomeControl.Toggle)
             {
                 CanRead = readable,
                 PropertyType = type,
@@ -319,7 +311,7 @@ internal static class MiotSpec
                 }
             }
             return options.Count > 0
-                ? new SmartHomeCapability(id, label, SmartHomeControl.Choice)
+                ? new SmartHomeCapability(id, name, SmartHomeControl.Choice)
                 {
                     Options = options,
                     CanRead = readable,
@@ -337,7 +329,7 @@ internal static class MiotSpec
                 .Select(entry => entry.GetDouble())];
             if (bounds.Length >= 2 && bounds[1] > bounds[0])
             {
-                return new SmartHomeCapability(id, label, SmartHomeControl.Level)
+                return new SmartHomeCapability(id, name, SmartHomeControl.Level)
                 {
                     Minimum = bounds[0],
                     Maximum = bounds[1],
@@ -357,22 +349,6 @@ internal static class MiotSpec
         // than shipped as a control that guesses.
         return null;
     }
-
-    /// <summary>
-    /// Qualify a name with its service, but only where it would be ambiguous.
-    /// </summary>
-    /// <remarks>
-    /// Specs reuse plain words: a vacuum has a "Status" on three services, and
-    /// without the service in front of it a deck shows three identical keys.
-    ///
-    /// The old rule guessed from the English — four letters or fewer, or a word
-    /// on a list of vague ones. Translating the names broke it: Chinese writes
-    /// nearly all of them in two characters, so a bulb with one service came out
-    /// as 燈光：電源, 燈光：亮度, 燈光：色溫 and so on, the prefix carrying nothing.
-    /// It now asks the device instead, and prefixes a name only where that same
-    /// name really does appear under more than one service.
-    /// </remarks>
-    private static string Label(string service, string name) => name;
 
     /// <summary>
     /// Put the service back in front of the names that need it.

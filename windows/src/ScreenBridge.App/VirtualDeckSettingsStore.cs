@@ -130,7 +130,7 @@ internal sealed class VirtualDeckSettingsStore
             double.IsFinite(value.PanelOpacity) ? value.PanelOpacity : 0.92,
             0.3,
             1);
-        value.FrameColor = NormalizeColor(value.FrameColor, "#16181A");
+        value.FrameColor = NormalizeColor(value.FrameColor, "#191919");
         value.Orientation = string.Equals(
             value.Orientation,
             "portrait",
@@ -179,21 +179,29 @@ internal sealed class VirtualDeckSettingsStore
             StringComparison.OrdinalIgnoreCase)).Pages;
         ScreenBridge.Host.SmartHome.SmartHomeDeckControls.Normalize(value);
         AdoptGraphicsCardIcon(value);
-        AdoptSplitIcons(value);
+        AdoptNewDefaults(value);
         return value;
     }
 
+    /// <summary>The ink a smart-home key is made with: light enough to read on the LCD.</summary>
+    internal const string SmartHomeInk = "#FF70D4E2";
+
+    /// <summary>The dark face tint smart-home keys used to be made with.</summary>
+    private const string FormerSmartHomeInk = "#FF1F4E63";
+
     /// <summary>
-    /// Moves keys onto the drawings that were split out of shared ones.
+    /// Moves keys still wearing an old default onto the current one.
     /// </summary>
     /// <remarks>
     /// Extend and duplicate displays shared one screen, primary-only and OBS
     /// studio mode shared the show-desktop screen, and a bulb's key used the
     /// house that now stands for smart home as a whole. Each has its own
     /// drawing now; a key still wearing the old default moves to it, and a key
-    /// someone gave another icon keeps theirs.
+    /// someone gave another icon keeps theirs. Smart-home keys were made in
+    /// a dark face tint that, drawn as the glyph, all but disappears on the
+    /// LCD; those still in it take the readable ink.
     /// </remarks>
-    private static void AdoptSplitIcons(VirtualDeckLayout value)
+    private static void AdoptNewDefaults(VirtualDeckLayout value)
     {
         foreach (VirtualDeckButton button in value.Profiles
             .SelectMany(profile => profile.Pages)
@@ -212,6 +220,10 @@ internal sealed class VirtualDeckSettingsStore
                 ("desktop", "obs.studiomode") => "studiomode",
                 _ => button.Icon,
             };
+            if (kind.StartsWith("smarthome.", StringComparison.Ordinal)
+                && (button.Color.Equals(FormerSmartHomeInk, StringComparison.OrdinalIgnoreCase)
+                    || button.Color.Equals("#" + FormerSmartHomeInk[3..], StringComparison.OrdinalIgnoreCase)))
+                button.Color = SmartHomeInk;
         }
     }
 

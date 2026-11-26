@@ -224,6 +224,11 @@ internal static partial class Program
                     RenderSmartHome(output);
                     return;
                 }
+                if (Scenario == "icon-scale")
+                {
+                    RenderIconScale(output);
+                    return;
+                }
                 if (Scenario == "icon-migration")
                 {
                     TestIconMigration();
@@ -663,13 +668,11 @@ internal static partial class Program
         }
         if (section == "library-groups")
         {
-            var shut = (HashSet<string>)typeof(VirtualDeckEditor)
-                .GetField("_shutLibraryGroups", BindingFlags.Instance | BindingFlags.NonPublic)!
+            var open = (HashSet<string>)typeof(VirtualDeckEditor)
+                .GetField("_openLibraryGroups", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(window)!;
-            foreach (string name in new[] { "media", "system", "navigation", "obs", "smarthome", "automation" })
-            {
-                shut.Add(name);
-            }
+            open.Clear();
+            open.UnionWith(["general", "monitoring", "spotify"]);
             typeof(VirtualDeckEditor).GetMethod("ApplyActionLibraryFilter", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .Invoke(window, [string.Empty]);
         }

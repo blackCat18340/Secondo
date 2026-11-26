@@ -98,44 +98,44 @@ internal sealed record MediaLayoutFile(
     private static MediaWidgetDescriptor Describe(WidgetData widget)
     {
         string kind = MediaLayoutRules.Kind(widget.Kind);
-        double width = Math.Clamp(Finite(widget.Width, 0.35), 0.04, 2);
-        double minimum = Finite(widget.Minimum, 0);
-        double maximum = Finite(widget.Maximum, 100);
+        double width = Math.Clamp(MediaLayoutRules.Finite(widget.Width, 0.35), 0.04, 2);
+        double minimum = MediaLayoutRules.Finite(widget.Minimum, 0);
+        double maximum = MediaLayoutRules.Finite(widget.Maximum, 100);
         if (maximum <= minimum)
         {
             maximum = minimum + 1;
         }
         return new MediaWidgetDescriptor(
-            NormalizeId(widget.Id),
+            MediaLayoutRules.Id(widget.Id),
             MediaLayoutRules.Kind(widget.Kind),
-            NormalizeMetric(widget.Metric, "cpu.usage"),
-            NormalizeMetric(widget.SecondaryMetric, string.Empty),
-            Trim(widget.Title, 80),
-            Trim(widget.SecondaryTitle, 80),
-            Trim(widget.Text, 300),
-            Math.Clamp(Finite(widget.CenterX, 0.5), -1, 2),
-            Math.Clamp(Finite(widget.CenterY, 0.5), -1, 2),
+            MediaLayoutRules.Metric(widget.Metric, "cpu.usage"),
+            MediaLayoutRules.Metric(widget.SecondaryMetric, string.Empty),
+            MediaLayoutRules.Text(widget.Title, 80),
+            MediaLayoutRules.Text(widget.SecondaryTitle, 80),
+            MediaLayoutRules.Text(widget.Text, 300),
+            Math.Clamp(MediaLayoutRules.Finite(widget.CenterX, 0.5), -1, 2),
+            Math.Clamp(MediaLayoutRules.Finite(widget.CenterY, 0.5), -1, 2),
             width,
             kind is "ring" or "dual-ring" ? width : kind == "arc" ? width * 105 / 200
-                : Math.Clamp(Finite(widget.Height, 0.22), 0.04, 2),
+                : Math.Clamp(MediaLayoutRules.Finite(widget.Height, 0.22), 0.04, 2),
             minimum,
             maximum,
-            Math.Clamp(Finite(widget.StrokeWidth, 0.09), 0.01, 0.45),
-            Math.Clamp(Finite(widget.InnerStrokeWidth, 0.07), 0.01, 0.45),
+            Math.Clamp(MediaLayoutRules.Finite(widget.StrokeWidth, 0.09), 0.01, 0.45),
+            Math.Clamp(MediaLayoutRules.Finite(widget.InnerStrokeWidth, 0.07), 0.01, 0.45),
             widget.ShowTitle,
             widget.ShowLegend,
             widget.ShowBorder,
-            NormalizeColor(widget.Color, "#34d6c4"),
-            NormalizeColor(widget.SecondaryColor, "#9bc4d5"),
-            NormalizeColor(widget.TrackColor, "#334147"),
-            NormalizeColor(widget.TextColor, "#f1f5f6"),
+            MediaLayoutRules.Color(widget.Color, "#34d6c4"),
+            MediaLayoutRules.Color(widget.SecondaryColor, "#9bc4d5"),
+            MediaLayoutRules.Color(widget.TrackColor, "#334147"),
+            MediaLayoutRules.Color(widget.TextColor, "#f1f5f6"),
             (widget.Thresholds ?? [])
                 .Where(entry => double.IsFinite(entry.Value))
                 .OrderBy(entry => entry.Value)
                 .Take(8)
                 .Select(entry => new MediaWidgetThresholdDescriptor(
                     entry.Value,
-                    NormalizeColor(entry.Color, "#ffcc66")))
+                    MediaLayoutRules.Color(entry.Color, "#ffcc66")))
                 .ToArray(),
             (widget.Style ?? new MediaWidgetStyle
             {
@@ -173,48 +173,19 @@ internal sealed record MediaLayoutFile(
             mime,
             file.Length,
             Convert.ToHexString(SHA256.HashData(input)).ToLowerInvariant(),
-            Finite(layer.CenterX, 0.5),
-            Finite(layer.CenterY, 0.5),
-            Math.Clamp(Finite(layer.Width, 0.5), 0.02, 4.0),
+            MediaLayoutRules.Finite(layer.CenterX, 0.5),
+            MediaLayoutRules.Finite(layer.CenterY, 0.5),
+            Math.Clamp(MediaLayoutRules.Finite(layer.Width, 0.5), 0.02, 4.0),
             layer.Cover,
             MediaLayoutRules.Fit(layer.Fit),
-            Math.Clamp(Finite(layer.Opacity, 1), 0, 1),
+            Math.Clamp(MediaLayoutRules.Finite(layer.Opacity, 1), 0, 1),
             MediaLayoutRules.Rotation(layer.Rotation));
     }
 
-    private static double Finite(double value, double fallback)
-    {
-        return double.IsFinite(value) ? value : fallback;
-    }
 
-    private static string NormalizeId(string? value)
-    {
-        return Guid.TryParse(value, out Guid id)
-            ? id.ToString("N")
-            : Guid.NewGuid().ToString("N");
-    }
 
-    private static string NormalizeMetric(string? value, string fallback)
-    {
-        string metric = value?.Trim().ToLowerInvariant() ?? string.Empty;
-        return metric.Length is > 0 and <= 80 ? metric : fallback;
-    }
 
-    private static string NormalizeColor(string? value, string fallback)
-    {
-        string color = value?.Trim() ?? string.Empty;
-        return color.Length == 7
-            && color[0] == '#'
-            && color[1..].All(Uri.IsHexDigit)
-                ? color.ToLowerInvariant()
-                : fallback;
-    }
 
-    private static string Trim(string? value, int maximumLength)
-    {
-        string text = value?.Trim() ?? string.Empty;
-        return text.Length <= maximumLength ? text : text[..maximumLength];
-    }
 
     private sealed class LayoutData
     {

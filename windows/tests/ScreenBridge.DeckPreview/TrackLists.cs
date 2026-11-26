@@ -230,10 +230,10 @@ internal static partial class Program
         typeof(VirtualDeckEditor).GetMethod("KeyActions_Click", instance)!
             .Invoke(editor, [editor, new RoutedEventArgs(Button.ClickEvent)]); Pump();
         if (!((FrameworkElement)editor.FindName("TrackListSettingsPanel")).IsVisible
-            || ((FrameworkElement)editor.FindName("ActionButtonsRow")).IsVisible)
+            || ((FrameworkElement)editor.FindName("ActionModeRow")).IsVisible)
             throw new InvalidOperationException($"Track inspector: control={key.Control}, "
                 + $"panel={((FrameworkElement)editor.FindName("TrackListSettingsPanel")).IsVisible}, "
-                + $"actions={((FrameworkElement)editor.FindName("ActionButtonsRow")).IsVisible}.");
+                + $"steps={((FrameworkElement)editor.FindName("ActionModeRow")).IsVisible}.");
         if (editor.FindName("TrackListSourceComboBox") != null || editor.FindName("TrackListPlaylistButton") != null)
             throw new InvalidOperationException("Automatic track list still offers a manual source chooser.");
         SaveAuditBitmap(Path.Combine(output, "editor-queue.png"), CaptureAuditElement(editor, 1380, 840));

@@ -140,8 +140,9 @@ internal static partial class Program
             var sound = new VirtualDeckAsset { Id = "review-sound", Mime = "audio/wav", DisplayName = "Pipe", Path = @"C:\Sounds\pipe.wav" };
             typeof(VirtualDeckEditor).GetMethod("SelectSound", flags)!.Invoke(editor, [sound]);
             RenderWindow(Path.Combine(output, "sound-entry.png"), editor, close: false);
+            // The sheet closes from the × in its header, named for screen readers.
             Button close = DialogButtons((Grid)editor.FindName("SoundEntryOverlay"))
-                .Single(b => b.Content?.ToString() == (string)editor.FindResource("Common.Close"));
+                .Single(b => AutomationProperties.GetName(b) == (string)editor.FindResource("Common.Close"));
             close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
             if (((Grid)editor.FindName("SoundEntryOverlay")).IsVisible)
                 throw new InvalidOperationException("The sound entry footer did not close the sheet.");

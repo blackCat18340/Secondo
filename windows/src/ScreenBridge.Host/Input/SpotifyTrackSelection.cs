@@ -1,6 +1,5 @@
 ﻿using System.Diagnostics;
 using System.Text.Json;
-using ScreenBridge.Protocol;
 using ScreenBridge.Windows.Diagnostics;
 
 namespace ScreenBridge.Host.Input;

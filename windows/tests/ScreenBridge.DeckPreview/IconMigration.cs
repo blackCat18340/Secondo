@@ -38,5 +38,33 @@ internal static partial class Program
                 throw new InvalidOperationException($"{key.Actions[0].Type}.{key.Actions[0].Value} kept {key.Icon}, expected {expected}.");
         }
         Console.WriteLine($"PASS  {keys.Length} saved keys move to split drawings; hand-picked icons stay");
+
+        // A smart-home key in the old dark tint takes the readable ink; a
+        // colour picked by hand, or a non-smart-home key, keeps its own.
+        VirtualDeckButton Tinted(string type, string color)
+        {
+            VirtualDeckButton key = Key("power", type, "toggle");
+            key.Color = color;
+            return key;
+        }
+        var tinted = new[]
+        {
+            (Tinted("smarthome", "#FF1F4E63"), "#FF70D4E2"),
+            (Tinted("smarthome", "#1f4e63"), "#FF70D4E2"),
+            (Tinted("smarthome", "#FFFF8800"), "#FFFF8800"),
+            (Tinted("media", "#FF1F4E63"), "#FF1F4E63"),
+        };
+        var colours = new VirtualDeckLayout
+        {
+            Profiles = [new VirtualDeckProfile { Pages = [new VirtualDeckPage { Buttons = tinted.Select(k => k.Item1).ToList() }] }],
+        };
+        typeof(VirtualDeckSettingsStore).GetMethod("NormalizeLayout", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [colours]);
+        foreach (var (key, expected) in tinted)
+        {
+            if (!key.Color.Equals(expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"{key.Actions[0].Type} key in {key.Color}, expected {expected}.");
+        }
+        Console.WriteLine("PASS  smart-home keys in the old dark tint read on the LCD; picked colours stay");
     }
 }

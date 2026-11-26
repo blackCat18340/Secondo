@@ -4,7 +4,7 @@ public partial class VirtualDeckEditor
 {
     private static bool HasControlOperations(VirtualDeckAction action) => action.Type.ToLowerInvariant() switch
     {
-        "appvolume" or "brightness" => true,
+        "appvolume" or "brightness" or "volume" => true,
         "spotify" => action.Value == "volume",
         "midi" => action.Value == "cc",
         _ => false,
@@ -25,11 +25,13 @@ public partial class VirtualDeckEditor
                 choices.Add(Choice("dial", "旋鈕", "Knob"));
             }
             choices.Add(Choice("set", "指定數值", "Set value"));
-            if (action.Type is "appvolume" or "brightness")
+            if (action.Type is "appvolume" or "brightness" or "volume")
             {
                 choices.Add(Choice("up", "增加", "Increase"));
                 choices.Add(Choice("down", "減少", "Decrease"));
             }
+            // The machine's mute is the keyboard's mute key, which toggles.
+            if (action.Type == "volume") choices.Add(Choice("mute", "切換靜音", "Toggle mute"));
             if (action.Type == "appvolume")
             {
                 choices.Add(Choice("toggleMute", "切換靜音", "Toggle mute"));

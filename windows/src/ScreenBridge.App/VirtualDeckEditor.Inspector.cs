@@ -196,13 +196,29 @@ public partial class VirtualDeckEditor
         if (continuous && action.Type is "appvolume" or "brightness" or "spotify" or "midi")
             ActionValueLabel.Visibility = ActionChoiceComboBox.Visibility = ActionValueTextBox.Visibility = Visibility.Collapsed;
 
-        TextBlock Label(string zh, string en) => new() { Text = LocalizationManager.Text(zh, en),
-            Foreground = (Brush)FindResource("MutedTextBrush"), FontSize = TextScale.Caption, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 5) };
+        // The sheet's own look for a field, label or picker.
+        Style SheetStyle(string key) => (Style)StructuredActionPanel.FindResource(key);
+        // A row of the sheet: the field's name in the gutter beside it, and
+        // what it accepts -- the bracketed end of the name -- under it, as
+        // the gutter has room for a word or two.
+        void AddRow(string zh, string en, FrameworkElement field)
+        {
+            string text = LocalizationManager.Text(zh, en);
+            int open = text.IndexOfAny(['（', '(']);
+            var label = new TextBlock { Text = open > 0 ? text[..open].TrimEnd() : text, Style = SheetStyle("EditorFieldLabel") };
+            Thickness margin = label.Margin;
+            margin.Top = 8;
+            label.Margin = margin;
+            StructuredActionPanel.Children.Add(label);
+            StructuredActionPanel.Children.Add(field);
+            if (open > 0)
+                StructuredActionPanel.Children.Add(new TextBlock { Text = text[open..].Trim('（', '）', '(', ')', ' '), Margin = new Thickness(0, 5, 0, 0),
+                    Foreground = (Brush)FindResource("MutedTextBrush"), FontSize = TextScale.Caption, TextWrapping = TextWrapping.Wrap });
+        }
         TextBox Field(string key, string zh, string en, string fallback = "", int? minimum = null, int? maximum = null, bool multiline = false)
         {
             if (!action.Settings.ContainsKey(key) && fallback.Length > 0) action.Settings[key] = fallback;
-            StructuredActionPanel.Children.Add(Label(zh, en));
-            var box = new TextBox { Name = "Setting_" + key, Text = Setting(action, key, fallback), AcceptsReturn = multiline,
+            var box = new TextBox { Name = "Setting_" + key, Style = SheetStyle("EditorField"), Text = Setting(action, key, fallback), AcceptsReturn = multiline,
                 MinHeight = multiline ? 80 : 0, MaxLength = multiline ? 16384 : 512, TextWrapping = multiline ? TextWrapping.Wrap : TextWrapping.NoWrap };
             box.TextChanged += (_, _) =>
             {
@@ -213,23 +229,21 @@ public partial class VirtualDeckEditor
                 action.Settings[key] = box.Text;
                 SyncLegacyAction();
             };
-            StructuredActionPanel.Children.Add(box);
+            AddRow(zh, en, box);
             return box;
         }
         ComboBox Select(string key, string zh, string en, string fallback, params string[] choices)
         {
             if (!action.Settings.ContainsKey(key) && fallback.Length > 0) action.Settings[key] = fallback;
-            StructuredActionPanel.Children.Add(Label(zh, en));
-            var combo = new ComboBox { Name = "Setting_" + key, IsEditable = true, MinHeight = 36, Text = Setting(action, key, fallback), ItemsSource = choices.Distinct().ToArray() };
+            var combo = new ComboBox { Name = "Setting_" + key, Style = SheetStyle("EditorFieldCombo"), IsEditable = true, Text = Setting(action, key, fallback), ItemsSource = choices.Distinct().ToArray() };
             combo.LostKeyboardFocus += (_, _) => { action.Settings[key] = combo.Text; SyncLegacyAction(); };
             combo.SelectionChanged += (_, _) => { if (combo.SelectedItem is string value) { action.Settings[key] = value; SyncLegacyAction(); } };
-            StructuredActionPanel.Children.Add(combo);
+            AddRow(zh, en, combo);
             return combo;
         }
         void SelectFixed(string key, string zh, string en, string fallback, params ActionChoice[] choices)
         {
-            StructuredActionPanel.Children.Add(Label(zh, en));
-            var combo = new ComboBox { Name = "Setting_" + key, MinHeight = 36, ItemsSource = choices,
+            var combo = new ComboBox { Name = "Setting_" + key, Style = SheetStyle("EditorFieldCombo"), ItemsSource = choices,
                 ItemTemplate = (DataTemplate)FindResource("VirtualDeckNameChoiceTemplate"), SelectedValuePath = nameof(ActionChoice.Value),
                 SelectedValue = Setting(action, key, fallback) };
             combo.SelectionChanged += (_, _) =>
@@ -237,7 +251,7 @@ public partial class VirtualDeckEditor
                 if (combo.SelectedValue is string value) { action.Settings[key] = value; SyncLegacyAction(); }
             };
             if (!action.Settings.ContainsKey(key)) action.Settings[key] = fallback;
-            StructuredActionPanel.Children.Add(combo);
+            AddRow(zh, en, combo);
         }
         void HideSecond() => ActionValue2Label.Visibility = ActionValue2TextBox.Visibility = Visibility.Collapsed;
 
@@ -252,6 +266,10 @@ public partial class VirtualDeckEditor
                 Field("first", action.Value == "cc" ? "控制器（0–127）" : action.Value == "program" ? "音色（0–127）" : "音符（0–127）",
                     action.Value == "cc" ? "Controller (0–127)" : action.Value == "program" ? "Program (0–127)" : "Note (0–127)", action.Value == "note" ? "60" : "0", 0, 127);
                 if (action.Value != "program" && !continuous) Field("second", "力度／數值（0–127）", "Velocity / value (0–127)", "127", 0, 127);
+                break;
+            case "volume":
+                HideSecond();
+                if (!continuous && action.Value == "set") Field("level", "音量（0–100）", "Volume (0–100)", "50", 0, 100);
                 break;
             case "appvolume":
                 HideSecond();

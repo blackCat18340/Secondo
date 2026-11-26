@@ -63,7 +63,7 @@ foreach ($line in $library -split "`n") {
 
 # The smart home tiles are built from whatever a scan found rather than written
 # into the library, so the parser cannot see their icons.
-foreach ($dynamic in 'smarthome', 'lightbulb', 'smartplug', 'lightmode', 'pause', 'repeatone',
+foreach ($dynamic in 'smarthome', 'lightbulb', 'aircon', 'fan', 'tv', 'vacuum', 'humidifier', 'lock', 'door', 'temperature', 'switch', 'smartplug', 'lightmode', 'pause', 'repeatone',
     'power', 'settings', 'heart', 'repeat') {
     [void]$wanted.Add($dynamic)
 }

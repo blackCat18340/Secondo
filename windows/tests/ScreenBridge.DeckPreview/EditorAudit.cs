@@ -102,6 +102,20 @@ internal static partial class Program
                     throw new InvalidOperationException("Operation selection differs from action: " + id);
             }
             if (((TextBlock)editor.FindName("ActionsEmptyText")).IsVisible) throw new InvalidOperationException("Empty hint is visible for " + id);
+            if (id.StartsWith(VirtualDeckEditor.SmartHomePrefix))
+            {
+                // Drawn as the glyph, a smart-home key's colour has to read on the dark LCD.
+                if (button.Color.Equals("#FF1F4E63", StringComparison.OrdinalIgnoreCase))
+                    throw new InvalidOperationException("Smart-home key made in the unreadable dark tint: " + id);
+                // A white/colour key's title is its mode: always shown, and the switch says so.
+                var showTitle = (CheckBox)editor.FindName("ShowTitleCheckBox");
+                bool modeKey = id.EndsWith("#" + SmartHomeCapabilities.LightModeId, StringComparison.Ordinal);
+                if (modeKey != (showTitle.IsChecked == true && !showTitle.IsEnabled))
+                    throw new InvalidOperationException("Show-title switch misstates the title of " + id);
+                bool offered = ((Button)editor.FindName("AddLightModeButton")).Visibility == Visibility.Visible;
+                if (modeKey && offered)
+                    throw new InvalidOperationException("White/colour key offers to add itself: " + id);
+            }
             VirtualDeckButton copy = JsonSerializer.Deserialize<VirtualDeckButton>(JsonSerializer.Serialize(button))!;
             if (copy.ColumnSpan != button.ColumnSpan || copy.RowSpan != button.RowSpan || copy.Control != button.Control
                 || copy.Actions[0].Value != button.Actions[0].Value || !copy.Actions[0].Settings.OrderBy(p => p.Key).SequenceEqual(button.Actions[0].Settings.OrderBy(p => p.Key)))
@@ -136,7 +150,7 @@ internal static partial class Program
                 int expandedHeight = (int)Math.Ceiling(content.DesiredSize.Height);
                 content.Arrange(new Rect(0, 0, width, expandedHeight)); content.UpdateLayout();
                 SaveAuditBitmap(Path.Combine(output, "advanced-" + button.Actions[0].Type + ".png"), CaptureAuditElement(content, width, expandedHeight));
-                foreach (var expander in expanders) if (expander != editor.FindName("AppearanceInspectorExpander")) expander.IsExpanded = false;
+                foreach (var expander in expanders) expander.IsExpanded = false;
             }
         }
         var switchButton = (VirtualDeckButton)factory.Invoke(editor, ["multiActionSwitch"])!;
@@ -237,12 +251,13 @@ internal static partial class Program
     private static int CheckLibraryRows(ItemsControl library)
     {
         int checks = 0;
-        double previousBottom = -8;
+        // Design D's list: 36 px rows, 2 px apart.
+        double previousBottom = -2;
         foreach (Button row in AuditChildren(library).OfType<Button>())
         {
             Point origin = row.TransformToAncestor(library).Transform(new Point());
             if (Math.Abs(origin.X) > 1 || Math.Abs(row.ActualWidth - library.ActualWidth) > 1
-                || origin.Y < previousBottom + 7 || row.ActualHeight < 48)
+                || origin.Y < previousBottom + 1.5 || row.ActualHeight < 36)
                 throw new InvalidOperationException("Library entries must be full-width, single-column rows.");
             TextBlock label = AuditChildren(row).OfType<TextBlock>().Single();
             if (label.FontSize < 13 || label.ActualHeight + 1 < label.DesiredSize.Height

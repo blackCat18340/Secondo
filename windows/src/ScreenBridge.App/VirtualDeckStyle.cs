@@ -15,7 +15,6 @@ internal static class VirtualDeckStyle
     internal const double PanelPaddingRatio = 0.25;
     internal const double PanelCornerRatio = 0.20;
     internal const double CornerRatio = 0.19;
-    internal const double BorderRatio = 0.025;
     internal const double IconRatio = 0.64;
     internal const double IconWithTitleRatio = 0.56;
 

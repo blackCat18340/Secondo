@@ -89,6 +89,7 @@ public partial class VirtualDeckOverlayWindow : Window
             RestartSpotifyObservation();
             EnsureMonitoring();
             _ = ObserveIntegrationsAsync(_monitorLifetime.Token);
+            _ = ObserveAudioAsync(_monitorLifetime.Token);
             _ = ObservePluginsAsync(_monitorLifetime.Token);
             _ = ObserveSmartHomeAsync(_monitorLifetime.Token);
         };
@@ -429,7 +430,7 @@ public partial class VirtualDeckOverlayWindow : Window
         bool hasTitle = VirtualDeckButtonSemantics.HasVisibleTitle(key);
         double iconBox = visualUnit * (hasTitle
             ? VirtualDeckStyle.IconWithTitleRatio
-            : VirtualDeckStyle.IconRatio);
+            : VirtualDeckStyle.IconRatio) * key.IconSize;
         if (view.Content is not Grid content)
         {
             return;
@@ -441,6 +442,12 @@ public partial class VirtualDeckOverlayWindow : Window
             if (item is Image image && (image.Tag as string) != "keypicture")
             {
                 image.Width = image.Height = iconBox * ((image.Tag as string) == "keylogo" ? VirtualDeckStyle.LogoShare : 1);
+            }
+            else if (item is Image picture)
+            {
+                // A photo zooms about its centre; the LCD's clip crops it.
+                picture.RenderTransformOrigin = new Point(.5, .5);
+                picture.RenderTransform = new ScaleTransform(key.IconSize, key.IconSize);
             }
             else if (item is TextBlock text
                 && (text.Tag as string) == "title")
@@ -2067,6 +2074,43 @@ public partial class VirtualDeckOverlayWindow : Window
             _layout.Name,
             _layout,
             button);
+    }
+
+    /// <summary>
+    /// The machine's volume and mute, and the microphone's, on the keys that
+    /// show them, read the way the phone's session reads them. Without it a
+    /// volume knob here opened at half way, whatever the volume was.
+    /// </summary>
+    private async Task ObserveAudioAsync(CancellationToken cancellationToken)
+    {
+        VirtualDeckButton[] keys = Profiles()
+            .SelectMany(profile => profile.Pages)
+            .SelectMany(page => page.Buttons)
+            .Where(button => button.EffectiveActions().Any(action =>
+                action.Type.Equals("volume", StringComparison.OrdinalIgnoreCase)
+                || action.Type.Equals("microphone", StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+        if (keys.Length == 0) return;
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(500));
+            do
+            {
+                var reads = keys.ToDictionary(key => key.Id, key => _stateFlow.BeginRead(key.Id));
+                SystemAudioState.Reading? playback = SystemAudioState.TryRead();
+                SystemAudioState.Reading? capture = SystemAudioState.TryReadCapture();
+                VirtualDeckState[] updates = [.. keys.Select(key => SystemAudioState.StateFor(key, playback, capture)
+                    ?? new VirtualDeckState { ButtonId = key.Id, Enabled = false, StateKnown = false })];
+                await Dispatcher.InvokeAsync(() =>
+                {
+                    foreach (VirtualDeckState state in updates) ApplyObservedState(state, reads[state.ButtonId]);
+                });
+            }
+            while (await timer.WaitForNextTickAsync(cancellationToken).ConfigureAwait(false));
+        }
+        catch (OperationCanceledException)
+        {
+        }
     }
 
     private async Task ObserveIntegrationsAsync(

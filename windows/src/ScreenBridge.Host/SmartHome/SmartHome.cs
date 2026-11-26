@@ -1,7 +1,4 @@
-﻿using System.Collections.Generic;
-using System.Globalization;
-using System.Threading;
-using System.Threading.Tasks;
+﻿using System.Globalization;
 using ScreenBridge.Protocol;
 using System.Runtime.CompilerServices;
 using ScreenBridge.Windows.Diagnostics;
@@ -458,7 +455,7 @@ internal static partial class SmartHome
         }
         if (capability.Value is { Length: > 0 } current)
         {
-            return device.Name + " " + OptionLabel(capability, current)
+            return device.Name + " " + capability.OptionLabel(current)
                 + (capability.Unit ?? string.Empty);
         }
         return capability.Id == SmartHomeCapabilities.PowerId
@@ -524,9 +521,6 @@ internal static partial class SmartHome
         return state;
     }
 
-    private static string OptionLabel(SmartHomeCapability capability, string value) =>
-        capability.Options.FirstOrDefault(option => option.Value == value)?.Label ?? value;
-
     private static SmartHomeCapability? PrimaryCapability(SmartHomeDevice device) =>
         device.Capabilities.FirstOrDefault(capability =>
             capability.Control != SmartHomeControl.Reading)
@@ -534,7 +528,6 @@ internal static partial class SmartHome
 
     private static async Task<SmartHomeDevice?> ReadKasaAsync(
         SmartHomeDevice device,
-        string? child,
         CancellationToken cancellationToken)
     {
         string? json = await KasaProtocol.SendAsync(

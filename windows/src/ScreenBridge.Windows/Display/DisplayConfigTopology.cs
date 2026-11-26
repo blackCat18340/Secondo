@@ -68,7 +68,7 @@ internal static class DisplayConfigTopology
             throw new System.ComponentModel.Win32Exception(
                 result, "Windows could not preserve the existing display configuration.");
         }
-        result = QueryAllPaths(out paths, out modes, out operation);
+        result = QueryAllPaths(out paths, out modes, out _);
         if (result != ErrorSuccess || !ConfigurationMatches(desired, paths, modes))
         {
             throw new InvalidOperationException(

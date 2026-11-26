@@ -250,6 +250,44 @@ internal static partial class SpotifyClient
         finally { TrackListGate.Release(); }
     }
 
+    private const string CoverRequest = "cover:";
+
+    /// <summary>
+    /// A row's cover, sent with the list, for a phone that could not fetch it
+    /// itself: on USB alone it has no internet, and the row stayed a blank
+    /// square. It is asked for row by row as the phone fails to load one, so
+    /// a read still fetches no artwork and only rows on screen ever cost a
+    /// download; every row from the same album gets it at once.
+    /// </summary>
+    private static async Task<VirtualDeckState> TrackCoverAsync(VirtualDeckButton key, string rowId,
+        CancellationToken cancellationToken)
+    {
+        string url;
+        await TrackListGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!TryViewCache(key, out TrackListCache cache))
+                return TrackListMessage(key, "loading");
+            url = cache.Rows.FirstOrDefault(row => row.Id == rowId)?.ImageUrl ?? "";
+            if (url.Length == 0) return CachedTrackListState(key, cache);
+        }
+        finally { TrackListGate.Release(); }
+        string data = "";
+        try { data = await ReadArtworkAsync(url, cancellationToken).ConfigureAwait(false); }
+        catch (Exception error) when (error is not OperationCanceledException) { }
+        await TrackListGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            if (!TryViewCache(key, out TrackListCache cache))
+                return TrackListMessage(key, "loading");
+            if (data.Length > 0)
+                foreach (VirtualDeckTrackRow row in cache.Rows.Where(row => row.ImageUrl == url))
+                    row.ImageData = data;
+            return CachedTrackListState(key, cache);
+        }
+        finally { TrackListGate.Release(); }
+    }
+
     private static VirtualDeckState CachedTrackListState(VirtualDeckButton key, TrackListCache cache) =>
         new() { ButtonId = key.Id, Source = "spotify-web-api", TrackList = new()
             { ContextId = cache.ContextId, Rows = cache.Rows.Select(CloneTrackRow).ToList(), HasMore = cache.HasMore,
@@ -285,6 +323,8 @@ internal static partial class SpotifyClient
             return await SpotifyBroker.CallAsync<VirtualDeckState>("select", new { key, rowId }, cancellationToken).ConfigureAwait(false);
         if (key.Control != VirtualDeckButton.TrackListControl) throw new InvalidOperationException("Not a track list.");
         if (rowId == "more") return await ReadTrackListAsync(key, cancellationToken, true).ConfigureAwait(false);
+        if (rowId.StartsWith(CoverRequest, StringComparison.Ordinal))
+            return await TrackCoverAsync(key, rowId[CoverRequest.Length..], cancellationToken).ConfigureAwait(false);
         using var usage = SpotifyUsage.Observe("command:select-track");
         await PlaybackGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -659,7 +699,7 @@ internal static partial class SpotifyClient
     }
 
     private static VirtualDeckTrackRow CloneTrackRow(VirtualDeckTrackRow row) => new()
-    { Id = row.Id, Title = row.Title, Artist = row.Artist, ImageUrl = row.ImageUrl, Current = row.Current,
+    { Id = row.Id, Title = row.Title, Artist = row.Artist, ImageUrl = row.ImageUrl, ImageData = row.ImageData, Current = row.Current,
         Playing = row.Playing, Next = row.Next, Enabled = row.Enabled, Uri = row.Uri, Position = row.Position, AlbumUri = row.AlbumUri };
     internal static VirtualDeckState TrackListMessage(VirtualDeckButton key, string message, string error = "") =>
         new() { ButtonId = key.Id, Source = "spotify-web-api", StateKnown = false, Quality = "unknown",

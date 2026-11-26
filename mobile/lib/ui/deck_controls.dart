@@ -215,15 +215,18 @@ class DeckLevelPainter extends CustomPainter {
   void _knob(Canvas canvas, Size size) {
     final u = math.min(size.width, size.height);
     final top = (size.height - u) / 2;
-    final c = Offset(size.width / 2, top + u * .38);
-    final body = u * .18, ring = u * .29;
+    // Nearly as much of its square as a key's cap, a little less when a
+    // name has to fit under it.
+    final named = title.isNotEmpty;
+    final c = Offset(size.width / 2, top + u * (named ? .41 : .46));
+    final body = u * (named ? .27 : .29), ring = u * (named ? .37 : .40);
     final known = level >= 0, f = level.clamp(0.0, 1.0);
     const n = 21;
     for (var i = 0; i < n; i++) {
       final a = (135 + 270 * i / (n - 1)) * math.pi / 180;
       canvas.drawCircle(
         c + Offset(math.cos(a), math.sin(a)) * ring,
-        u * .024,
+        u * .028,
         Paint()
           ..color = known && i / (n - 1) <= f
               ? accent
@@ -262,7 +265,7 @@ class DeckLevelPainter extends CustomPainter {
         c + along * body * .8,
         Paint()
           ..color = Colors.white
-          ..strokeWidth = math.max(2.0, u * .032)
+          ..strokeWidth = math.max(2.0, u * .036)
           ..strokeCap = StrokeCap.round,
       );
     }
@@ -289,14 +292,14 @@ class DeckLevelPainter extends CustomPainter {
     );
     final unit = known ? piece('%', figure * .45, const Color(0xbfffffff)) : null;
     final x = c.dx - (digits.width + (unit?.width ?? 0)) / 2;
-    final y = c.dy + body + u * .08;
+    final y = c.dy + body + u * .02;
     digits.paint(canvas, Offset(x, y));
     unit?.paint(canvas, Offset(x + digits.width, y + digits.height - unit.height));
     if (title.isNotEmpty) {
       _deckText(
         canvas,
         title,
-        Offset(size.width / 2, top + u * .9),
+        Offset(size.width / 2, top + u * .91),
         u * .125,
         Colors.white,
         maxWidth: size.width,

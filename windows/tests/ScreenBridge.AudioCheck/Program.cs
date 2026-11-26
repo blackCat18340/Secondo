@@ -2,49 +2,6 @@
 using ScreenBridge.Audio;
 using System.Text.Json;
 
-if (args.Length >= 2 && args[^2] == "--trial-pid")
-{
-    LiveMicrophoneDemo.TrustedTrialProcessId = int.Parse(args[^1]);
-    args = args[..^2];
-}
-try
-{
-    if (await LiveMicrophoneDemo.RunAsync(args)) return;
-}
-catch (Exception error)
-{
-    Console.Error.WriteLine(error);
-    Environment.ExitCode = 1;
-    return;
-}
-
-if (args.Length == 3 && args[0] == "--live-tone")
-{
-    string evidence = Path.GetFullPath(args[1]);
-    Directory.CreateDirectory(evidence);
-    string tonePath = Path.Combine(evidence, "tone.wav");
-    var samples = new float[48000 * 2 * 2];
-    for (int frame = 0; frame < samples.Length / 2; ++frame)
-        samples[frame * 2] = samples[frame * 2 + 1] = (float)(0.25 * Math.Sin(frame * 2 * Math.PI * 440 / 48000));
-    using (var writer = new WaveFileWriter(tonePath, WaveFormat.CreateIeeeFloatWaveFormat(48000, 2)))
-        writer.WriteSamples(samples, 0, samples.Length);
-    var injection = new ApoSoundboardInjection(LiveMicrophoneDemo.TrustedTrialProcessId);
-    ApoAudioStatus before = await injection.ConfigureAsync(args[2]);
-    if (!before.Attached || !before.Available) throw new InvalidOperationException(before.Error);
-    // No speaker monitoring in this evidence run: an acoustic echo cannot
-    // masquerade as successful injection into the original microphone.
-    using var live = new SoundboardEngine(_ => throw new Exception("Unexpected monitor"), () => "", injection);
-    await live.PlayAsync(new SoundboardPlaybackRequest { FilePath = tonePath, Volume = 1 });
-    await Task.Delay(2300);
-    ApoAudioStatus after = await injection.StatusAsync();
-    await injection.StopAsync();
-    await File.WriteAllTextAsync(Path.Combine(evidence, "playback.json"), JsonSerializer.Serialize(
-        new { Before = before, After = after, ToneFrequency = 440, ToneAmplitude = 0.25, MonitorPlayback = false, AudioRecorded = false },
-        new JsonSerializerOptions { WriteIndented = true }));
-    Console.WriteLine(JsonSerializer.Serialize(after));
-    return;
-}
-
 ApoRegistrationChecks.Run();
 
 string fixtures = Path.Combine(Path.GetTempPath(), "ScreenBridge-AudioCheck", Guid.NewGuid().ToString("N"));

@@ -138,6 +138,10 @@ internal static partial class Program
                 && JsonSerializer.Serialize(editor.Layout) == beforeComponent);
             Check("Component", "custom library displays the actual image and configured name", customItems.Items[0] is LibraryActionDefinition custom
                 && custom.PreviewImage != null && custom.TileName == sourceButton.Title);
+            // Categories start shut except the selected key's: open this one
+            // the way a person would before reaching into it.
+            ((StackPanel)editor.FindName("CustomLibraryGroup")).Children.OfType<System.Windows.Controls.Primitives.ToggleButton>().Single().IsChecked = true;
+            Pump();
             SaveAuditBitmap(Path.Combine(output, "custom-library.png"), CaptureAuditElement(editor, 1120, 840));
             Button customButton = AuditChildren(customItems).OfType<Button>().Single();
             customButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();

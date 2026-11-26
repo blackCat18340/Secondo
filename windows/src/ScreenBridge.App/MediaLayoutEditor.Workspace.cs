@@ -57,9 +57,11 @@ public partial class MediaLayoutEditor
     private void Stage_MouseLeftButtonDown(object sender, MouseButtonEventArgs args)
     {
         _ = sender;
-        if (SelectedItemCount == 0) return;
-        ClearSelection();
-        _editingBackground = BackgroundLayer != null;
+        if (SelectedItemCount == 0 && !_editingBackground) return;
+        // All the way down: it used to leave the background being edited,
+        // so the next click on a widget dragged the wallpaper instead and
+        // the next picture dropped in replaced it.
+        SelectOnly(null);
         Render();
         OverlayCanvas.Focus();
         args.Handled = true;

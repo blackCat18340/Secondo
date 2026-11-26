@@ -31,8 +31,11 @@ internal static class VirtualDeckIconRenderer
             return null;
         }
 
-        VirtualDeckAction? launch = button.EffectiveActions().FirstOrDefault(action =>
-            action.Type.Equals("launch", StringComparison.OrdinalIgnoreCase));
+        // Only the key's first step gives it its look: a program launched
+        // by a later step must not swap the icon of a key made for something
+        // else.
+        VirtualDeckAction? launch = button.EffectiveActions().FirstOrDefault() is { } first
+            && first.Type.Equals("launch", StringComparison.OrdinalIgnoreCase) ? first : null;
         string? target = launch == null ? null : LaunchTarget(launch.Value);
         if (target == null)
         {
@@ -330,7 +333,7 @@ internal static class VirtualDeckIconRenderer
                 : "soundboard-play",
             "volume" => value switch
             {
-                "up" => "volumeup",
+                "up" or "set" => "volumeup",
                 "down" => "volumedown",
                 _ => "mute",
             },

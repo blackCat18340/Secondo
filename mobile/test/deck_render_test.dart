@@ -506,6 +506,79 @@ void main() {
     },
   );
 
+  testWidgets('a track row shows the cover the PC sent, offline', (tester) async {
+    // A phone on USB alone has no internet: the PC sends the cover with
+    // the row, and the row must draw that rather than fetch the URL.
+    const pixel =
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 480,
+            height: 480,
+            child: DeckKey(
+              spec: key('Tracks', 0, 0, control: 'trackList', width: 3, height: 3),
+              state: const {
+                'trackList': {
+                  'rows': [
+                    {
+                      'id': 'a',
+                      'title': 'Full Speed Ahead',
+                      'artist': 'Jorge Rivera-Herrans',
+                      'imageUrl': 'https://i.scdn.co/image/cover',
+                      'imageData': pixel,
+                    },
+                  ],
+                },
+              },
+              receiver: ReceiverController(),
+              activate: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final images = tester.widgetList<Image>(find.byType(Image)).map((image) => image.image).toList();
+    expect(images.whereType<MemoryImage>(), hasLength(1));
+    expect(images.whereType<NetworkImage>(), isEmpty);
+  });
+
+  testWidgets('a key draws its icon at its own size', (tester) async {
+    Future<Size> glyphAt(double? scale) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: SizedBox.square(
+              dimension: 160,
+              child: DeckKey(
+                spec: {
+                  ...key('Previous', 0, 0),
+                  'iconScale': ?scale,
+                },
+                state: const {},
+                receiver: ReceiverController(),
+                activate: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final glyph = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is DeckIconPainter,
+      );
+      return tester.getSize(glyph);
+    }
+
+    final normal = await glyphAt(null);
+    expect((await glyphAt(1.5)).width, closeTo(normal.width * 1.5, .5));
+    expect((await glyphAt(.5)).width, closeTo(normal.width * .5, .5));
+    // Out of range clamps to the slider's ends.
+    expect((await glyphAt(9)).width, closeTo(normal.width * 1.5, .5));
+  });
+
   testWidgets(
     'inactive glyphs keep configured colour and sliders commit drag intent',
     (tester) async {

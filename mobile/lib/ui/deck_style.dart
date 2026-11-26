@@ -2,9 +2,8 @@ part of 'deck.dart';
 
 /// The same proportions as the desktop deck's VirtualDeckStyle.
 abstract final class DeckStyle {
-  static const gap = .225, padding = .25, corner = .19, border = .025;
-  static const panelCorner = .20;
-  static const navigationTarget = 48.0, navigationBaseline = 12.0;
+  static const gap = .225, corner = .19, border = .025;
+  static const navigationTarget = 48.0;
   static const navIcon = Color(0xffa8b5bc), navPressed = Color(0xfff2f5f7);
   static const navDot = Color(0xff5f6b73);
   static const background = Color(0xff050607), ink = Color(0xfff2f5f7);
@@ -37,49 +36,59 @@ TextStyle deckTitleStyle(double unit) => TextStyle(
   shadows: DeckStyle.titleShadow,
 );
 
+/// Where the keys and the page buttons go on the phone. The phone is the
+/// deck's body, so the keys take all of it but a narrow margin and any
+/// camera cutout, with the page buttons underneath.
 class DeckGeometry {
-  DeckGeometry(Size size, this.columns, this.rows, bool navigation) {
-    final rowUnits = rows + DeckStyle.gap * (rows - 1) + DeckStyle.padding * 2;
-    final width = math.max(
+  DeckGeometry(
+    Size size,
+    this.columns,
+    this.rows,
+    bool paged, [
+    EdgeInsets safe = EdgeInsets.zero,
+  ]) {
+    const margin = 8.0;
+    final bar = paged ? DeckStyle.navigationTarget + 8 : 0.0;
+    cell = math.max(
       1.0,
-      (size.width - 36) /
-          (columns + DeckStyle.gap * (columns - 1) + DeckStyle.padding * 2),
+      math.min(
+        (size.width - safe.horizontal - margin * 2) /
+            (columns + DeckStyle.gap * (columns - 1)),
+        (size.height - safe.vertical - margin * 2 - bar) /
+            (rows + DeckStyle.gap * (rows - 1)),
+      ),
     );
-    var height = math.max(
-      1.0,
-      (size.height - 8 - (navigation ? 24 : 0)) / rowUnits,
-    );
-    if (navigation) {
-      height = math.max(
-        1.0,
-        math.min(
-          height,
-          (size.height - 4 - 48) / (rowUnits - DeckStyle.padding),
-        ),
-      );
-    }
-    cell = math.min(width, height);
     gap = cell * DeckStyle.gap;
     final gridWidth = columns * cell + (columns - 1) * gap;
     final gridHeight = rows * cell + (rows - 1) * gap;
-    final footer = navigation
-        ? math.max(24.0, 48 - 4 - cell * DeckStyle.padding)
-        : 0.0;
+    // Centred on the screen, moved only as far as a cutout needs.
+    double place(double free, double block, double before, double after) =>
+        math.min(
+          math.max((free - block) / 2, before + margin),
+          math.max(before + margin, free - after - margin - block),
+        );
+    // With page buttons, the deck sits down on them at the foot of the
+    // screen and any spare height goes above the keys.
     origin = Offset(
-      math.max(18.0, (size.width - gridWidth) / 2),
-      math.max(4.0, (size.height - footer - gridHeight) / 2),
+      place(size.width, gridWidth, safe.left, safe.right),
+      paged
+          ? math.max(
+              safe.top + margin,
+              size.height - safe.bottom - margin - gridHeight - bar,
+            )
+          : place(size.height, gridHeight, safe.top, safe.bottom),
     );
-    panel = Rect.fromLTWH(
-      origin.dx - cell * DeckStyle.padding,
-      origin.dy - cell * DeckStyle.padding,
-      gridWidth + cell * DeckStyle.padding * 2,
-      gridHeight + cell * DeckStyle.padding * 2,
+    navigation = Rect.fromLTWH(
+      origin.dx,
+      origin.dy + gridHeight + bar - DeckStyle.navigationTarget,
+      gridWidth,
+      DeckStyle.navigationTarget,
     );
   }
   final int columns, rows;
   late final double cell, gap;
   late final Offset origin;
-  late final Rect panel;
+  late final Rect navigation;
   Rect key(Map<String, dynamic> value) => Rect.fromLTWH(
     origin.dx + integer(value['column']) * (cell + gap),
     origin.dy + integer(value['row']) * (cell + gap),
@@ -389,39 +398,8 @@ class DeckFacePainter extends CustomPainter {
   bool shouldRepaint(covariant DeckFacePainter old) => true;
 }
 
-/// The panel the keys sit on: the frame colour at the layout's opacity, with
-/// the same hairline the Android receiver draws.
-class DeckPanelPainter extends CustomPainter {
-  DeckPanelPainter(this.geometry, this.frame, this.opacity);
-  final DeckGeometry geometry;
-  final Color frame;
-  final double opacity;
-  @override
-  void paint(Canvas canvas, Size size) {
-    canvas.drawRect(Offset.zero & size, Paint()..color = DeckStyle.background);
-    final radius = Radius.circular(geometry.cell * DeckStyle.panelCorner);
-    final round = RRect.fromRectAndRadius(geometry.panel, radius);
-    canvas.drawRRect(round, Paint()..color = frame.withValues(alpha: opacity));
-    canvas.drawRRect(
-      round,
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = math.max(1.0, geometry.cell * .006)
-        ..color = const Color(0x40000000),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant DeckPanelPainter old) =>
-      old.frame != frame ||
-      old.opacity != opacity ||
-      old.geometry.cell != geometry.cell ||
-      old.geometry.panel != geometry.panel;
-}
-
-/// Home, previous, the page dots and next, drawn on one baseline with no
-/// visible containers, the way the Android receiver draws them. Stock icon
-/// buttons in a bar above the deck read as a different product.
+/// Home, previous, the page dots and next: round buttons set into the
+/// deck's body under the keys.
 class DeckNavigation extends StatefulWidget {
   const DeckNavigation({
     super.key,
@@ -431,8 +409,10 @@ class DeckNavigation extends StatefulWidget {
     required this.onHome,
     required this.onPrevious,
     required this.onNext,
+    this.frame = const Color(0xff191919),
   });
   final int pages, page;
+  final Color frame;
   final ReceiverController receiver;
   final VoidCallback onHome, onPrevious, onNext;
   @override
@@ -448,8 +428,7 @@ class _DeckNavigationState extends State<DeckNavigation> {
     Widget target(
       int index,
       String icon,
-      double height,
-      double lift,
+      double size,
       VoidCallback tap,
       String label,
     ) => Semantics(
@@ -463,48 +442,38 @@ class _DeckNavigationState extends State<DeckNavigation> {
           setState(() => pressed = -1);
           tap();
         },
-        // A touch pill on the baseline, the way a Stream Deck Neo's page
-        // buttons sit under its keys; the target around it stays 48.
-        child: SizedBox(
-          width: DeckStyle.navigationTarget,
-          height: DeckStyle.navigationTarget,
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: const EdgeInsets.only(
-                bottom: DeckStyle.navigationBaseline - 11,
+        // A shade darker than the body it is set into, a shade lighter
+        // while pressed; the target around it stays 48.
+        child: SizedBox.square(
+          dimension: DeckStyle.navigationTarget,
+          child: Center(
+            child: Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: pressed == index
+                    ? Color.lerp(widget.frame, Colors.white, .1)
+                    : Color.lerp(widget.frame, Colors.black, .35),
               ),
-              child: Container(
-                width: 44,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: pressed == index
-                      ? const Color(0xff2a2a2e)
-                      : DeckStyle.cap,
-                  borderRadius: BorderRadius.circular(11),
-                  border: const Border(
-                    top: BorderSide(color: Color(0x14ffffff)),
-                  ),
-                ),
-                alignment: Alignment.center,
-                child: SizedBox.square(
-                  dimension: height * .8,
-                  child: FutureBuilder(
-                    future: DeckArtwork.icons,
-                    builder: (context, snapshot) {
-                      final shape = DeckIconPainter.forName(icon);
-                      return shape == null
-                          ? const SizedBox.shrink()
-                          : CustomPaint(
-                              painter: DeckIconPainter(
-                                shape,
-                                pressed == index
-                                    ? DeckStyle.navPressed
-                                    : DeckStyle.navIcon,
-                              ),
-                            );
-                    },
-                  ),
+              alignment: Alignment.center,
+              child: SizedBox.square(
+                dimension: size,
+                child: FutureBuilder(
+                  future: DeckArtwork.icons,
+                  builder: (context, snapshot) {
+                    final shape = DeckIconPainter.forName(icon);
+                    return shape == null
+                        ? const SizedBox.shrink()
+                        : CustomPaint(
+                            painter: DeckIconPainter(
+                              shape,
+                              pressed == index
+                                  ? DeckStyle.navPressed
+                                  : DeckStyle.navIcon,
+                            ),
+                          );
+                  },
                 ),
               ),
             ),
@@ -515,20 +484,12 @@ class _DeckNavigationState extends State<DeckNavigation> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
-        target(
-          0,
-          'home',
-          15,
-          7,
-          widget.onHome,
-          widget.receiver.tr('Home', '首頁'),
-        ),
+        target(0, 'home', 14, widget.onHome, widget.receiver.tr('Home', '首頁')),
         const SizedBox(width: 8),
         target(
           1,
           'caret-left',
           11,
-          5,
           widget.onPrevious,
           widget.receiver.tr('Previous page', '上一頁'),
         ),
@@ -545,7 +506,6 @@ class _DeckNavigationState extends State<DeckNavigation> {
           2,
           'caret-right',
           11,
-          5,
           widget.onNext,
           widget.receiver.tr('Next page', '下一頁'),
         ),
@@ -561,12 +521,11 @@ class DeckDotsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final start = math.min(math.max(0, page - dots ~/ 2), pages - dots);
-    final baseline = size.height - DeckStyle.navigationBaseline;
     final x = size.width / 2 - (dots - 1) * 12 / 2;
     for (var index = 0; index < dots; index++) {
       final current = index + start == page;
       canvas.drawCircle(
-        Offset(x + index * 12, baseline),
+        Offset(x + index * 12, size.height / 2),
         3,
         Paint()..color = current ? Colors.white : const Color(0xff3a3a3f),
       );

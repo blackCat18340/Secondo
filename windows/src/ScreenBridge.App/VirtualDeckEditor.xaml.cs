@@ -49,7 +49,6 @@ public partial class VirtualDeckEditor : Window
     {
         _storage = storage ?? new();
         _componentStore = new(_storage);
-        _shutLibraryGroups.UnionWith(_componentStore.LoadCollapsedCategories());
         InitializeTrackListPreview();
         _layout = Clone(source);
         _layout.DisplayLanguage = LocalizationManager.CurrentLanguage;
@@ -907,6 +906,7 @@ public partial class VirtualDeckEditor : Window
             new("volume.mute", text("VirtualDeck.Mute"), "mute", "media"),
             new("volume.up", text("VirtualDeck.VolumeUp"), "volumeup", "media"),
             new("volume.down", text("VirtualDeck.VolumeDown"), "volumedown", "media"),
+            new("volume.set", both("系統音量", "System volume"), "volumeup", "media", "#FFD7E2EA", 1, 2),
             new("microphone.toggle", text("VirtualDeck.ToggleMicrophone"), "mic", "media"),
             new("microphone.mute", text("VirtualDeck.MuteMicrophone"), "micoff", "media"),
             new("microphone.unmute", text("VirtualDeck.UnmuteMicrophone"), "micon", "media"),
@@ -1065,8 +1065,7 @@ public partial class VirtualDeckEditor : Window
     /// <remarks>
     /// A search opens every category that still has a match, because hiding
     /// a result inside a closed category is the same as not finding it.
-    /// Otherwise the category stays however it was left, so the two kinds of
-    /// key somebody actually uses are the two they see.
+    /// Otherwise only the open ones are (ShowLibraryInUse).
     /// </remarks>
     private void ShowLibraryGroupState(
         FrameworkElement group,
@@ -1082,7 +1081,7 @@ public partial class VirtualDeckEditor : Window
         }
         header.Tag = count.ToString(CultureInfo.CurrentCulture);
         header.DataContext = groupName;
-        bool open = searching || !_shutLibraryGroups.Contains(groupName);
+        bool open = searching || _openLibraryGroups.Contains(groupName);
         _updatingLibraryGroups = true;
         try { header.IsChecked = open; }
         finally { _updatingLibraryGroups = false; }
@@ -1091,8 +1090,33 @@ public partial class VirtualDeckEditor : Window
             child.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private readonly HashSet<string> _shutLibraryGroups = new(StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string> _openLibraryGroups = new(StringComparer.OrdinalIgnoreCase);
     private bool _updatingLibraryGroups;
+    private string? _libraryInUse;
+
+    /// <summary>
+    /// Design D's library: every category shut but the one the selected
+    /// key's action comes from. It follows the selection only when that
+    /// category changes, so one opened by hand stays open while you work
+    /// in it.
+    /// </summary>
+    private void ShowLibraryInUse()
+    {
+        string? inUse = _selected?.Actions.FirstOrDefault() is { } action ? ActionGroup(action) : null;
+        if (inUse == null || inUse == _libraryInUse) return;
+        _libraryInUse = inUse;
+        _openLibraryGroups.Clear();
+        _openLibraryGroups.Add(inUse);
+        if (ActionSearchTextBox?.Text.Length > 0) return;
+        foreach (Panel group in ActionLibraryPanel.Children.OfType<Panel>())
+        {
+            if (group.Children.OfType<System.Windows.Controls.Primitives.ToggleButton>().FirstOrDefault()
+                is not { DataContext: string name } header) continue;
+            _updatingLibraryGroups = true;
+            try { header.IsChecked = _openLibraryGroups.Contains(name); }
+            finally { _updatingLibraryGroups = false; }
+        }
+    }
 
     private void LibraryGroup_Toggled(object sender, RoutedEventArgs eventArgs)
     {
@@ -1107,13 +1131,9 @@ public partial class VirtualDeckEditor : Window
         items.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
         foreach (UIElement child in panel.Children.Cast<UIElement>().Skip(1))
             child.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
-        if (_updatingLibraryGroups) return;
-        if (header.DataContext is not string groupName) return;
-        if (open) _shutLibraryGroups.Remove(groupName);
-        else _shutLibraryGroups.Add(groupName);
-        try { _componentStore.SaveCollapsedCategories(_shutLibraryGroups); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        { System.Diagnostics.Trace.TraceWarning("Cannot save editor library preferences: {0}", error.Message); }
+        if (_updatingLibraryGroups || header.DataContext is not string groupName) return;
+        if (open) _openLibraryGroups.Add(groupName);
+        else _openLibraryGroups.Remove(groupName);
     }
 
     private void ActionLibraryButton_MouseDown(
@@ -1483,7 +1503,7 @@ public partial class VirtualDeckEditor : Window
             InitializeSoundboardSettings(configuredAction);
         }
         button.Actions.Add(configuredAction);
-        if (id is "appvolume.set" or "brightness.set" or "spotify.volume")
+        if (id is "appvolume.set" or "brightness.set" or "spotify.volume" or "volume.set")
             button.Control = VirtualDeckButton.FaderControl;
         if (id == "spotify.trackList")
         {
@@ -1952,7 +1972,7 @@ public partial class VirtualDeckEditor : Window
         bool hasTitle = VirtualDeckButtonSemantics.HasVisibleTitle(button);
         double iconBox = visualUnit * (hasTitle
             ? VirtualDeckStyle.IconWithTitleRatio
-            : VirtualDeckStyle.IconRatio);
+            : VirtualDeckStyle.IconRatio) * button.IconSize;
         if (view.Child is Grid content)
         {
             foreach (UIElement child in content.Children)
@@ -1963,6 +1983,12 @@ public partial class VirtualDeckEditor : Window
                 {
                     image.Width = image.Height = iconBox
                         * ((image.Tag as string) == "keylogo" ? VirtualDeckStyle.LogoShare : 1);
+                }
+                else if (child is Image picture)
+                {
+                    // A photo zooms about its centre; the LCD's clip crops it.
+                    picture.RenderTransformOrigin = new Point(.5, .5);
+                    picture.RenderTransform = new ScaleTransform(button.IconSize, button.IconSize);
                 }
                 else if (child is TextBlock text
                     && (text.Tag as string) == "title")
@@ -2446,13 +2472,22 @@ public partial class VirtualDeckEditor : Window
             return;
         }
         VirtualDeckAction? selectedAction = SelectedAction();
+        ShowLibraryInUse();
         _updatingInspector = true;
         try
         {
             InspectorPanel.IsEnabled = _selected != null;
             ButtonTitleTextBox.Text = _selected?.Title ?? string.Empty;
             ShowTitleRoom();
-            ShowTitleCheckBox.IsChecked = _selected?.ShowTitle == true;
+            // A white/colour key always shows its title: the title is the
+            // mode it is in, so the switch shows it on and cannot turn it off.
+            bool modeKey = _selected != null && VirtualDeckButtonSemantics.IsLightMode(_selected);
+            ShowTitleCheckBox.IsChecked = _selected?.ShowTitle == true || modeKey;
+            ShowTitleCheckBox.IsEnabled = !modeKey;
+            ShowTitleCheckBox.ToolTip = modeKey
+                ? LocalizationManager.Text("日光／彩光鍵一定會顯示目前模式", "A white / colour key always shows its mode")
+                : null;
+            ToolTipService.SetShowOnDisabled(ShowTitleCheckBox, true);
             ToggleCheckBox.IsChecked = _selected?.Toggle == true;
             SelectTag(
                 ActionModeComboBox,
@@ -2462,6 +2497,8 @@ public partial class VirtualDeckEditor : Window
             string? assetId = VirtualDeckAsset.ReferencedId(icon);
             SelectIconTag(assetId == null ? icon : "hotkey");
             IconChoicesListBox.IsEnabled = _selected != null;
+            IconSizeSlider.Value = (_selected?.IconSize ?? 1) * 100;
+            IconSizeText.Text = $"{IconSizeSlider.Value:0}%";
             VirtualDeckAsset? asset = assetId == null
                 ? null
                 : _layout.Assets.FirstOrDefault(entry =>
@@ -2491,7 +2528,9 @@ public partial class VirtualDeckEditor : Window
                     : $"{_selected.ColumnSpan},{_selected.RowSpan}");
             // Device refreshes can arrive while another action is being
             // edited. Keep that action selected when it still belongs to the key.
-            RefreshActions(selectedAction == null ? 0 : _selected?.Actions.IndexOf(selectedAction) ?? 0);
+            // With nothing chosen the press on show stays put -- an empty
+            // press has nothing to choose -- and its first step is taken.
+            RefreshActions(selectedAction == null ? -1 : _selected?.Actions.IndexOf(selectedAction) ?? -1);
         }
         finally
         {
@@ -2554,27 +2593,39 @@ public partial class VirtualDeckEditor : Window
                 Value = _selected.Value,
             });
         }
-        ActionsListBox.ItemsSource = null;
-        CollapseEmptyActionsBlock();
-        object[] rows = ActionRows();
-        ActionsListBox.ItemsSource = rows;
-        ActionsEmptyText.Visibility = Visibility.Collapsed;
-        ActionModeRow.Visibility = Visibility.Visible;
-        // The mode decides how the actions of one trigger run together, so it
-        // is only a question once some trigger holds more than one.
-        ActionModeComboBox.Visibility = PressOrder.Any(press =>
-            _selected.Actions.Count(action => PressKey(action) == press) > 1)
-                ? Visibility.Visible : Visibility.Collapsed;
-        ActionsListBox.MinHeight = 58;
-        ActiveIconRow.Visibility = _selected.Toggle && _selected.Control == VirtualDeckButton.KeyControl ? Visibility.Visible : Visibility.Collapsed;
-        // selectedIndex counts actions, not rows: it is an index into the
-        // key's own list, which the grouped view interleaves with headings.
+        // selectedIndex is an index into the key's own list. A chosen action
+        // brings its press with it; otherwise the press on show stays, and
+        // its first step is the one edited.
         VirtualDeckAction? wanted = selectedIndex >= 0 && selectedIndex < _selected.Actions.Count
             ? _selected.Actions[selectedIndex]
-            : _selected.Actions.FirstOrDefault();
+            : null;
+        if (wanted != null) _actionPress = PressKey(wanted);
+        // An empty press only stays on show while the sheet is open, where
+        // someone chose it; otherwise the first press that does something.
+        if (wanted == null && KeyActionsOverlay.Visibility != Visibility.Visible
+            && !_selected.Actions.Any(action => PressKey(action) == _actionPress))
+        {
+            _actionPress = PressOrder.FirstOrDefault(press => _selected.Actions.Any(action => PressKey(action) == press))
+                ?? VirtualDeckAction.SinglePress;
+        }
+        wanted ??= _selected.Actions.FirstOrDefault(action => PressKey(action) == _actionPress);
+        ActionsListBox.ItemsSource = null;
+        CollapseEmptyActionsBlock();
+        object[] rows = TrayRows();
+        ActionsListBox.ItemsSource = rows;
+        string press = PressHeading(_actionPress);
+        ActionsEmptyText.Text = LocalizationManager.Text($"按 ＋ 加上{press}時要做的事", $"Press + to add what a {press.ToLowerInvariant()} does");
+        ActionsEmptyText.Visibility = rows.OfType<ActionListEntry>().Any() ? Visibility.Collapsed : Visibility.Visible;
+        // Every key is laid out the same, one step or many: the run mode
+        // always sits beside the steps.
+        ActionModeRow.Visibility = Visibility.Visible;
+        ActionsListBox.MinHeight = 0;
+        ActiveIconRow.Visibility = _selected.Toggle && _selected.Control == VirtualDeckButton.KeyControl ? Visibility.Visible : Visibility.Collapsed;
         ActionsListBox.SelectedItem = rows.OfType<ActionListEntry>()
             .FirstOrDefault(entry => ReferenceEquals(entry.Action, wanted));
+        RefreshPressMarks();
         UpdateActionEditor(SelectedAction());
+        ShowActionSheetTitle();
     }
 
     /// <summary>
@@ -2707,7 +2758,9 @@ public partial class VirtualDeckEditor : Window
         SelectTag(ActionPressComboBox, action == null
             ? VirtualDeckAction.SinglePress
             : PressKey(action));
-        ActionPressRow.Visibility = action == null ? Visibility.Collapsed : Visibility.Visible;
+        // Which press runs an action is the press mark it sits under, not a
+        // field of its own.
+        ActionPressRow.Visibility = Visibility.Collapsed;
         ActionTypeDisplayText.Text = action == null
             ? string.Empty
             : ActionDisplayName(action);
@@ -3099,9 +3152,10 @@ public partial class VirtualDeckEditor : Window
             ActionValueTextBox.AcceptsReturn = type.Equals(
                 "text",
                 StringComparison.OrdinalIgnoreCase);
-            ActionValueTextBox.Height = ActionValueTextBox.AcceptsReturn
-                ? double.NaN
-                : 38;
+            // One line keeps the sheet's field height; text grows.
+            if (ActionValueTextBox.AcceptsReturn) ActionValueTextBox.Height = double.NaN;
+            else ActionValueTextBox.ClearValue(HeightProperty);
+            ActionValueTextBox.ClearValue(FontFamilyProperty);
             ActionValueTextBox.MinHeight = ActionValueTextBox.AcceptsReturn
                 ? 72
                 : 0;
@@ -3119,6 +3173,7 @@ public partial class VirtualDeckEditor : Window
                         "快捷鍵",
                         "Shortcut");
                     CaptureHotkeyButton.Visibility = Visibility.Visible;
+                    ActionValueTextBox.FontFamily = (FontFamily)FindResource("MonoFontFamily");
                     break;
                 case "launch":
                     ActionValueLabel.Text = LocalizationManager.Text(
@@ -3146,6 +3201,7 @@ public partial class VirtualDeckEditor : Window
                         "快捷鍵",
                         "Shortcut");
                     CaptureHotkeyButton.Visibility = Visibility.Visible;
+                    ActionValueTextBox.FontFamily = (FontFamily)FindResource("MonoFontFamily");
                     break;
                 case "windowmove":
                     ShowActionChoices(value, LocalizationManager.Text("視窗位置", "Window placement"),
@@ -3721,7 +3777,7 @@ public partial class VirtualDeckEditor : Window
             "scenecollection" => LocalizationManager.Text("場景集合", "Scene collection"),
             "transition" => LocalizationManager.Text("轉場", "Transition"),
             "filter" => LocalizationManager.Text("濾鏡", "Filter"),
-            "chaptermarker" => LocalizationManager.Text("章節名稱（選填）", "Chapter name (optional)"),
+            "chaptermarker" => LocalizationManager.Text("章節名稱", "Chapter name"),
             _ => string.Empty,
         };
         if (_obsCatalog != null)
@@ -4008,8 +4064,8 @@ public partial class VirtualDeckEditor : Window
                     : 100;
             RefreshSoundboardVolumeText();
             PopulateKeySoundPicker(action);
-            ShowSoundOwnedLook(
-                VirtualDeckAsset.ReferencedId(Setting(action, "sound")) != null);
+            ShowSoundOwnedLook(StepOwnsKeyLook(action)
+                && VirtualDeckAsset.ReferencedId(Setting(action, "sound")) != null);
         }
         finally
         {
@@ -4280,7 +4336,7 @@ public partial class VirtualDeckEditor : Window
             ? string.Empty
             : VirtualDeckAsset.ReferenceFor(sound.Id);
         action.Settings["file"] = sound?.Path ?? string.Empty;
-        if (sound != null)
+        if (sound != null && StepOwnsKeyLook(action))
         {
             _selected.Title = AssetDisplayName(sound);
             _selected.ShowTitle = true;
@@ -4290,7 +4346,7 @@ public partial class VirtualDeckEditor : Window
             }
         }
         SoundboardFileTextBox.Text = sound?.Path ?? string.Empty;
-        ShowSoundOwnedLook(sound != null);
+        ShowSoundOwnedLook(sound != null && StepOwnsKeyLook(action));
         SyncLegacyAction();
         RenderDeck();
         UpdateInspector();
@@ -4349,7 +4405,7 @@ public partial class VirtualDeckEditor : Window
         try
         {
             SoundboardTitleTextBox.Text = AssetDisplayName(sound);
-            SoundboardImageNameText.Text = SoundImageDescription(sound);
+            ShowSoundImage(sound);
             int uses = SoundUsageCount(sound);
             SoundEntryUsageText.Text = uses == 0
                 ? LocalizationManager.Text(
@@ -4379,6 +4435,17 @@ public partial class VirtualDeckEditor : Window
                 Setting(action, "sound"),
                 reference,
                 StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The entry's picture, as the key in the sheet's header and by
+    /// file name beside its buttons.</summary>
+    private void ShowSoundImage(VirtualDeckAsset sound)
+    {
+        SoundboardImageNameText.Text = SoundImageDescription(sound);
+        ImageSource? image = LoadAssetImage(sound.Icon);
+        SoundEntryKeyImage.Source = image;
+        SoundEntryKeyGlyph.Visibility = image == null ? Visibility.Visible : Visibility.Collapsed;
+        SoundEntryKeyGlyph.Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For("soundboard-play"));
     }
 
     private string SoundImageDescription(VirtualDeckAsset sound)
@@ -4545,7 +4612,7 @@ public partial class VirtualDeckEditor : Window
             return;
         }
         ApplySoundToKeys(_selectedSound);
-        SoundboardImageNameText.Text = SoundImageDescription(_selectedSound);
+        ShowSoundImage(_selectedSound);
         RefreshSoundLibrary();
         RenderDeck();
     }
@@ -4562,7 +4629,7 @@ public partial class VirtualDeckEditor : Window
         // built-in sound glyph rather than leaving a stale picture behind.
         _selectedSound.Icon = string.Empty;
         ApplySoundToKeys(_selectedSound);
-        SoundboardImageNameText.Text = SoundImageDescription(_selectedSound);
+        ShowSoundImage(_selectedSound);
         RefreshSoundLibrary();
         RenderDeck();
     }
@@ -4678,7 +4745,7 @@ public partial class VirtualDeckEditor : Window
                 action.Settings["label"] = _monitorSensors.FirstOrDefault(sensor => sensor.Key == action.Value)?.Caption
                     ?? VirtualDeckMonitorIdentity.ResolveLabel(action, _selected?.Title ?? "", !LocalizationManager.IsEnglish);
                 action.Settings["labelMode"] = "auto";
-                if (_selected != null)
+                if (_selected != null && StepOwnsKeyLook(action))
                 {
                     _selected.Title = action.Settings["label"];
                     ButtonTitleTextBox.Text = _selected.Title;
@@ -4723,9 +4790,31 @@ public partial class VirtualDeckEditor : Window
             : ConditionComboBox.Items.OfType<ComboBoxItem>()
                 .FirstOrDefault(item => Equals(item.Tag, condition))?.Content?.ToString()
               ?? condition;
-        AdvancedActionExpander.Tag = LocalizationManager.Text(
-            $"延遲 {delay} 毫秒 · {says}",
-            $"{delay} ms delay · {says}");
+        AdvancedActionExpander.Tag = PlaceDelayRow()
+            ? says
+            : LocalizationManager.Text($"延遲 {delay} 毫秒 · {says}", $"{delay} ms delay · {says}");
+    }
+
+    /// <summary>
+    /// Puts the step's wait where design D has it: among several steps it
+    /// sits in plain sight beside them as "wait", since the pause between
+    /// steps is the point of having several; a key's only step keeps it in
+    /// Advanced as "delay". Returns whether it is out in the open.
+    /// </summary>
+    private bool PlaceDelayRow()
+    {
+        bool open = _selected != null && _selected.Actions.Count(action => PressKey(action) == _actionPress) > 1;
+        var main = (Panel)AdvancedActionExpander.Parent;
+        Panel home = open ? main : AdvancedDelayHome;
+        if (ActionDelayRow.Parent != home)
+        {
+            ((Panel)ActionDelayRow.Parent).Children.Remove(ActionDelayRow);
+            home.Children.Insert(open ? main.Children.IndexOf(AdvancedActionExpander) : 0, ActionDelayRow);
+        }
+        ActionDelayRow.Margin = open ? new Thickness(0, 8, 0, 0) : new Thickness(0);
+        ActionDelayLabel.Text = open ? LocalizationManager.Text("等待", "Wait") : LocalizationManager.Text("延遲", "Delay");
+        ActionDelayUnit.Text = LocalizationManager.Text("毫秒", "ms");
+        return open;
     }
 
     private void MonitorEditor_Changed(object sender, RoutedEventArgs eventArgs)
@@ -4779,7 +4868,7 @@ public partial class VirtualDeckEditor : Window
         action.Settings["label"] = MonitorLabelTextBox.Text.Trim();
         action.Settings["unit"] = MonitorUnitTextBox.Text;
         SaveThresholds(action);
-        if (_selected != null)
+        if (_selected != null && StepOwnsKeyLook(action))
         {
             _selected.Title = action.Settings["label"];
             ButtonTitleTextBox.Text = _selected.Title;
@@ -4884,64 +4973,37 @@ public partial class VirtualDeckEditor : Window
         /// <summary>What kind of action this is.</summary>
         public string Name => ActionDisplayName(Action);
 
-        /// <summary>The thing it acts on: the scene, the file, the keys.</summary>
-        public string Target => owner.ActionListTarget(Action);
-
-        public Visibility TargetVisibility =>
-            Target.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-
-        /// <summary>Whether this row's arrows have anywhere to send it.</summary>
-        public bool CanMoveUp => owner.CanMoveAction(Action, -1);
-
-        public bool CanMoveDown => owner.CanMoveAction(Action, 1);
-
-        /// <summary>Only when the key is on, or only when it is off.</summary>
-        public string Chip => Action.Condition?.Type.ToLowerInvariant() switch
-        {
-            "active" => LocalizationManager.Text("開啟時", "When on"),
-            "inactive" => LocalizationManager.Text("關閉時", "When off"),
-            _ => string.Empty,
-        };
-
-        public Visibility ChipVisibility =>
-            Chip.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-
         public string Icon => ActionIcon(Action);
+
+        /// <summary>The library category its kind is listed under, for the colour of its key.</summary>
+        public string Group => owner.ActionGroup(Action);
+
+        /// <summary>Where it runs among its press's steps, from 1.</summary>
+        public int Number => owner.StepNumber(Action);
+    }
+
+    private string ActionGroup(VirtualDeckAction action)
+    {
+        string type = action.Type.Trim().ToLowerInvariant();
+        if (type == "smarthome") return "smarthome";
+        return _libraryActions.FirstOrDefault(definition =>
+                definition.Id.Equals(type, StringComparison.OrdinalIgnoreCase)
+                || definition.Id.StartsWith(type + ".", StringComparison.OrdinalIgnoreCase))?.Group
+            ?? "general";
     }
 
     /// <summary>
-    /// The subtitle of a row in the action list. Each action type has one
-    /// thing it is pointed at; this is that thing, in the words the editor
-    /// above uses for it.
+    /// Whether a step may give the key its look: title, picture, colour,
+    /// kind of control. Only the key's first step does. One added after it
+    /// is something more the key does, and must not repaint a key that was
+    /// already made (a sound added to a YouTube key renamed it after the
+    /// sound and swapped its icon for the sound's).
     /// </summary>
-    private string ActionListTarget(VirtualDeckAction action)
-    {
-        string Setting(string key) =>
-            action.Settings.TryGetValue(key, out string? value) ? value.Trim() : string.Empty;
+    private bool StepOwnsKeyLook(VirtualDeckAction action) =>
+        _selected != null && ReferenceEquals(_selected.Actions.FirstOrDefault(), action);
 
-        string target = action.Type.ToLowerInvariant() switch
-        {
-            "obs" => Setting("scene").Length > 0 ? Setting("scene") : Setting("source"),
-            "smarthome" => ScreenBridge.Host.SmartHome.SmartHome
-                .Find(Setting("device"))?.Name ?? string.Empty,
-            // The asset reference is written alongside the path when the
-            // action is made, so the name is already here; the stored file is
-            // named after its content hash and says nothing to anyone.
-            "soundboard" => SoundDisplayName(Setting("sound"), Setting("file")),
-            "monitor" => Setting("label").Length > 0 ? Setting("label") : action.Value,
-            "launch" => action.Value.Length > 0
-                ? Path.GetFileName(action.Value.TrimEnd('\\', '/')) : string.Empty,
-            "plugin" => action.Value,
-            "spotify" => Setting("playlistName").Length > 0
-                ? Setting("playlistName") : action.Value,
-            "delay" => action.Value.Length > 0
-                ? LocalizationManager.Text($"{action.Value} 毫秒", $"{action.Value} ms")
-                : string.Empty,
-            _ => action.Value,
-        };
-        target = target.Replace("\r", " ").Replace("\n", " ").Trim();
-        return target.Length <= 60 ? target : target[..60] + "…";
-    }
+    private int StepNumber(VirtualDeckAction action) => _selected == null ? 0
+        : _selected.Actions.Where(entry => PressKey(entry) == PressKey(action)).ToList().IndexOf(action) + 1;
 
     private VirtualDeckAction? SelectedAction()
     {
@@ -5146,7 +5208,7 @@ public partial class VirtualDeckEditor : Window
     {
         _ = sender;
         _ = eventArgs;
-        if (SelectedAction() is not VirtualDeckAction action)
+        if (SelectedAction() == null)
         {
             return;
         }
@@ -5168,7 +5230,7 @@ public partial class VirtualDeckEditor : Window
         if (dialog.ShowDialog(this) == true)
         {
             ActionValueTextBox.Text = dialog.FileName;
-            if (_selected != null)
+            if (_selected != null && SelectedAction() is { } step && StepOwnsKeyLook(step))
             {
                 VirtualDeckAsset? icon =
                     VirtualDeckIconRenderer.EnsureIcon(_layout, _selected, _storage.Icons);
@@ -5261,9 +5323,8 @@ public partial class VirtualDeckEditor : Window
         {
             "none" => LocalizationManager.Text(
                 "按 + 選擇這個動作。", "Use + to choose this action."),
-            "hotkey" => LocalizationManager.Text(
-                "按下「錄製」後直接輸入快捷鍵。",
-                "Select Record, then press the shortcut."),
+            // The Record button beside the field says it.
+            "hotkey" => string.Empty,
             // The two buttons beside the field already say this.
             "launch" => string.Empty,
             "url" => LocalizationManager.Text(
@@ -5320,6 +5381,7 @@ public partial class VirtualDeckEditor : Window
         ActionValueTextBox.Text = value;
         UpdatePluginConfigurationButton();
         if (_selected != null
+            && SelectedAction() is { } step && StepOwnsKeyLook(step)
             && PluginActionComboBox.SelectedItem is DeckPluginChoice choice
             && File.Exists(choice.IconPath))
         {

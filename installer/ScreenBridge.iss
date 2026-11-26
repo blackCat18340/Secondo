@@ -59,10 +59,11 @@ Name: "startup"; Description: "{cm:StartWithWindows}"; GroupDescription: "{cm:Ad
 
 [InstallDelete]
 Type: filesandordirs; Name: "{app}\vb-cable"
-Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.exe"
-Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.dll"
-Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.deps.json"
-Type: files; Name: "{app}\app\ScreenBridge.DisplayAgent.runtimeconfig.json"
+; Every program used to carry its own .NET; they now share app\dotnet. A
+; launcher that still finds an old hostfxr.dll beside it would run that
+; instead, so the old folder goes before the new one is written. Everything
+; that runs from it was stopped in PrepareToInstall.
+Type: filesandordirs; Name: "{app}\app"
 
 [Files]
 Source: "{#PayloadDir}\package-manifest.json"; DestDir: "{app}"; Flags: ignoreversion
@@ -146,7 +147,7 @@ begin
   { First request a normal close so the application can save display state
     and stop its child streams. A GUI process may accept that request while
     remaining alive in the notification area, so always follow it with a
-    forced termination before Setup starts replacing self-contained .NET
+    forced termination before Setup starts replacing the .NET
     runtime files. }
   Exec(
     ExpandConstant('{sys}\taskkill.exe'),

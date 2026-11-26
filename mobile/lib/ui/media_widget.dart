@@ -61,8 +61,6 @@ class MediaWidgetStyle {
 
   /// Each shape carries a different amount of text, so each starts from a
   /// different share of its own box.
-  static double defaultFontSize(String kind) => _defaultFontSize(kind);
-
   static double _defaultFontSize(String kind) => switch (kind) {
         'ring' => .20,
         'dual-ring' => .17,

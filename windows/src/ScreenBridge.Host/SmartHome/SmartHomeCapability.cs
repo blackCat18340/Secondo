@@ -1,5 +1,4 @@
-﻿using System.Collections.Generic;
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace ScreenBridge.Host.SmartHome;
 
@@ -51,6 +50,10 @@ internal sealed record SmartHomeCapability(
 
     /// <summary>The named values of a choice, in the device's own words.</summary>
     public IReadOnlyList<SmartHomeOption> Options { get; init; } = [];
+
+    /// <summary>What an option value is called, or the value when it is not one.</summary>
+    public string OptionLabel(string value) =>
+        Options.FirstOrDefault(option => option.Value == value)?.Label ?? value;
 
     /// <summary>
     /// Whether a mis-press has consequences beyond a light going out.

@@ -745,11 +745,14 @@ public partial class MediaLayoutEditor : Window
     {
         OverlayCanvas.Focus();
         Point point = eventArgs.GetPosition(OverlayCanvas);
-        if (!_editingBackground && TryStartWidgetDrag(point, eventArgs))
+        // What sits on the wallpaper is reached through it: a widget or a
+        // picture under the pointer is picked even while the wallpaper is
+        // the selection, rather than the click dragging the wallpaper.
+        if (TryStartWidgetDrag(point, eventArgs))
         {
             return;
         }
-        if (_editingBackground)
+        if (_editingBackground && HitTest(point) is not { Cover: false })
         {
             if (BackgroundLayer is EditorLayer simple && simple.Fit != "fill")
             {

@@ -132,7 +132,6 @@ internal static partial class Program
         }
         finally { editor.Close(); }
 
-        static Color FromStyle(uint value) => Color.FromArgb((byte)(value >> 24), (byte)(value >> 16), (byte)(value >> 8), (byte)value);
         static VirtualDeckButton Key(string id, string uri, string name, int column, int row = 0) => new()
         {
             Id = id, Column = column, Row = row, Icon = "spotifylist", Color = "#1DB954",

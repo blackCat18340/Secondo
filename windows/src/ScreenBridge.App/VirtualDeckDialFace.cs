@@ -54,10 +54,11 @@ internal static class VirtualDeckDialFace
 
     /// <summary>
     /// A knob drawn straight on the panel: a ring of 21 LEDs lit up to the
-    /// value, the knob with a white pointer at it, the reading clear below
-    /// the knob and the name at the foot. Fractions of the square it sits
-    /// in, so a 2x2 knob is the 1x1 one grown; the receiver's DeckLevelPainter
-    /// draws the same.
+    /// value, the knob with a white pointer at it, the reading in the ring's
+    /// opening below the knob and the name at the foot. It spans nearly as
+    /// much of its square as a key's cap does, a little less when a name has
+    /// to fit under it. Fractions of the square it sits in, so a 2x2 knob is
+    /// the 1x1 one grown; the receiver's DeckLevelPainter draws the same.
     /// </summary>
     private sealed class Knob(double value, bool known, Color accent, string title) : FrameworkElement
     {
@@ -76,15 +77,16 @@ internal static class VirtualDeckDialFace
             double w = ActualWidth, h = ActualHeight, u = Math.Min(w, h);
             if (u <= 0) return;
             double top = (h - u) / 2;
-            var c = new Point(w / 2, top + u * .38);
-            double body = u * .18, ring = u * .29, f = Math.Clamp(value, 0, 1);
+            bool named = title.Length > 0;
+            var c = new Point(w / 2, top + u * (named ? .41 : .46));
+            double body = u * (named ? .27 : .29), ring = u * (named ? .37 : .40), f = Math.Clamp(value, 0, 1);
             Brush lit = Frozen(new SolidColorBrush(accent));
             const int n = 21;
             for (int i = 0; i < n; i++)
             {
                 double a = (135 + 270.0 * i / (n - 1)) * Math.PI / 180;
                 drawing.DrawEllipse(known && (double)i / (n - 1) <= f ? lit : Unlit, null,
-                    new Point(c.X + ring * Math.Cos(a), c.Y + ring * Math.Sin(a)), u * .024, u * .024);
+                    new Point(c.X + ring * Math.Cos(a), c.Y + ring * Math.Sin(a)), u * .028, u * .028);
             }
             drawing.DrawEllipse(Shade, null, new Point(c.X, c.Y + body * .12), body * 1.04, body * 1.04);
             drawing.DrawEllipse(Frozen(new RadialGradientBrush
@@ -104,7 +106,7 @@ internal static class VirtualDeckDialFace
             {
                 double a = (135 + 270 * f) * Math.PI / 180;
                 var along = new Vector(Math.Cos(a), Math.Sin(a));
-                drawing.DrawLine(new Pen(Brushes.White, Math.Max(2, u * .032))
+                drawing.DrawLine(new Pen(Brushes.White, Math.Max(2, u * .036))
                 {
                     StartLineCap = PenLineCap.Round,
                     EndLineCap = PenLineCap.Round,
@@ -117,7 +119,7 @@ internal static class VirtualDeckDialFace
                 ? new FormattedText("%", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, FigureFace, u * .0675, UnitInk, dpi)
                 : null;
             double x = c.X - (digits.WidthIncludingTrailingWhitespace + (unit?.WidthIncludingTrailingWhitespace ?? 0)) / 2;
-            double y = c.Y + body + u * .08;
+            double y = c.Y + body + u * .02;
             Shadowed(drawing, digits, new Point(x, y), Brushes.White);
             if (unit != null)
                 Shadowed(drawing, unit, new Point(x + digits.WidthIncludingTrailingWhitespace, y + digits.Baseline - unit.Baseline), UnitInk);
@@ -127,7 +129,7 @@ internal static class VirtualDeckDialFace
                     u * .125, Brushes.White, dpi)
                 { MaxTextWidth = Math.Max(1, w), MaxLineCount = 1, Trimming = TextTrimming.CharacterEllipsis };
                 Shadowed(drawing, name, new Point(w / 2 - name.WidthIncludingTrailingWhitespace / 2,
-                    top + u * .9 - name.Height / 2), Brushes.White);
+                    top + u * .91 - name.Height / 2), Brushes.White);
             }
         }
 

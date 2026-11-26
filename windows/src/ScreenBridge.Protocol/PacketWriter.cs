@@ -1,5 +1,4 @@
 ﻿using System.Buffers.Binary;
-using System.Diagnostics;
 using System.Security.Cryptography;
 
 namespace ScreenBridge.Protocol;
@@ -53,14 +52,12 @@ public sealed class PacketWriter : IDisposable
                 wirePayloadLength,
                 sequence);
             ReadOnlyMemory<byte> wirePayload = payload;
-            byte[]? encryptedPayload = null;
             if (_cipher != null)
             {
-                encryptedPayload = EncryptPayload(
+                wirePayload = EncryptPayload(
                     sequence,
                     header,
                     payload.Span);
-                wirePayload = encryptedPayload;
             }
             await _stream
                 .WriteAsync(header.AsMemory(), cancellationToken)
@@ -113,13 +110,9 @@ public sealed class PacketWriter : IDisposable
         BinaryPrimitives.WriteUInt32LittleEndian(header[8..], (uint)flags);
         BinaryPrimitives.WriteInt32LittleEndian(header[12..], payloadLength);
         BinaryPrimitives.WriteUInt64LittleEndian(header[16..], sequence);
-        BinaryPrimitives.WriteInt64LittleEndian(header[24..], MonotonicMicroseconds());
+        BinaryPrimitives.WriteInt64LittleEndian(header[24..], Monotonic.Microseconds());
     }
 
-    private static long MonotonicMicroseconds()
-    {
-        return Stopwatch.GetTimestamp() * 1_000_000L / Stopwatch.Frequency;
-    }
 
     public void Dispose()
     {

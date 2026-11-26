@@ -48,7 +48,7 @@ internal sealed class NetworkSessionMetrics
             byte[] payload = new byte[24];
             BinaryPrimitives.WriteInt64LittleEndian(
                 payload,
-                MonotonicMicroseconds());
+                Monotonic.Microseconds());
             await _writer.WriteAsync(
                     PacketType.TimeSync,
                     payload,
@@ -119,7 +119,7 @@ internal sealed class NetworkSessionMetrics
         {
             return;
         }
-        long hostReceiveUs = MonotonicMicroseconds();
+        long hostReceiveUs = Monotonic.Microseconds();
         ReadOnlySpan<byte> bytes = payload;
         long hostSendUs =
             BinaryPrimitives.ReadInt64LittleEndian(bytes);
@@ -264,12 +264,5 @@ internal sealed class NetworkSessionMetrics
             && value.TryGetInt64(out long result)
                 ? result
                 : 0;
-    }
-
-    private static long MonotonicMicroseconds()
-    {
-        return Stopwatch.GetTimestamp()
-            * 1_000_000L
-            / Stopwatch.Frequency;
     }
 }

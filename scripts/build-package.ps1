@@ -125,18 +125,13 @@ $hostApplicationOutput = Join-Path $applicationOutput "host"
 New-Item -ItemType Directory `
     -Path $displayAgentOutput, $hostApplicationOutput `
     -Force | Out-Null
+# The agents first: the app and the host build the monitor agent as a
+# dependency, and what that leaves behind must not stand in for its own
+# publish.
 $runtimeGroups = @(
-    @{
-        Project = "windows\src\ScreenBridge.App\ScreenBridge.App.csproj"
-        Destination = $applicationOutput
-    },
     @{
         Project = "windows\src\ScreenBridge.DisplayAgent\ScreenBridge.DisplayAgent.csproj"
         Destination = $displayAgentOutput
-    },
-    @{
-        Project = "windows\src\ScreenBridge.Host\ScreenBridge.Host.csproj"
-        Destination = $hostApplicationOutput
     },
     @{
         Project = "windows\src\ScreenBridge.MonitorAgent\ScreenBridge.MonitorAgent.csproj"
@@ -145,13 +140,39 @@ $runtimeGroups = @(
     @{
         Project = "windows\src\ScreenBridge.AudioAgent\ScreenBridge.AudioAgent.csproj"
         Destination = Join-Path $applicationOutput "audio-agent"
+    },
+    @{
+        Project = "windows\src\ScreenBridge.App\ScreenBridge.App.csproj"
+        Destination = $applicationOutput
+    },
+    @{
+        Project = "windows\src\ScreenBridge.Host\ScreenBridge.Host.csproj"
+        Destination = $hostApplicationOutput
     }
 )
+# One private .NET in app\dotnet serves all five programs. Each used to carry
+# its own copy, five identical runtimes that were 400 MB of the install. The
+# programs still need no .NET on the machine: each one's launcher is built to
+# look only in app\dotnet, relative to itself.
+$dotnetRoot = Join-Path $applicationOutput 'dotnet'
 foreach ($runtimeGroup in $runtimeGroups) {
+    # Every program folder is app itself or directly inside it.
+    $relativeDotnet = if ($runtimeGroup.Destination -eq $applicationOutput) { '.\dotnet' } else { '..\dotnet' }
+    # A launcher left over from an earlier build has no runtime path in it and
+    # would quietly use whatever .NET the machine has: fine here, missing on a
+    # user's PC. Publish each program from a clean build of it.
+    $projectDirectory = Split-Path (Join-Path $projectRoot $runtimeGroup.Project) -Parent
+    foreach ($leftover in 'bin', 'obj') {
+        Remove-Item -LiteralPath (Join-Path $projectDirectory $leftover) -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    # The dotnet CLI reads a bare '..' in a property as a second project, so
+    # the path goes to MSBuild escaped.
+    $escapedDotnet = $relativeDotnet.Replace('.', '%2E').Replace('\', '%5C')
     & dotnet publish (Join-Path $projectRoot $runtimeGroup.Project) `
         -c $Configuration `
         -r win-x64 `
-        --self-contained true `
+        --self-contained false `
+        "-p:AppHostRelativeDotNet=$escapedDotnet" `
         "-p:Version=$Version" `
         -o $runtimeGroup.Destination `
         -p:PublishSingleFile=false `
@@ -174,11 +195,43 @@ foreach ($runtimeGroup in $runtimeGroups) {
     $runtimeConfigText = Get-Content `
         -LiteralPath $runtimeConfigPath `
         -Raw
-    if (-not $runtimeConfigText.Contains('"includedFrameworks"') `
-        -or -not (Test-Path -LiteralPath (
-            Join-Path $runtimeGroup.Destination 'coreclr.dll'))) {
-        throw "$programName was not published as self-contained."
+    if ($runtimeConfigText.Contains('"includedFrameworks"') `
+        -or (Test-Path -LiteralPath (
+            Join-Path $runtimeGroup.Destination 'hostfxr.dll'))) {
+        throw "$programName was published with a runtime of its own."
     }
+    $launcherText = [Text.Encoding]::UTF8.GetString([IO.File]::ReadAllBytes(
+        (Join-Path $runtimeGroup.Destination "$programName.exe")))
+    if ($launcherText.IndexOf($relativeDotnet + [char]0, [StringComparison]::Ordinal) -lt 0) {
+        throw "$programName's launcher does not look in $relativeDotnet for .NET."
+    }
+}
+# The app and the host reference the monitor agent only so it gets built. Its
+# runtime files land beside them as well, where nothing runs them.
+foreach ($programFolder in $applicationOutput, $hostApplicationOutput) {
+    Get-ChildItem -LiteralPath $programFolder -Filter 'ScreenBridge.MonitorAgent.*' -File | Remove-Item -Force
+}
+# The runtime the SDK targets, copied from this machine's .NET install: the
+# resolver, the base framework and the desktop one (WPF and Windows Forms).
+# ponytail: takes the newest installed 10.0.x; pin it if builds must match.
+$installedDotnet = Split-Path (Get-Command dotnet -ErrorAction Stop).Source -Parent
+$runtimeVersion = (Get-ChildItem -LiteralPath (Join-Path $installedDotnet 'shared\Microsoft.WindowsDesktop.App') -Directory |
+    Where-Object { $_.Name -match '^10\.0\.\d+$' } |
+    Sort-Object { [version]$_.Name } |
+    Select-Object -Last 1).Name
+if (-not $runtimeVersion) { throw 'The .NET 10 desktop runtime is not installed on this machine.' }
+foreach ($part in @(
+    "host\fxr\$runtimeVersion",
+    "shared\Microsoft.NETCore.App\$runtimeVersion",
+    "shared\Microsoft.WindowsDesktop.App\$runtimeVersion"
+)) {
+    $source = Join-Path $installedDotnet $part
+    if (-not (Test-Path -LiteralPath $source -PathType Container)) {
+        throw "The .NET $runtimeVersion runtime is incomplete: $source"
+    }
+    $target = Join-Path $dotnetRoot $part
+    New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
+    Copy-Item -LiteralPath $source -Destination $target -Recurse -Force
 }
 Copy-Item -LiteralPath (Join-Path $projectRoot "windows\native\ScreenBridge.MicApo\bin\x64\$Configuration\ScreenBridge.MicApo.dll") -Destination (Join-Path $applicationOutput 'audio-agent\ScreenBridge.MicApo.dll')
 

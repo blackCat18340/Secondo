@@ -48,7 +48,7 @@ internal static partial class Program
             return page.Buttons[0];
         }
         int checkedOperations = 0;
-        foreach (string id in new[] { "appvolume.set", "brightness.set", "spotify.volume", "midi.cc" })
+        foreach (string id in new[] { "appvolume.set", "volume.set", "brightness.set", "spotify.volume", "midi.cc" })
         {
             VirtualDeckButton key = Add(id);
             if (!((FrameworkElement)editor.FindName("ControlOperationPanel")).IsVisible) throw new InvalidOperationException("Missing operation selector: " + id);
@@ -61,16 +61,20 @@ internal static partial class Program
                 .Select(item => (string)item.GetType().GetProperty("Value")!.GetValue(item)!).ToArray();
             foreach (string operation in choices)
             {
+                key.ColumnSpan = 3; key.RowSpan = 2;
                 operations.SelectedValue = operation; Pump();
                 if (operations.SelectedValue as string != operation) throw new InvalidOperationException("Operation choice disappeared: " + id + "/" + operation);
                 if (key.Control != (operation is "fader" or "dial" ? operation : "key")) throw new InvalidOperationException("Incorrect control: " + id + "/" + operation);
-                if (key.ColumnSpan != 3 || key.RowSpan != 2 || key.Title != "Custom label" || key.Icon != "asset:custom"
+                // A knob is round, so it squares up to its shorter side;
+                // everything else keeps the size it had.
+                bool sized = operation == "dial" ? key.ColumnSpan == 2 && key.RowSpan == 2 : key.ColumnSpan == 3 && key.RowSpan == 2;
+                if (!sized || key.Title != "Custom label" || key.Icon != "asset:custom"
                     || key.Actions[0].Settings["customSetting"] != "keep") throw new InvalidOperationException("Control choice lost existing settings.");
                 if (key.Actions[0].Type == "spotify" && key.Actions[0].Value != "volume") throw new InvalidOperationException("Spotify volume became a different action.");
                 if (key.Actions[0].Type == "midi" && key.Actions[0].Value != "cc") throw new InvalidOperationException("MIDI CC became a different action.");
                 checkedOperations++;
             }
-            key.Icon = id == "spotify.volume" ? "spotifyvolume" : id == "midi.cc" ? "midi" : id.StartsWith("appvolume") ? "appvolume" : "brightness";
+            key.Icon = id == "spotify.volume" ? "spotifyvolume" : id == "midi.cc" ? "midi" : id.StartsWith("appvolume") ? "appvolume" : id == "volume.set" ? "volumeup" : "brightness";
             key.Title = ""; operations.SelectedValue = "fader"; Pump();
             SaveAuditBitmap(Path.Combine(output, id + ".png"), CaptureAuditElement(editor, 1380, 840));
         }
@@ -82,15 +86,18 @@ internal static partial class Program
         VirtualDeckButton light = Add(VirtualDeckEditor.SmartHomePrefix + bulb.Id);
         var capability = (ComboBox)editor.FindName("SmartHomeCapabilityComboBox");
         capability.SelectedValue = "brightness"; Pump();
-        light.ColumnSpan = 3; light.RowSpan = 2;
         var lightOperation = (ComboBox)editor.FindName("SmartHomeOperationComboBox");
         foreach (string operation in new[] { "dial", "fader", "set", "increase", "decrease", "dial" })
         {
+            light.ColumnSpan = 3; light.RowSpan = 2;
             lightOperation.SelectedValue = operation; Pump();
-            if (light.Control != (operation is "dial" or "fader" ? operation : "key") || light.ColumnSpan != 3 || light.RowSpan != 2)
+            // A knob squares up to its shorter side; the rest keep their size.
+            bool sized = operation == "dial" ? light.ColumnSpan == 2 && light.RowSpan == 2 : light.ColumnSpan == 3 && light.RowSpan == 2;
+            if (light.Control != (operation is "dial" or "fader" ? operation : "key") || !sized)
                 throw new InvalidOperationException("Lamp operation resets control or custom size: " + operation);
             if (operation == "dial" && light.Actions[0].Settings["operation"] != "fader") throw new InvalidOperationException("Knob uses unsupported smart-home command.");
         }
+        light.ColumnSpan = 3; light.RowSpan = 2;
         capability.SelectedValue = "colour"; Pump();
         if (capability.SelectedValue as string != "colour" || capability.SelectedItem is not ComboBoxItem { Content: string })
             throw new InvalidOperationException("Lamp function choice disappeared after choosing colour.");

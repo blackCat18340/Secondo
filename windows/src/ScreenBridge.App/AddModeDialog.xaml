@@ -48,14 +48,6 @@
             <Setter Property="LineHeight" Value="20"/>
             <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
         </Style>
-        <Style x:Key="ModeHint" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,2,0,0"/>
-            <Setter Property="FontSize" Value="13"/>
-            <Setter Property="LineHeight" Value="18"/>
-            <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
-            <Setter Property="Foreground" Value="{StaticResource EditorMutedBrush}"/>
-            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-        </Style>
         <Style x:Key="ModeChevron" TargetType="TextBlock">
             <Setter Property="Grid.Column" Value="2"/>
             <Setter Property="Margin" Value="12,0,0,0"/>

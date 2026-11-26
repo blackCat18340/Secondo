@@ -793,8 +793,7 @@ internal static partial class SpotifyClient
         {
             return string.Empty;
         }
-        JsonElement images = default;
-        bool has = found.TryGetProperty("images", out images)
+        bool has = found.TryGetProperty("images", out JsonElement images)
             || (found.TryGetProperty("album", out JsonElement album)
                 && album.TryGetProperty("images", out images));
         string data = string.Empty;

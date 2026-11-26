@@ -9,7 +9,7 @@ import 'package:screenbridge_receiver/ui/media_widget.dart';
 
 /// Every monitor widget kind, built the way the editor builds a new one,
 /// drawn by the real painter. SB_CAPTURE_UI=1 writes the board to
-/// artifacts/mp-widgets/<SB_GALLERY_NAME>.png for review.
+/// `artifacts/mp-widgets/<SB_GALLERY_NAME>.png` for review.
 Map<String, dynamic> spec(String kind, String metric, {String secondary = '', String look = 'instrument'}) => {
       'kind': kind,
       'metric': metric,

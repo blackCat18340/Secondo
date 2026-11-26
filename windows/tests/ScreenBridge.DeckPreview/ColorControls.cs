@@ -76,7 +76,6 @@ internal static partial class Program
             typeof(VirtualDeckEditor).GetMethod("RenderDeck", flags)!.Invoke(editor, null);
             Console.WriteLine("PASS  RGB default 2 x 2; custom 1 x 1, 3 x 2 and 2 x 1 survive inspector and reload");
             Console.WriteLine("PASS  inline inspector and fader control type");
-            ((Expander)editor.FindName("AppearanceInspectorExpander")).IsExpanded = false;
             Pump();
             RenderWindow(output, editor);
             return;
@@ -95,13 +94,14 @@ internal static partial class Program
         apply.Invoke(overlay, [new VirtualDeckState { ButtonId = "warmth", Level = .42 }]);
         var views = (Dictionary<string, Button>)typeof(VirtualDeckOverlayWindow)
             .GetField("_keyViews", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(overlay)!;
-        var warmer = (Grid)((Grid)views["warmth"].Content).Children[0];
-        var track = (System.Windows.Shapes.Rectangle)warmer.Children[0];
+        // The colour-temperature range is the gradient the key is filled with.
+        var track = ((Grid)views["warmth"].Content).Children.OfType<System.Windows.Shapes.Rectangle>()
+            .First(rectangle => rectangle.Fill is System.Windows.Media.LinearGradientBrush);
         var gradient = (System.Windows.Media.LinearGradientBrush)track.Fill;
         if (gradient.StartPoint.Y <= gradient.EndPoint.Y
             || gradient.GradientStops[0].Color == gradient.GradientStops[1].Color)
             throw new InvalidOperationException("Vertical colour-temperature gradient is reversed or flat.");
-        if (((Grid)views["rgb"].Content).Children[0] is not VirtualDeckColorFace picker)
+        if (((Grid)views["rgb"].Content).Children.OfType<VirtualDeckColorFace>().FirstOrDefault() is not VirtualDeckColorFace picker)
             throw new InvalidOperationException("RGB overlay face is not a picker.");
         int changed = 0, committed = 0;
         picker.ColorChanged += _ => changed++;

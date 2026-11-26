@@ -4,9 +4,6 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Threading.Tasks;
-using System.Net.Http;
-using System.Threading;
 
 namespace ScreenBridge.Host.SmartHome;
 

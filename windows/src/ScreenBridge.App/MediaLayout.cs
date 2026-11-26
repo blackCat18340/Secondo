@@ -212,7 +212,7 @@ internal sealed record MediaLayout
     private static MediaWidget NormalizeWidget(MediaWidget widget)
     {
         string kind = MediaLayoutRules.Kind(widget.Kind);
-        double width = Math.Clamp(Finite(widget.Width, 0.35), 0.04, 2);
+        double width = Math.Clamp(MediaLayoutRules.Finite(widget.Width, 0.35), 0.04, 2);
         double minimum = double.IsFinite(widget.Minimum)
             ? widget.Minimum
             : 0;
@@ -229,75 +229,50 @@ internal sealed record MediaLayout
                 ? id.ToString("N")
                 : Guid.NewGuid().ToString("N"),
             Kind = MediaLayoutRules.Kind(widget.Kind),
-            Metric = NormalizeMetric(widget.Metric, "cpu.usage"),
-            SecondaryMetric = NormalizeMetric(
+            Metric = MediaLayoutRules.Metric(widget.Metric, "cpu.usage"),
+            SecondaryMetric = MediaLayoutRules.Metric(
                 widget.SecondaryMetric,
                 string.Empty),
-            Title = Trim(widget.Title, 80),
-            SecondaryTitle = Trim(widget.SecondaryTitle, 80),
-            Text = Trim(widget.Text, 300),
+            Title = MediaLayoutRules.Text(widget.Title, 80),
+            SecondaryTitle = MediaLayoutRules.Text(widget.SecondaryTitle, 80),
+            Text = MediaLayoutRules.Text(widget.Text, 300),
             Style = widget.Style.Normalized(MediaLayoutRules.Kind(widget.Kind)),
             CenterX = Clamp(widget.CenterX, 0.5),
             CenterY = Clamp(widget.CenterY, 0.5),
             Width = width,
             Height = kind is "ring" or "dual-ring" ? width : kind == "arc" ? width * 105 / 200
-                : Math.Clamp(Finite(widget.Height, 0.22), 0.04, 2),
+                : Math.Clamp(MediaLayoutRules.Finite(widget.Height, 0.22), 0.04, 2),
             Minimum = minimum,
             Maximum = maximum,
             StrokeWidth = Math.Clamp(
-                Finite(widget.StrokeWidth, 0.09),
+                MediaLayoutRules.Finite(widget.StrokeWidth, 0.09),
                 0.01,
                 0.45),
             InnerStrokeWidth = Math.Clamp(
-                Finite(widget.InnerStrokeWidth, 0.07),
+                MediaLayoutRules.Finite(widget.InnerStrokeWidth, 0.07),
                 0.01,
                 0.45),
-            Color = NormalizeColor(widget.Color, "#34d6c4"),
-            SecondaryColor = NormalizeColor(
+            Color = MediaLayoutRules.Color(widget.Color, "#34d6c4"),
+            SecondaryColor = MediaLayoutRules.Color(
                 widget.SecondaryColor,
                 "#9bc4d5"),
-            TrackColor = NormalizeColor(widget.TrackColor, "#334147"),
-            TextColor = NormalizeColor(widget.TextColor, "#f1f5f6"),
+            TrackColor = MediaLayoutRules.Color(widget.TrackColor, "#334147"),
+            TextColor = MediaLayoutRules.Color(widget.TextColor, "#f1f5f6"),
             Thresholds = widget.Thresholds
                 .Where(entry => double.IsFinite(entry.Value))
                 .OrderBy(entry => entry.Value)
                 .Select(entry => entry with
                 {
-                    Color = NormalizeColor(entry.Color, "#ffcc66"),
+                    Color = MediaLayoutRules.Color(entry.Color, "#ffcc66"),
                 })
                 .Take(8)
                 .ToArray(),
         };
     }
 
-    private static string NormalizeMetric(string? value, string fallback)
-    {
-        string metric = value?.Trim().ToLowerInvariant() ?? string.Empty;
-        return metric.Length is > 0 and <= 80 ? metric : fallback;
-    }
 
-    private static string NormalizeColor(string? value, string fallback)
-    {
-        string color = value?.Trim() ?? string.Empty;
-        if (color.Length == 7
-            && color[0] == '#'
-            && color[1..].All(Uri.IsHexDigit))
-        {
-            return color.ToLowerInvariant();
-        }
-        return fallback;
-    }
 
-    private static string Trim(string? value, int maximumLength)
-    {
-        string text = value?.Trim() ?? string.Empty;
-        return text.Length <= maximumLength ? text : text[..maximumLength];
-    }
 
-    private static double Finite(double value, double fallback)
-    {
-        return double.IsFinite(value) ? value : fallback;
-    }
 
     /// <summary>
     /// Folds any angle into 0 to 360 so a layer rotated repeatedly in one

@@ -20,14 +20,6 @@
         <sys:Double x:Key="TextTitle">20</sys:Double>
         <sys:Double x:Key="TextDisplay">34</sys:Double>
 
-        <!-- Spacing on a 4px grid, and only these. A hundred and twenty
-             hand-picked margins is what makes a layout look almost aligned. -->
-        <Thickness x:Key="GapHairline">2</Thickness>
-        <Thickness x:Key="GapTight">4</Thickness>
-        <Thickness x:Key="GapSmall">8</Thickness>
-        <Thickness x:Key="GapMedium">16</Thickness>
-        <Thickness x:Key="GapLarge">24</Thickness>
-        <Thickness x:Key="GapSection">40</Thickness>
 
         <!-- Four radii, each clearly apart from the next.
 
@@ -40,8 +32,6 @@
         <CornerRadius x:Key="RadiusField">6</CornerRadius>
         <CornerRadius x:Key="RadiusCard">10</CornerRadius>
         <CornerRadius x:Key="RadiusWindow">12</CornerRadius>
-        <CornerRadius x:Key="RadiusWindowTop">12,12,0,0</CornerRadius>
-        <CornerRadius x:Key="RadiusPill">999</CornerRadius>
 
         <!-- Four surfaces, and only four.
 
@@ -817,13 +807,6 @@
             <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
         </Style>
 
-        <Style x:Key="SettingsSection" TargetType="Border">
-            <Setter Property="Padding" Value="2,0,2,16"/>
-            <Setter Property="Margin" Value="0,0,0,16"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-        </Style>
 
         <Style TargetType="ContextMenu">
             <Setter Property="Background" Value="#19191B"/>
@@ -953,7 +936,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="TextBox">
                         <Border x:Name="FieldBorder"
-                                CornerRadius="{StaticResource RadiusField}"
+                                CornerRadius="{DynamicResource RadiusField}"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}">
@@ -990,36 +973,10 @@
             </Setter>
         </Style>
 
-        <Style x:Key="SettingsGroupTitle" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,26,0,4"/>
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
-            <Setter Property="FontWeight" Value="SemiBold"/>
-        </Style>
 
-        <Style x:Key="SettingsRow" TargetType="Border">
-            <Setter Property="Padding" Value="0,14"/>
-            <Setter Property="BorderBrush" Value="{StaticResource BorderBrush}"/>
-            <Setter Property="BorderThickness" Value="0,0,0,1"/>
-        </Style>
 
-        <Style x:Key="SettingsRowLast"
-               TargetType="Border"
-               BasedOn="{StaticResource SettingsRow}">
-            <Setter Property="BorderThickness" Value="0"/>
-        </Style>
 
-        <Style x:Key="SettingsRowTitle" TargetType="TextBlock">
-            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
-            <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
-        </Style>
 
-        <Style x:Key="SettingsRowHint" TargetType="TextBlock">
-            <Setter Property="Margin" Value="0,3,0,0"/>
-            <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
-            <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
-            <Setter Property="TextWrapping" Value="Wrap"/>
-        </Style>
 
         <Style x:Key="SettingsSectionTitle" TargetType="TextBlock">
             <Setter Property="Margin" Value="0,0,0,10"/>
@@ -1116,6 +1073,15 @@
         </DataTemplate>
 
 
+        <!-- A drop-down's arrow. A panel can draw its own: the Virtual Deck
+             actions sheet uses a chevron. -->
+        <Style x:Key="ComboArrow" TargetType="Path">
+            <Setter Property="Width" Value="10"/>
+            <Setter Property="Height" Value="6"/>
+            <Setter Property="Margin" Value="0,0,13,0"/>
+            <Setter Property="Data" Value="M 0 0 L 5 5 L 10 0 Z"/>
+            <Setter Property="Fill" Value="{Binding Foreground, RelativeSource={RelativeSource TemplatedParent}}"/>
+        </Style>
         <Style TargetType="ComboBox">
             <Setter Property="MinHeight" Value="36"/>
             <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
@@ -1144,7 +1110,7 @@
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="ToggleButton">
                                         <Border x:Name="ToggleBorder"
-                                                CornerRadius="{StaticResource RadiusField}"
+                                                CornerRadius="{DynamicResource RadiusField}"
                                                 Background="{TemplateBinding Background}"
                                                 BorderBrush="{TemplateBinding BorderBrush}"
                                                 BorderThickness="{TemplateBinding BorderThickness}">
@@ -1196,14 +1162,10 @@
                                          RelativeSource={RelativeSource TemplatedParent}}"
                                      Visibility="Collapsed"/>
 
-                            <Path Width="10"
-                                  Height="6"
-                                  Margin="0,0,13,0"
-                                  HorizontalAlignment="Right"
+                            <Path HorizontalAlignment="Right"
                                   VerticalAlignment="Center"
                                   IsHitTestVisible="False"
-                                  Data="M 0 0 L 5 5 L 10 0 Z"
-                                  Fill="{TemplateBinding Foreground}"/>
+                                  Style="{DynamicResource ComboArrow}"/>
 
                             <Popup x:Name="PART_Popup"
                                    AllowsTransparency="True"
@@ -1445,7 +1407,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="PasswordBox">
                         <Border x:Name="FieldBorder"
-                                CornerRadius="{StaticResource RadiusField}"
+                                CornerRadius="{DynamicResource RadiusField}"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
@@ -1485,7 +1447,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Surface"
-                                CornerRadius="{StaticResource RadiusField}"
+                                CornerRadius="{DynamicResource RadiusField}"
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="1"
@@ -1511,6 +1473,8 @@
              value is readable without opening it. Tag carries the summary. -->
         <Style x:Key="EditorSection" TargetType="Expander">
             <Setter Property="Margin" Value="0,16,0,0"/>
+            <!-- The rule over the section. -->
+            <Setter Property="BorderBrush" Value="{StaticResource EditorRuleBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource EditorInkBrush}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -1522,7 +1486,7 @@
                             </Grid.RowDefinitions>
                             <Border Height="1"
                                     VerticalAlignment="Top"
-                                    Background="{StaticResource EditorRuleBrush}"
+                                    Background="{TemplateBinding BorderBrush}"
                                     Opacity="0.65"
                                     UseLayoutRounding="True"/>
                             <ToggleButton x:Name="Head"

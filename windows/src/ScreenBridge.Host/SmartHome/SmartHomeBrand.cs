@@ -1,7 +1,4 @@
-﻿using System.Collections.Generic;
-using System.Linq;
-
-namespace ScreenBridge.Host.SmartHome;
+﻿namespace ScreenBridge.Host.SmartHome;
 
 /// <summary>How a brand is brought in.</summary>
 internal enum SmartHomeSetup

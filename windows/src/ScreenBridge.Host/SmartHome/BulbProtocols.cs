@@ -3,8 +3,6 @@ using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using System.Threading.Tasks;
-using System.Threading;
 
 namespace ScreenBridge.Host.SmartHome;
 

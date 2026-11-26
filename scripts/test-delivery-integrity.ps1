@@ -25,11 +25,15 @@ try {
     )) {
         $dir = Join-Path $fixture $program.Directory
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
-        foreach ($name in @(($program.Name + '.exe'), 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll')) {
-            [IO.File]::WriteAllBytes((Join-Path $dir $name), [byte[]]@(1,2,3))
-        }
+        [IO.File]::WriteAllBytes((Join-Path $dir ($program.Name + '.exe')), [byte[]]@(1,2,3))
         [IO.File]::WriteAllText((Join-Path $dir ($program.Name + '.runtimeconfig.json')),
-            '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.10"}]}}')
+            '{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}')
+    }
+    # The one private .NET they share.
+    foreach ($runtimeFile in @('app/dotnet/host/fxr/10.0.10/hostfxr.dll', 'app/dotnet/shared/Microsoft.NETCore.App/10.0.10/coreclr.dll')) {
+        $path = Join-Path $fixture $runtimeFile
+        New-Item -ItemType Directory -Path (Split-Path $path -Parent) -Force | Out-Null
+        [IO.File]::WriteAllBytes($path, [byte[]]@(1,2,3))
     }
     $manifest = New-ScreenBridgePackageManifest $fixture '0.8.1' ('A' * 64) 48
     $manifestPath = Join-Path $fixture 'package-manifest.json'
@@ -55,15 +59,15 @@ try {
     Expect-Rejected 'installer receipt with different setup bytes' {
         & (Join-Path $PSScriptRoot 'install-local.ps1') -Installer $fixtureInstaller -Installed $fixture -VerifyOnly
     }
-    $hostRuntime = Join-Path $fixture 'app/host/coreclr.dll'
+    $hostRuntime = Join-Path $fixture 'app/dotnet/shared/Microsoft.NETCore.App/10.0.10/coreclr.dll'
     $timestamp = (Get-Item -LiteralPath $hostRuntime).LastWriteTimeUtc
     [IO.File]::WriteAllBytes($hostRuntime, [byte[]]@(4,5,6))
     (Get-Item -LiteralPath $hostRuntime).LastWriteTimeUtc = $timestamp
     Expect-Rejected 'changed bytes with identical size and timestamp' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
     [IO.File]::WriteAllBytes($hostRuntime, [byte[]]@(1,2,3))
-    $missing = Join-Path $fixture 'app/host/hostpolicy.dll'
+    $missing = Join-Path $fixture 'app/dotnet/host/fxr/10.0.10/hostfxr.dll'
     Remove-Item -LiteralPath $missing
-    Expect-Rejected 'missing Host runtime' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
+    Expect-Rejected 'missing private runtime' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
     [IO.File]::WriteAllBytes($missing, [byte[]]@(1,2,3))
     $extra = Join-Path $fixture 'app/old.dll'
     [IO.File]::WriteAllBytes($extra, [byte[]]@(1))
@@ -71,9 +75,15 @@ try {
     Expect-Rejected 'unlisted installed dependency' { Test-ScreenBridgePackageManifest $fixture $manifestPath -Installed }
     Remove-Item -LiteralPath $extra
     $config = Join-Path $fixture 'app/host/ScreenBridge.Host.runtimeconfig.json'
+    [IO.File]::WriteAllText($config, '{"runtimeOptions":{"framework":{"name":"Microsoft.WindowsDesktop.App","version":"10.0.0"}}}')
+    Expect-Rejected 'Host needing a framework the private .NET lacks' { Assert-ScreenBridgeRuntimes $fixture }
+    [IO.File]::WriteAllText($config, '{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.11"}}}')
+    Expect-Rejected 'Host needing a newer .NET than the private one' { Assert-ScreenBridgeRuntimes $fixture }
     [IO.File]::WriteAllText($config, '{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}')
-    Expect-Rejected 'framework-dependent Host' { Assert-ScreenBridgeRuntimes $fixture }
-    [IO.File]::WriteAllText($config, '{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.10"}]}}')
+    $ownRuntime = Join-Path $fixture 'app/host/hostfxr.dll'
+    [IO.File]::WriteAllBytes($ownRuntime, [byte[]]@(1))
+    Expect-Rejected 'Host carrying a runtime of its own' { Assert-ScreenBridgeRuntimes $fixture }
+    Remove-Item -LiteralPath $ownRuntime
     $manifest.Files[0].Path = '../outside.exe'
     $manifest.BuildId = Get-ScreenBridgeBuildId $manifest.Version $manifest.SourceFingerprint $manifest.Files
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8

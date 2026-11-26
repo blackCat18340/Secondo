@@ -259,7 +259,7 @@ internal static class VirtualDeckActionExecutor
                     .Equals("nowplaying", StringComparison.OrdinalIgnoreCase);
             action.Value = source.Type.ToLowerInvariant() switch
             {
-                "appvolume" or "brightness" => "set",
+                "appvolume" or "brightness" or "volume" => "set",
                 "spotify" => nowPlaying ? "seek" : "volume",
                 "smarthome" => "brightness",
                 "midi" => source.Value.Length > 0 ? source.Value : "cc",
@@ -310,7 +310,7 @@ internal static class VirtualDeckActionExecutor
             // this action's own offset from the press rather than a pause the
             // rest of the key has to sit through.
             VirtualDeckState?[] results = await Task.WhenAll(actions.Select(
-                    action => RunAfterDelayAsync(action, active, pluginContext, cancellationToken)))
+                    action => RunAfterDelayAsync(action, pluginContext, cancellationToken)))
                 .ConfigureAwait(false);
             return results.LastOrDefault(result => result != null);
         }
@@ -320,7 +320,6 @@ internal static class VirtualDeckActionExecutor
             cancellationToken.ThrowIfCancellationRequested();
             VirtualDeckState? next = await RunAfterDelayAsync(
                     action,
-                    active,
                     pluginContext,
                     cancellationToken)
                 .ConfigureAwait(false);
@@ -331,7 +330,6 @@ internal static class VirtualDeckActionExecutor
 
     private static async Task<VirtualDeckState?> RunAfterDelayAsync(
         VirtualDeckAction action,
-        bool? active,
         StreamDeckPluginContext? pluginContext,
         CancellationToken cancellationToken)
     {
@@ -342,7 +340,7 @@ internal static class VirtualDeckActionExecutor
                     cancellationToken)
                 .ConfigureAwait(false);
         }
-        return await ExecuteActionAsync(action, active, pluginContext, cancellationToken)
+        return await ExecuteActionAsync(action, pluginContext, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -379,7 +377,6 @@ internal static class VirtualDeckActionExecutor
 
     private static async Task<VirtualDeckState?> ExecuteActionAsync(
         VirtualDeckAction definition,
-        bool? active,
         StreamDeckPluginContext? pluginContext,
         CancellationToken cancellationToken)
     {
@@ -415,6 +412,11 @@ internal static class VirtualDeckActionExecutor
                 });
                 break;
             case "volume":
+                if (value.Equals("set", StringComparison.OrdinalIgnoreCase))
+                {
+                    int now = ScreenBridge.Audio.AppVolume.SetSystem(definition.GetInteger("level", 50));
+                    return new VirtualDeckState { Enabled = true, Title = now.ToString(CultureInfo.InvariantCulture) + "%" };
+                }
                 SendVirtualKey(value.ToLowerInvariant() switch
                 {
                     "down" => 0xAE,

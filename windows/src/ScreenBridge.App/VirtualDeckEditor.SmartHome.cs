@@ -47,7 +47,7 @@ public partial class VirtualDeckEditor
             yield return new LibraryActionDefinition(
                 SmartHomePrefix + device.Id,
                 device.Name,
-                IconFor(device, Primary(device)!),
+                DeviceIcon(device),
                 "smarthome",
                 "#FF70D4E2",
                 Online: !device.Offline);
@@ -80,6 +80,27 @@ public partial class VirtualDeckEditor
     /// them silently falls back to the generic shortcut glyph rather than
     /// failing, so the set stays small and the icon gate checks all of it.
     /// </remarks>
+    /// <summary>
+    /// What a device is, for its row in the library and its card in the
+    /// inspector, read from what it can do: nearly everything has a power
+    /// switch, so a plug is only what has nothing else. Curtains, blinds and
+    /// motion sensors have no drawing of their own and keep the generic one.
+    /// </summary>
+    private static string DeviceIcon(SmartHomeDevice device) =>
+        device.Has(SmartHomeCapabilities.BrightnessId) || device.Has("brighter") ? "lightbulb"
+        : device.Has("acMode") ? "aircon"
+        : device.Has("fanSpeed") || device.Has("fanHigh") ? "fan"
+        : device.Has("channelUp") ? "tv"
+        : device.Has("startClean") ? "vacuum"
+        : device.Has("humidity") && device.Has(SmartHomeCapabilities.PowerId) ? "humidifier"
+        : device.Has("lock") || device.Has("unlock") ? "lock"
+        : device.Has("openState") ? "door"
+        : device.Has("temperature") ? "temperature"
+        : device.Has("press") ? "switch"
+        : device.Has("position") || device.Has("tilt") || device.Has("moveDetected") ? "smarthome"
+        : device.Has(SmartHomeCapabilities.PowerId) ? "smartplug"
+        : "smarthome";
+
     private static string IconFor(
         SmartHomeDevice device,
         SmartHomeCapability capability)
@@ -132,7 +153,11 @@ public partial class VirtualDeckEditor
 
         action.Settings.TryGetValue("device", out string? deviceId);
         SmartHomeDevice? device = deviceId == null ? null : SmartHome.Find(deviceId);
-        AddLightModeButton.Visibility = device?.SupportsLightMode == true ? Visibility.Visible : Visibility.Collapsed;
+        // Offered to add the white/colour key, not on that key itself.
+        AddLightModeButton.Visibility = device?.SupportsLightMode == true
+            && Setting(action, "capability") != SmartHomeCapabilities.LightModeId
+                ? Visibility.Visible : Visibility.Collapsed;
+        SmartHomeDeviceGlyph.Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For(device == null ? "smarthome" : DeviceIcon(device)));
         AddLightModeText.Text = LocalizationManager.Text("新增日光／彩光切換", "Add white / colour toggle");
         AddLightModeButton.Tag = GlyphGeometryConverter.For(VirtualDeckGlyphs.For("lightmode"));
         _populatingSmartHomePickers = true;
@@ -256,7 +281,7 @@ public partial class VirtualDeckEditor
             picker.ColorChanged += color =>
             {
                 if (_selected == null) return;
-                _selected.Color = color;
+                if (StepOwnsKeyLook(action)) _selected.Color = color;
                 if (VirtualDeckColor.TryParse(color, out int rgb))
                     action.Settings["option"] = VirtualDeckColor.Channels(rgb);
                 RenderDeck();
@@ -438,18 +463,26 @@ public partial class VirtualDeckEditor
             ? stored
             : SmartHomeOperations.DefaultFor(capability);
         action.Value = operation;
-        _selected!.Toggle = capability.Control == SmartHomeControl.Toggle;
+        bool ownsKey = StepOwnsKeyLook(action);
         string generatedTitle = capability.Control == SmartHomeControl.Toggle
             && capability.Id == SmartHomeCapabilities.PowerId
                 ? device.Name
                 : device.Name + " · " + CapabilityLabel(capability, device);
-        if (_selected.Title == device.Name || _selected.Title == action.Settings.GetValueOrDefault("generatedTitle"))
+        if (ownsKey && (_selected!.Title == device.Name || _selected.Title == action.Settings.GetValueOrDefault("generatedTitle")))
             _selected.Title = generatedTitle;
         action.Settings["generatedTitle"] = generatedTitle;
         string generatedIcon = IconFor(device, capability);
-        if (_selected.Icon == IconFor(device, Primary(device)!) || _selected.Icon == action.Settings.GetValueOrDefault("generatedIcon"))
+        if (ownsKey && (_selected!.Icon == IconFor(device, Primary(device)!) || _selected.Icon == action.Settings.GetValueOrDefault("generatedIcon")))
             _selected.Icon = generatedIcon;
         action.Settings["generatedIcon"] = generatedIcon;
+        if (!ownsKey)
+        {
+            SyncLegacyAction();
+            RenderDeck();
+            UpdateInspector();
+            return;
+        }
+        _selected!.Toggle = capability.Control == SmartHomeControl.Toggle;
         bool fader = operation == SmartHomeOperations.Fader;
         string previousControl = _selected.Control;
         _selected.Control = fader
@@ -785,7 +818,7 @@ public partial class VirtualDeckEditor
             && capability.Id == SmartHomeCapabilities.PowerId
                 ? device.Name
                 : device.Name + " · " + (chosen != null
-                    ? OptionLabel(capability, chosen)
+                    ? capability.OptionLabel(chosen)
                     : CapabilityLabel(capability, device));
         action.Settings["generatedTitle"] = title;
         action.Settings["generatedIcon"] = IconFor(device, capability);
@@ -796,7 +829,7 @@ public partial class VirtualDeckEditor
             Icon = IconFor(device, capability),
             Action = action.Type,
             Value = action.Value,
-            Color = "#FF1F4E63",
+            Color = VirtualDeckSettingsStore.SmartHomeInk,
             Toggle = capability.Control == SmartHomeControl.Toggle,
             Control = action.Value == SmartHomeOperations.Fader
                 ? VirtualDeckButton.FaderControl
@@ -818,10 +851,4 @@ public partial class VirtualDeckEditor
     {
         SmartHomeDeckControls.ConfigureColor(button, action, capability);
     }
-
-    private static string OptionLabel(
-        SmartHomeCapability capability,
-        string value) =>
-        capability.Options.FirstOrDefault(option => option.Value == value)?.Label
-            ?? value;
 }

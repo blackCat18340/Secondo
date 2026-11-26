@@ -124,7 +124,17 @@ class _DeckViewState extends State<DeckView> {
     if (pages.isEmpty) {
       return Center(child: Text(r.tr('This Deck has no pages.', '這個控制台沒有頁面。')));
     }
-    return SafeArea(
+    // The whole screen is the deck's body, camera cutout included; only the
+    // keys and the page buttons keep clear of it.
+    final safe = MediaQuery.paddingOf(context);
+    final frame = Color.alphaBlend(
+      deckColor(layout['frameColor'], const Color(0xff191919)).withValues(
+        alpha: number(layout['panelOpacity'], 1).clamp(0.0, 1.0),
+      ),
+      DeckStyle.background,
+    );
+    return ColoredBox(
+      color: frame,
       child: LayoutBuilder(
         builder: (context, box) {
           final columns = integer(layout['columns'], 3).clamp(1, 100);
@@ -135,6 +145,7 @@ class _DeckViewState extends State<DeckView> {
             columns,
             rows,
             navigation,
+            safe,
           );
           final placed = deckVisibleKeys(pages, page);
           final occupied = <String>{
@@ -145,18 +156,6 @@ class _DeckViewState extends State<DeckView> {
           };
           return Stack(
             children: [
-              // The panel the keys sit on, in the frame colour the editor
-              // chose and at the opacity it chose. Without it a sparse deck
-              // was a handful of keys floating on black.
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: DeckPanelPainter(
-                    geometry,
-                    deckColor(layout['frameColor'], const Color(0xff16181a)),
-                    number(layout['panelOpacity'], 1).clamp(0.0, 1.0),
-                  ),
-                ),
-              ),
               // Every cell nothing was placed in still reads as a key, unless
               // the layout says to hide them.
               if (layout['hideEmptyKeys'] != true)
@@ -187,14 +186,12 @@ class _DeckViewState extends State<DeckView> {
                   ),
                 ),
               if (navigation)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  height: DeckStyle.navigationTarget,
+                Positioned.fromRect(
+                  rect: geometry.navigation,
                   child: DeckNavigation(
                     pages: pages.length,
                     page: page,
+                    frame: frame,
                     receiver: r,
                     onHome: () => navigate(0),
                     onPrevious: () => navigate(page - 1),
@@ -456,15 +453,23 @@ class _DeckKeyState extends State<DeckKey> {
         } else {
           // A glyph or a logo cut to its edges fills the smaller box; an
           // app icon brings its own padding and takes the whole icon box.
+          // The key's own size for its icon, 50% to 150% of the default; a
+          // picture zooms about its centre instead, cropped by the LCD.
+          final zoom = number(k['iconScale'], 1).clamp(.5, 1.5).toDouble();
           final iconSize =
-              unit * (showTitle ? .56 : .64) * (image && art != 'logo' ? 1 : .65);
+              unit *
+              (showTitle ? .56 : .64) *
+              (image && art != 'logo' ? 1 : .65) *
+              zoom;
           // A picture is the key's face, edge to edge, as a Stream Deck key
           // image is; an app's icon or a glyph stands on the LCD.
           final drawn = picture && encoded.isEmpty;
           body = Stack(
             children: [
               if (drawn) ...[
-                Positioned.fill(child: artwork),
+                Positioned.fill(
+                  child: Transform.scale(scale: zoom, child: artwork),
+                ),
                 if (showTitle && title.isNotEmpty)
                   const Positioned.fill(
                     child: DecoratedBox(
@@ -701,6 +706,34 @@ class _Tracks extends StatefulWidget {
 
 class _TracksState extends State<_Tracks> {
   int requestedCount = -1;
+
+  /// Covers the PC sent, decoded once: decoding them again on every rebuild
+  /// made the rows flicker as the list refreshed.
+  final covers = <String, Uint8List?>{};
+
+  /// Rows whose cover has been asked of the PC, so each is asked once.
+  final askedCovers = <String>{};
+
+  /// A cover this phone could not fetch (no internet of its own, as on USB)
+  /// is fetched by the PC instead and comes back on the row.
+  void askCover(String id) {
+    if (id.isEmpty || !askedCovers.add(id)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => widget.send('cover:$id'));
+  }
+
+  Uint8List? cover(Map<String, dynamic> row) {
+    final data = text(row['imageData']);
+    if (data.isEmpty) return null;
+    final url = text(row['imageUrl']);
+    return covers.putIfAbsent(url.isNotEmpty ? url : data, () {
+      try {
+        return base64Decode(data);
+      } on FormatException {
+        return null;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final rows = objects(widget.state['rows']);
@@ -733,6 +766,11 @@ class _TracksState extends State<_Tracks> {
         itemCount: rows.length,
         itemBuilder: (context, i) {
           final row = rows[i], image = text(rows[i]['imageUrl']);
+          final bytes = cover(row);
+          final side = math.max(
+            24.0,
+            number(widget.spec['trackCoverSize'], 40) * widget.cell / 96,
+          );
           final current = row['current'] == true && row['playing'] == true;
           return Material(
             color: current ? const Color(0xff092117) : Colors.transparent,
@@ -745,27 +783,31 @@ class _TracksState extends State<_Tracks> {
                 padding: const EdgeInsets.all(8),
                 child: Row(
                   children: [
-                    if (image.startsWith('https://'))
+                    // The PC's copy when it has sent one; otherwise the
+                    // phone fetches it, and asks the PC when it cannot.
+                    if (bytes != null || image.startsWith('https://'))
                       Padding(
                         padding: const EdgeInsets.only(right: 10),
-                        child: Image.network(
-                          image,
-                          width: math.max(
-                            24,
-                            number(widget.spec['trackCoverSize'], 40) *
-                                widget.cell /
-                                96,
-                          ),
-                          height: math.max(
-                            24,
-                            number(widget.spec['trackCoverSize'], 40) *
-                                widget.cell /
-                                96,
-                          ),
-                          fit: BoxFit.cover,
-                          errorBuilder: (_, _, _) =>
-                              const SizedBox(width: 40, height: 40),
-                        ),
+                        child: bytes != null
+                            ? Image.memory(
+                                bytes,
+                                width: side,
+                                height: side,
+                                fit: BoxFit.cover,
+                                gaplessPlayback: true,
+                                errorBuilder: (_, _, _) =>
+                                    SizedBox(width: side, height: side),
+                              )
+                            : Image.network(
+                                image,
+                                width: side,
+                                height: side,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) {
+                                  askCover(text(row['id']));
+                                  return SizedBox(width: side, height: side);
+                                },
+                              ),
                       ),
                     Expanded(
                       child: Column(
@@ -907,8 +949,9 @@ class DeckMetricPainter extends CustomPainter {
     final n = number(value),
         minimum = number(spec['minimum']),
         maximum = number(spec['maximum'], 100);
-    double fraction(double v) =>
-        maximum > minimum ? ((v - minimum) / (maximum - minimum)).clamp(0, 1) : 0;
+    double fraction(double v) => maximum > minimum
+        ? ((v - minimum) / (maximum - minimum)).clamp(0, 1)
+        : 0;
     var accent = deckColor(spec['color'], const Color(0xff34d6c4));
     for (final threshold in objects(
       spec['thresholds'],
@@ -919,14 +962,18 @@ class DeckMetricPainter extends CustomPainter {
     }
     // The old teal-grey default reads as a stain on the LCD; it and an unset
     // track draw the neutral one.
-    final track = const ['#2b393f', '#29353b'].contains(
-          text(spec['trackColor']).toLowerCase(),
-        )
+    final track =
+        const [
+          '#2b393f',
+          '#29353b',
+        ].contains(text(spec['trackColor']).toLowerCase())
         ? const Color(0xff2e2e33)
         : deckColor(spec['trackColor'], const Color(0xff2e2e33));
     final kind = monitorKind(spec['visualization'] ?? spec['kind']);
     final w = size.width, h = size.height, u = math.min(w, h);
-    final wide = w > h * 1.35;
+    // A gauge beside the name needs about twice the key's height across;
+    // narrower (a 3x2 key) it goes under the name. Same rule as the PC.
+    final wide = w > h * (kind == 'arc' ? 2.0 : 1.35);
     final stacked = wide && (kind == 'text' || kind == 'arc');
     final column = u * 1.08;
     final pen = Paint()..isAntiAlias = true;
@@ -980,11 +1027,13 @@ class DeckMetricPainter extends CustomPainter {
     }
 
     Offset? pin;
+    var opening = 0.0;
     if (kind == 'arc') {
       final center = wide
           ? Offset(column + (w - column) / 2, h / 2 + u * .077)
           : Offset(w / 2, u * .69);
       final r = u * (wide ? .42 : .32), stroke = u * (wide ? .09 : .077);
+      opening = (r - stroke / 2) * 2;
       final ring = Rect.fromCircle(center: center, radius: r);
       const start = math.pi * 150 / 180, sweep = math.pi * 240 / 180;
       pen
@@ -993,7 +1042,13 @@ class DeckMetricPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round;
       canvas.drawArc(ring, start, sweep, false, pen..color = track);
       if (valid && fraction(n) > 0) {
-        canvas.drawArc(ring, start, sweep * fraction(n), false, pen..color = accent);
+        canvas.drawArc(
+          ring,
+          start,
+          sweep * fraction(n),
+          false,
+          pen..color = accent,
+        );
       }
       pen.style = PaintingStyle.fill;
       pin = center - Offset(u * (wide ? .064 : .05), 0);
@@ -1011,6 +1066,64 @@ class DeckMetricPainter extends CustomPainter {
       canvas.translate(center.dx - side / 2, center.dy - side / 2);
       DeckIconPainter(mark, accent).paint(canvas, Size.square(side));
       canvas.restore();
+    }
+
+    // The reading, measured before the name: on a wide key they share the
+    // top row, and the name runs up to where the reading starts.
+    final metric = text(spec['metric']);
+    final suffix = text(
+      spec['unit'],
+      metric.endsWith('usage')
+          ? '%'
+          : metric.endsWith('temperature')
+          ? '°C'
+          : metric.endsWith('power')
+          ? 'W'
+          : metric.endsWith('clock')
+          ? 'MHz'
+          : metric.startsWith('memory.')
+          ? 'GB'
+          : metric.startsWith('network.')
+          ? 'Mbps'
+          : '',
+    ).trim();
+    final decimals = integer(
+      spec['decimals'],
+      metric.startsWith('network.') ? 1 : 0,
+    ).clamp(0, 3);
+    final figure = valid ? n.toStringAsFixed(decimals) : '—';
+    var font = switch (kind) {
+      'arc' => u * (wide ? .31 : .24),
+      'text' => u * (wide ? .51 : .36),
+      'linear-bar' => u * (wide ? .36 : .27),
+      _ => u * (wide ? .36 : .28),
+    };
+    TextPainter piece(String value, double size, Color color) => TextPainter(
+      text: TextSpan(
+        text: value,
+        style: TextStyle(
+          color: color,
+          fontSize: size,
+          fontFamily: 'monospace',
+          height: 1,
+          shadows: DeckStyle.titleShadow,
+        ),
+      ),
+      maxLines: 1,
+      textDirection: TextDirection.ltr,
+    )..layout();
+    var digits = piece(figure, font, Colors.white);
+    var unit = valid && suffix.isNotEmpty
+        ? piece(suffix, font * .45, const Color(0xc7ffffff))
+        : null;
+    var total = digits.width + (unit?.width ?? 0);
+    // Inside a gauge the reading has the ring's opening: a long one (a
+    // four-digit clock and its MHz) shrinks to fit. Same rule as the PC.
+    if (opening > 0 && total > opening * .85) {
+      font *= opening * .85 / total;
+      digits = piece(figure, font, Colors.white);
+      unit = unit == null ? null : piece(suffix, font * .45, const Color(0xc7ffffff));
+      total = digits.width + (unit?.width ?? 0);
     }
 
     TextPainter name(double font) => TextPainter(
@@ -1034,14 +1147,21 @@ class DeckMetricPainter extends CustomPainter {
       final top = (h - g - (label.isEmpty ? 0 : gap + words.height)) / 2;
       glyph(Offset(column / 2, top + g / 2), g);
       if (label.isNotEmpty) {
-        words.paint(canvas, Offset(column / 2 - words.width / 2, top + g + gap));
+        words.paint(
+          canvas,
+          Offset(column / 2 - words.width / 2, top + g + gap),
+        );
       }
     } else if (wide) {
       final g = u * .23, x = u * .15, y = u * .115;
       glyph(Offset(x + g / 2, y + g / 2), g);
       if (label.isNotEmpty) {
-        final words = name(u * .17)..layout(maxWidth: w / 2 - x - g);
-        words.paint(canvas, Offset(x + g + u * .077, y + g / 2 - words.height / 2));
+        final start = x + g + u * .077;
+        final words = name(u * .17)
+          ..layout(
+            maxWidth: math.max(1.0, w - u * .18 - total - u * .1 - start),
+          );
+        words.paint(canvas, Offset(start, y + g / 2 - words.height / 2));
       }
     } else {
       final g = u * .17, y = u * .09;
@@ -1050,61 +1170,14 @@ class DeckMetricPainter extends CustomPainter {
       final x = w / 2 - row / 2;
       glyph(Offset(x + g / 2, y + g / 2), g);
       if (label.isNotEmpty) {
-        words.paint(canvas, Offset(x + g + u * .05, y + g / 2 - words.height / 2));
+        words.paint(
+          canvas,
+          Offset(x + g + u * .05, y + g / 2 - words.height / 2),
+        );
       }
     }
 
     // The reading: the number large, the unit small off its right edge.
-    final metric = text(spec['metric']);
-    final suffix = text(
-      spec['unit'],
-      metric.endsWith('usage')
-          ? '%'
-          : metric.endsWith('temperature')
-          ? '\u00b0C'
-          : metric.endsWith('power')
-          ? 'W'
-          : metric.endsWith('clock')
-          ? 'MHz'
-          : metric.startsWith('memory.')
-          ? 'GB'
-          : metric.startsWith('network.')
-          ? 'Mbps'
-          : '',
-    ).trim();
-    final figure = valid
-        ? n.toStringAsFixed(
-            integer(
-              spec['decimals'],
-              metric.startsWith('network.') ? 1 : 0,
-            ).clamp(0, 3),
-          )
-        : '\u2014';
-    final font = switch (kind) {
-      'arc' => u * (wide ? .31 : .24),
-      'text' => u * (wide ? .51 : .36),
-      'linear-bar' => u * (wide ? .36 : .27),
-      _ => u * (wide ? .36 : .28),
-    };
-    TextPainter piece(String value, double size, Color color) => TextPainter(
-      text: TextSpan(
-        text: value,
-        style: TextStyle(
-          color: color,
-          fontSize: size,
-          fontFamily: 'monospace',
-          height: 1,
-          shadows: DeckStyle.titleShadow,
-        ),
-      ),
-      maxLines: 1,
-      textDirection: TextDirection.ltr,
-    )..layout();
-    final digits = piece(figure, font, Colors.white);
-    final unit = valid && suffix.isNotEmpty
-        ? piece(suffix, font * .45, const Color(0xc7ffffff))
-        : null;
-    final total = digits.width + (unit?.width ?? 0);
     Offset at;
     if (pin != null) {
       at = Offset(pin.dx - digits.width / 2, pin.dy - digits.height / 2);

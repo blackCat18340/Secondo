@@ -1,5 +1,7 @@
 ﻿using NAudio.CoreAudioApi;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
 
 namespace ScreenBridge.Audio;
 
@@ -49,6 +51,21 @@ public static class AppVolume
         return sessions.Length == 0
             ? -1
             : (int)Math.Round(Math.Clamp(sessions[0].SimpleAudioVolume.Volume, 0f, 1f) * 100);
+    }
+
+    /// <summary>
+    /// Sets the whole machine's volume, the default playback device's own
+    /// level, and unmutes it the way turning a knob up would. Returns the
+    /// level, 0 to 100.
+    /// </summary>
+    public static int SetSystem(int level)
+    {
+        int wanted = Math.Clamp(level, 0, 100);
+        using var enumerator = new MMDeviceEnumerator();
+        using MMDevice device = enumerator.GetDefaultAudioEndpoint(DataFlow.Render, Role.Multimedia);
+        device.AudioEndpointVolume.MasterVolumeLevelScalar = wanted / 100f;
+        device.AudioEndpointVolume.Mute = false;
+        return wanted;
     }
 
     /// <summary>Mutes or unmutes an application. Returns the new state.</summary>
@@ -125,14 +142,24 @@ public static class AppVolume
     /// <summary>
     /// What to call a session. The display name is usually empty, so this
     /// falls back to the process behind it, which is what someone types.
+    /// System Sounds names itself with a resource reference
+    /// ("@%SystemRoot%\System32\AudioSrv.Dll,-202"), read here as the name
+    /// Windows shows for it.
     /// </summary>
     private static string Name(AudioSessionControl session)
     {
         try
         {
-            if (!string.IsNullOrWhiteSpace(session.DisplayName))
+            string display = session.DisplayName ?? string.Empty;
+            if (display.StartsWith('@'))
             {
-                return session.DisplayName;
+                var resolved = new StringBuilder(260);
+                display = SHLoadIndirectString(Environment.ExpandEnvironmentVariables(display),
+                    resolved, resolved.Capacity, 0) == 0 ? resolved.ToString() : string.Empty;
+            }
+            if (!string.IsNullOrWhiteSpace(display))
+            {
+                return display;
             }
             uint id = session.GetProcessID;
             if (id == 0)
@@ -151,4 +178,7 @@ public static class AppVolume
             return string.Empty;
         }
     }
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int SHLoadIndirectString(string source, StringBuilder output, int capacity, nint reserved);
 }

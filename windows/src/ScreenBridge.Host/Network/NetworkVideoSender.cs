@@ -121,7 +121,7 @@ internal sealed class NetworkVideoSender : IDisposable
         uint frameFlags = accessUnit.IsKeyFrame
             ? (uint)PacketFlags.KeyFrame
             : 0;
-        long timestampUs = MonotonicMicroseconds();
+        long timestampUs = Monotonic.Microseconds();
         uint currentFrameId = _frameId++;
 
         byte[] encryptedFrame = ArrayPool<byte>.Shared.Rent(
@@ -651,13 +651,6 @@ internal sealed class NetworkVideoSender : IDisposable
                 Thread.SpinWait(32);
             }
         }
-    }
-
-    private static long MonotonicMicroseconds()
-    {
-        return Stopwatch.GetTimestamp()
-            * 1_000_000L
-            / Stopwatch.Frequency;
     }
 
     public void Dispose()

@@ -329,10 +329,21 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- An action is a 36 px row under its category, its tile in line
+             with the category's own (design D). -->
         <Style
             x:Key="VirtualDeckActionTile"
             TargetType="Button"
             BasedOn="{StaticResource EditorLibraryRow}">
+            <Setter
+                Property="MinHeight"
+                Value="36" />
+            <Setter
+                Property="Padding"
+                Value="32,0,8,0" />
+            <Setter
+                Property="Margin"
+                Value="0,0,0,2" />
             <EventSetter
                 Event="Click"
                 Handler="AddButton_Click" />
@@ -377,8 +388,9 @@
                             x:Name="Surface"
                             Background="Transparent"
                             CornerRadius="{StaticResource RadiusControl}"
-                            Padding="4,7,6,7"
-                            Margin="0,6,0,2">
+                            MinHeight="36"
+                            Padding="8,0"
+                            Margin="0,0,0,2">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition
@@ -396,7 +408,7 @@
                                     Grid.Column="1"
                                     Width="20"
                                     Height="20"
-                                    Margin="0,0,8,0"
+                                    Margin="8,0,8,0"
                                     CornerRadius="5"
                                     Background="{Binding Converter={StaticResource LibraryGroupArt}}">
                                     <Path
@@ -409,7 +421,7 @@
                                     x:Name="Chevron"
                                     Width="7"
                                     Height="7"
-                                    HorizontalAlignment="Left"
+                                    HorizontalAlignment="Center"
                                     VerticalAlignment="Center"
                                     Stretch="Uniform"
                                     RenderTransformOrigin="0.5,0.5"
@@ -425,21 +437,30 @@
                                     </Path.RenderTransform>
                                 </Path>
                                 <TextBlock
+                                    x:Name="CategoryName"
                                     Grid.Column="2"
                                     VerticalAlignment="Center"
-                                    FontSize="{StaticResource TextCaption}"
+                                    FontSize="{StaticResource TextBody}"
                                     Foreground="{StaticResource MutedTextBrush}"
                                     Text="{TemplateBinding Content}" />
                                 <TextBlock
                                     Grid.Column="3"
                                     VerticalAlignment="Center"
+                                    FontFamily="{StaticResource MonoFontFamily}"
                                     FontSize="{StaticResource TextCaption}"
-                                    Opacity="0.75"
-                                    Foreground="{StaticResource MutedTextBrush}"
+                                    Foreground="{StaticResource FaintTextBrush}"
                                     Text="{TemplateBinding Tag}" />
                             </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger
+                                Property="IsChecked"
+                                Value="True">
+                                <Setter
+                                    TargetName="CategoryName"
+                                    Property="Foreground"
+                                    Value="{StaticResource EditorInkBrush}" />
+                            </Trigger>
                             <Trigger
                                 Property="IsChecked"
                                 Value="False">
@@ -502,50 +523,6 @@
             x:Key="ActionRowSelectable" />
         <local:ActionIconFontConverter
             x:Key="ActionIconFont" />
-        <!-- Quiet enough to sit under every group without the three of them
-             becoming the loudest thing in the panel. -->
-        <Style
-            x:Key="EditorAddLink"
-            TargetType="Button">
-            <Setter
-                Property="Cursor"
-                Value="Hand" />
-            <Setter
-                Property="Foreground"
-                Value="{StaticResource EditorMutedBrush}" />
-            <Setter
-                Property="FontSize"
-                Value="{StaticResource TextCaption}" />
-            <Setter
-                Property="Template">
-                <Setter.Value>
-                    <ControlTemplate
-                        TargetType="Button">
-                        <Border
-                            x:Name="Surface"
-                            Padding="{TemplateBinding Padding}"
-                            CornerRadius="{StaticResource RadiusControl}"
-                            Background="Transparent">
-                            <TextBlock
-                                x:Name="Label"
-                                VerticalAlignment="Center"
-                                Foreground="{TemplateBinding Foreground}"
-                                Text="{TemplateBinding Content}" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger
-                                Property="IsMouseOver"
-                                Value="True">
-                                <Setter
-                                    TargetName="Label"
-                                    Property="Foreground"
-                                    Value="{StaticResource EditorInkBrush}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
         <DataTemplate
             x:Key="VirtualDeckLibraryActionTemplate">
             <Button
@@ -558,7 +535,7 @@
                         <ColumnDefinition
                             Width="24" />
                         <ColumnDefinition
-                            Width="12" />
+                            Width="8" />
                         <ColumnDefinition
                             Width="*" />
                         <ColumnDefinition
@@ -590,7 +567,7 @@
                         VerticalAlignment="Center"
                         Foreground="{StaticResource TextBrush}"
                         FontSize="{StaticResource TextBody}"
-                        FontWeight="SemiBold"
+                        
                         Text="{Binding TileName}"
                         TextAlignment="Left"
                         TextTrimming="CharacterEllipsis"
@@ -657,7 +634,7 @@
                         <ColumnDefinition
                             Width="24" />
                         <ColumnDefinition
-                            Width="12" />
+                            Width="8" />
                         <ColumnDefinition
                             Width="*" />
                     </Grid.ColumnDefinitions>
@@ -685,7 +662,7 @@
                         VerticalAlignment="Center"
                         Foreground="{StaticResource TextBrush}"
                         FontSize="{StaticResource TextBody}"
-                        FontWeight="SemiBold"
+                        
                         Text="{Binding Name}"
                         TextAlignment="Left"
                         TextTrimming="CharacterEllipsis"
@@ -761,349 +738,262 @@
                 Property="FontSize"
                 Value="{StaticResource TextBody}" />
         </Style>
+        <!-- The editor sheets' look (design D),
+             shared by the key's actions and a sound library entry. A sheet
+             puts these under the app's own keys in its scope (see the
+             actions sheet), so everything inside it takes them. -->
+        <!-- Design D is Stream Deck's
+             property inspector: low borderless fields, each with its name
+             right-aligned in a gutter beside it. The sheet is indented by the
+             gutter and a label hangs back into it; the negative bottom margin
+             cancels the label's height, so the field it names starts level
+             with it. -->
         <Style
-            x:Key="VirtualDeckActionGroup"
-            TargetType="{x:Type TextBlock}">
+            x:Key="SheetFieldLabel"
+            TargetType="{x:Type TextBlock}"
+            BasedOn="{StaticResource EditorFieldLabel}">
+            <Setter
+                Property="Width"
+                Value="84" />
+            <Setter
+                Property="MinHeight"
+                Value="28" />
             <Setter
                 Property="Margin"
-                Value="2,14,0,7" />
+                Value="-98,0,0,-28" />
+            <Setter
+                Property="Padding"
+                Value="0,6,0,0" />
+            <Setter
+                Property="HorizontalAlignment"
+                Value="Left" />
+            <Setter
+                Property="TextAlignment"
+                Value="Right" />
             <Setter
                 Property="FontSize"
-                Value="{StaticResource TextBody}" />
-            <Setter
-                Property="FontWeight"
-                Value="SemiBold" />
+                Value="{StaticResource TextCaption}" />
             <Setter
                 Property="Foreground"
-                Value="#FF9EABB5" />
+                Value="{StaticResource FaintTextBrush}" />
         </Style>
-        <ControlTemplate
-            x:Key="SoundLibraryToolTemplate"
-            TargetType="{x:Type ButtonBase}">
-            <Border
-                x:Name="ToolSurface"
-                Padding="{TemplateBinding Padding}"
-                Background="{TemplateBinding Background}"
-                BorderBrush="{TemplateBinding BorderBrush}"
-                BorderThickness="1"
-                CornerRadius="{StaticResource RadiusControl}">
-                <ContentPresenter
-                    HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                    VerticalAlignment="Center"
-                    TextElement.Foreground="{TemplateBinding Foreground}" />
-            </Border>
-            <ControlTemplate.Triggers>
-                <Trigger
-                    Property="IsMouseOver"
-                    Value="True">
-                    <Setter
-                        TargetName="ToolSurface"
-                        Property="Background"
-                        Value="{StaticResource CardHoverBrush}" />
-                </Trigger>
-                <Trigger
-                    Property="IsPressed"
-                    Value="True">
-                    <Setter
-                        TargetName="ToolSurface"
-                        Property="Background"
-                        Value="{StaticResource WellBrush}" />
-                </Trigger>
-                <Trigger
-                    Property="IsKeyboardFocused"
-                    Value="True">
-                    <Setter
-                        TargetName="ToolSurface"
-                        Property="BorderBrush"
-                        Value="{StaticResource AccentBrush}" />
-                </Trigger>
-            </ControlTemplate.Triggers>
-        </ControlTemplate>
+        <!-- A field is a low well with no outline until it is pointed at or
+             typed in. -->
         <Style
-            x:Key="SoundOutputTool"
-            TargetType="{x:Type ToggleButton}">
+            x:Key="SheetField"
+            TargetType="{x:Type TextBox}"
+            BasedOn="{StaticResource EditorField}">
             <Setter
-                Property="Template"
-                Value="{StaticResource SoundLibraryToolTemplate}" />
+                Property="Height"
+                Value="28" />
+            <Setter
+                Property="Padding"
+                Value="8,0" />
             <Setter
                 Property="Background"
-                Value="{StaticResource CardBrush}" />
+                Value="#FF2A2A2D" />
             <Setter
                 Property="BorderBrush"
-                Value="Transparent" />
+                Value="#FF2A2A2D" />
+        </Style>
+        <Style
+            x:Key="SheetFieldCombo"
+            TargetType="{x:Type ComboBox}"
+            BasedOn="{StaticResource EditorFieldCombo}">
             <Setter
-                Property="Foreground"
-                Value="{StaticResource TextBrush}" />
+                Property="MinHeight"
+                Value="28" />
+            <Setter
+                Property="Height"
+                Value="28" />
+            <Setter
+                Property="Padding"
+                Value="10,0" />
+            <Setter
+                Property="Background"
+                Value="#FF2A2A2D" />
+            <Setter
+                Property="BorderBrush"
+                Value="#FF2A2A2D" />
+        </Style>
+        <Style
+            x:Key="SheetFieldPassword"
+            TargetType="{x:Type PasswordBox}"
+            BasedOn="{StaticResource EditorFieldPassword}">
+            <Setter
+                Property="Height"
+                Value="28" />
+            <Setter
+                Property="Padding"
+                Value="8,0" />
+            <Setter
+                Property="Background"
+                Value="#FF2A2A2D" />
+            <Setter
+                Property="BorderBrush"
+                Value="#FF2A2A2D" />
+        </Style>
+        <Style
+            x:Key="SheetComboArrow"
+            TargetType="{x:Type Path}">
+            <Setter
+                Property="Width"
+                Value="9" />
+            <Setter
+                Property="Height"
+                Value="5" />
+            <Setter
+                Property="Margin"
+                Value="0,0,10,0" />
+            <Setter
+                Property="Data"
+                Value="M 0.75,0.75 L 4.5,4.25 L 8.25,0.75" />
+            <Setter
+                Property="Stroke"
+                Value="#FF636366" />
+            <Setter
+                Property="StrokeThickness"
+                Value="1.5" />
+            <Setter
+                Property="StrokeStartLineCap"
+                Value="Round" />
+            <Setter
+                Property="StrokeEndLineCap"
+                Value="Round" />
+            <Setter
+                Property="StrokeLineJoin"
+                Value="Round" />
+        </Style>
+        <!-- The button beside a field (record, browse, scan): a small filled
+             key, as Stream Deck draws them. -->
+        <Style
+            x:Key="SheetGhostButton"
+            TargetType="{x:Type Button}"
+            BasedOn="{StaticResource EditorGhostButton}">
+            <Setter
+                Property="MinWidth"
+                Value="0" />
+            <Setter
+                Property="MinHeight"
+                Value="28" />
+            <Setter
+                Property="Height"
+                Value="28" />
             <Setter
                 Property="Padding"
                 Value="12,0" />
             <Setter
-                Property="HorizontalContentAlignment"
-                Value="Stretch" />
-            <Setter
                 Property="FontSize"
-                Value="{StaticResource TextBody}" />
+                Value="{StaticResource TextCaption}" />
             <Setter
-                Property="Height"
-                Value="38" />
-            <Style.Triggers>
-                <Trigger
-                    Property="IsChecked"
-                    Value="True">
-                    <Setter
-                        Property="Foreground"
-                        Value="{StaticResource TextBrush}" />
-                    <Setter
-                        Property="Background"
-                        Value="{StaticResource CardHoverBrush}" />
-                </Trigger>
-            </Style.Triggers>
+                Property="Background"
+                Value="#FF3A3A3D" />
+            <Setter
+                Property="BorderBrush"
+                Value="#FF3A3A3D" />
         </Style>
+        <!-- A section is one quiet line (its name, what it says now, a
+             chevron) with no rule over it, since nothing in the sheet is
+             ruled off. -->
         <Style
-            x:Key="SoundOutputDisclosure"
+            x:Key="SheetSection"
             TargetType="{x:Type Expander}">
-            <Setter
-                Property="Template">
-                <Setter.Value>
-                    <ControlTemplate
-                        TargetType="{x:Type Expander}">
-                        <Border
-                            x:Name="SettingsSurface"
-                            Visibility="Collapsed"
-                            ClipToBounds="True"
-                            Margin="0,4,0,4"
-                            Padding="12"
-                            Background="{StaticResource PageBrush}"
-                            CornerRadius="{StaticResource RadiusCard}"
-                            BorderBrush="{StaticResource BorderBrush}"
-                            BorderThickness="1">
-                            <ContentPresenter
-                                ContentSource="Content" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger
-                                Property="IsExpanded"
-                                Value="True">
-                                <Setter
-                                    TargetName="SettingsSurface"
-                                    Property="Visibility"
-                                    Value="Visible" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style
-            x:Key="VirtualDeckExpander"
-            TargetType="{x:Type Expander}">
-            <Setter
-                Property="Foreground"
-                Value="{StaticResource TextBrush}" />
             <Setter
                 Property="Margin"
-                Value="0,0,0,4" />
+                Value="0,14,0,0" />
             <Setter
                 Property="Template">
                 <Setter.Value>
                     <ControlTemplate
                         TargetType="{x:Type Expander}">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition
-                                    Height="Auto" />
-                                <RowDefinition
-                                    Height="Auto" />
-                            </Grid.RowDefinitions>
+                        <StackPanel>
                             <ToggleButton
-                                x:Name="HeaderButton"
-                                Padding="8,9"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Content="{TemplateBinding Header}"
-                                Focusable="True"
-                                Foreground="{TemplateBinding Foreground}"
+                                x:Name="Head"
+                                HorizontalAlignment="Left"
+                                Cursor="Hand"
                                 IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
                                 <ToggleButton.Template>
                                     <ControlTemplate
                                         TargetType="{x:Type ToggleButton}">
                                         <Border
-                                            x:Name="HeaderSurface"
-                                            Padding="{TemplateBinding Padding}"
-                                            CornerRadius="{StaticResource RadiusCard}"
-                                            Background="{TemplateBinding Background}">
-                                            <Grid>
-                                                <ContentPresenter
-                                                    Margin="0,0,24,0"
-                                                    VerticalAlignment="Center"
-                                                    Content="{TemplateBinding Content}"
-                                                    TextElement.Foreground="{TemplateBinding Foreground}"
-                                                    TextElement.FontWeight="SemiBold" />
-                                                <TextBlock
-                                                    x:Name="Chevron"
-                                                    HorizontalAlignment="Right"
-                                                    VerticalAlignment="Center"
-                                                    FontFamily="Segoe Fluent Icons"
-                                                    Foreground="{StaticResource MutedTextBrush}"
-                                                    Text="" />
-                                            </Grid>
+                                            Padding="0,2"
+                                            Background="Transparent">
+                                            <ContentPresenter />
                                         </Border>
-                                        <ControlTemplate.Triggers>
-                                            <Trigger
-                                                Property="IsMouseOver"
-                                                Value="True">
-                                                <Setter
-                                                    TargetName="HeaderSurface"
-                                                    Property="Background"
-                                                    Value="#FF22282D" />
-                                            </Trigger>
-                                            <Trigger
-                                                Property="IsChecked"
-                                                Value="True">
-                                                <Setter
-                                                    TargetName="Chevron"
-                                                    Property="Text"
-                                                    Value="" />
-                                            </Trigger>
-                                            <Trigger
-                                                Property="IsKeyboardFocused"
-                                                Value="True">
-                                                <Setter
-                                                    TargetName="HeaderSurface"
-                                                    Property="Background"
-                                                    Value="#FF24383E" />
-                                            </Trigger>
-                                        </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </ToggleButton.Template>
+                                <StackPanel
+                                    x:Name="Line"
+                                    Orientation="Horizontal"
+                                    TextElement.FontSize="{StaticResource TextCaption}"
+                                    TextElement.Foreground="{StaticResource FaintTextBrush}">
+                                    <TextBlock
+                                        Text="{Binding Header, RelativeSource={RelativeSource TemplatedParent}}" />
+                                    <TextBlock
+                                        x:Name="Summary"
+                                        Margin="4,0,0,0"
+                                        Text="{Binding Tag, StringFormat='· {0}', RelativeSource={RelativeSource TemplatedParent}}" />
+                                    <TextBlock
+                                        x:Name="Chevron"
+                                        Margin="6,0,0,0"
+                                        VerticalAlignment="Center"
+                                        FontFamily="Segoe Fluent Icons"
+                                        FontSize="9"
+                                        Text="&#xE76C;" />
+                                </StackPanel>
                             </ToggleButton>
-                            <Border
-                                x:Name="ContentSurface"
-                                Grid.Row="1"
-                                Margin="8,0,8,8"
-                                Visibility="Collapsed">
-                                <ContentPresenter
-                                    Content="{TemplateBinding Content}" />
-                            </Border>
-                        </Grid>
+                            <ContentPresenter
+                                x:Name="Body"
+                                Margin="0,10,0,0"
+                                Visibility="Collapsed" />
+                        </StackPanel>
                         <ControlTemplate.Triggers>
                             <Trigger
                                 Property="IsExpanded"
                                 Value="True">
                                 <Setter
-                                    TargetName="ContentSurface"
+                                    TargetName="Body"
                                     Property="Visibility"
                                     Value="Visible" />
+                                <Setter
+                                    TargetName="Summary"
+                                    Property="Visibility"
+                                    Value="Collapsed" />
+                                <Setter
+                                    TargetName="Chevron"
+                                    Property="Text"
+                                    Value="&#xE70D;" />
                             </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style
-            x:Key="VirtualDeckActionListItem"
-            TargetType="{x:Type ListBoxItem}">
-            <Setter
-                Property="Foreground"
-                Value="{StaticResource TextBrush}" />
-            <Setter
-                Property="Background"
-                Value="Transparent" />
-            <Setter
-                Property="Padding"
-                Value="9,7" />
-            <Setter
-                Property="Margin"
-                Value="2" />
-            <Setter
-                Property="HorizontalContentAlignment"
-                Value="Stretch" />
-            <Setter
-                Property="Template">
-                <Setter.Value>
-                    <ControlTemplate
-                        TargetType="{x:Type ListBoxItem}">
-                        <Border
-                            x:Name="ItemSurface"
-                            Padding="{TemplateBinding Padding}"
-                            CornerRadius="{StaticResource RadiusCard}"
-                            Background="{TemplateBinding Background}">
-                            <ContentPresenter />
-                        </Border>
-                        <ControlTemplate.Triggers>
                             <Trigger
+                                Property="Tag"
+                                Value="{x:Null}">
+                                <Setter
+                                    TargetName="Summary"
+                                    Property="Visibility"
+                                    Value="Collapsed" />
+                            </Trigger>
+                            <Trigger
+                                SourceName="Head"
                                 Property="IsMouseOver"
                                 Value="True">
                                 <Setter
-                                    TargetName="ItemSurface"
-                                    Property="Background"
-                                    Value="#2A2724" />
+                                    TargetName="Line"
+                                    Property="TextElement.Foreground"
+                                    Value="{StaticResource EditorInkBrush}" />
                             </Trigger>
                             <Trigger
-                                Property="IsSelected"
+                                SourceName="Head"
+                                Property="IsKeyboardFocused"
                                 Value="True">
                                 <Setter
-                                    TargetName="ItemSurface"
-                                    Property="Background"
-                                    Value="#35312D" />
+                                    TargetName="Line"
+                                    Property="TextElement.Foreground"
+                                    Value="{StaticResource EditorInkBrush}" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
-        </Style>
-        <Style
-            x:Key="VirtualDeckActionList"
-            TargetType="{x:Type ListBox}">
-            <Setter
-                Property="Foreground"
-                Value="{StaticResource TextBrush}" />
-            <Setter
-                Property="Background"
-                Value="#FF12171A" />
-            <Setter
-                Property="BorderBrush"
-                Value="{StaticResource BorderBrush}" />
-            <Setter
-                Property="BorderThickness"
-                Value="1" />
-            <Setter
-                Property="ItemContainerStyle"
-                Value="{StaticResource VirtualDeckActionListItem}" />
-            <Setter
-                Property="Template">
-                <Setter.Value>
-                    <ControlTemplate
-                        TargetType="{x:Type ListBox}">
-                        <Border
-                            CornerRadius="{StaticResource RadiusCard}"
-                            Background="{TemplateBinding Background}"
-                            BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}">
-                            <ScrollViewer
-                                Padding="3"
-                                Focusable="False"
-                                VerticalScrollBarVisibility="Auto">
-                                <ItemsPresenter />
-                            </ScrollViewer>
-                        </Border>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style
-            x:Key="VirtualDeckCompactButton"
-            TargetType="{x:Type Button}"
-            BasedOn="{StaticResource RoundedButton}">
-            <Setter
-                Property="Padding"
-                Value="12,8" />
-            <Setter
-                Property="FontSize"
-                Value="{StaticResource TextBody}" />
-            <Setter
-                Property="FontWeight"
-                Value="SemiBold" />
         </Style>
     </Window.Resources>
     <Border
@@ -1477,7 +1367,7 @@
                     BorderThickness="0,0,1,0">
                     <Border
                         Width="292"
-                        Padding="14">
+                        Padding="8,12">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition
@@ -1489,11 +1379,13 @@
                                 VerticalScrollBarVisibility="Auto"
                                 HorizontalScrollBarVisibility="Disabled">
                             <StackPanel
-                                Margin="2,10,0,8">
-                                <!-- A panel says what it is and how much it
-                                     holds, so a closed category never hides
-                                     the fact that there is more in here. -->
-                                <Grid Margin="2,0,2,10">
+                                Margin="0">
+                                <!-- What the panel holds and how much. Design D
+                                     leaves it out: each category's header
+                                     carries its own count. Hidden. -->
+                                <Grid
+                                    Margin="2,0,2,10"
+                                    Visibility="Collapsed">
                                     <TextBlock
                                         FontSize="{StaticResource TextBody}"
                                         FontWeight="SemiBold"
@@ -1507,14 +1399,24 @@
                                         Foreground="{StaticResource EditorMutedBrush}" />
                                 </Grid>
                                 <Grid
-                                    Margin="0,0,0,8">
+                                    Margin="4,0,4,8">
                                     <TextBox
                                         x:Name="ActionSearchTextBox"
                                         Style="{StaticResource EditorField}"
+                                        Height="32"
+                                        Padding="30,0,8,0"
                                         TextChanged="ActionSearchTextBox_TextChanged" />
                                     <TextBlock
                                         IsHitTestVisible="False"
-                                        Margin="12,0,0,0"
+                                        Margin="11,0,0,0"
+                                        VerticalAlignment="Center"
+                                        FontFamily="Segoe Fluent Icons"
+                                        FontSize="13"
+                                        Foreground="{StaticResource FaintTextBrush}"
+                                        Text="&#xE721;" />
+                                    <TextBlock
+                                        IsHitTestVisible="False"
+                                        Margin="34,0,0,0"
                                         VerticalAlignment="Center"
                                         FontSize="{StaticResource TextBody}"
                                         Foreground="{StaticResource MutedTextBrush}"
@@ -2648,7 +2550,7 @@
                                 AutomationProperties.Name="{DynamicResource VirtualDeck.Icon}" />
                             <ListBox
                                 x:Name="IconChoicesListBox"
-                                MaxHeight="290"
+                                MaxHeight="255"
                                 ItemContainerStyle="{StaticResource EditorChoiceItem}"
                                 SelectionChanged="IconChoice_Changed"
                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -2660,6 +2562,40 @@
                                     </ItemsPanelTemplate>
                                 </ListBox.ItemsPanel>
                             </ListBox>
+                            <Grid
+                                x:Name="IconSizeRow"
+                                Style="{StaticResource InspectorRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition
+                                        Width="Auto" />
+                                    <ColumnDefinition
+                                        Width="*" />
+                                    <ColumnDefinition
+                                        Width="44" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock
+                                    Style="{StaticResource InspectorRowLabel}"
+                                    Text="{DynamicResource VirtualDeck.IconSize}" />
+                                <Slider
+                                    x:Name="IconSizeSlider"
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Minimum="50"
+                                    Maximum="150"
+                                    TickFrequency="5"
+                                    IsSnapToTickEnabled="True"
+                                    Value="100"
+                                    AutomationProperties.Name="{DynamicResource VirtualDeck.IconSize}"
+                                    ValueChanged="IconSize_Changed" />
+                                <TextBlock
+                                    x:Name="IconSizeText"
+                                    Grid.Column="2"
+                                    HorizontalAlignment="Right"
+                                    VerticalAlignment="Center"
+                                    Foreground="{StaticResource MutedTextBrush}"
+                                    FontSize="{StaticResource TextCaption}"
+                                    Text="100%" />
+                            </Grid>
                             <Grid
                                 x:Name="KeyImageRow"
                                 Style="{StaticResource InspectorRow}">
@@ -2841,55 +2777,110 @@
                     Panel.ZIndex="25"
                     MouseLeftButtonDown="EditorSheetBackdrop_MouseDown"
                     KeyboardNavigation.TabNavigation="Cycle">
+                    <!-- The key's actions (design D):
+                         the key and the press being edited in the header with the three
+                         press marks beside them, the press's steps as a row of small keys,
+                         then the chosen step's own settings. Every key is laid out the
+                         same, one step or many. -->
                     <Border
-                        Width="620"
-                        MinHeight="260"
+                        Width="600"
+                        MinHeight="200"
                         MaxHeight="660"
                         Margin="28"
-                        Padding="22,20,22,16"
+                        Padding="22,16,16,18"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         Background="{StaticResource EditorCanvasBrush}"
                         BorderBrush="{StaticResource EditorRuleBrush}"
                         BorderThickness="1"
-                        CornerRadius="16">
+                        CornerRadius="12">
                         <DockPanel>
                             <Grid
                                 DockPanel.Dock="Top"
-                                Margin="0,0,0,20">
-                                <StackPanel Orientation="Horizontal">
+                                Margin="0,0,0,8">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition
+                                        Width="Auto" />
+                                    <ColumnDefinition
+                                        Width="*" />
+                                    <ColumnDefinition
+                                        Width="Auto" />
+                                    <ColumnDefinition
+                                        Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    Width="40"
+                                    Height="40"
+                                    CornerRadius="8">
+                                    <!-- VirtualDeckStyle.CapBrush: a key's cap. -->
+                                    <Border.Background>
+                                        <LinearGradientBrush
+                                            StartPoint="0,0"
+                                            EndPoint="0,1">
+                                            <GradientStop
+                                                Offset="0"
+                                                Color="#FF303036" />
+                                            <GradientStop
+                                                Offset="1"
+                                                Color="#FF1B1B1F" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border
+                                        Margin="3"
+                                        CornerRadius="6"
+                                        Background="#FF0B0B0D">
+                                        <Grid>
+                                            <Image
+                                                x:Name="ActionSheetKeyImage"
+                                                Margin="4"
+                                                Stretch="Uniform" />
+                                            <Path
+                                                x:Name="ActionSheetKeyGlyph"
+                                                Width="18"
+                                                Height="18"
+                                                Stretch="Uniform" />
+                                        </Grid>
+                                    </Border>
+                                </Border>
+                                <StackPanel
+                                    Grid.Column="1"
+                                    Margin="12,0,12,0"
+                                    VerticalAlignment="Center">
                                     <TextBlock
                                         x:Name="ActionSheetTitleText"
-                                        FontSize="16"
+                                        FontSize="15"
                                         FontWeight="SemiBold"
+                                        TextTrimming="CharacterEllipsis"
                                         Text="{DynamicResource VirtualDeck.Actions}" />
                                     <TextBlock
                                         x:Name="ActionSheetSubtitleText"
-                                        Margin="12,0,0,0"
-                                        VerticalAlignment="Center"
+                                        Margin="0,2,0,0"
                                         FontSize="{StaticResource TextCaption}"
                                         Foreground="{StaticResource EditorMutedBrush}" />
                                 </StackPanel>
-                            </Grid>
-                            <Border
-                                DockPanel.Dock="Bottom"
-                                Margin="0,18,0,0"
-                                Padding="0,14,0,0"
-                                BorderBrush="{StaticResource EditorRuleBrush}"
-                                BorderThickness="0,1,0,0"
-                                UseLayoutRounding="True">
+                                <!-- Single, double and long press, each with how many steps it
+                                     holds; built in code (RefreshPressMarks). -->
+                                <StackPanel
+                                    x:Name="PressMarksPanel"
+                                    Grid.Column="2"
+                                    Margin="0,0,6,0"
+                                    VerticalAlignment="Center"
+                                    Orientation="Horizontal" />
                                 <Button
-                                    HorizontalAlignment="Right"
-                                    MinWidth="96"
-                                    MinHeight="42"
-                                    Padding="18,0"
-                                    FontWeight="SemiBold"
-                                    Foreground="#1A1816"
-                                    Background="{StaticResource EditorInkBrush}"
-                                    Style="{StaticResource DialogPrimaryButton}"
-                                    Content="{DynamicResource Common.Close}"
-                                    Click="CloseEditorSheet_Click" />
-                            </Border>
+                                    Grid.Column="3"
+                                    Width="32"
+                                    Height="32"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource BareIconButton}"
+                                    ToolTip="{DynamicResource Common.Close}"
+                                    AutomationProperties.Name="{DynamicResource Common.Close}"
+                                    Click="CloseEditorSheet_Click">
+                                    <TextBlock
+                                        FontFamily="Segoe Fluent Icons"
+                                        FontSize="12"
+                                        Text="&#xE711;" />
+                                </Button>
+                            </Grid>
                             <Grid
                                 x:Name="InspectorPanel">
                                 <Grid
@@ -2900,7 +2891,282 @@
                                             VerticalScrollBarVisibility="Auto"
                                             HorizontalScrollBarVisibility="Disabled">
                                             <StackPanel
-                                                Margin="0,0,12,8">
+                                                Margin="98,0,6,8">
+                                                <StackPanel.Resources>
+                                                    <!-- This sheet's fields take the shared sheet look (Sheet* in the
+                                                         window's resources) under the keys they already use. -->
+                                                    <CornerRadius
+                                                        x:Key="RadiusField">3</CornerRadius>
+                                                    <Style
+                                                        x:Key="EditorFieldLabel"
+                                                        TargetType="{x:Type TextBlock}"
+                                                        BasedOn="{StaticResource SheetFieldLabel}" />
+                                                    <Style
+                                                        x:Key="EditorField"
+                                                        TargetType="{x:Type TextBox}"
+                                                        BasedOn="{StaticResource SheetField}" />
+                                                    <Style
+                                                        x:Key="EditorFieldCombo"
+                                                        TargetType="{x:Type ComboBox}"
+                                                        BasedOn="{StaticResource SheetFieldCombo}" />
+                                                    <Style
+                                                        x:Key="EditorFieldPassword"
+                                                        TargetType="{x:Type PasswordBox}"
+                                                        BasedOn="{StaticResource SheetFieldPassword}" />
+                                                    <Style
+                                                        x:Key="EditorGhostButton"
+                                                        TargetType="{x:Type Button}"
+                                                        BasedOn="{StaticResource SheetGhostButton}" />
+                                                    <Style
+                                                        x:Key="EditorSection"
+                                                        TargetType="{x:Type Expander}"
+                                                        BasedOn="{StaticResource SheetSection}" />
+                                                    <Style
+                                                        x:Key="ComboArrow"
+                                                        TargetType="{x:Type Path}"
+                                                        BasedOn="{StaticResource SheetComboArrow}" />
+                                                </StackPanel.Resources>
+                                                <!-- The press's steps as a row of small keys, the way a Multi Action
+                                                     shows them, and how they run beside them. -->
+                                                <Grid
+                                                    x:Name="ActionModeRow"
+                                                    Margin="0,0,0,2">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition
+                                                            Width="*" />
+                                                        <ColumnDefinition
+                                                            Width="Auto" />
+                                                        <ColumnDefinition
+                                                            Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Grid
+                                                        x:Name="ActionListRow">
+                                                        <TextBlock
+                                                            x:Name="ActionsEmptyText"
+                                                            Margin="72,0,0,0"
+                                                            HorizontalAlignment="Left"
+                                                            VerticalAlignment="Center"
+                                                            TextWrapping="Wrap"
+                                                            FontSize="{StaticResource TextCaption}"
+                                                            Foreground="{StaticResource MutedTextBrush}"
+                                                            Text="{DynamicResource VirtualDeck.NoActions}" />
+                                                        <ListBox
+                                                            x:Name="ActionsListBox"
+                                                            Padding="0"
+                                                            Background="Transparent"
+                                                            BorderThickness="0"
+                                                            ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                            ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                                            SelectionChanged="ActionsListBox_SelectionChanged"
+                                                            AllowDrop="True"
+                                                            PreviewMouseLeftButtonDown="ActionList_PreviewMouseDown"
+                                                            PreviewMouseMove="ActionList_PreviewMouseMove"
+                                                            Drop="ActionList_Drop"
+                                                            ContextMenuOpening="ActionList_ContextMenuOpening">
+                                                            <ListBox.ItemsPanel>
+                                                                <ItemsPanelTemplate>
+                                                                    <WrapPanel
+                                                                        Orientation="Horizontal" />
+                                                                </ItemsPanelTemplate>
+                                                            </ListBox.ItemsPanel>
+                                                            <ListBox.ItemContainerStyle>
+                                                                <Style
+                                                                    TargetType="ListBoxItem">
+                                                                    <Setter
+                                                                        Property="Margin"
+                                                                        Value="4,6,5,2" />
+                                                                    <Setter
+                                                                        Property="Padding"
+                                                                        Value="0" />
+                                                                    <Setter
+                                                                        Property="FocusVisualStyle"
+                                                                        Value="{x:Null}" />
+                                                                    <Setter
+                                                                        Property="Template">
+                                                                        <Setter.Value>
+                                                                            <ControlTemplate
+                                                                                TargetType="ListBoxItem">
+                                                                                <!-- The chosen step: an amber ring round its key. -->
+                                                                                <Border
+                                                                                    x:Name="Ring"
+                                                                                    Padding="2"
+                                                                                    CornerRadius="11.5"
+                                                                                    BorderThickness="1.5"
+                                                                                    BorderBrush="Transparent">
+                                                                                    <ContentPresenter />
+                                                                                </Border>
+                                                                                <ControlTemplate.Triggers>
+                                                                                    <Trigger
+                                                                                        Property="IsSelected"
+                                                                                        Value="True">
+                                                                                        <Setter
+                                                                                            TargetName="Ring"
+                                                                                            Property="BorderBrush"
+                                                                                            Value="{StaticResource AccentBrush}" />
+                                                                                    </Trigger>
+                                                                                </ControlTemplate.Triggers>
+                                                                            </ControlTemplate>
+                                                                        </Setter.Value>
+                                                                    </Setter>
+                                                                    <Style.Triggers>
+                                                                        <!-- The add slot sits in the row but is not a step to select. -->
+                                                                        <DataTrigger
+                                                                            Binding="{Binding Converter={StaticResource ActionRowSelectable}}"
+                                                                            Value="False">
+                                                                            <Setter
+                                                                                Property="Focusable"
+                                                                                Value="False" />
+                                                                            <Setter
+                                                                                Property="IsTabStop"
+                                                                                Value="False" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </ListBox.ItemContainerStyle>
+                                                            <ListBox.ItemTemplateSelector>
+                                                                <local:ActionRowTemplateSelector>
+                                                                    <local:ActionRowTemplateSelector.AddTemplate>
+                                                                        <DataTemplate>
+                                                                            <Button
+                                                                                Width="44"
+                                                                                Height="44"
+                                                                                Tag="{Binding}"
+                                                                                Click="AddActionButton_Click"
+                                                                                ToolTip="{DynamicResource VirtualDeck.AddActionHere}"
+                                                                                AutomationProperties.Name="{DynamicResource VirtualDeck.AddActionHere}">
+                                                                                <Button.Template>
+                                                                                    <ControlTemplate
+                                                                                        TargetType="Button">
+                                                                                        <Grid
+                                                                                            Background="Transparent">
+                                                                                            <Rectangle
+                                                                                                x:Name="Outline"
+                                                                                                RadiusX="8"
+                                                                                                RadiusY="8"
+                                                                                                Stroke="#FF3A3A3D"
+                                                                                                StrokeThickness="1"
+                                                                                                StrokeDashArray="3 3" />
+                                                                                            <TextBlock
+                                                                                                HorizontalAlignment="Center"
+                                                                                                VerticalAlignment="Center"
+                                                                                                FontFamily="Segoe Fluent Icons"
+                                                                                                FontSize="13"
+                                                                                                Foreground="{StaticResource EditorMutedBrush}"
+                                                                                                Text="&#xE710;" />
+                                                                                        </Grid>
+                                                                                        <ControlTemplate.Triggers>
+                                                                                            <Trigger
+                                                                                                Property="IsMouseOver"
+                                                                                                Value="True">
+                                                                                                <Setter
+                                                                                                    TargetName="Outline"
+                                                                                                    Property="Stroke"
+                                                                                                    Value="{StaticResource EditorMutedBrush}" />
+                                                                                            </Trigger>
+                                                                                        </ControlTemplate.Triggers>
+                                                                                    </ControlTemplate>
+                                                                                </Button.Template>
+                                                                            </Button>
+                                                                        </DataTemplate>
+                                                                    </local:ActionRowTemplateSelector.AddTemplate>
+                                                                    <local:ActionRowTemplateSelector.ActionTemplate>
+                                                                        <DataTemplate>
+                                                                            <!-- One step: a small key (a cap round its kind's colour and
+                                                                                 mark, as in the library) numbered in the order it runs. -->
+                                                                            <Grid
+                                                                                Width="44"
+                                                                                Height="44"
+                                                                                ToolTip="{Binding Name}">
+                                                                                <Border
+                                                                                    CornerRadius="8">
+                                                                                    <Border.Background>
+                                                                                        <LinearGradientBrush
+                                                                                            StartPoint="0,0"
+                                                                                            EndPoint="0,1">
+                                                                                            <GradientStop
+                                                                                                Offset="0"
+                                                                                                Color="#FF303036" />
+                                                                                            <GradientStop
+                                                                                                Offset="1"
+                                                                                                Color="#FF1B1B1F" />
+                                                                                        </LinearGradientBrush>
+                                                                                    </Border.Background>
+                                                                                    <Border
+                                                                                        Margin="3"
+                                                                                        CornerRadius="6"
+                                                                                        Background="{Binding Group, Converter={StaticResource LibraryGroupArt}}">
+                                                                                        <Grid>
+                                                                                            <Viewbox
+                                                                                                Width="18"
+                                                                                                Height="18"
+                                                                                                Stretch="Uniform">
+                                                                                                <Path
+                                                                                                    Fill="White"
+                                                                                                    Data="{Binding Icon, Converter={StaticResource GlyphGeometry}}" />
+                                                                                            </Viewbox>
+                                                                                            <TextBlock
+                                                                                                HorizontalAlignment="Center"
+                                                                                                VerticalAlignment="Center"
+                                                                                                FontFamily="Segoe Fluent Icons"
+                                                                                                FontSize="16"
+                                                                                                Foreground="White"
+                                                                                                Text="{Binding Icon, Converter={StaticResource ActionIconFont}}" />
+                                                                                        </Grid>
+                                                                                    </Border>
+                                                                                </Border>
+                                                                                <Border
+                                                                                    Width="16"
+                                                                                    Height="16"
+                                                                                    Margin="-6,-6,0,0"
+                                                                                    HorizontalAlignment="Left"
+                                                                                    VerticalAlignment="Top"
+                                                                                    CornerRadius="8"
+                                                                                    Background="#FF3A3A3D">
+                                                                                    <TextBlock
+                                                                                        HorizontalAlignment="Center"
+                                                                                        VerticalAlignment="Center"
+                                                                                        FontFamily="{StaticResource MonoFontFamily}"
+                                                                                        FontSize="10"
+                                                                                        Foreground="{StaticResource EditorInkBrush}"
+                                                                                        Text="{Binding Number}" />
+                                                                                </Border>
+                                                                            </Grid>
+                                                                        </DataTemplate>
+                                                                    </local:ActionRowTemplateSelector.ActionTemplate>
+                                                                </local:ActionRowTemplateSelector>
+                                                            </ListBox.ItemTemplateSelector>
+                                                        </ListBox>
+                                                    </Grid>
+                                                    <TextBlock
+                                                        Grid.Column="1"
+                                                        Margin="16,0,16,0"
+                                                        VerticalAlignment="Center"
+                                                        FontSize="{StaticResource TextCaption}"
+                                                        Foreground="{StaticResource FaintTextBrush}"
+                                                        Text="{DynamicResource VirtualDeck.ExecutionRun}" />
+                                                    <ComboBox
+                                                        x:Name="ActionModeComboBox"
+                                                        Grid.Column="2"
+                                                        Width="96"
+                                                        VerticalAlignment="Center"
+                                                        Style="{StaticResource EditorFieldCombo}"
+                                                        ToolTip="{DynamicResource VirtualDeck.ExecutionMode}"
+                                                        AutomationProperties.Name="{DynamicResource VirtualDeck.ExecutionMode}"
+                                                        SelectionChanged="ActionModeComboBox_SelectionChanged">
+                                                        <ComboBoxItem
+                                                            Tag="sequence"
+                                                            Content="{DynamicResource VirtualDeck.ExecutionSequence}" />
+                                                        <ComboBoxItem
+                                                            Tag="parallel"
+                                                            Content="{DynamicResource VirtualDeck.ExecutionParallel}" />
+                                                        <ComboBoxItem
+                                                            Tag="random"
+                                                            Content="{DynamicResource VirtualDeck.ExecutionRandom}" />
+                                                        <ComboBoxItem
+                                                            Tag="switch"
+                                                            Content="{DynamicResource VirtualDeck.ExecutionSwitch}" />
+                                                    </ComboBox>
+                                                </Grid>
                                                 <!-- An empty list was a black rectangle that said
                                  nothing: not whether it had failed to load, nor
                                  that a key with no actions does nothing when
@@ -3020,7 +3286,7 @@
                                  wrapping the tail was simply cut off mid-word. -->
                                                 <StackPanel
                                                     x:Name="ControlOperationPanel"
-                                                    Margin="0,14,0,0"
+                                                    Margin="0,8,0,0"
                                                     Visibility="Collapsed">
                                                     <TextBlock
                                                         x:Name="ControlOperationLabel"
@@ -3034,7 +3300,7 @@
                                                 </StackPanel>
                                                 <TextBlock
                                                     x:Name="ActionValueLabel"
-                                                    Margin="0,16,0,7"
+                                                    Margin="-98,10,0,-28"
                                                     Style="{StaticResource EditorFieldLabel}"
                                                     Text="{DynamicResource VirtualDeck.Value}" />
                                                 <!-- The button belongs to the field it fills: record writes into it,
@@ -3044,12 +3310,6 @@
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition
                                                             Width="*" />
-                                                        <ColumnDefinition
-                                                            Width="10" />
-                                                        <ColumnDefinition
-                                                            Width="Auto" />
-                                                        <ColumnDefinition
-                                                            Width="8" />
                                                         <ColumnDefinition
                                                             Width="Auto" />
                                                     </Grid.ColumnDefinitions>
@@ -3065,16 +3325,16 @@
                                                         SelectionChanged="ActionChoiceComboBox_SelectionChanged" />
                                                     <Button
                                                         x:Name="OpenDeckFolderButton"
-                                                        Grid.Column="2"
-                                                        Grid.ColumnSpan="3"
+                                                        Grid.Column="1"
+                                                        Margin="10,0,0,0"
                                                         Visibility="Collapsed"
                                                         Style="{StaticResource EditorGhostButton}"
                                                         Content="{DynamicResource VirtualDeck.EditPage}"
                                                         Click="OpenDeckFolderButton_Click" />
                                                     <Button
                                                         x:Name="ActionBrowseButton"
-                                                        Grid.Column="2"
-                                                        Grid.ColumnSpan="3"
+                                                        Grid.Column="1"
+                                                        Margin="10,0,0,0"
                                                         Visibility="Collapsed"
                                                         Style="{StaticResource EditorGhostButton}"
                                                         Content="{DynamicResource VirtualDeck.Browse}"
@@ -3092,8 +3352,8 @@
                                                     </Button>
                                                     <Button
                                                         x:Name="CaptureHotkeyButton"
-                                                        Grid.Column="2"
-                                                        Grid.ColumnSpan="3"
+                                                        Grid.Column="1"
+                                                        Margin="10,0,0,0"
                                                         Visibility="Collapsed"
                                                         Style="{StaticResource EditorGhostButton}"
                                                         Content="{DynamicResource VirtualDeck.RecordKeys}"
@@ -3101,7 +3361,7 @@
                                                 </Grid>
                                                 <Grid
                                                     x:Name="SpotifyConnectionPanel"
-                                                    Margin="0,12,0,0"
+                                                    Margin="0,8,0,0"
                                                     Visibility="Collapsed">
                                                     <Grid.ColumnDefinitions>
                                                         <ColumnDefinition
@@ -3125,17 +3385,9 @@
                                                 </Grid>
                                                 <StackPanel
                                                     x:Name="TrackListSettingsPanel"
-                                                    Margin="0,12,0,0"
+                                                    Margin="0,8,0,0"
                                                     Visibility="Collapsed">
-                                                    <Grid>
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition
-                                                                Width="*" />
-                                                            <ColumnDefinition
-                                                                Width="12" />
-                                                            <ColumnDefinition
-                                                                Width="*" />
-                                                        </Grid.ColumnDefinitions>
+                                                    <StackPanel>
                                                         <StackPanel>
                                                             <TextBlock
                                                                 Style="{StaticResource EditorFieldLabel}"
@@ -3148,7 +3400,7 @@
                                                                 PreviewKeyDown="TrackListAppearance_KeyDown" />
                                                         </StackPanel>
                                                         <StackPanel
-                                                            Grid.Column="2">
+                                                            Margin="0,8,0,0">
                                                             <TextBlock
                                                                 Style="{StaticResource EditorFieldLabel}"
                                                                 Text="{DynamicResource VirtualDeck.TrackCoverSize}" />
@@ -3159,17 +3411,17 @@
                                                                 LostKeyboardFocus="TrackListAppearance_Changed"
                                                                 PreviewKeyDown="TrackListAppearance_KeyDown" />
                                                         </StackPanel>
-                                                    </Grid>
+                                                    </StackPanel>
                                                     <CheckBox
                                                         x:Name="TrackListArtistCheckBox"
-                                                        Margin="0,12,0,0"
+                                                        Margin="0,8,0,0"
                                                         Content="{DynamicResource VirtualDeck.TrackShowArtist}"
                                                         Checked="TrackListAppearance_Changed"
                                                         Unchecked="TrackListAppearance_Changed" />
                                                 </StackPanel>
                                                 <TextBlock
                                                     x:Name="ActionValue2Label"
-                                                    Margin="0,12,0,0"
+                                                    Margin="-98,8,0,-28"
                                                     TextWrapping="Wrap"
                                                     Style="{StaticResource EditorFieldLabel}"
                                                     Visibility="Collapsed" />
@@ -3326,10 +3578,26 @@
                                                     Margin="0,5,0,0"
                                                     Foreground="{StaticResource MutedTextBrush}"
                                                     FontSize="{StaticResource TextCaption}"
-                                                    TextWrapping="Wrap" />
+                                                    TextWrapping="Wrap">
+                                                    <!-- An empty line of hint is still a line of space. -->
+                                                    <TextBlock.Style>
+                                                        <Style
+                                                            TargetType="{x:Type TextBlock}">
+                                                            <Style.Triggers>
+                                                                <Trigger
+                                                                    Property="Text"
+                                                                    Value="">
+                                                                    <Setter
+                                                                        Property="Visibility"
+                                                                        Value="Collapsed" />
+                                                                </Trigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
                                                 <StackPanel
                                                     x:Name="StructuredActionPanel"
-                                                    Margin="0,10,0,0"
+                                                    Margin="0,8,0,0"
                                                     Visibility="Collapsed" />
                                                 <!-- The scene is the subject; the connection is how we reach it, so
                                                      it is a section you can shut with its address written on the
@@ -3348,7 +3616,7 @@
                                                         SelectionChanged="ObsEditor_Changed" />
                                                     <StackPanel
                                                         x:Name="ObsScenePanel"
-                                                        Margin="0,12,0,0">
+                                                        Margin="0,8,0,0">
                                                         <TextBlock
                                                             Style="{StaticResource EditorFieldLabel}"
                                                             Text="{DynamicResource VirtualDeck.ObsScene}" />
@@ -3362,7 +3630,7 @@
                                                     </StackPanel>
                                                     <StackPanel
                                                         x:Name="ObsSourcePanel"
-                                                        Margin="0,14,0,0">
+                                                        Margin="0,8,0,0">
                                                         <TextBlock
                                                             x:Name="ObsSourceLabel"
                                                             Style="{StaticResource EditorFieldLabel}"
@@ -3377,7 +3645,7 @@
                                                     </StackPanel>
                                                     <StackPanel
                                                         x:Name="ObsTargetPanel"
-                                                        Margin="0,14,0,0">
+                                                        Margin="0,8,0,0">
                                                         <TextBlock
                                                             x:Name="ObsTargetLabel"
                                                             Style="{StaticResource EditorFieldLabel}" />
@@ -3391,7 +3659,7 @@
                                                     </StackPanel>
                                                     <StackPanel
                                                         x:Name="ObsMediaActionPanel"
-                                                        Margin="0,14,0,0">
+                                                        Margin="0,8,0,0">
                                                         <TextBlock
                                                             Style="{StaticResource EditorFieldLabel}"
                                                             Text="{DynamicResource VirtualDeck.ObsMediaAction}" />
@@ -3404,7 +3672,7 @@
                                                     </StackPanel>
                                                     <StackPanel
                                                         x:Name="ObsDirectoryPanel"
-                                                        Margin="0,14,0,0">
+                                                        Margin="0,8,0,0">
                                                         <TextBlock
                                                             Style="{StaticResource EditorFieldLabel}"
                                                             Text="{DynamicResource VirtualDeck.ScreenshotFolder}" />
@@ -3430,7 +3698,7 @@
                                                     </StackPanel>
                                                     <StackPanel
                                                         x:Name="ObsNumberPanel"
-                                                        Margin="0,14,0,0"
+                                                        Margin="0,8,0,0"
                                                         Visibility="Collapsed">
                                                         <TextBlock
                                                             x:Name="ObsNumberLabel"
@@ -3446,26 +3714,18 @@
                                                         Style="{StaticResource EditorSection}"
                                                         Header="{DynamicResource VirtualDeck.Connection}">
                                                         <StackPanel>
-                                                            <Grid>
-                                                                <Grid.ColumnDefinitions>
-                                                                    <ColumnDefinition
-                                                                        Width="*" />
-                                                                    <ColumnDefinition
-                                                                        Width="12" />
-                                                                    <ColumnDefinition
-                                                                        Width="*" />
-                                                                </Grid.ColumnDefinitions>
+                                                            <StackPanel>
                                                                 <StackPanel>
                                                                     <TextBlock
                                                                         Style="{StaticResource EditorFieldLabel}"
-                                                                        Text="WebSocket URL" />
+                                                                        Text="URL" />
                                                                     <TextBox
                                                                         x:Name="ObsUrlTextBox"
                                                                         Style="{StaticResource EditorField}"
                                                                         TextChanged="ObsEditor_Changed" />
                                                                 </StackPanel>
                                                                 <StackPanel
-                                                                    Grid.Column="2">
+                                                                    Margin="0,8,0,0">
                                                                     <TextBlock
                                                                         Style="{StaticResource EditorFieldLabel}"
                                                                         Text="{DynamicResource VirtualDeck.Password}" />
@@ -3474,9 +3734,9 @@
                                                                         Style="{StaticResource EditorFieldPassword}"
                                                                         PasswordChanged="ObsEditor_Changed" />
                                                                 </StackPanel>
-                                                            </Grid>
+                                                            </StackPanel>
                                                             <Grid
-                                                                Margin="0,12,0,0">
+                                                                Margin="0,8,0,0">
                                                                 <Grid.ColumnDefinitions>
                                                                     <ColumnDefinition
                                                                         Width="*" />
@@ -3537,13 +3797,12 @@
                                                                 Margin="0,0,12,0"
                                                                 CornerRadius="7"
                                                                 Background="{StaticResource EditorWellBrush}">
-                                                                <TextBlock
-                                                                    HorizontalAlignment="Center"
-                                                                    VerticalAlignment="Center"
-                                                                    FontFamily="Segoe Fluent Icons"
-                                                                    FontSize="17"
-                                                                    Foreground="{StaticResource EditorInkBrush}"
-                                                                    Text="&#xE781;" />
+                                                                <Path
+                                                                    x:Name="SmartHomeDeviceGlyph"
+                                                                    Width="20"
+                                                                    Height="20"
+                                                                    Stretch="Uniform"
+                                                                    Fill="{StaticResource EditorInkBrush}" />
                                                             </Border>
                                                             <StackPanel
                                                                 Grid.Column="1"
@@ -3562,7 +3821,7 @@
                                                         </Grid>
                                                     </Border>
                                                     <StackPanel
-                                                        Margin="0,14,0,0">
+                                                        Margin="0,8,0,0">
                                                         <TextBlock
                                                             x:Name="SmartHomeCapabilityLabel"
                                                             Style="{StaticResource EditorFieldLabel}" />
@@ -3574,7 +3833,7 @@
                                                     </StackPanel>
                                                     <Button
                                                         x:Name="AddLightModeButton"
-                                                        Margin="0,10,0,0"
+                                                        Margin="0,8,0,0"
                                                         HorizontalAlignment="Left"
                                                         Visibility="Collapsed"
                                                         Style="{StaticResource EditorGhostButton}"
@@ -3594,7 +3853,7 @@
                                                         </StackPanel>
                                                     </Button>
                                                     <StackPanel
-                                                        Margin="0,14,0,0">
+                                                        Margin="0,8,0,0">
                                                         <TextBlock
                                                             x:Name="SmartHomeOperationLabel"
                                                             Style="{StaticResource EditorFieldLabel}" />
@@ -3606,7 +3865,7 @@
                                                     </StackPanel>
                                                     <TextBlock
                                                         x:Name="SmartHomeOptionLabel"
-                                                        Margin="0,14,0,7"
+                                                        Margin="-98,8,0,-28"
                                                         Style="{StaticResource EditorFieldLabel}"
                                                         Visibility="Collapsed" />
                                                     <ComboBox
@@ -3617,13 +3876,13 @@
                                                         SelectionChanged="SmartHomeOption_SelectionChanged" />
                                                     <TextBlock
                                                         x:Name="SmartHomeAmountLabel"
-                                                        Margin="0,14,0,7"
+                                                        Margin="-98,8,0,-28"
                                                         Style="{StaticResource EditorFieldLabel}"
                                                         Visibility="Collapsed" />
                                                     <Grid
                                                         x:Name="SmartHomeColorPickerHost"
                                                         Height="210"
-                                                        Margin="0,10,0,0"
+                                                        Margin="0,8,0,0"
                                                         Visibility="Collapsed" />
                                                     <TextBox
                                                         x:Name="SmartHomeAmountTextBox"
@@ -3725,7 +3984,7 @@
                                                             </Button>
                                                         </Grid>
                                                         <StackPanel
-                                                            Margin="0,14,0,0">
+                                                            Margin="0,8,0,0">
                                                             <TextBlock
                                                                 Style="{StaticResource EditorFieldLabel}"
                                                                 Text="{DynamicResource VirtualDeck.SoundFile}" />
@@ -3750,7 +4009,7 @@
                                                             </Grid>
                                                         </StackPanel>
                                                         <Grid
-                                                            Margin="0,16,0,0">
+                                                            Margin="0,8,0,0">
                                                             <Grid.ColumnDefinitions>
                                                                 <ColumnDefinition Width="*" />
                                                                 <ColumnDefinition Width="64" />
@@ -3758,10 +4017,23 @@
                                                             </Grid.ColumnDefinitions>
                                                             <TextBlock
                                                                 x:Name="SoundboardVolumeLabel"
-                                                                Margin="0"
-                                                                VerticalAlignment="Center"
                                                                 Style="{StaticResource EditorFieldLabel}"
                                                                 Text="{DynamicResource VirtualDeck.SoundKeyVolume}" />
+                                                            <Slider
+                                                                x:Name="SoundboardVolumeSlider"
+                                                                Minimum="0"
+                                                                Maximum="200"
+                                                                Margin="0,0,12,0"
+                                                                VerticalAlignment="Center"
+                                                                SmallChange="1"
+                                                                LargeChange="10"
+                                                                TickFrequency="1"
+                                                                IsSnapToTickEnabled="True"
+                                                                AutoToolTipPlacement="TopLeft"
+                                                                AutoToolTipPrecision="0"
+                                                                AutomationProperties.LabeledBy="{Binding ElementName=SoundboardVolumeLabel}"
+                                                                AutomationProperties.HelpText="0–200%"
+                                                                ValueChanged="SoundboardVolumeSlider_ValueChanged" />
                                                             <TextBox
                                                                 x:Name="SoundboardVolumeText"
                                                                 Grid.Column="1"
@@ -3782,21 +4054,9 @@
                                                                 Foreground="{StaticResource EditorMutedBrush}"
                                                                 Text="%" />
                                                         </Grid>
-                                                        <Slider
-                                                            x:Name="SoundboardVolumeSlider"
-                                                            Minimum="0"
-                                                            Maximum="200"
-                                                            Margin="0,4,0,0"
-                                                            SmallChange="1"
-                                                            LargeChange="10"
-                                                            TickFrequency="1"
-                                                            IsSnapToTickEnabled="True"
-                                                            AutoToolTipPlacement="TopLeft"
-                                                            AutoToolTipPrecision="0"
-                                                            AutomationProperties.LabeledBy="{Binding ElementName=SoundboardVolumeLabel}"
-                                                            AutomationProperties.HelpText="0–200%"
-                                                            ValueChanged="SoundboardVolumeSlider_ValueChanged" />
-                                                        <Grid>
+                                                        <!-- The slider's ends, under the slider: clear of the number and %. -->
+                                                        <Grid
+                                                            Margin="0,2,96,0">
                                                             <TextBlock
                                                                 x:Name="SoundboardVolumeMinimumText"
                                                                 VerticalAlignment="Center"
@@ -3843,11 +4103,27 @@
                                                             TextSearch.TextPath="DisplayName"
                                                             ItemTemplate="{StaticResource VirtualDeckDisplayNameChoiceTemplate}"
                                                             SelectedValuePath="Key"
+                                                            VirtualizingPanel.IsVirtualizingWhenGrouping="True"
+                                                            VirtualizingPanel.ScrollUnit="Pixel"
                                                             SelectionChanged="MonitorEditor_Changed"
                                                             LostKeyboardFocus="MonitorEditor_Changed">
+                                                        <!-- Grouped, a list scrolls a whole group per step
+                                                             unless it scrolls by pixel: the wheel jumped from
+                                                             the first standard readings straight past the rest. -->
+                                                        <ComboBox.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <VirtualizingStackPanel />
+                                                            </ItemsPanelTemplate>
+                                                        </ComboBox.ItemsPanel>
                                                         <ComboBox.GroupStyle>
                                                             <GroupStyle
-                                                                ContainerStyle="{StaticResource EditorSensorGroup}" />
+                                                                ContainerStyle="{StaticResource EditorSensorGroup}">
+                                                                <GroupStyle.Panel>
+                                                                    <ItemsPanelTemplate>
+                                                                        <VirtualizingStackPanel />
+                                                                    </ItemsPanelTemplate>
+                                                                </GroupStyle.Panel>
+                                                            </GroupStyle>
                                                         </ComboBox.GroupStyle>
                                                         </ComboBox>
                                                         <Button
@@ -3857,16 +4133,8 @@
                                                             Content="{DynamicResource VirtualDeck.ScanAllSensors}"
                                                             Click="ScanAllSensorsButton_Click" />
                                                     </Grid>
-                                                    <Grid
-                                                        Margin="0,14,0,0">
-                                                        <Grid.ColumnDefinitions>
-                                                            <ColumnDefinition
-                                                                Width="*" />
-                                                            <ColumnDefinition
-                                                                Width="12" />
-                                                            <ColumnDefinition
-                                                                Width="*" />
-                                                        </Grid.ColumnDefinitions>
+                                                    <StackPanel
+                                                        Margin="0,8,0,0">
                                                         <StackPanel>
                                                             <TextBlock
                                                                 Style="{StaticResource EditorFieldLabel}"
@@ -3890,7 +4158,7 @@
                                                             </ComboBox>
                                                         </StackPanel>
                                                         <StackPanel
-                                                            Grid.Column="2">
+                                                            Margin="0,8,0,0">
                                                             <TextBlock
                                                                 Style="{StaticResource EditorFieldLabel}"
                                                                 Text="{DynamicResource VirtualDeck.Statistic}" />
@@ -3912,63 +4180,73 @@
                                                                     Tag="average" />
                                                             </ComboBox>
                                                         </StackPanel>
-                                                    </Grid>
+                                                    </StackPanel>
+                                                    <!-- The scale and how it is written, on one line: three short
+                                                         numbers do not each need a full-width field. -->
                                                     <Grid
-                                                        Margin="0,14,0,0">
+                                                        Margin="0,8,0,0">
                                                         <Grid.ColumnDefinitions>
                                                             <ColumnDefinition
-                                                                Width="*" />
+                                                                Width="80" />
                                                             <ColumnDefinition
-                                                                Width="12" />
+                                                                Width="Auto" />
                                                             <ColumnDefinition
-                                                                Width="*" />
-                                                            <ColumnDefinition
-                                                                Width="12" />
+                                                                Width="80" />
                                                             <ColumnDefinition
                                                                 Width="*" />
+                                                            <ColumnDefinition
+                                                                Width="Auto" />
+                                                            <ColumnDefinition
+                                                                Width="72" />
                                                         </Grid.ColumnDefinitions>
-                                                        <StackPanel>
-                                                            <TextBlock
-                                                                Style="{StaticResource EditorFieldLabel}"
-                                                                Text="{DynamicResource VirtualDeck.Minimum}" />
-                                                            <TextBox
-                                                                x:Name="MonitorMinimumTextBox"
-                                                                Style="{StaticResource EditorField}"
-                                                                TextChanged="MonitorEditor_Changed" />
-                                                        </StackPanel>
-                                                        <StackPanel
-                                                            Grid.Column="2">
-                                                            <TextBlock
-                                                                Style="{StaticResource EditorFieldLabel}"
-                                                                Text="{DynamicResource VirtualDeck.Maximum}" />
-                                                            <TextBox
-                                                                x:Name="MonitorMaximumTextBox"
-                                                                Style="{StaticResource EditorField}"
-                                                                TextChanged="MonitorEditor_Changed" />
-                                                        </StackPanel>
-                                                        <StackPanel
-                                                            Grid.Column="4">
-                                                            <TextBlock
-                                                                Style="{StaticResource EditorFieldLabel}"
-                                                                Text="{DynamicResource VirtualDeck.Decimals}" />
-                                                            <ComboBox
-                                                                x:Name="MonitorDecimalsComboBox"
-                                                                Style="{StaticResource EditorFieldCombo}"
-                                                                SelectionChanged="MonitorEditor_Changed">
-                                                                <ComboBoxItem
-                                                                    Content="0"
-                                                                    Tag="0" />
-                                                                <ComboBoxItem
-                                                                    Content="1"
-                                                                    Tag="1" />
-                                                                <ComboBoxItem
-                                                                    Content="2"
-                                                                    Tag="2" />
-                                                                <ComboBoxItem
-                                                                    Content="3"
-                                                                    Tag="3" />
-                                                            </ComboBox>
-                                                        </StackPanel>
+                                                        <TextBlock
+                                                            Style="{StaticResource EditorFieldLabel}"
+                                                            Text="{DynamicResource VirtualDeck.Range}" />
+                                                        <TextBox
+                                                            x:Name="MonitorMinimumTextBox"
+                                                            Style="{StaticResource EditorField}"
+                                                            FontFamily="{StaticResource MonoFontFamily}"
+                                                            AutomationProperties.Name="{DynamicResource VirtualDeck.Minimum}"
+                                                            TextChanged="MonitorEditor_Changed" />
+                                                        <TextBlock
+                                                            Grid.Column="1"
+                                                            Margin="8,0"
+                                                            VerticalAlignment="Center"
+                                                            Foreground="{StaticResource FaintTextBrush}"
+                                                            Text="–" />
+                                                        <TextBox
+                                                            x:Name="MonitorMaximumTextBox"
+                                                            Grid.Column="2"
+                                                            Style="{StaticResource EditorField}"
+                                                            FontFamily="{StaticResource MonoFontFamily}"
+                                                            AutomationProperties.Name="{DynamicResource VirtualDeck.Maximum}"
+                                                            TextChanged="MonitorEditor_Changed" />
+                                                        <TextBlock
+                                                            Grid.Column="4"
+                                                            Margin="0,0,10,0"
+                                                            VerticalAlignment="Center"
+                                                            FontSize="{StaticResource TextCaption}"
+                                                            Foreground="{StaticResource FaintTextBrush}"
+                                                            Text="{DynamicResource VirtualDeck.Decimals}" />
+                                                        <ComboBox
+                                                            x:Name="MonitorDecimalsComboBox"
+                                                            Grid.Column="5"
+                                                            Style="{StaticResource EditorFieldCombo}"
+                                                            AutomationProperties.Name="{DynamicResource VirtualDeck.Decimals}"
+                                                            SelectionChanged="MonitorEditor_Changed">
+                                                        <ComboBoxItem
+                                                            Content="0"
+                                                            Tag="0" />
+                                                        <ComboBoxItem
+                                                            Content="1"
+                                                            Tag="1" />
+                                                        <ComboBoxItem
+                                                            Content="2"
+                                                            Tag="2" />
+                                                        <ComboBoxItem
+                                                            Content="3"
+                                                            Tag="3" />
+                                                        </ComboBox>
                                                     </Grid>
                                                     <Expander
                                                         x:Name="MonitorThresholdSection"
@@ -4114,24 +4392,16 @@
                                                         </StackPanel>
                                                     </Expander>
                                                 </StackPanel>
-                                                <Grid
+                                                <!-- Label above, full width, like every field above it. -->
+                                                <StackPanel
                                                     x:Name="ActionPressRow"
-                                                    Margin="0,0,0,14">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition
-                                                            Width="*" />
-                                                        <ColumnDefinition
-                                                            Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
+                                                    Margin="0,14,0,14">
                                                     <TextBlock
                                                         x:Name="ActionPressLabel"
-                                                        VerticalAlignment="Center"
                                                         Style="{StaticResource EditorFieldLabel}"
                                                         Text="{DynamicResource VirtualDeck.PressRuns}" />
                                                     <ComboBox
                                                         x:Name="ActionPressComboBox"
-                                                        Grid.Column="1"
-                                                        Width="168"
                                                         MinHeight="32"
                                                         Padding="10,5"
                                                         Style="{StaticResource EditorFieldCombo}"
@@ -4147,24 +4417,16 @@
                                                             Tag="long"
                                                             Content="{DynamicResource VirtualDeck.PressLong}" />
                                                     </ComboBox>
-                                                </Grid>
+                                                </StackPanel>
                                                 <Expander
                                                     x:Name="AdvancedActionExpander"
                                                     Style="{StaticResource EditorSection}"
                                                     Header="{DynamicResource VirtualDeck.Advanced}">
                                                     <StackPanel>
-                                                        <Grid
+                                                        <StackPanel
                                                             x:Name="MonitorTextPanel"
                                                             Margin="0,0,0,14"
                                                             Visibility="{Binding Visibility, ElementName=MonitorSettingsPanel}">
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition
-                                                                    Width="*" />
-                                                                <ColumnDefinition
-                                                                    Width="12" />
-                                                                <ColumnDefinition
-                                                                    Width="*" />
-                                                            </Grid.ColumnDefinitions>
                                                             <StackPanel>
                                                                 <TextBlock
                                                                     Style="{StaticResource EditorFieldLabel}"
@@ -4175,7 +4437,7 @@
                                                                     TextChanged="MonitorEditor_Changed" />
                                                             </StackPanel>
                                                             <StackPanel
-                                                                Grid.Column="2">
+                                                                Margin="0,8,0,0">
                                                                 <TextBlock
                                                                     Style="{StaticResource EditorFieldLabel}"
                                                                     Text="{DynamicResource VirtualDeck.Unit}" />
@@ -4184,28 +4446,38 @@
                                                                     Style="{StaticResource EditorField}"
                                                                     TextChanged="MonitorEditor_Changed" />
                                                             </StackPanel>
-                                                        </Grid>
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition
-                                                                    Width="*" />
-                                                                <ColumnDefinition
-                                                                    Width="12" />
-                                                                <ColumnDefinition
-                                                                    Width="2*" />
-                                                            </Grid.ColumnDefinitions>
-                                                            <StackPanel>
+                                                        </StackPanel>
+                                                        <StackPanel
+                                                            x:Name="AdvancedDelayHome">
+                                                            <!-- How long the step waits first. Among several steps it is
+                                                                 moved out beside them (PlaceDelayRow). -->
+                                                            <Grid
+                                                                x:Name="ActionDelayRow">
+                                                                <Grid.ColumnDefinitions>
+                                                                    <ColumnDefinition
+                                                                        Width="80" />
+                                                                    <ColumnDefinition
+                                                                        Width="*" />
+                                                                </Grid.ColumnDefinitions>
                                                                 <TextBlock
-                                                                    Style="{StaticResource EditorFieldLabel}"
-                                                                    Text="{DynamicResource VirtualDeck.Delay}" />
+                                                                    x:Name="ActionDelayLabel"
+                                                                    Style="{StaticResource EditorFieldLabel}" />
                                                                 <TextBox
                                                                     x:Name="ActionDelayTextBox"
                                                                     Style="{StaticResource EditorField}"
+                                                                    FontFamily="{StaticResource MonoFontFamily}"
                                                                     MaxLength="5"
                                                                     TextChanged="ActionEditor_Changed" />
-                                                            </StackPanel>
+                                                                <TextBlock
+                                                                    x:Name="ActionDelayUnit"
+                                                                    Grid.Column="1"
+                                                                    Margin="8,0,0,0"
+                                                                    VerticalAlignment="Center"
+                                                                    FontSize="{StaticResource TextCaption}"
+                                                                    Foreground="{StaticResource FaintTextBrush}" />
+                                                            </Grid>
                                                             <StackPanel
-                                                                Grid.Column="2">
+                                                                Margin="0,8,0,0">
                                                                 <TextBlock
                                                                     Style="{StaticResource EditorFieldLabel}"
                                                                     Text="{DynamicResource VirtualDeck.Condition}" />
@@ -4233,275 +4505,21 @@
                                                                         Tag="fileExists" />
                                                                 </ComboBox>
                                                             </StackPanel>
-                                                        </Grid>
+                                                        </StackPanel>
                                                         <TextBox
                                                             x:Name="ConditionValueTextBox"
-                                                            Margin="0,10,0,0"
+                                                            Margin="0,8,0,0"
                                                             Style="{StaticResource EditorField}"
                                                             MaxLength="2048"
                                                             TextChanged="ActionEditor_Changed" />
                                                         <CheckBox
                                                             x:Name="InvertConditionCheckBox"
-                                                            Margin="0,12,0,0"
+                                                            Margin="0,8,0,0"
                                                             Content="{DynamicResource VirtualDeck.InvertCondition}"
                                                             Checked="ActionEditor_Changed"
                                                             Unchecked="ActionEditor_Changed" />
                                                     </StackPanel>
                                                 </Expander>
-                                                <Grid
-                                                    x:Name="ActionModeRow"
-                                                    Margin="0,22,0,10">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition
-                                                            Width="*" />
-                                                        <ColumnDefinition
-                                                            Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock
-                                                        VerticalAlignment="Center"
-                                                        FontSize="{StaticResource TextBody}"
-                                                        FontWeight="SemiBold"
-                                                        Foreground="{StaticResource EditorInkBrush}"
-                                                        Text="{DynamicResource VirtualDeck.ActionsOfThisKey}" />
-                                                    <ComboBox
-                                                        x:Name="ActionModeComboBox"
-                                                        Grid.Column="1"
-                                                        Width="168"
-                                                        MinHeight="32"
-                                                        Padding="10,5"
-                                                        Style="{StaticResource EditorFieldCombo}"
-                                                        ToolTip="{DynamicResource VirtualDeck.ExecutionMode}"
-                                                        SelectionChanged="ActionModeComboBox_SelectionChanged">
-                                                        <ComboBoxItem
-                                                            Tag="sequence"
-                                                            Content="{DynamicResource VirtualDeck.ExecutionSequence}" />
-                                                        <ComboBoxItem
-                                                            Tag="parallel"
-                                                            Content="{DynamicResource VirtualDeck.ExecutionParallel}" />
-                                                        <ComboBoxItem
-                                                            Tag="random"
-                                                            Content="{DynamicResource VirtualDeck.ExecutionRandom}" />
-                                                        <ComboBoxItem
-                                                            Tag="switch"
-                                                            Content="{DynamicResource VirtualDeck.ExecutionSwitch}" />
-                                                    </ComboBox>
-                                                </Grid>
-                                                <Grid
-                                                    x:Name="ActionListRow">
-                                                    <TextBlock
-                                                        x:Name="ActionsEmptyText"
-                                                        HorizontalAlignment="Center"
-                                                        VerticalAlignment="Center"
-                                                        TextWrapping="Wrap"
-                                                        TextAlignment="Center"
-                                                        Margin="14,0"
-                                                        FontSize="{StaticResource TextCaption}"
-                                                        Foreground="{StaticResource MutedTextBrush}"
-                                                        Text="{DynamicResource VirtualDeck.NoActions}" />
-                                                    <ListBox
-                                                        x:Name="ActionsListBox"
-                                                        ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                                        Style="{StaticResource VirtualDeckActionList}"
-                                                        HorizontalContentAlignment="Stretch"
-                                                        MinHeight="58"
-                                                        MaxHeight="420"
-                                                        Background="Transparent"
-                                                        SelectionChanged="ActionsListBox_SelectionChanged"
-                                                        AllowDrop="True"
-                                                        PreviewMouseLeftButtonDown="ActionList_PreviewMouseDown"
-                                                        PreviewMouseMove="ActionList_PreviewMouseMove"
-                                                        Drop="ActionList_Drop"
-                                                        ContextMenuOpening="ActionList_ContextMenuOpening">
-                                                    <ListBox.ItemContainerStyle>
-                                                        <Style
-                                                            TargetType="ListBoxItem"
-                                                            BasedOn="{StaticResource VirtualDeckActionListItem}">
-                                                            <Style.Triggers>
-                                                                <!-- A heading and an add row sit in the list but
-                                                                     are not things to select. -->
-                                                                <DataTrigger
-                                                                    Binding="{Binding Converter={StaticResource ActionRowSelectable}}"
-                                                                    Value="False">
-                                                                    <Setter
-                                                                        Property="Focusable"
-                                                                        Value="False" />
-                                                                    <Setter
-                                                                        Property="IsTabStop"
-                                                                        Value="False" />
-                                                                    <Setter
-                                                                        Property="Padding"
-                                                                        Value="0" />
-                                                                    <Setter
-                                                                        Property="Margin"
-                                                                        Value="2,0" />
-                                                                    <Setter
-                                                                        Property="Template">
-                                                                        <Setter.Value>
-                                                                            <ControlTemplate
-                                                                                TargetType="ListBoxItem">
-                                                                                <ContentPresenter />
-                                                                            </ControlTemplate>
-                                                                        </Setter.Value>
-                                                                    </Setter>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </ListBox.ItemContainerStyle>
-                                                    <ListBox.ItemTemplateSelector>
-                                                        <local:ActionRowTemplateSelector>
-                                                            <local:ActionRowTemplateSelector.GroupTemplate>
-                                                                <DataTemplate>
-                                                                    <StackPanel
-                                                                        Margin="9,14,9,2"
-                                                                        Orientation="Horizontal">
-                                                                        <TextBlock
-                                                                            FontSize="{StaticResource TextCaption}"
-                                                                            FontWeight="SemiBold"
-                                                                            Foreground="{StaticResource EditorInkBrush}"
-                                                                            Text="{Binding Name}" />
-                                                                    </StackPanel>
-                                                                </DataTemplate>
-                                                            </local:ActionRowTemplateSelector.GroupTemplate>
-                                                            <local:ActionRowTemplateSelector.AddTemplate>
-                                                                <DataTemplate>
-                                                                    <Button
-                                                                        Height="26"
-                                                                        Margin="44,0,0,2"
-                                                                        Padding="6,0"
-                                                                        HorizontalAlignment="Left"
-                                                                        Style="{StaticResource EditorAddLink}"
-                                                                        Tag="{Binding}"
-                                                                        Click="AddActionButton_Click"
-                                                                        Content="{DynamicResource VirtualDeck.AddActionHere}" />
-                                                                </DataTemplate>
-                                                            </local:ActionRowTemplateSelector.AddTemplate>
-                                                            <local:ActionRowTemplateSelector.ActionTemplate>
-                                                                <DataTemplate>
-                                                                    <Grid>
-                                                                        <Grid.ColumnDefinitions>
-                                                                            <ColumnDefinition
-                                                                                Width="26" />
-                                                                            <ColumnDefinition
-                                                                                Width="*" />
-                                                                            <ColumnDefinition
-                                                                                Width="Auto" />
-                                                                            <ColumnDefinition
-                                                                                Width="Auto" />
-                                                                        </Grid.ColumnDefinitions>
-                                                                        <Grid
-                                                                            VerticalAlignment="Center"
-                                                                            HorizontalAlignment="Left">
-                                                                            <Viewbox
-                                                                                Width="15"
-                                                                                Height="15"
-                                                                                Stretch="Uniform">
-                                                                                <Path
-                                                                                    Fill="#D7D1C8"
-                                                                                    Data="{Binding Icon,
-                                                                                        Converter={StaticResource GlyphGeometry}}" />
-                                                                            </Viewbox>
-                                                                            <TextBlock
-                                                                                FontFamily="Segoe Fluent Icons"
-                                                                                FontSize="14"
-                                                                                Foreground="#D7D1C8"
-                                                                                VerticalAlignment="Center"
-                                                                                Text="{Binding Icon,
-                                                                                    Converter={StaticResource ActionIconFont}}" />
-                                                                        </Grid>
-                                                                        <StackPanel
-                                                                            Grid.Column="1"
-                                                                            VerticalAlignment="Center">
-                                                                            <TextBlock
-                                                                                Foreground="{StaticResource EditorInkBrush}"
-                                                                                Text="{Binding Name}"
-                                                                                TextTrimming="CharacterEllipsis" />
-                                                                            <TextBlock
-                                                                                Margin="0,3,0,0"
-                                                                                FontSize="{StaticResource TextCaption}"
-                                                                                Foreground="{StaticResource EditorMutedBrush}"
-                                                                                Text="{Binding Target}"
-                                                                                Visibility="{Binding TargetVisibility}"
-                                                                                TextTrimming="CharacterEllipsis"
-                                                                                ToolTip="{Binding Target}" />
-                                                                        </StackPanel>
-                                                                        <Border
-                                                                            Grid.Column="2"
-                                                                            Margin="10,0,0,0"
-                                                                            Padding="8,3"
-                                                                            VerticalAlignment="Center"
-                                                                            CornerRadius="{StaticResource RadiusPill}"
-                                                                            BorderBrush="{StaticResource EditorRuleBrush}"
-                                                                            BorderThickness="1"
-                                                                            Visibility="{Binding ChipVisibility}">
-                                                                            <TextBlock
-                                                                                FontSize="{StaticResource TextCaption}"
-                                                                                Foreground="{StaticResource EditorMutedBrush}"
-                                                                                Text="{Binding Chip}" />
-                                                                        </Border>
-                                                                        <StackPanel
-                                                                            Grid.Column="3"
-                                                                            Margin="6,0,0,0"
-                                                                            VerticalAlignment="Center"
-                                                                            Orientation="Horizontal">
-                                                                            <Button
-                                                                                Width="26"
-                                                                                Height="26"
-                                                                                Padding="0"
-                                                                                Background="Transparent"
-                                                                                BorderThickness="0"
-                                                                                IsEnabled="{Binding CanMoveUp}"
-                                                                                Style="{StaticResource IconButton}"
-                                                                                Tag="{Binding}"
-                                                                                Click="ActionRowUp_Click"
-                                                                                ToolTip="{DynamicResource VirtualDeck.MoveUp}"
-                                                                                AutomationProperties.Name="{DynamicResource VirtualDeck.MoveUp}">
-                                                                                <TextBlock
-                                                                                    FontFamily="Segoe Fluent Icons"
-                                                                                    FontSize="11"
-                                                                                    Text="&#xE74A;" />
-                                                                            </Button>
-                                                                            <Button
-                                                                                Width="26"
-                                                                                Height="26"
-                                                                                Padding="0"
-                                                                                Background="Transparent"
-                                                                                BorderThickness="0"
-                                                                                IsEnabled="{Binding CanMoveDown}"
-                                                                                Style="{StaticResource IconButton}"
-                                                                                Tag="{Binding}"
-                                                                                Click="ActionRowDown_Click"
-                                                                                ToolTip="{DynamicResource VirtualDeck.MoveDown}"
-                                                                                AutomationProperties.Name="{DynamicResource VirtualDeck.MoveDown}">
-                                                                                <TextBlock
-                                                                                    FontFamily="Segoe Fluent Icons"
-                                                                                    FontSize="11"
-                                                                                    Text="&#xE74B;" />
-                                                                            </Button>
-                                                                            <Button
-                                                                                Width="26"
-                                                                                Height="26"
-                                                                                Padding="0"
-                                                                                Background="Transparent"
-                                                                                BorderThickness="0"
-                                                                                Foreground="#EF8C96"
-                                                                                Style="{StaticResource IconButton}"
-                                                                                Tag="{Binding}"
-                                                                                Click="ActionRowRemove_Click"
-                                                                                ToolTip="{DynamicResource Common.Remove}"
-                                                                                AutomationProperties.Name="{DynamicResource Common.Remove}">
-                                                                                <TextBlock
-                                                                                    FontFamily="Segoe Fluent Icons"
-                                                                                    FontSize="10"
-                                                                                    Text="&#xE711;" />
-                                                                            </Button>
-                                                                        </StackPanel>
-                                                                    </Grid>
-                                                                </DataTemplate>
-                                                            </local:ActionRowTemplateSelector.ActionTemplate>
-                                                        </local:ActionRowTemplateSelector>
-                                                    </ListBox.ItemTemplateSelector>
-                                                    </ListBox>
-                                                </Grid>
                                             </StackPanel>
                                         </ScrollViewer>
                                     </Grid>
@@ -4518,150 +4536,197 @@
                     Panel.ZIndex="25"
                     MouseLeftButtonDown="EditorSheetBackdrop_MouseDown"
                     KeyboardNavigation.TabNavigation="Cycle">
+                    <!-- A sound library entry, laid out as the key's actions sheet is: the
+                         entry as a small key in the header with its preview, its fields
+                         beside their names, and what uses it at the foot. -->
                     <Border
-                        Width="860"
-                        MinHeight="260"
-                        MaxHeight="540"
+                        Width="600"
                         Margin="28"
-                        Padding="24"
+                        Padding="22,16,16,18"
                         HorizontalAlignment="Center"
                         VerticalAlignment="Center"
                         Background="{StaticResource EditorCanvasBrush}"
                         BorderBrush="{StaticResource EditorRuleBrush}"
                         BorderThickness="1"
-                        CornerRadius="16">
+                        CornerRadius="12">
                         <DockPanel>
                             <Grid
                                 DockPanel.Dock="Top"
-                                Margin="0,0,0,20">
-                                <TextBlock
-                                    FontSize="16"
-                                    FontWeight="SemiBold"
-                                    Text="{DynamicResource VirtualDeck.SoundLibraryEntry}" />
+                                Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition
+                                        Width="Auto" />
+                                    <ColumnDefinition
+                                        Width="*" />
+                                    <ColumnDefinition
+                                        Width="Auto" />
+                                    <ColumnDefinition
+                                        Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Border
+                                    Width="40"
+                                    Height="40"
+                                    CornerRadius="8">
+                                    <!-- VirtualDeckStyle.CapBrush: a key's cap. -->
+                                    <Border.Background>
+                                        <LinearGradientBrush
+                                            StartPoint="0,0"
+                                            EndPoint="0,1">
+                                            <GradientStop
+                                                Offset="0"
+                                                Color="#FF303036" />
+                                            <GradientStop
+                                                Offset="1"
+                                                Color="#FF1B1B1F" />
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                    <Border
+                                        Margin="3"
+                                        CornerRadius="6"
+                                        Background="#FF0B0B0D">
+                                        <Grid>
+                                            <Image
+                                                x:Name="SoundEntryKeyImage"
+                                                Margin="4"
+                                                Stretch="Uniform" />
+                                            <Path
+                                                x:Name="SoundEntryKeyGlyph"
+                                                Width="18"
+                                                Height="18"
+                                                Stretch="Uniform"
+                                                Fill="{StaticResource EditorInkBrush}" />
+                                        </Grid>
+                                    </Border>
+                                </Border>
+                                <StackPanel
+                                    Grid.Column="1"
+                                    Margin="12,0,12,0"
+                                    VerticalAlignment="Center">
+                                    <TextBlock
+                                        FontSize="15"
+                                        FontWeight="SemiBold"
+                                        TextTrimming="CharacterEllipsis"
+                                        Text="{Binding Text, ElementName=SoundboardTitleTextBox}" />
+                                    <TextBlock
+                                        Margin="0,2,0,0"
+                                        FontSize="{StaticResource TextCaption}"
+                                        Foreground="{StaticResource EditorMutedBrush}"
+                                        Text="{DynamicResource VirtualDeck.SoundLibraryEntry}" />
+                                </StackPanel>
+                                <Button
+                                    Grid.Column="2"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource BareIconButton}"
+                                    ToolTip="{DynamicResource VirtualDeck.PreviewSound}"
+                                    AutomationProperties.Name="{DynamicResource VirtualDeck.PreviewSound}"
+                                    Click="PreviewSound_Click">
+                                    <TextBlock
+                                        FontFamily="Segoe Fluent Icons"
+                                        FontSize="12"
+                                        Text="&#xE768;" />
+                                </Button>
+                                <Button
+                                    Grid.Column="3"
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource BareIconButton}"
+                                    ToolTip="{DynamicResource Common.Close}"
+                                    AutomationProperties.Name="{DynamicResource Common.Close}"
+                                    Click="CloseEditorSheet_Click">
+                                    <TextBlock
+                                        FontFamily="Segoe Fluent Icons"
+                                        FontSize="12"
+                                        Text="&#xE711;" />
+                                </Button>
                             </Grid>
-                            <Border DockPanel.Dock="Bottom" Margin="0,18,0,0" Padding="0,18,0,0"
-                                    BorderBrush="{StaticResource EditorRuleBrush}" BorderThickness="0,1,0,0">
-                                <Button HorizontalAlignment="Right" Style="{StaticResource DialogPrimaryButton}"
-                                        Content="{DynamicResource Common.Close}" Click="CloseEditorSheet_Click"/>
-                            </Border>
+                            <Grid
+                                DockPanel.Dock="Bottom"
+                                Margin="98,16,6,0">
+                                <TextBlock
+                                    x:Name="SoundEntryUsageText"
+                                    VerticalAlignment="Center"
+                                    FontSize="{StaticResource TextCaption}"
+                                    Foreground="{StaticResource FaintTextBrush}" />
+                                <Button
+                                    HorizontalAlignment="Right"
+                                    Padding="4,5"
+                                    Style="{StaticResource DangerTextButton}"
+                                    FontSize="{StaticResource TextCaption}"
+                                    Content="{DynamicResource VirtualDeck.RemoveSound}"
+                                    Click="RemoveSound_Click" />
+                            </Grid>
                             <ScrollViewer
                                 x:Name="SoundInspectorPanel"
                                 VerticalScrollBarVisibility="Auto"
-                                HorizontalScrollBarVisibility="Disabled"
-                                Background="{StaticResource PanelBrush}"
-                                Visibility="Visible">
+                                HorizontalScrollBarVisibility="Disabled">
                                 <StackPanel
-                                    Margin="2,0,6,8">
-                                    <TextBlock
-                                        Margin="0,4,0,10"
-                                        Style="{StaticResource SettingsSectionTitle}"
-                                        Text="{DynamicResource VirtualDeck.SoundLibraryEntry}" />
-                                    <Grid
-                                        Style="{StaticResource InspectorRow}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition
-                                                Width="Auto" />
-                                            <ColumnDefinition
-                                                Width="*" />
-                                        </Grid.ColumnDefinitions>
+                                    Margin="98,0,6,0">
+                                    <StackPanel.Resources>
+                                        <CornerRadius
+                                            x:Key="RadiusField">3</CornerRadius>
+                                    </StackPanel.Resources>
+                                    <Grid>
                                         <TextBlock
-                                            Style="{StaticResource InspectorRowLabel}"
+                                            Style="{StaticResource SheetFieldLabel}"
                                             Text="{DynamicResource VirtualDeck.SoundTitle}" />
                                         <TextBox
                                             x:Name="SoundboardTitleTextBox"
-                                            Grid.Column="1"
+                                            Style="{StaticResource SheetField}"
                                             MaxLength="80"
                                             TextChanged="SoundboardTitle_Changed" />
                                     </Grid>
-                                    <!-- The same row a key's own image uses: the
-                                     name in a well, the two things that can be
-                                     done to it beside it. It was a read-only
-                                     text box, which invited editing a name
-                                     that cannot be typed. -->
+                                    <!-- The picture is the key in the header; here is its file
+                                         and the two things that can be done to it. -->
                                     <Grid
-                                        Style="{StaticResource InspectorRow}">
+                                        Margin="0,8,0,0">
                                         <Grid.ColumnDefinitions>
-                                            <ColumnDefinition
-                                                Width="Auto" />
                                             <ColumnDefinition
                                                 Width="*" />
                                             <ColumnDefinition
                                                 Width="Auto" />
+                                            <ColumnDefinition
+                                                Width="Auto" />
                                         </Grid.ColumnDefinitions>
                                         <TextBlock
-                                            Style="{StaticResource InspectorRowLabel}"
+                                            Style="{StaticResource SheetFieldLabel}"
                                             Text="{DynamicResource VirtualDeck.SoundKeyImage}" />
                                         <Border
-                                            Grid.Column="1"
-                                            Margin="0,0,6,0"
-                                            Padding="8,4"
-                                            Background="{StaticResource WellBrush}"
-                                            BorderBrush="#FF29323A"
-                                            BorderThickness="1"
-                                            CornerRadius="{StaticResource RadiusControl}">
+                                            Height="28"
+                                            Padding="10,0"
+                                            CornerRadius="3"
+                                            Background="#FF2A2A2D">
                                             <TextBlock
                                                 x:Name="SoundboardImageNameText"
                                                 VerticalAlignment="Center"
                                                 TextTrimming="CharacterEllipsis"
-                                                Foreground="{StaticResource MutedTextBrush}"
-                                                FontSize="{StaticResource TextCaption}" />
-                                        </Border>
-                                        <StackPanel
-                                            Grid.Column="2"
-                                            Orientation="Horizontal">
-                                            <Button
-                                                Padding="10,4"
                                                 FontSize="{StaticResource TextCaption}"
-                                                Style="{StaticResource RoundedButton}"
-                                                Click="PickSoundImage_Click"
-                                                Content="{DynamicResource VirtualDeck.ChooseImage}" />
-                                            <Button
-                                                Margin="6,0,0,0"
-                                                Width="34"
-                                                Padding="0"
-                                                Style="{StaticResource IconButton}"
-                                                ToolTip="{DynamicResource Common.Remove}"
-                                                Click="ClearSoundImage_Click">
-                                                <TextBlock
-                                                    FontFamily="Segoe Fluent Icons"
-                                                    Text="" />
-                                            </Button>
-                                        </StackPanel>
-                                    </Grid>
-                                    <TextBlock
-                                        Margin="0,0,0,12"
-                                        FontSize="{StaticResource TextCaption}"
-                                        Foreground="{StaticResource MutedTextBrush}"
-                                        Text="{DynamicResource VirtualDeck.SoundLibraryHint}"
-                                        TextWrapping="Wrap" />
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition
-                                                Width="Auto" />
-                                            <ColumnDefinition
-                                                Width="*" />
-                                            <ColumnDefinition
-                                                Width="Auto" />
-                                        </Grid.ColumnDefinitions>
+                                                Foreground="{StaticResource EditorMutedBrush}" />
+                                        </Border>
                                         <Button
-                                            Padding="12,5"
-                                            FontSize="{StaticResource TextCaption}"
-                                            Style="{StaticResource RoundedButton}"
-                                            Content="{DynamicResource VirtualDeck.PreviewSound}"
-                                            Click="PreviewSound_Click" />
+                                            Grid.Column="1"
+                                            Margin="8,0,0,0"
+                                            Style="{StaticResource SheetGhostButton}"
+                                            Content="{DynamicResource VirtualDeck.ChooseImage}"
+                                            Click="PickSoundImage_Click" />
                                         <Button
                                             Grid.Column="2"
-                                            Padding="4,5"
-                                            Style="{StaticResource DangerTextButton}"
-                                            FontSize="{StaticResource TextCaption}"
-                                            Content="{DynamicResource VirtualDeck.RemoveSound}"
-                                            Click="RemoveSound_Click" />
+                                            Width="28"
+                                            Height="28"
+                                            Margin="2,0,0,0"
+                                            Style="{StaticResource BareIconButton}"
+                                            ToolTip="{DynamicResource Common.Remove}"
+                                            AutomationProperties.Name="{DynamicResource Common.Remove}"
+                                            Click="ClearSoundImage_Click">
+                                            <TextBlock
+                                                FontFamily="Segoe Fluent Icons"
+                                                FontSize="10"
+                                                Text="&#xE711;" />
+                                        </Button>
                                     </Grid>
                                     <TextBlock
-                                        x:Name="SoundEntryUsageText"
-                                        Margin="0,8,0,0"
+                                        Margin="0,6,0,0"
                                         FontSize="{StaticResource TextCaption}"
-                                        Foreground="{StaticResource MutedTextBrush}"
+                                        Foreground="{StaticResource FaintTextBrush}"
+                                        Text="{DynamicResource VirtualDeck.SoundLibraryHint}"
                                         TextWrapping="Wrap" />
                                 </StackPanel>
                             </ScrollViewer>

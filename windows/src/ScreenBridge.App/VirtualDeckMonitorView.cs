@@ -47,8 +47,12 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         double w = ActualWidth, h = ActualHeight;
         if (w <= 0 || h <= 0) return;
         double u = Math.Min(w, h);
-        bool wide = w > h * 1.35;
         string kind = Kind(_state.Visualization);
+        // A gauge beside the name takes about twice the key's height across.
+        // On a key narrower than that (a 3x2 key) it ran into the name and off
+        // the edge, so there it sits under the name instead. The receiver's
+        // painter uses the same rule.
+        bool wide = w > h * (kind == "arc" ? 2.0 : 1.35);
         bool stacked = wide && kind is "text" or "arc";
         double column = u * 1.08;
         Brush accent = Frozen(new SolidColorBrush(_accent));
@@ -72,12 +76,14 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         }
 
         Point? pin = null;
+        double opening = 0;
         if (kind == "arc")
         {
             Point center = wide
                 ? new Point(column + (w - column) / 2, h / 2 + u * .077)
                 : new Point(w / 2, u * .69);
             double r = u * (wide ? .42 : .32), stroke = u * (wide ? .09 : .077);
+            opening = (r - stroke / 2) * 2;
             Gauge(drawing, center, r, stroke, 240, track);
             if (valid && f > 0) Gauge(drawing, center, r, stroke, 240 * f, accent);
             pin = new Point(center.X - u * (wide ? .064 : .05), center.Y);
@@ -85,6 +91,32 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         else if (kind == "text")
         {
             pin = wide ? new Point(column + (w - column) / 2 - u * .077, h / 2) : new Point(w / 2, u * .59);
+        }
+
+        // The reading, measured before the name: on a wide key they share the
+        // top row, and the name runs up to where the reading starts.
+        double size = kind switch
+        {
+            "arc" => u * (wide ? .31 : .24),
+            "text" => u * (wide ? .51 : .36),
+            "linear-bar" => u * (wide ? .36 : .27),
+            _ => u * (wide ? .36 : .28),
+        };
+        string format = $"F{Math.Clamp(_state.Decimals, 0, 3)}";
+        string figure = valid ? _state.Value!.Value.ToString(format, CultureInfo.InvariantCulture) : "—";
+        FormattedText digits = Figure(figure, size);
+        string unit = (_state.Unit ?? string.Empty).Trim();
+        FormattedText? suffix = valid && unit.Length > 0 ? Figure(unit, size * .45) : null;
+        double total = digits.WidthIncludingTrailingWhitespace + (suffix?.WidthIncludingTrailingWhitespace ?? 0);
+        // Inside a gauge the reading has the ring's opening and no more: a
+        // long one (a four-digit clock and its MHz) shrinks to fit rather than
+        // running over the ring. The receiver's painter does the same.
+        if (opening > 0 && total > opening * .85)
+        {
+            size *= opening * .85 / total;
+            digits = Figure(figure, size);
+            suffix = suffix == null ? null : Figure(unit, size * .45);
+            total = digits.WidthIncludingTrailingWhitespace + (suffix?.WidthIncludingTrailingWhitespace ?? 0);
         }
 
         // The name and the metric's mark.
@@ -103,8 +135,9 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
             DrawMark(drawing, new Rect(x, y, g, g), accent);
             if (label.Length > 0)
             {
-                FormattedText name = Caption(label, u * .17, Math.Max(1, w / 2 - x - g));
-                DrawShadowed(drawing, name, new Point(x + g + u * .077, y + g / 2 - name.Height / 2));
+                double start = x + g + u * .077;
+                FormattedText name = Caption(label, u * .17, Math.Max(1, w - u * .18 - total - u * .1 - start));
+                DrawShadowed(drawing, name, new Point(start, y + g / 2 - name.Height / 2));
             }
         }
         else
@@ -118,20 +151,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         }
 
         // The reading: the number large, the unit small off its right edge.
-        double size = kind switch
-        {
-            "arc" => u * (wide ? .31 : .24),
-            "text" => u * (wide ? .51 : .36),
-            "linear-bar" => u * (wide ? .36 : .27),
-            _ => u * (wide ? .36 : .28),
-        };
-        string figure = valid
-            ? _state.Value!.Value.ToString($"F{Math.Clamp(_state.Decimals, 0, 3)}", CultureInfo.InvariantCulture)
-            : "—";
-        FormattedText digits = Figure(figure, size);
-        string unit = (_state.Unit ?? string.Empty).Trim();
-        FormattedText? suffix = valid && unit.Length > 0 ? Figure(unit, size * .45) : null;
-        double total = digits.WidthIncludingTrailingWhitespace + (suffix?.WidthIncludingTrailingWhitespace ?? 0);
         Point at = pin is Point p
             ? new Point(p.X - digits.WidthIncludingTrailingWhitespace / 2, p.Y - digits.Height / 2)
             : wide

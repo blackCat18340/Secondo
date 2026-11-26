@@ -85,120 +85,77 @@ internal static partial class Program
                 Check("actions open in a dedicated sheet", Find<Grid>(editor, "KeyActionsOverlay").IsVisible && Find<ScrollViewer>(editor, "KeyInspectorScroll").IsVisible);
                 Rect sheetBounds = Bounds(Find<Grid>(editor, "KeyActionsOverlay").Children.OfType<Border>().Single(), Find<Grid>(editor, "EditorWorkspace"));
                 Check("action sheet fits inside the real window at minimum and normal sizes", sheetBounds.Top >= 0 && sheetBounds.Bottom <= Find<Grid>(editor, "EditorWorkspace").ActualHeight + 1);
-                // Which press runs an action is changed where the rest of
-                // the action is changed, and the groups below show the move.
-                var press = Find<ComboBox>(editor, "ActionPressComboBox");
-                Check("the editor says when the selected action runs", press.IsVisible);
+                // The sheet is one key and one of its presses (design D): the
+                // key's name with the press under it, three press marks
+                // beside them, and that press's steps as a row of small keys.
                 var list = Find<ListBox>(editor, "ActionsListBox");
-                // Single, double and long press are three groups, each with
-                // its own heading and its own add row, and an empty one still
-                // shows so there is somewhere to put the first action.
-                object[] rows = [.. list.Items.Cast<object>()];
-                string[] headings = [.. rows.Where(row => row.GetType().Name == "ActionGroupRow")
-                    .Select(row => (string)row.GetType().GetProperty("Name")!.GetValue(row)!)];
-                Check("the list is one group per press",
-                    headings.Length == 3
-                    && headings[0] == LocalizationManager.Text("單擊", "Single press")
-                    && headings[1] == LocalizationManager.Text("雙擊", "Double press")
-                    && headings[2] == LocalizationManager.Text("長按", "Long press"));
-                Check("every group can be added to, including an empty one",
-                    rows.Count(row => row.GetType().Name == "ActionAddRow") == 3);
-                Check("all actions and gesture labels are preserved",
-                    rows.Count(row => row.GetType().Name == "ActionListEntry") == 3
-                    && key.Actions[1].Press == "double" && key.Actions[2].Press == "long");
+                object[] Rows() => [.. list.Items.Cast<object>()];
+                VirtualDeckAction ActionOf(object row) => (VirtualDeckAction)row.GetType().GetProperty("Action", flags)!.GetValue(row)!;
+                object[] Steps() => [.. Rows().Where(row => row.GetType().Name == "ActionListEntry")];
+                Button[] Marks() => [.. Find<StackPanel>(editor, "PressMarksPanel").Children.OfType<Button>()];
+                string Shown() => (string)typeof(VirtualDeckEditor).GetField("_actionPress", flags)!.GetValue(editor)!;
+                Check("the header names the key and the press being edited",
+                    Find<TextBlock>(editor, "ActionSheetTitleText").Text == key.Title
+                    && Find<TextBlock>(editor, "ActionSheetSubtitleText").Text == LocalizationManager.Text("單擊時", "On single press"));
+                Check("three press marks: single, double and long",
+                    Marks().Select(mark => (string)mark.Tag).SequenceEqual(["single", "double", "long"]));
+                Check("the steps shown are the press's own, then one add slot",
+                    Steps().Length == 1 && ReferenceEquals(ActionOf(Steps()[0]), key.Actions[0])
+                    && Rows().Length == 2 && Rows()[1].GetType().Name == "ActionAddRow");
+                Check("every key shows how its steps run, one step or many", Find<ComboBox>(editor, "ActionModeComboBox").IsVisible);
+                Check("which press runs a step is its press mark, not a field", !Find<ComboBox>(editor, "ActionPressComboBox").IsVisible);
+                // A press mark shows that press's steps and edits its first.
+                Marks()[2].RaiseEvent(Event()); Pump();
+                Check("a press mark shows that press's steps",
+                    Shown() == "long" && Steps().Length == 1
+                    && ReferenceEquals(Invoke(editor, "SelectedAction"), key.Actions[2])
+                    && Find<TextBlock>(editor, "ActionSheetSubtitleText").Text == LocalizationManager.Text("長按時", "On long press"));
+                // The add slot sits in the row but is not a step to select.
+                var editing = Invoke(editor, "SelectedAction");
+                list.SelectedIndex = Rows().Length - 1; Pump();
+                Check($"the add slot cannot be selected (width {width})", ReferenceEquals(Invoke(editor, "SelectedAction"), editing));
+                // Dropping a step on another press mark moves it to that press.
+                Marks()[0].RaiseEvent(Event()); Pump();
+                VirtualDeckAction travelling = key.Actions.First(action => string.IsNullOrEmpty(action.Press) || action.Press == "single");
+                Button longMark = Marks()[2];
+                var cross = (DragEventArgs)typeof(DragEventArgs).GetConstructors(flags).Single().Invoke([new DataObject("ScreenBridge.EditorAction", travelling), DragDropKeyStates.None, DragDropEffects.Move, longMark, new Point(2, 2)]);
+                cross.RoutedEvent = DragDrop.DropEvent;
+                longMark.RaiseEvent(cross); Pump();
+                Check("dropping a step on another press mark moves it there",
+                    travelling.Press == "long" && cross.Handled && Shown() == "long" && Steps().Length == 2);
+                // Among several steps the wait before each is out beside them,
+                // not shut in Advanced.
+                var wait = Find<FrameworkElement>(editor, "ActionDelayRow");
+                Check("several steps show their wait in the open",
+                    wait.IsVisible && wait.Parent != Find<Panel>(editor, "AdvancedDelayHome"));
+                Save("actions-steps", editor);
+                // Dropping a step on another inside one press reorders that press.
                 Pump(); list.UpdateLayout();
-                int FirstActionRow() => Array.FindIndex([.. list.Items.Cast<object>()],
-                    row => row.GetType().Name == "ActionListEntry");
-                var firstRow = (ListBoxItem)list.ItemContainerGenerator.ContainerFromIndex(FirstActionRow());
-                Check("the hidden right-click trigger menu is gone from the row",
-                    Descendants(firstRow).OfType<Button>().Count(button => button.Tag != null) == 3);
-                // Changing the field moves the action into the other group,
-                // which is the whole point of the field being there.
-                list.SelectedItem = firstRow.DataContext;
-                Pump();
-                VirtualDeckAction picked = key.Actions.First(entry =>
-                    string.IsNullOrEmpty(entry.Press) || entry.Press == "single");
-                press.SelectedItem = press.Items.OfType<ComboBoxItem>()
-                    .First(item => (string)item.Tag == "long");
-                Pump();
-                Check("changing the trigger moves the action to that group",
-                    picked.Press == "long"
-                    && list.Items.Cast<object>().SkipWhile(row =>
-                        row.GetType().Name != "ActionGroupRow"
-                        || (string)row.GetType().GetProperty("Name")!.GetValue(row)!
-                            != LocalizationManager.Text("長按", "Long press"))
-                        .Skip(1).First().GetType().Name == "ActionListEntry");
-                press.SelectedItem = press.Items.OfType<ComboBoxItem>()
-                    .First(item => (string)item.Tag == "single");
-                Pump();
-                // A heading is not a selection: clicking one must not blank
-                // the editor above it.
-                var selected = Invoke(editor, "SelectedAction");
-                list.SelectedIndex = 0; Pump();
-                Check($"a group heading cannot be selected (width {width})",
-                    ReferenceEquals(Invoke(editor, "SelectedAction"), selected));
-                typeof(VirtualDeckEditor).GetField("_updatingInspector", flags)!.SetValue(editor, true);
-                try
-                {
-                    list.SelectedIndex = 0;
-                    Check("refreshing the inspector cannot select a heading or lose its action",
-                        ReferenceEquals(Invoke(editor, "SelectedAction"), selected));
-                }
-                finally { typeof(VirtualDeckEditor).GetField("_updatingInspector", flags)!.SetValue(editor, false); }
-
-                list.SelectedItem = list.Items.Cast<object>()
-                    .Where(row => row.GetType().Name == "ActionListEntry").ElementAt(2);
-                var actionBeforeRefresh = Invoke(editor, "SelectedAction");
-                Invoke(editor, "UpdateInspector"); Pump();
-                Check("a background inspector refresh preserves the action being edited",
-                    ReferenceEquals(Invoke(editor, "SelectedAction"), actionBeforeRefresh));
-                Invoke(editor, "MoveActionUpButton_Click", editor, Event());
-                Check($"action order changes the real execution sequence (width {width}: {string.Join("; ", key.Actions.Select(action => action.Press + "=" + action.Value))})", key.Actions[1].Value == "CTRL+3");
-                // Dropping onto a row inside the same group reorders within
-                // that group, which needs two actions sharing a trigger.
-                Pump(); list.UpdateLayout();
-                var moved = key.Actions[1];
-                moved.Press = VirtualDeckAction.SinglePress;
-                Invoke(editor, "RefreshActions", 0); Pump(); list.UpdateLayout();
-                object[] singles = [.. list.Items.Cast<object>()
-                    .Where(row => row.GetType().Name == "ActionListEntry")
-                    .Where(row => string.IsNullOrEmpty(((VirtualDeckAction)row.GetType()
-                        .GetProperty("Action", flags)!.GetValue(row)!).Press)
-                        || ((VirtualDeckAction)row.GetType().GetProperty("Action", flags)!.GetValue(row)!).Press == "single")];
-                Check("two actions really share the single-press group", singles.Length == 2);
-                var target = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(singles[0]);
-                var drop = (DragEventArgs)typeof(DragEventArgs).GetConstructors(flags).Single().Invoke([new DataObject("ScreenBridge.EditorAction", moved), DragDropKeyStates.None, DragDropEffects.Move, target, new Point(2, 2)]);
+                object[] longs = Steps();
+                VirtualDeckAction first = ActionOf(longs[0]), second = ActionOf(longs[1]);
+                var target = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(longs[0]);
+                var drop = (DragEventArgs)typeof(DragEventArgs).GetConstructors(flags).Single().Invoke([new DataObject("ScreenBridge.EditorAction", second), DragDropKeyStates.None, DragDropEffects.Move, target, new Point(2, 2)]);
                 drop.RoutedEvent = DragDrop.DropEvent;
                 target.RaiseEvent(drop); Pump();
-                Check("drag/drop reorders only this key's actions", ReferenceEquals(key.Actions[0], moved) && drop.Handled);
-                // Dragging into another group is how an action changes when
-                // it runs, which replaces the right-click menu entirely.
-                Pump(); list.UpdateLayout();
-                object longHeading = list.Items.Cast<object>().First(row =>
-                    row.GetType().Name == "ActionGroupRow"
-                    && (string)row.GetType().GetProperty("Name")!.GetValue(row)!
-                        == LocalizationManager.Text("長按", "Long press"));
-                var longRow = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(longHeading);
-                VirtualDeckAction travelling = key.Actions.First(action =>
-                    string.IsNullOrEmpty(action.Press) || action.Press == "single");
-                var cross = (DragEventArgs)typeof(DragEventArgs).GetConstructors(flags).Single().Invoke([new DataObject("ScreenBridge.EditorAction", travelling), DragDropKeyStates.None, DragDropEffects.Move, longRow, new Point(2, 2)]);
-                cross.RoutedEvent = DragDrop.DropEvent;
-                longRow.RaiseEvent(cross); Pump();
-                Check("dragging an action into another group changes its trigger",
-                    travelling.Press == "long" && cross.Handled);
-                // Adding an action the way a person does: press the row, then
-                // pick an entry from the menu it opens.
+                Check($"dragging a step reorders the steps it runs with (width {width}: {string.Join("; ", key.Actions.Select(action => action.Press + "=" + action.Value))})",
+                    key.Actions.IndexOf(second) < key.Actions.IndexOf(first) && drop.Handled);
+                list.SelectedItem = Steps()[1]; Pump();
+                var actionBeforeRefresh = Invoke(editor, "SelectedAction");
+                Invoke(editor, "UpdateInspector"); Pump();
+                Check("a background inspector refresh preserves the step being edited",
+                    ReferenceEquals(Invoke(editor, "SelectedAction"), actionBeforeRefresh) && Shown() == "long");
+                // A press with nothing on it says how to start, and its add
+                // slot adds there.
+                Marks()[0].RaiseEvent(Event()); Pump();
+                Check("an empty press stays on show and says how to start",
+                    Shown() == "single" && Steps().Length == 0 && Invoke(editor, "SelectedAction") == null
+                    && Find<TextBlock>(editor, "ActionsEmptyText").IsVisible);
                 int before = key.Actions.Count;
-                // Each group has its own add row, and what it adds lands on
-                // that group's trigger.
                 Pump(); list.UpdateLayout();
-                object doubleAdd = list.Items.Cast<object>()
-                    .Where(row => row.GetType().Name == "ActionAddRow")
-                    .First(row => (string)row.GetType().GetProperty("Press", flags)!.GetValue(row)! == "double");
-                var addRow = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(doubleAdd);
+                var addRow = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(Rows().Last());
                 var add = Descendants(addRow).OfType<Button>().First();
                 add.RaiseEvent(Event()); Pump();
-                Check("the add row opens a menu of what can be added",
+                Check("the add slot opens a menu of what can be added",
                     add.ContextMenu is { IsOpen: true } && add.ContextMenu.Items.Count > 0);
                 // A category only earns its place if its contents can be
                 // reached: the template has to give a nested item somewhere
@@ -216,9 +173,10 @@ internal static partial class Program
                 Check("the menu offers concrete actions, not only categories", leaf != null);
                 ((IInvokeProvider)new MenuItemAutomationPeer(leaf!).GetPattern(PatternInterface.Invoke)!).Invoke();
                 Pump();
-                Check("picking one adds it to the group it was added from",
+                Check("picking one adds it to the press on show",
                     key.Actions.Count == before + 1
-                    && key.Actions.Count(action => action.Press == "double") == 2);
+                    && key.Actions.Count(action => string.IsNullOrEmpty(action.Press) || action.Press == "single") == 1
+                    && Steps().Length == 1);
                 Save("actions", editor);
                 Invoke(editor, "CloseEditorSheet_Click", editor, Event());
                 Click(editor, "KeyAppearanceButton");
@@ -237,6 +195,11 @@ internal static partial class Program
                 Check("icon search keeps only the heading of the group it found", icons.Items.OfType<ListBoxItem>().Count(i => i.Tag is not string && i.Visibility == Visibility.Visible) == 1);
                 icons.SelectedItem = icons.Items.OfType<ListBoxItem>().Single(i => Equals(i.Tag, "folder")); Pump();
                 Check("choosing an icon does not reset the key size", key.Icon == "folder" && key.ColumnSpan == 2);
+                var iconSize = Find<Slider>(editor, "IconSizeSlider");
+                iconSize.Value = 150; Pump();
+                Check("the icon size slider sets the key's own icon size", Math.Abs(key.IconScale - 1.5) < .001
+                    && Find<TextBlock>(editor, "IconSizeText").Text == "150%");
+                iconSize.Value = 100; Pump();
                 SavePopup("icons", Find<Popup>(editor, "KeyIconPopup"));
                 Escape(Find<Popup>(editor, "KeyIconPopup"));
                 Check("Escape dismisses the icon popover and returns keyboard focus", !Find<Popup>(editor, "KeyIconPopup").IsOpen && Find<Button>(editor, "KeyIconButton").IsKeyboardFocused);
@@ -267,6 +230,9 @@ internal static partial class Program
                 Field<VirtualDeckLayout>(editor, "_layout").Assets.Add(sound);
                 Invoke(editor, "SelectSound", sound); Pump();
                 Check("sound entries have their own sheet instead of sharing a hidden right rail", Find<Grid>(editor, "SoundEntryOverlay").IsVisible && !Find<ScrollViewer>(editor, "KeyInspectorScroll").IsVisible);
+                Check("the sound entry heads with its title and has no second heading or footer button",
+                    Find<TextBox>(editor, "SoundboardTitleTextBox").Text == "Fixture" && Find<TextBlock>(editor, "SoundEntryUsageText").IsVisible);
+                Save("sound-entry", editor);
                 var libraryPreview = (SoundboardPlaybackRequest)Invoke(editor, "SoundPreviewRequest", false)!;
                 Check("library preview keeps its own file and original level", libraryPreview.FilePath == sound.Path && libraryPreview.Volume == 1);
                 Invoke(editor, "CloseEditorSheet_Click", editor, Event()); Click(editor, "KeyActionsButton");
@@ -320,6 +286,28 @@ internal static partial class Program
                 key.Actions[0].Settings["volume"] = "NaN";
                 Invoke(editor, "UpdateInspector");
                 Check("a non-finite sound volume restores the default", soundVolume.Value == 100);
+                // A step added to a key that already does something keeps the
+                // key's own look: picking a sound for a second step used to
+                // rename the key after the sound and swap its icon.
+                var soundSteps = key.Actions;
+                (string keptTitle, string keptIcon) = (key.Title, key.Icon);
+                key.Title = "YT"; key.Icon = "youtube";
+                key.Actions = [new() { Type = "url", Value = "https://youtube.com" }, new() { Type = "soundboard", Value = "play" }];
+                Select(key);
+                Invoke(editor, "CloseEditorSheet_Click", editor, Event()); Click(editor, "KeyActionsButton");
+                Find<ListBox>(editor, "ActionsListBox").SelectedIndex = 1; Pump();
+                Find<ComboBox>(editor, "SoundboardLibraryComboBox").SelectedValue = sound.Id; Pump();
+                Check("a sound added as a second step keeps the key's title and icon",
+                    key.Actions[1].Settings["sound"] == VirtualDeckAsset.ReferenceFor(sound.Id)
+                    && key.Title == "YT" && key.Icon == "youtube"
+                    && Find<TextBox>(editor, "ButtonTitleTextBox").Visibility == Visibility.Visible);
+                key.Actions = [new() { Type = "soundboard", Value = "play" }];
+                Select(key);
+                Invoke(editor, "CloseEditorSheet_Click", editor, Event()); Click(editor, "KeyActionsButton");
+                Find<ComboBox>(editor, "SoundboardLibraryComboBox").SelectedValue = sound.Id; Pump();
+                Check("a key's only sound still names the key after it", key.Title == "Fixture");
+                key.Actions = soundSteps; (key.Title, key.Icon) = (keptTitle, keptIcon);
+                Select(key);
                 Invoke(editor, "CloseEditorSheet_Click", editor, Event());
                 Click(editor, "DeckSettingsButton");
                 var audioPanel = Find<StackPanel>(editor, "DeckAudioSettingsPanel");
@@ -447,6 +435,26 @@ internal static partial class Program
                 Field<string?>(media, "_selectedWidgetId") == null
                 && !Find<Border>(media, "LayerTools").IsVisible
                 && Find<Button>(media, "PanelSettingsButton").IsVisible);
+            // With a wallpaper the bench puts it down too, all the way: it used
+            // to leave the wallpaper being edited, so the next click on a
+            // widget dragged the wallpaper and the next picture replaced it.
+            string wallpaperPath = Path.Combine(output, "wallpaper.png");
+            SaveAuditBitmap(wallpaperPath, new WriteableBitmap(8, 8, 96, 96, PixelFormats.Pbgra32, null));
+            var wallpaper = new EditorLayer(new MediaLibraryItem(wallpaperPath), new MediaLayer { Path = wallpaperPath, Cover = true, Fit = "crop" });
+            var layers = Field<List<EditorLayer>>(media, "_layers");
+            layers.Insert(0, wallpaper);
+            Invoke(media, "SelectOnly", wallpaper); Invoke(media, "Render"); Pump();
+            Invoke(media, "Stage_MouseLeftButtonDown", media,
+                new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+            Pump();
+            Check("a click on the bench puts a selected wallpaper down too",
+                !Field<bool>(media, "_editingBackground") && Field<EditorLayer?>(media, "_selected") == null
+                && Find<Button>(media, "PanelSettingsButton").IsVisible);
+            Invoke(media, "SelectOnly", wallpaper);
+            Invoke(media, "SelectWidget", widgets[0], false, false);
+            Check("picking a widget on the wallpaper stops editing the wallpaper",
+                !Field<bool>(media, "_editingBackground") && Field<string?>(media, "_selectedWidgetId") == widgets[0].Id);
+            layers.Remove(wallpaper);
             Invoke(media, "SelectOnlyWidget", widgets[0]); Invoke(media, "Render"); Pump();
             // The canvas carries no zoom readout at rest; Ctrl+wheel zooms and
             // the one quiet link puts it back, exactly as the deck does.

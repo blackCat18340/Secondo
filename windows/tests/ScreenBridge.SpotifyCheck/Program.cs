@@ -687,6 +687,7 @@ internal static partial class Program
             return (403, "{\"error\":{\"message\":\"Forbidden\"}}");
         if (method == "GET" && path == "/v1/me/player" && _playerFailure != 0)
             return (_playerFailure, "{\"error\":{\"message\":\"temporary read failure\"}}");
+        if (method == "GET" && path == "/image/test") return (200, "cover");
         if (method == "GET" && path == "/retry-cover.jpg")
             return _coverFailure ? (503, "unavailable") : (200, "retried-cover");
         if (method == "GET" && path.StartsWith("/v1/playlists/retrycover", StringComparison.Ordinal))

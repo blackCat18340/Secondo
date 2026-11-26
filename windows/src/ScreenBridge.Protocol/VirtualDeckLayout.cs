@@ -27,7 +27,7 @@ public sealed class VirtualDeckLayout
     /// <summary>Key size for the desktop overlay; editor and receiver rendering ignore it.</summary>
     public double KeyScale { get; set; } = 1;
     public double PanelOpacity { get; set; } = 0.92;
-    public string FrameColor { get; set; } = "#16181A";
+    public string FrameColor { get; set; } = "#191919";
     public bool HideEmptyKeys { get; set; }
 
     /// <summary>
@@ -144,6 +144,20 @@ public sealed class VirtualDeckButton
     public string Title { get; set; } = string.Empty;
     public bool ShowTitle { get; set; }
     public string Icon { get; set; } = "hotkey";
+
+    /// <summary>
+    /// How large the key's icon or picture is drawn, against its default:
+    /// 0.5 to 1.5. A photo that fills the key zooms in or out instead.
+    /// </summary>
+    public double IconScale { get; set; } = 1;
+
+    public const double MinimumIconScale = .5;
+    public const double MaximumIconScale = 1.5;
+
+    [JsonIgnore]
+    public double IconSize => double.IsFinite(IconScale)
+        ? Math.Clamp(IconScale, MinimumIconScale, MaximumIconScale) : 1;
+
     public string Color { get; set; } = "#F0F3F5";
     public string Action { get; set; } = "hotkey";
     public string Value { get; set; } = string.Empty;
@@ -370,6 +384,12 @@ public sealed class VirtualDeckTrackRow
     public string Artist { get; set; } = string.Empty;
     [JsonPropertyName("imageUrl")]
     public string ImageUrl { get; set; } = string.Empty;
+    /// <summary>
+    /// The cover itself, base64, so a device that reaches only the PC (a
+    /// phone on USB) still shows it. The URL alone left it a blank square.
+    /// </summary>
+    [JsonPropertyName("imageData")]
+    public string ImageData { get; set; } = string.Empty;
     [JsonPropertyName("current")]
     public bool Current { get; set; }
     [JsonPropertyName("playing")]

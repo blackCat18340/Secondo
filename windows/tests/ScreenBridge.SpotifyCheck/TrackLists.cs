@@ -80,12 +80,24 @@ internal static partial class Program
         _playing = true; _paused = false; _phoneActive = false; _localActive = true; _anyDevice = true;
         _trackPlaybackContext = "";
         VirtualDeckButton key = ListKey();
+        Seen.Clear();
         VirtualDeckState list = await SpotifyClient.ReadTrackListAsync(key, default);
         Check("queue contains current and upcoming songs", list.TrackList?.Rows.Count == 4);
         Check("queue marks the actual current song", list.TrackList!.Rows[0] is { Current: true, Playing: true });
         Check("queue marks next song", list.TrackList.Rows[1].Next && !list.TrackList.Rows[2].Next);
         Check("duplicate songs have distinct row IDs", list.TrackList.Rows[1].Id != list.TrackList.Rows[2].Id);
-        Check("cover address is supplied without an artwork network request", list.TrackList.Rows[0].ImageUrl == "https://i.scdn.co/image/test");
+        Check("cover address is supplied without an artwork network request", list.TrackList.Rows[0].ImageUrl == "https://i.scdn.co/image/test"
+            && !Seen.Any(path => path.EndsWith("/image/test", StringComparison.Ordinal)));
+        // A phone on USB alone cannot fetch the cover itself and asks the PC
+        // for it, row by row: the answer carries it on every row that shares
+        // it, for one download at most and no Web API call.
+        Seen.Clear();
+        VirtualDeckState covered = await SpotifyClient.SelectTrackAsync(key, "cover:" + list.TrackList.Rows[0].Id, default);
+        Check("a cover a phone asks for comes back on every row that shares it",
+            covered.TrackList!.Rows.Count == 4
+            && covered.TrackList.Rows.Where(row => row.ImageUrl.Length > 0).All(row => row.ImageData.Length > 0)
+            && Seen.Count(path => path.EndsWith("/image/test", StringComparison.Ordinal)) <= 1
+            && !Seen.Any(path => path.Contains("/v1/", StringComparison.Ordinal)));
         Seen.Clear();
         bool rejected = false;
         try { await SpotifyClient.SelectTrackAsync(key, "spotify:track:arbitrary", default); }

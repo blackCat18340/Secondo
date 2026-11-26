@@ -1,4 +1,6 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Globalization;
+using System.Runtime.InteropServices;
+using ScreenBridge.Protocol;
 
 namespace ScreenBridge.Host.Input;
 
@@ -24,6 +26,38 @@ internal static class SystemAudioState
     internal static Reading? TryReadCapture()
     {
         return OperatingSystem.IsWindows() ? ReadCore(DataFlow.Capture) : null;
+    }
+
+    /// <summary>
+    /// What a volume or microphone key shows from a reading: whether the
+    /// machine (or the microphone) is muted, the volume as a key's title,
+    /// or where a knob or slider sits. Null for a key that is neither or a
+    /// device that could not be read. The phone's session and the desktop
+    /// deck both use it, so the two show the same.
+    /// </summary>
+    internal static VirtualDeckState? StateFor(VirtualDeckButton key, Reading? playback, Reading? capture)
+    {
+        VirtualDeckAction? action = key.EffectiveActions().FirstOrDefault(item =>
+            item.Type.Equals("volume", StringComparison.OrdinalIgnoreCase)
+            || item.Type.Equals("microphone", StringComparison.OrdinalIgnoreCase));
+        if (action == null) return null;
+        bool microphone = action.Type.Equals("microphone", StringComparison.OrdinalIgnoreCase);
+        if ((microphone ? capture : playback) is not Reading reading) return null;
+        bool mute = microphone || action.Value.Trim().Equals("mute", StringComparison.OrdinalIgnoreCase);
+        // A knob or slider shows the volume as where it is set, and keeps
+        // its own name; a key shows it as its title.
+        bool continuous = !microphone
+            && key.Control is VirtualDeckButton.FaderControl or VirtualDeckButton.DialControl;
+        return new VirtualDeckState
+        {
+            ButtonId = key.Id,
+            Active = mute && reading.Muted,
+            Title = mute || continuous
+                ? key.Title
+                : reading.VolumePercent.ToString(CultureInfo.InvariantCulture) + "%",
+            Enabled = true,
+            Level = continuous ? reading.VolumePercent / 100.0 : -1,
+        };
     }
 
     internal static bool SetDefaultCaptureMute(string mode)

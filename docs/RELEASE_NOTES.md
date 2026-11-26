@@ -7,6 +7,37 @@
 Update the bundled Android receiver to 0.9.0. Devices already running 0.8.1
 over Wi-Fi can take the update over the same connection; see *App updates*.
 
+## November 26 update
+
+0.9.0 is repackaged under the same version number. The Android receiver moves to
+build 66, which paired phones receive on their own.
+
+- The installer drops from 194 MB to 78 MB: the five Windows programs now share
+  one bundled .NET runtime instead of carrying a copy each. Nothing needs to be
+  installed separately.
+- The Android package keeps only the ARM builds phones use, from 55 MB to 36 MB.
+- Phone deck: the body fills the whole screen, camera cutout included; the keys
+  grow out to the side edges while keeping clear of the camera; page buttons are
+  round buttons set into the body below the keys and are no longer cut off by the
+  screen edge.
+- Knobs are larger, close to the size of a key cap, on the desktop and the phone.
+- New System volume control: a knob or slider sets the whole computer's volume,
+  or the key can raise, lower or toggle mute. The knob shows the actual volume.
+  Mute and microphone keys on the desktop deck show their real state too.
+- The default frame color is now #191919.
+- The editor's action sheet, component library and sound entries are restyled:
+  field names on the left and a Run choice for steps; library categories start
+  collapsed, with only the selected key's category open.
+- Adding a second action to a key keeps the key's icon and title.
+- In the media panel editor, clicking empty space clears the selection.
+- Spotify playlists on the phone show album covers, supplied by the computer when
+  the phone cannot reach Spotify.
+- Arc-style monitor keys are laid out again so the reading always fits.
+- The sensor list scrolls through to the last entry instead of jumping a whole
+  group at a time, and numbered sensors sort in order (Core #2 before Core #10).
+- In the app volume list, System Sounds shows as a name instead of a resource
+  path.
+
 ## A rebuilt Android receiver
 
 The Android and iOS receiver is now one Flutter application, and the video path

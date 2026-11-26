@@ -1108,39 +1108,13 @@ internal static class ScreenBridgeSession
                 SystemAudioState.TryReadCapture();
             foreach (VirtualDeckButton key in audioKeys)
             {
-                VirtualDeckAction action = key.EffectiveActions().First(item =>
-                    item.Type.Equals("volume", StringComparison.OrdinalIgnoreCase)
-                    || item.Type.Equals(
-                        "microphone",
-                        StringComparison.OrdinalIgnoreCase));
-                bool microphone = action.Type.Equals(
-                    "microphone",
-                    StringComparison.OrdinalIgnoreCase);
-                SystemAudioState.Reading? reading = microphone
-                    ? capture
-                    : playback;
-                if (reading == null)
+                if (SystemAudioState.StateFor(key, playback, capture) is not VirtualDeckState audio)
                 {
                     await SendUnavailableDeckStateAsync(writer, stateFlow, sent, key.Id, cancellationToken, audioReads[key.Id]).ConfigureAwait(false);
                     continue;
                 }
-                bool mute = microphone || action.Value.Trim().Equals(
-                    "mute",
-                    StringComparison.OrdinalIgnoreCase);
-                bool active = mute && reading.Value.Muted;
-                string title = mute
-                    ? key.Title
-                    : reading.Value.VolumePercent.ToString(
-                        CultureInfo.InvariantCulture) + "%";
-                await SendTrackedDeckStateAsync(writer, stateFlow, sent, key.Id,
-                    new VirtualDeckState
-                    {
-                        ButtonId = key.Id,
-                        Active = active,
-                        Title = title,
-                        Enabled = true,
-                    }, cancellationToken, audioReads[key.Id])
-                    .ConfigureAwait(false);
+                await SendTrackedDeckStateAsync(writer, stateFlow, sent, key.Id, audio,
+                    cancellationToken, audioReads[key.Id]).ConfigureAwait(false);
             }
 
                 foreach ((VirtualDeckButton key, VirtualDeckAction action) in monitorKeys)
@@ -1749,6 +1723,7 @@ internal static class ScreenBridgeSession
                 title = button.Title,
                 showTitle = button.ShowTitle,
                 icon = button.Icon,
+                iconScale = button.IconSize,
                 activeIcon = button.ActiveIcon,
                 color = button.Color,
                 activeColor = button.ActiveColor,

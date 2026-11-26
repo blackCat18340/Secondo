@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net.NetworkInformation;
+using System.Runtime.InteropServices;
 using LibreHardwareMonitor.Hardware;
 using ScreenBridge.Windows.Diagnostics;
 
@@ -150,14 +151,19 @@ public sealed class HardwareMetricsCollector : IDisposable
             }
         }
         AddNetworkDescriptors(result);
+        // Numbered the way Explorer numbers files: Core #2 before Core #10.
+        var logical = Comparer<string>.Create(StrCmpLogicalW);
         return result
             .DistinctBy(sensor => sensor.Key, StringComparer.Ordinal)
-            .OrderBy(sensor => sensor.Group, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(sensor => sensor.Hardware, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(sensor => sensor.Name, StringComparer.OrdinalIgnoreCase)
+            .OrderBy(sensor => sensor.Group, logical)
+            .ThenBy(sensor => sensor.Hardware, logical)
+            .ThenBy(sensor => sensor.Name, logical)
             .Take(1024)
             .ToArray();
     }
+
+    [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
+    private static extern int StrCmpLogicalW(string left, string right);
 
     private static void ReadDynamicSensors(
         IHardware hardware,

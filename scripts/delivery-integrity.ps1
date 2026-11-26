@@ -19,6 +19,15 @@ function Get-ScreenBridgeSourceFingerprint([string]$Root) {
 }
 
 function Assert-ScreenBridgeRuntimes([string]$Package) {
+    # The five programs share one private .NET in app/dotnet, found relative
+    # to each launcher, so nothing leans on a .NET install on the machine.
+    # Each framework a program names must be there at its version or later,
+    # and no program may carry a runtime of its own: a launcher that finds
+    # hostfxr.dll beside it runs that one instead.
+    $dotnet = Join-Path $Package 'app/dotnet'
+    if (-not (Get-ChildItem -LiteralPath (Join-Path $dotnet 'host/fxr') -Filter 'hostfxr.dll' -Recurse -File -ErrorAction SilentlyContinue)) {
+        throw 'Missing private .NET runtime: app/dotnet/host/fxr'
+    }
     foreach ($program in @(
         @{ Directory='app'; Name='ScreenBridge.App' },
         @{ Directory='app/host'; Name='ScreenBridge.Host' },
@@ -27,17 +36,23 @@ function Assert-ScreenBridgeRuntimes([string]$Package) {
         @{ Directory='app/audio-agent'; Name='ScreenBridge.AudioAgent' }
     )) {
         $dir = Join-Path $Package $program.Directory
-        foreach ($file in @(($program.Name + '.exe'), 'coreclr.dll', 'hostfxr.dll', 'hostpolicy.dll')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $dir $file) -PathType Leaf)) {
-                throw "Missing self-contained runtime: $($program.Directory)/$file"
-            }
+        if (-not (Test-Path -LiteralPath (Join-Path $dir ($program.Name + '.exe')) -PathType Leaf)) {
+            throw "Missing program: $($program.Directory)/$($program.Name).exe"
+        }
+        if (Test-Path -LiteralPath (Join-Path $dir 'hostfxr.dll')) {
+            throw "Program carries a runtime of its own: $($program.Directory)"
         }
         $config = Get-Content -LiteralPath (Join-Path $dir ($program.Name + '.runtimeconfig.json')) -Raw -Encoding utf8 | ConvertFrom-Json
-        if (-not $config.runtimeOptions.PSObject.Properties['includedFrameworks'] -or
-            @($config.runtimeOptions.includedFrameworks).Count -eq 0 -or
-            $config.runtimeOptions.PSObject.Properties['framework'] -or
-            $config.runtimeOptions.PSObject.Properties['frameworks']) {
-            throw "External .NET dependency: $($program.Name)"
+        $frameworks = @(if ($config.runtimeOptions.PSObject.Properties['frameworks']) { $config.runtimeOptions.frameworks }
+            elseif ($config.runtimeOptions.PSObject.Properties['framework']) { $config.runtimeOptions.framework })
+        if ($frameworks.Count -eq 0) { throw "No .NET framework named: $($program.Name)" }
+        foreach ($framework in $frameworks) {
+            $wanted = [version]$framework.version
+            $present = @(Get-ChildItem -LiteralPath (Join-Path $dotnet "shared/$($framework.name)") -Directory -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match '^\d+\.\d+\.\d+$' -and ([version]$_.Name).Major -eq $wanted.Major -and [version]$_.Name -ge $wanted })
+            if ($present.Count -eq 0) {
+                throw "Private .NET lacks $($framework.name) $($framework.version) for $($program.Name)"
+            }
         }
     }
 }

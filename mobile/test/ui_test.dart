@@ -643,14 +643,21 @@ void main() {
       expect(find.byType(IconButton), findsNothing);
       expect(find.text('Default  ·  Home'), findsNothing);
       expect(find.byType(DeckNavigation), findsOneWidget);
-      expect(find.byType(DeckPanelPainter), findsNothing);
+      // The whole screen is the deck's body, in the frame colour.
       expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is CustomPaint && widget.painter is DeckPanelPainter,
+        tester.getSize(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is ColoredBox && widget.color == const Color(0xff191919),
+          ),
         ),
-        findsOneWidget,
+        size,
       );
+      // The page buttons sit under the keys, whole, on the screen.
+      final navigation = tester.getRect(find.byType(DeckNavigation));
+      final cpu = tester.getRect(find.byKey(const ValueKey('cpu')));
+      expect((Offset.zero & size).intersect(navigation), navigation);
+      expect(navigation.top, greaterThanOrEqualTo(cpu.bottom));
       // Every cell nothing was placed in is still drawn as a key face, so a
       // sparse page reads as a deck with empty slots rather than a handful of
       // keys floating on black. Home fills its grid, so it has none. A knob
@@ -681,6 +688,22 @@ void main() {
       expect(drawnCells(), columns * rows);
     }
     await tester.binding.setSurfaceSize(null);
+  });
+
+  test('a wide deck reaches the far edge and keeps clear of the camera', () {
+    // A Galaxy A71 held sideways: 914 by 411, the camera in the left edge.
+    final deck = DeckGeometry(
+      const Size(914, 411),
+      8,
+      3,
+      true,
+      const EdgeInsets.only(left: 35),
+    );
+    expect(deck.key({'column': 0, 'row': 1}).left, greaterThanOrEqualTo(35));
+    expect(deck.key({'column': 7, 'row': 0}).right, closeTo(914 - 8, .01));
+    expect(deck.cell, greaterThan(88));
+    expect(deck.navigation.bottom, closeTo(411 - 8, .01));
+    expect(deck.navigation.top, greaterThanOrEqualTo(deck.key({'row': 2}).bottom));
   });
 
   testWidgets('media panel widgets are sized and styled like the receiver', (

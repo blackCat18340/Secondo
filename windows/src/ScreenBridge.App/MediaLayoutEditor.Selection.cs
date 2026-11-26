@@ -69,6 +69,7 @@ public partial class MediaLayoutEditor
         _widgetSelection.Add(widget.Id);
         _selectedWidgetId = widget.Id;
         _selected = null;
+        _editingBackground = false;
         return true;
     }
 

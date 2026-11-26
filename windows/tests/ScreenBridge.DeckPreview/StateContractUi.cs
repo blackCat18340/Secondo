@@ -67,17 +67,44 @@ internal static partial class Program
             var levels = (Dictionary<string, double>)typeof(VirtualDeckOverlayWindow).GetField("_levels", flags)!.GetValue(deck)!;
             var pendingLevels = (HashSet<string>)typeof(VirtualDeckOverlayWindow).GetField("_pendingLevels", flags)!.GetValue(deck)!;
             var views = (Dictionary<string, Button>)typeof(VirtualDeckOverlayWindow).GetField("_keyViews", flags)!.GetValue(deck)!;
-            double confirmedHandle = ((Grid)views[volume.Id].Content).Children.OfType<Grid>().Single()
-                .Children.OfType<System.Windows.Shapes.Rectangle>().Last().Margin.Bottom;
+            // The level a fader shows is where its strip splits: the fill
+            // row's share upright, the fill column's lying down.
+            double ShownLevel()
+            {
+                var strip = ((Grid)views[volume.Id].Content).Children.OfType<Grid>().Single();
+                return strip.RowDefinitions.Count == 2 ? strip.RowDefinitions[1].Height.Value : strip.ColumnDefinitions[0].Width.Value;
+            }
+            double confirmedHandle = ShownLevel();
             levels[volume.Id] = .82;
             pendingLevels.Add(volume.Id);
             apply.Invoke(deck, [new VirtualDeckState { ButtonId = volume.Id, Enabled = true, Quality = "pending", Level = .28 }]);
-            double previewHandle = ((Grid)views[volume.Id].Content).Children.OfType<Grid>().Single()
-                .Children.OfType<System.Windows.Shapes.Rectangle>().Last().Margin.Bottom;
+            double previewHandle = ShownLevel();
             if (previewHandle <= confirmedHandle) throw new InvalidOperationException("Old volume acknowledgment reverted the drag preview");
             RenderWindow(Path.Combine(output, "volume-pending.png"), deck);
             results.Add("PASS volume drag preview is retained across an older pending acknowledgment");
             pendingLevels.Remove(volume.Id);
+            // A system volume knob opens where the machine's volume is, read
+            // the way the phone's session reads it, not at half way.
+            if (ScreenBridge.Host.Input.SystemAudioState.TryRead() is { } audio)
+            {
+                var knob = new VirtualDeckButton { Id = "system-volume", Title = "Volume", Control = VirtualDeckButton.DialControl,
+                    Actions = [new() { Type = "volume", Value = "set" }] };
+                var audioProfile = new VirtualDeckProfile { Id = "audio", Name = "Audio",
+                    Pages = [new VirtualDeckPage { Id = "audio", Name = "Audio", Buttons = [knob] }] };
+                var audioDeck = new VirtualDeckOverlayWindow(new VirtualDeckLayout { Columns = 1, Rows = 1,
+                    Profiles = [audioProfile], DefaultProfileId = audioProfile.Id });
+                try
+                {
+                    audioDeck.Show();
+                    var shown = (Dictionary<string, VirtualDeckState>)typeof(VirtualDeckOverlayWindow).GetField("_states", flags)!.GetValue(audioDeck)!;
+                    var waited = System.Diagnostics.Stopwatch.StartNew();
+                    while (!shown.ContainsKey(knob.Id) && waited.ElapsedMilliseconds < 3000) { Pump(); Thread.Sleep(20); }
+                    if (!shown.TryGetValue(knob.Id, out VirtualDeckState? read) || Math.Abs(read.Level - audio.VolumePercent / 100.0) > .011)
+                        throw new InvalidOperationException("System volume knob did not open at the machine's volume");
+                    results.Add($"PASS system volume knob opens at the machine's volume ({audio.VolumePercent}%)");
+                }
+                finally { audioDeck.Shutdown(); }
+            }
             File.WriteAllLines(Path.Combine(output, "result.txt"), results);
         }
         finally { deck.Shutdown(); }
@@ -85,11 +112,16 @@ internal static partial class Program
         {
             Pump();
             var views = (Dictionary<string, Button>)typeof(VirtualDeckOverlayWindow).GetField("_keyViews", flags)!.GetValue(deck)!;
-            var fader = ((Grid)views[volume.Id].Content).Children.OfType<Grid>().Single();
-            if (fader.Children.OfType<System.Windows.Shapes.Rectangle>().Count() != (known ? 3 : 1))
+            // A known level fills a strip and reads its number; an unknown one
+            // shows neither, only a dash.
+            var fader = (Grid)views[volume.Id].Content;
+            if (fader.Children.OfType<Grid>().Any() != known
+                || !fader.Children.OfType<TextBlock>().Any(text => text.Text == (known ? "73" : "—")))
                 throw new InvalidOperationException("Unknown volume has a fabricated slider position");
-            var knob = ((Grid)views[dial.Id].Content).Children.OfType<Grid>().Single();
-            if (knob.Children.OfType<TextBlock>().Single().Text != (known ? "73" : "—"))
+            // The knob draws its own reading, so read what it was given.
+            var knob = ((Grid)views[dial.Id].Content).Children.OfType<System.Windows.FrameworkElement>().Single(element => element.GetType().Name == "Knob");
+            object Given(string name) => knob.GetType().GetFields(flags).Single(field => field.Name.StartsWith("<" + name + ">", StringComparison.Ordinal)).GetValue(knob)!;
+            if ((bool)Given("known") != known || known && Math.Round((double)Given("value") * 100) != 73)
                 throw new InvalidOperationException("Volume dial shows an invented reading");
             results.Add("PASS " + (known ? "confirmed volume renders its actual level" : "unknown volume renders no false handle or percentage"));
         }

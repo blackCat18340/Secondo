@@ -222,7 +222,9 @@ internal static partial class Program
                     Minimum = 0,
                     Maximum = 100,
                     Unit = "°C",
-                    Label = key.Title,
+                    // A wide key shares its top row between the name and the
+                    // reading: give it a real name, long enough to need the room.
+                    Label = key.ColumnSpan > key.RowSpan ? "GPU usage" : key.Title,
                     History = [20, 26, 25, 49, 43, 70, 55, 76, 66, 58],
                 },
             }]);

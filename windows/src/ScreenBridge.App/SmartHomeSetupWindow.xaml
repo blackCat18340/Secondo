@@ -31,13 +31,6 @@
             <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
-        <Style x:Key="AccountCard" TargetType="Border">
-            <Setter Property="Background" Value="{StaticResource EditorRailBrush}"/>
-            <Setter Property="BorderBrush" Value="{StaticResource EditorRuleBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="CornerRadius" Value="10"/>
-            <Setter Property="Padding" Value="16"/>
-        </Style>
         <Style x:Key="CardActionButton" TargetType="Button"
                BasedOn="{StaticResource RoundedButton}">
             <Setter Property="Foreground" Value="{StaticResource EditorInkBrush}"/>
@@ -48,14 +41,6 @@
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
 
-        <Style x:Key="QuietButton"
-               TargetType="Button"
-               BasedOn="{StaticResource CardActionButton}">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="{StaticResource EditorRuleBrush}"/>
-            <Setter Property="Foreground" Value="{StaticResource EditorMutedBrush}"/>
-            <Setter Property="FontWeight" Value="Normal"/>
-        </Style>
         <Style x:Key="SmallButton"
                TargetType="Button"
                BasedOn="{StaticResource CardActionButton}">

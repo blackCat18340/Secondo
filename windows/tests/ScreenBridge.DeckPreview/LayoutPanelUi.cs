@@ -36,7 +36,10 @@ internal static partial class Program
                     editor.FindName("SoundRoutingPanel") == null && editor.FindName("SoundOutputComboBox") == null
                     && editor.FindName("SoundMicrophoneComboBox") == null && editor.FindName("SoundCableNotice") == null);
                 // Stopping everything is reached from the sounds section,
-                // where someone already is when they want it.
+                // where someone already is when they want it. Categories
+                // start shut but the selected key's, so open it first.
+                ((StackPanel)editor.FindName("SoundLibraryGroup")).Children.OfType<System.Windows.Controls.Primitives.ToggleButton>().Single().IsChecked = true;
+                Pump();
                 var stop = (ItemsControl)editor.FindName("SoundStopItems");
                 Check("the sounds section carries the stop-everything component",
                     stop.IsVisible
