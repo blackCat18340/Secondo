@@ -8,6 +8,9 @@ namespace ScreenBridge.DeckPreview;
 
 internal static partial class Program
 {
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+
     private static void TestStateContractUi(string output)
     {
         Directory.CreateDirectory(output);
@@ -105,6 +108,37 @@ internal static partial class Program
                 }
                 finally { audioDeck.Shutdown(); }
             }
+            // Nothing of Windows' own may show around the deck. Force an
+            // acrylic backdrop on it the way a tweak tool would; once it
+            // activates, just outside the panel's rounded corner must still
+            // be whatever is behind the window.
+            var plainDeck = new VirtualDeckOverlayWindow(layout) { Left = 200, Top = 200 };
+            try
+            {
+                System.Drawing.Color Behind(System.Windows.Point at)
+                {
+                    using var pixel = new System.Drawing.Bitmap(1, 1);
+                    using (var graphics = System.Drawing.Graphics.FromImage(pixel))
+                        graphics.CopyFromScreen((int)at.X, (int)at.Y, 0, 0, new System.Drawing.Size(1, 1));
+                    return pixel.GetPixel(0, 0);
+                }
+                plainDeck.Show(); Pump();
+                System.Windows.Point corner = plainDeck.PointToScreen(new System.Windows.Point(1, 1));
+                plainDeck.Hide(); Pump(); Thread.Sleep(300);
+                System.Drawing.Color desktop = Behind(corner);
+                plainDeck.Show(); Pump();
+                nint handle = new System.Windows.Interop.WindowInteropHelper(plainDeck).Handle;
+                int acrylic = 3;
+                _ = DwmSetWindowAttribute(handle, 38, ref acrylic, sizeof(int));
+                plainDeck.Activate();
+                var settle = System.Diagnostics.Stopwatch.StartNew();
+                while (settle.ElapsedMilliseconds < 600) { Pump(); Thread.Sleep(20); }
+                System.Drawing.Color shown = Behind(corner);
+                int change = Math.Abs(shown.R - desktop.R) + Math.Abs(shown.G - desktop.G) + Math.Abs(shown.B - desktop.B);
+                if (change > 6) throw new InvalidOperationException($"A backdrop shows around the deck (corner changed by {change})");
+                results.Add($"PASS no backdrop around the deck, even when one is forced (corner change {change})");
+            }
+            finally { plainDeck.Shutdown(); }
             File.WriteAllLines(Path.Combine(output, "result.txt"), results);
         }
         finally { deck.Shutdown(); }

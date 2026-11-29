@@ -58,8 +58,9 @@
         </Style>
     </Window.Resources>
 
+    <!-- No transparent margin around the panel: anything Windows or a tweak
+         tool draws behind the window would show there as a blurred band. -->
     <Grid x:Name="DeckHost"
-          Margin="8"
           SizeChanged="DeckHost_SizeChanged">
         <Border x:Name="PanelFrame"
                 Background="#EB050607"

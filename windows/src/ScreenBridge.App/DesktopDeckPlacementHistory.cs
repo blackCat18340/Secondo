@@ -94,6 +94,11 @@ internal sealed class DesktopDeckPlacementHistory
         // and monitor preference, but derive a fresh size for a new grid.
         double savedWidth = columns > 0 ? grid?.Width ?? defaultSize.Width : saved?.Width ?? defaultSize.Width;
         double savedHeight = rows > 0 ? grid?.Height ?? defaultSize.Height : saved?.Height ?? defaultSize.Height;
+        // The deck used to carry an 8-DIP transparent margin on every side.
+        // A size saved as that old default is today's default, not 16 DIPs
+        // of empty frame.
+        if (Math.Abs(savedWidth - defaultSize.Width - 16) < 1 && Math.Abs(savedHeight - defaultSize.Height - 16) < 1)
+            (savedWidth, savedHeight) = (defaultSize.Width, defaultSize.Height);
         double width = Math.Min(work.Width, Math.Max(
             minimumSize.Width * scale,
             savedWidth * scale));

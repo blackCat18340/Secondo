@@ -83,6 +83,7 @@ public partial class VirtualDeckOverlayWindow : Window
             panel.B));
         _profileTimer.Tick += ProfileTimer_Tick;
         _profileTimer.Start();
+        SourceInitialized += (_, _) => DarkWindowChrome.NoBackdrop(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         Loaded += (_, _) =>
         {
             RebuildLayout();
@@ -125,8 +126,8 @@ public partial class VirtualDeckOverlayWindow : Window
         double maximumHeight = Math.Max(MinHeight, workArea.Height - 64);
         // Leave a DIP for native-pixel rounding. A fractional shortfall can
         // otherwise trigger one scrollbar, which then forces the other.
-        double width = Math.Ceiling(cell * widthUnits + 18) + 1;
-        double height = Math.Ceiling(cell * heightUnits + 50) + 1;
+        double width = Math.Ceiling(cell * widthUnits + 2) + 1;
+        double height = Math.Ceiling(cell * heightUnits + 34) + 1;
         bool vertical = height > maximumHeight;
         bool horizontal = width > maximumWidth;
         if (vertical) width += SystemParameters.VerticalScrollBarWidth;
@@ -223,6 +224,9 @@ public partial class VirtualDeckOverlayWindow : Window
     {
         _ = sender;
         _ = eventArgs;
+        // A tweak tool can give any window a backdrop at any time, without
+        // telling the window; take it back off.
+        if (IsVisible) DarkWindowChrome.NoBackdrop(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         string foreground = VirtualDeckForegroundApplication.Name();
         VirtualDeckProfile next = Profiles().FirstOrDefault(profile =>
                 VirtualDeckForegroundApplication.Matches(

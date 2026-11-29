@@ -7,6 +7,13 @@
 Update the bundled Android receiver to 0.9.0. Devices already running 0.8.1
 over Wi-Fi can take the update over the same connection; see *App updates*.
 
+## November 29 update
+
+- The desktop deck no longer shows a blurred border. Where Windows or a tweak
+  tool such as Windhawk gives windows a backdrop, a blurred band appeared around
+  the panel; the deck window now refuses any system backdrop and no longer has a
+  transparent margin around it.
+
 ## November 26 update
 
 0.9.0 is repackaged under the same version number. The Android receiver moves to
