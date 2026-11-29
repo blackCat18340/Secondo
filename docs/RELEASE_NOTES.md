@@ -13,6 +13,9 @@ over Wi-Fi can take the update over the same connection; see *App updates*.
   tool such as Windhawk gives windows a backdrop, a blurred band appeared around
   the panel; the deck window now refuses any system backdrop and no longer has a
   transparent margin around it.
+- Pages can be reordered in the editor's page menu: drag a row by the handle on
+  its left onto another page. The first page is home; page keys find their page
+  by its identity, so they still open the same page after a reorder.
 
 ## November 26 update
 

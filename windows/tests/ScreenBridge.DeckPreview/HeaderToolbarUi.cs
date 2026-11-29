@@ -119,6 +119,16 @@ internal static partial class Program
                 var removePage = AuditChildren(pageItem).OfType<Button>().Single(button => button.ToolTip as string == (string)editor.FindResource("Common.Remove"));
                 removePage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
                 Check("delete page still works from the menu", currentProfile.Pages.Count == pageCount && !currentProfile.Pages.Contains(addedPage));
+                // Pages reorder by dragging a row's handle onto another row.
+                var before = currentProfile.Pages.ToList();
+                Pump();
+                var firstRow = (ComboBoxItem)page.ItemContainerGenerator.ContainerFromItem(before[0]);
+                Check("each page row has a drag handle", AuditChildren(firstRow).OfType<TextBlock>().Any(text => text.Name == "PageRowGrip"));
+                typeof(VirtualDeckEditor).GetMethod("MovePage", flags)!.Invoke(editor, [before[1], before[0]]); Pump();
+                Check("a page dropped on another takes its place", currentProfile.Pages[0] == before[1] && currentProfile.Pages[1] == before[0]
+                    && page.Items.OfType<VirtualDeckPage>().SequenceEqual(currentProfile.Pages));
+                typeof(VirtualDeckEditor).GetMethod("MovePage", flags)!.Invoke(editor, [before[1], before[0]]); Pump();
+                Check("and moves back down the same way", currentProfile.Pages.SequenceEqual(before));
                 page.IsDropDownOpen = false; Pump();
 
                 // Long names stay available without widening the header.

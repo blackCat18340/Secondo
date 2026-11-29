@@ -1238,24 +1238,47 @@
                                     SelectionChanged="PageComboBox_SelectionChanged">
                                     <ComboBox.ItemTemplate>
                                         <DataTemplate>
+                                            <!-- Pages go in the order the deck pages through
+                                                 them; drag a row's handle onto another to move it. -->
                                             <Grid
                                                 x:Name="PageRow"
                                                 MinWidth="140"
+                                                AllowDrop="True"
+                                                DragOver="PageRow_DragOver"
+                                                Drop="PageRow_Drop"
                                                 Loaded="PageRow_Loaded">
                                                 <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition
+                                                        Width="Auto" />
                                                     <ColumnDefinition
                                                         Width="*" />
                                                     <ColumnDefinition
                                                         Width="Auto" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock
+                                                    x:Name="PageRowGrip"
+                                                    Margin="0,0,8,0"
+                                                    VerticalAlignment="Center"
+                                                    FontFamily="Segoe Fluent Icons"
+                                                    FontSize="12"
+                                                    Text="&#xE76F;"
+                                                    Foreground="{DynamicResource MutedTextBrush}"
+                                                    Background="Transparent"
+                                                    Cursor="SizeNS"
+                                                    Tag="{Binding}"
+                                                    ToolTip="{DynamicResource VirtualDeck.DragToReorder}"
+                                                    PreviewMouseLeftButtonDown="PageRowGrip_MouseDown"
+                                                    Visibility="{Binding IsEnabled,&#xD;&#xA;                                                            RelativeSource={RelativeSource AncestorType=ComboBoxItem},&#xD;&#xA;                                                            Converter={StaticResource BooleanToVisible},&#xD;&#xA;                                                            FallbackValue=Collapsed}" />
+                                                <TextBlock
                                                     x:Name="PageRowName"
+                                                    Grid.Column="1"
                                                     VerticalAlignment="Center"
                                                     ToolTip="{Binding Name}"
                                                     TextTrimming="CharacterEllipsis"
                                                     Text="{Binding Name}" />
                                                 <TextBox
                                                     x:Name="PageRowNameBox"
+                                                    Grid.Column="1"
                                                     Visibility="Collapsed"
                                                     MinHeight="28"
                                                     Padding="6,2"
@@ -1265,7 +1288,7 @@
                                                     PreviewKeyDown="PageRowName_KeyDown"
                                                     PreviewMouseLeftButtonDown="ProfileRowField_MouseDown" />
                                                 <StackPanel
-                                                    Grid.Column="1"
+                                                    Grid.Column="2"
                                                     Margin="6,0,0,0"
                                                     Orientation="Horizontal"
                                                     Visibility="{Binding IsEnabled,&#xD;&#xA;                                                            RelativeSource={RelativeSource AncestorType=ComboBoxItem},&#xD;&#xA;                                                            Converter={StaticResource BooleanToVisible},&#xD;&#xA;                                                            FallbackValue=Collapsed}">

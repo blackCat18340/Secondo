@@ -360,6 +360,7 @@
     <sys:String x:Key="VirtualDeck.KeySize">Desktop key size</sys:String>
     <sys:String x:Key="VirtualDeck.PanelOpacity">Panel opacity</sys:String>
     <sys:String x:Key="VirtualDeck.FrameColor">Frame color</sys:String>
+    <sys:String x:Key="VirtualDeck.DragToReorder">Drag to reorder</sys:String>
     <sys:String x:Key="VirtualDeck.HideEmptyKeys">Hide empty keys</sys:String>
     <sys:String x:Key="VirtualDeck.LcdStyle">LCD look</sys:String>
     <sys:String x:Key="VirtualDeck.LcdGlass">Glass</sys:String>

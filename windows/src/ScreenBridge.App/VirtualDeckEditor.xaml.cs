@@ -688,6 +688,45 @@ public partial class VirtualDeckEditor : Window
         _ = sender;
     }
 
+    private void PageRowGrip_MouseDown(object sender, MouseButtonEventArgs eventArgs)
+    {
+        // The press starts a drag, not a pick of the page.
+        eventArgs.Handled = true;
+        if (sender is FrameworkElement { Tag: VirtualDeckPage page } grip)
+            DragDrop.DoDragDrop(grip, new DataObject(typeof(VirtualDeckPage), page), DragDropEffects.Move);
+    }
+
+    private void PageRow_DragOver(object sender, DragEventArgs eventArgs)
+    {
+        _ = sender;
+        eventArgs.Effects = eventArgs.Data.GetDataPresent(typeof(VirtualDeckPage))
+            ? DragDropEffects.Move : DragDropEffects.None;
+        eventArgs.Handled = true;
+    }
+
+    private void PageRow_Drop(object sender, DragEventArgs eventArgs)
+    {
+        eventArgs.Handled = true;
+        if (eventArgs.Data.GetData(typeof(VirtualDeckPage)) is VirtualDeckPage page
+            && (sender as FrameworkElement)?.DataContext is VirtualDeckPage target)
+            MovePage(page, target);
+    }
+
+    /// <summary>
+    /// Puts a page where another one is, the way a dragged row takes the
+    /// place of the row it is dropped on. Order is what the deck pages
+    /// through, and the first page is home; page keys find their page by id,
+    /// so they still land on the same one.
+    /// </summary>
+    private void MovePage(VirtualDeckPage page, VirtualDeckPage target)
+    {
+        if (_profile == null || ReferenceEquals(page, target)) return;
+        int to = _profile.Pages.IndexOf(target);
+        if (to < 0 || !_profile.Pages.Remove(page)) return;
+        _profile.Pages.Insert(to, page);
+        RefreshPages(_page);
+    }
+
     private void PageRowRemove_Loaded(object sender, RoutedEventArgs eventArgs)
     {
         _ = eventArgs;

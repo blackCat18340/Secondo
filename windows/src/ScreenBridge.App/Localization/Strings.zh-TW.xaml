@@ -360,6 +360,7 @@
     <sys:String x:Key="VirtualDeck.KeySize">桌面按鍵大小</sys:String>
     <sys:String x:Key="VirtualDeck.PanelOpacity">面板透明度</sys:String>
     <sys:String x:Key="VirtualDeck.FrameColor">邊框顏色</sys:String>
+    <sys:String x:Key="VirtualDeck.DragToReorder">拖曳以調整順序</sys:String>
     <sys:String x:Key="VirtualDeck.HideEmptyKeys">隱藏空白按鍵</sys:String>
     <sys:String x:Key="VirtualDeck.LcdStyle">LCD 效果</sys:String>
     <sys:String x:Key="VirtualDeck.LcdGlass">加強</sys:String>
