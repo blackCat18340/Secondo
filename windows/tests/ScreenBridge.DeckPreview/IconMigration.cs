@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Reflection;
 using ScreenBridge.App;
+using ScreenBridge.Monitoring;
 using ScreenBridge.Protocol;
 
 namespace ScreenBridge.DeckPreview;
@@ -66,5 +67,27 @@ internal static partial class Program
                 throw new InvalidOperationException($"{key.Actions[0].Type} key in {key.Color}, expected {expected}.");
         }
         Console.WriteLine("PASS  smart-home keys in the old dark tint read on the LCD; picked colours stay");
+
+        // A battery charge key bound to LibreHardwareMonitor moves to Windows'
+        // own reading; the battery's other sensors stay where they are.
+        string Sensor(string identity) => HardwareMetricKeys.ForSensor(identity);
+        string charge = Sensor("/battery/DELL-Battery_7|/battery/DELL-Battery_7/level/0|Level");
+        string wear = Sensor("/battery/DELL-Battery_7|/battery/DELL-Battery_7/level/1|Level");
+        VirtualDeckButton Monitor(string metric) => new()
+        {
+            Title = "Battery", Value = metric, Actions = [new() { Type = "monitor", Value = metric }],
+        };
+        VirtualDeckButton chargeKey = Monitor(charge), wearKey = Monitor(wear);
+        var batteries = new VirtualDeckLayout
+        {
+            Profiles = [new VirtualDeckProfile { Pages = [new VirtualDeckPage { Buttons = [chargeKey, wearKey] }] }],
+        };
+        typeof(VirtualDeckSettingsStore).GetMethod("NormalizeLayout", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [batteries]);
+        if (chargeKey.Actions[0].Value != "battery.level" || chargeKey.Value != "battery.level")
+            throw new InvalidOperationException("A battery charge key still reads through LibreHardwareMonitor.");
+        if (wearKey.Actions[0].Value != wear)
+            throw new InvalidOperationException("A battery's wear level was moved off its own sensor.");
+        Console.WriteLine("PASS  battery charge keys read Windows' own figure; other battery sensors stay");
     }
 }

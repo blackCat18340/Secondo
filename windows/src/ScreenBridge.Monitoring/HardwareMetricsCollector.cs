@@ -105,6 +105,10 @@ public sealed class HardwareMetricsCollector : IDisposable
             {
             }
         }
+        if (_requested.Contains("battery.level") && BatteryLevel() is double level)
+        {
+            values["battery.level"] = level;
+        }
         return values.Where(entry => _requested.Contains(entry.Key))
             .ToDictionary(entry => entry.Key, entry => entry.Value);
     }
@@ -164,6 +168,29 @@ public sealed class HardwareMetricsCollector : IDisposable
 
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     private static extern int StrCmpLogicalW(string left, string right);
+
+    /// <summary>
+    /// The battery's charge as Windows reports it, the figure on the taskbar.
+    /// LibreHardwareMonitor keeps the tag the battery had when it was opened,
+    /// and Windows hands out a new one after sleep or a change of power
+    /// source; from then on its readings stop moving. Null without a battery.
+    /// </summary>
+    private static double? BatteryLevel() =>
+        GetSystemPowerStatus(out SystemPowerStatus status)
+            && (status.BatteryFlag & 128) == 0 && status.BatteryLifePercent <= 100
+                ? status.BatteryLifePercent
+                : null;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SystemPowerStatus
+    {
+        public byte ACLineStatus, BatteryFlag, BatteryLifePercent, SystemStatusFlag;
+        public int BatteryLifeTime, BatteryFullLifeTime;
+    }
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
 
     private static void ReadDynamicSensors(
         IHardware hardware,

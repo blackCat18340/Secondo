@@ -12,7 +12,7 @@ public static class HardwareMetricKeys
         "cpu.usage", "cpu.temperature", "cpu.power", "cpu.clock",
         "gpu.usage", "gpu.temperature", "gpu.power", "gpu.clock", "gpu.memory.usage",
         "memory.usage", "memory.used", "memory.available", "storage.temperature", "storage.usage",
-        "network.download", "network.upload",
+        "network.download", "network.upload", "battery.level",
     ]);
 
     public static string[] Validate(IEnumerable<string> metrics)

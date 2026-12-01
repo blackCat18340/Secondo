@@ -2346,6 +2346,7 @@ public partial class VirtualDeckEditor : Window
             "storage.usage" => 68,
             "network.download" => 125,
             "network.upload" => 24,
+            "battery.level" => 76,
             _ => minimum + (maximum - minimum) * 0.67,
         };
         return Math.Clamp(value, minimum, maximum);
@@ -3586,6 +3587,7 @@ public partial class VirtualDeckEditor : Window
         yield return DefaultMonitorSensor("storage.usage", "Storage · Usage (%)");
         yield return DefaultMonitorSensor("network.download", "Network · Download (Mbps)");
         yield return DefaultMonitorSensor("network.upload", "Network · Upload (Mbps)");
+        yield return DefaultMonitorSensor("battery.level", "Battery · Level (%)");
     }
 
     private static MonitorSensorChoice DefaultMonitorSensor(

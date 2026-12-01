@@ -50,6 +50,7 @@ public partial class MediaLayoutEditor
         Choice("storage.usage", "儲存空間使用率", "Storage Usage"),
         Choice("network.download", "網路下載", "Network Download", 1000),
         Choice("network.upload", "網路上傳", "Network Upload", 1000),
+        Choice("battery.level", "電池電量", "Battery Level"),
     ];
 
     /// <summary>How a widget is drawn, from MediaWidgetStyle.Looks.</summary>

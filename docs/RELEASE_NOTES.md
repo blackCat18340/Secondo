@@ -7,6 +7,14 @@
 Update the bundled Android receiver to 0.9.0. Devices already running 0.8.1
 over Wi-Fi can take the update over the same connection; see *App updates*.
 
+## December 1 update
+
+- A laptop's battery level now updates as it changes. Read through the hardware
+  sensors, the level could stop at an old value after sleep or after plugging in
+  or unplugging the charger. The new standard Battery level reading comes from
+  Windows itself, matches the taskbar battery icon and needs no administrator
+  rights; keys bound to the old sensor's charge level move to it on their own.
+
 ## November 29 update
 
 - The desktop deck no longer shows a blurred border. Where Windows or a tweak

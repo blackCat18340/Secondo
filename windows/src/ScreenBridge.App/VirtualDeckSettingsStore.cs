@@ -209,6 +209,16 @@ internal sealed class VirtualDeckSettingsStore
             .Distinct()
             .SelectMany(page => page.Buttons))
         {
+            // A battery's charge read through LibreHardwareMonitor stopped
+            // moving once Windows retagged the battery; Windows' own figure
+            // does not.
+            foreach (VirtualDeckAction monitor in button.Actions.Where(item =>
+                item.Type.Equals("monitor", StringComparison.OrdinalIgnoreCase)
+                && VirtualDeckMonitorIdentity.IsBatteryCharge(item.Value)))
+            {
+                if (button.Value == monitor.Value) button.Value = "battery.level";
+                monitor.Value = "battery.level";
+            }
             VirtualDeckAction? action = button.Actions.FirstOrDefault();
             string kind = action == null ? "" : action.Type.ToLowerInvariant() + "." + action.GetSetting("operation", action.Value).ToLowerInvariant();
             button.Icon = (button.Icon.ToLowerInvariant(), kind) switch

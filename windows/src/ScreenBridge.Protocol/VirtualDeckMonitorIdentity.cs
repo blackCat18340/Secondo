@@ -9,7 +9,7 @@ public static class VirtualDeckMonitorIdentity
     {
         "cpu.usage", "cpu.temperature", "cpu.power", "cpu.clock", "gpu.usage", "gpu.temperature",
         "gpu.power", "gpu.clock", "gpu.memory.usage", "memory.usage", "memory.used", "memory.available",
-        "storage.temperature", "storage.usage", "network.download", "network.upload",
+        "storage.temperature", "storage.usage", "network.download", "network.upload", "battery.level",
     }.SelectMany(metric => new[] { Label(metric), Label(metric, true), metric.Replace('.', ' ') }),
         StringComparer.OrdinalIgnoreCase);
 
@@ -25,19 +25,34 @@ public static class VirtualDeckMonitorIdentity
         return label;
     }
 
+    /// <summary>The hardware sensor a "sensor:" metric names, or null.</summary>
+    public static string? SensorSource(string metric)
+    {
+        if (!metric.StartsWith("sensor:", StringComparison.Ordinal)) return null;
+        try
+        {
+            string encoded = metric[7..].Replace('-', '+').Replace('_', '/');
+            return Encoding.UTF8.GetString(Convert.FromBase64String(
+                encoded.PadRight((encoded.Length + 3) / 4 * 4, '=')));
+        }
+        catch (FormatException) { return null; }
+    }
+
+    /// <summary>
+    /// A battery's charge level read through LibreHardwareMonitor, which
+    /// stops updating once Windows retags the battery. battery.level reads
+    /// the same figure from Windows directly.
+    /// </summary>
+    public static bool IsBatteryCharge(string metric) =>
+        SensorSource(metric) is string source
+            && source.StartsWith("/battery/", StringComparison.Ordinal)
+            && source.EndsWith("/level/0|Level", StringComparison.Ordinal);
+
     public static string Icon(string metric)
     {
-        string source = metric.ToLowerInvariant();
-        if (source.StartsWith("sensor:", StringComparison.Ordinal))
-        {
-            try
-            {
-                string encoded = metric[7..].Replace('-', '+').Replace('_', '/');
-                source = Encoding.UTF8.GetString(Convert.FromBase64String(
-                    encoded.PadRight((encoded.Length + 3) / 4 * 4, '='))).ToLowerInvariant();
-            }
-            catch (FormatException) { return "gauge"; }
-        }
+        string? decoded = metric.StartsWith("sensor:", StringComparison.Ordinal) ? SensorSource(metric) : metric;
+        if (decoded == null) return "gauge";
+        string source = decoded.ToLowerInvariant();
         if (source.Contains("gpu", StringComparison.Ordinal)) return "gpu";
         if (source.StartsWith("cpu", StringComparison.Ordinal) || source.Contains("/cpu", StringComparison.Ordinal)
             || source.Contains("/intelcpu", StringComparison.Ordinal) || source.Contains("/amdcpu", StringComparison.Ordinal)) return "cpu";
@@ -66,6 +81,7 @@ public static class VirtualDeckMonitorIdentity
         ("storage.usage", false) => "Storage usage", ("storage.usage", true) => "儲存使用率",
         ("network.download", false) => "Download", ("network.download", true) => "下載速率",
         ("network.upload", false) => "Upload", ("network.upload", true) => "上傳速率",
+        ("battery.level", false) => "Battery", ("battery.level", true) => "電池電量",
         (_, true) when metric.EndsWith(".power", StringComparison.Ordinal) => metric[..3].ToUpperInvariant() + " 功耗",
         (_, true) when metric.EndsWith(".clock", StringComparison.Ordinal) => metric[..3].ToUpperInvariant() + " 時脈",
         _ => string.Join(' ', metric.Split('.', StringSplitOptions.RemoveEmptyEntries)
