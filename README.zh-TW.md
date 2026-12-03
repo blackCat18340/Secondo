@@ -1,7 +1,3 @@
-<div align="center">
-
-# Secondo
-
 <img src="assets/banner.zh-TW.webp" alt="Secondo：一台 Android 裝置，四種接上電腦的方式" width="100%">
 
 [下載](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [版本紀錄](https://github.com/blackCat18340/Secondo-Release/releases) · [English](README.md)
