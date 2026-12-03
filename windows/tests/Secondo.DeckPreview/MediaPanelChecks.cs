@@ -133,18 +133,60 @@ internal static partial class Program
             typeof(MediaLayoutEditor).GetMethod("ChangeWidgetStyle", Hidden)!.Invoke(glowing, [brighter, false]);
             Pump();
             var layer = (System.Windows.Controls.Canvas)glowing.FindName("LayerCanvas");
-            var drawn = layer.Children.OfType<System.Windows.Controls.Border>()
-                .Select(glow => glow.Child as System.Windows.FrameworkElement)
-                .FirstOrDefault(element => element?.GetType().Name == "MediaWidgetPreview");
+            var drawn = layer.Children.OfType<MediaWidgetPreview>().FirstOrDefault();
+            var drawnWidget = (MediaWidget?)typeof(MediaWidgetPreview).GetField("_widget", Hidden)?.GetValue(drawn);
             Check("moving the glow slider keeps the glow on the widget", widgetList[0].Style.Glow == 1,
                 widgetList[0].Style.Glow.ToString(System.Globalization.CultureInfo.InvariantCulture));
-            Check("and the canvas draws it straight away",
-                drawn?.Effect is System.Windows.Media.Effects.DropShadowEffect { Opacity: 1 },
-                drawn == null ? "no widget drawn" : drawn.Effect?.GetType().Name ?? "no effect");
+            Check("and the canvas draws it straight away", drawnWidget?.Style.Glow == 1,
+                drawn == null ? "no widget drawn" : $"drawn with glow {drawnWidget?.Style.Glow}");
         }
         finally
         {
             glowing.Close(); Pump();
+        }
+
+        // The line-thickness slider thickens each look's main line, as the
+        // receiver's painter does (mobile/test/media_stroke_test.dart).
+        {
+            int Inked(string kind, string look, double stroke)
+            {
+                var preview = new MediaWidgetPreview(new MediaWidget
+                {
+                    Kind = kind, StrokeWidth = stroke, ShowTitle = false,
+                    Style = new Secondo.Protocol.MediaWidgetStyle { Look = look }.Normalized(kind),
+                }, new Dictionary<string, double> { ["cpu.usage"] = 100 }, [10, 90, 10, 90, 10, 90])
+                { Width = 200, Height = 200 };
+                preview.Measure(new System.Windows.Size(200, 200));
+                preview.Arrange(new System.Windows.Rect(0, 0, 200, 200));
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(200, 200, 96, 96,
+                    System.Windows.Media.PixelFormats.Pbgra32);
+                bitmap.Render(preview);
+                var pixels = new byte[200 * 200 * 4];
+                bitmap.CopyPixels(pixels, 800, 0);
+                return Enumerable.Range(0, 200 * 200).Count(i => pixels[i * 4 + 3] > 128);
+            }
+            string[] thinner = [.. from kind in new[] { "ring", "arc", "chart" }
+                from look in Secondo.Protocol.MediaWidgetStyle.Looks
+                let standard = MediaWidgetPreview.DefaultStroke(kind)
+                where Inked(kind, look, standard * 2) <= Inked(kind, look, standard)
+                select $"{kind} {look}"];
+            Check("line thickness thickens the main line of every look", thinner.Length == 0,
+                string.Join(", ", thinner));
+        }
+
+        // The same coverage and sigmas through the receiver's glowAlpha give
+        // exactly these bytes (mobile/test/media_glow_test.dart).
+        {
+            var mask = new byte[24 * 24];
+            for (int y = 0; y < 24; y++)
+                for (int x = 0; x < 24; x++)
+                    mask[y * 24 + x] = x is >= 8 and < 16 && y is >= 8 and < 16 ? (byte)255
+                        : x is >= 7 and < 17 && y is >= 7 and < 17 ? (byte)128 : (byte)0;
+            byte[] glow = MediaGlow.Alpha(mask, 24, 24, .6, 1, 2.5);
+            int[] samples = [glow[12 * 24 + 12], glow[12 * 24 + 5], glow[12 * 24 + 2], glow[0], glow[20 * 24 + 20], glow[3 * 24 + 12]];
+            Check("the glow is the receiver's to the byte",
+                glow.Sum(b => b) == 31284 && samples.SequenceEqual([233, 77, 14, 0, 4, 28]),
+                $"sum {glow.Sum(b => b)}, samples {string.Join(' ', samples)}");
         }
 
         // The presets the app ships: all there, each drawing on pictures that ship too.

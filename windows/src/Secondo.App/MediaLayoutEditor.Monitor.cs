@@ -224,12 +224,8 @@ public partial class MediaLayoutEditor
             ShowBorder = false,
             SecondaryColor = "#ededed",
             TrackColor = string.Empty,
-            StrokeWidth = kind switch
-            {
-                "ring" => 0.06, "dual-ring" or "arc" => 0.04,
-                "bar" => 0.10, "chart" => 3.0 / 180, _ => 0.06,
-            },
-            InnerStrokeWidth = 5.0 / 150,
+            StrokeWidth = MediaWidgetPreview.DefaultStroke(kind),
+            InnerStrokeWidth = MediaWidgetPreview.DefaultInnerStroke,
             Metric = source,
             Title = MetricChoices.First(choice => choice.Key == source).Label,
             SecondaryMetric = kind == "dual-ring" ? "cpu.usage" : string.Empty,
@@ -339,10 +335,9 @@ public partial class MediaLayoutEditor
                 Height = box.Height,
                 IsHitTestVisible = false,
             };
-            FrameworkElement placed = preview.Placed();
-            Canvas.SetLeft(placed, box.X);
-            Canvas.SetTop(placed, box.Y);
-            LayerCanvas.Children.Add(placed);
+            Canvas.SetLeft(preview, box.X);
+            Canvas.SetTop(preview, box.Y);
+            LayerCanvas.Children.Add(preview);
         }
         UpdateLibraryAvailability();
     }

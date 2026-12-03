@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Windows.Media.Imaging;
 
 namespace Secondo.App;
 
@@ -18,7 +19,26 @@ internal sealed class MediaWidgetPreview : FrameworkElement
     private string _label = string.Empty;
     private Reading _main = Reading.Empty, _inner = Reading.Empty, _center = Reading.Empty;
     private MediaWidgetStyle WidgetStyle => _widget.Style;
+
+    /// <summary>How tall figures stand against the font size in the faces a panel uses.</summary>
+    private const double FigureHeight = .71;
     private string Kind => _widget.Kind;
+
+    /// <summary>The line thickness a new widget of each kind starts with.</summary>
+    internal static double DefaultStroke(string kind) => kind switch
+    {
+        "dual-ring" or "arc" => .04, "bar" => .10, "chart" => 3.0 / 180, _ => .06,
+    };
+
+    internal const double DefaultInnerStroke = 5.0 / 150;
+
+    /// <summary>
+    /// The line-thickness settings against their defaults: at the default a
+    /// look draws exactly as designed, and the sliders thicken or thin its
+    /// main line from there. The receiver reads them the same way.
+    /// </summary>
+    private double Thick => _widget.StrokeWidth / DefaultStroke(Kind);
+    private double InnerThick => _widget.InnerStrokeWidth / DefaultInnerStroke;
     private bool Round => Kind is "ring" or "dual-ring";
     private bool Gauge => Round || Kind == "arc";
 
@@ -28,58 +48,8 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         _widget = widget;
         _metrics = metrics;
         _history = history;
-        if (widget.Style.Glow > 0)
-        {
-            // A shadow with no offset is a glow in one colour: the reading's
-            // own, so a temperature that turns red glows red. One blurred copy
-            // spreads too thin to read as light, so a tight one sits on the
-            // drawing and a wide one around both, as on the receiver.
-            Color shade = Kind == "text"
-                ? Parse(widget.TextColor, Colors.White)
-                : ColorFor(Metric(widget.Metric));
-            // The shadow shader takes the colour as linear light and writes it
-            // out unconverted, which darkened and oversaturated the glow (a
-            // pink glowed red). Handing it the sRGB values as linear ones
-            // makes it glow in the colour itself, as the receiver does.
-            Color glow = Color.FromScRgb(1, shade.R / 255f, shade.G / 255f, shade.B / 255f);
-            Effect = _tightGlow = new System.Windows.Media.Effects.DropShadowEffect
-            {
-                ShadowDepth = 0, Opacity = widget.Style.Glow, Color = glow,
-            };
-            _wideGlow = new System.Windows.Media.Effects.DropShadowEffect
-            {
-                ShadowDepth = 0, Opacity = widget.Style.Glow, Color = glow,
-            };
-        }
-    }
-
-    private readonly System.Windows.Media.Effects.DropShadowEffect? _tightGlow, _wideGlow;
-
-    /// <summary>
-    /// The preview as it goes on a canvas: inside the wide glow twice when it
-    /// has one, the outer cast by the drawing already wearing the inner.
-    /// </summary>
-    internal FrameworkElement Placed() => _wideGlow == null
-        ? this
-        : new Border
-        {
-            Child = new Border { Child = this, Effect = _wideGlow, IsHitTestVisible = false },
-            Effect = _wideGlow,
-            IsHitTestVisible = false,
-        };
-
-    /// <summary>
-    /// Glow is sized against the panel, not the widget, so a thin bar glows
-    /// as far as a large ring. The receiver blurs by sigmas of 0.67 % and
-    /// 2.67 % of the panel's short edge; WPF's radius is three sigmas.
-    /// </summary>
-    protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
-    {
-        base.OnRenderSizeChanged(sizeInfo);
-        if (_tightGlow == null) return;
-        double shortEdge = ActualWidth / Math.Max(0.01, _widget.Width);
-        _tightGlow.BlurRadius = shortEdge * 0.02;
-        _wideGlow!.BlurRadius = shortEdge * 0.08;
+        // The glow is drawn as a picture scaled up from its grid, smoothly.
+        RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.Linear);
     }
 
     private sealed record Reading(string Number, string Unit, double Fraction, Color Color)
@@ -110,6 +80,51 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         _center = Read(centerKey, center, Fraction(center),
             Parse(WidgetStyle.CenterColorFor(center, _widget.TextColor), _ink));
 
+        // One colour: the reading's own, so a temperature that turns red
+        // glows red; a text widget glows in its ink.
+        if (WidgetStyle.Glow > 0) DrawGlow(drawing, Kind == "text" ? _ink : _main.Color, width, height);
+        Paint(drawing, width, height);
+    }
+
+    /// <summary>
+    /// The glow from <see cref="MediaGlow"/>: the drawing's coverage on the
+    /// glow grid, blurred there, tinted, and laid under the drawing. Sized
+    /// against the panel's short edge, so a thin bar glows as far as a ring.
+    /// </summary>
+    private void DrawGlow(DrawingContext drawing, Color tint, double width, double height)
+    {
+        double shortEdge = width / Math.Max(0.01, _widget.Width);
+        double cell = shortEdge / MediaGlow.Cells, reach = shortEdge * MediaGlow.Reach;
+        int columns = (int)Math.Ceiling((width + reach * 2) / cell);
+        int rows = (int)Math.Ceiling((height + reach * 2) / cell);
+        var visual = new DrawingVisual();
+        using (DrawingContext mask = visual.RenderOpen())
+        {
+            mask.PushTransform(new TranslateTransform(reach, reach));
+            Paint(mask, width, height);
+        }
+        var coverage = new RenderTargetBitmap(columns, rows, 96 / cell, 96 / cell, PixelFormats.Pbgra32);
+        coverage.Render(visual);
+        var pixels = new byte[columns * rows * 4];
+        coverage.CopyPixels(pixels, columns * 4, 0);
+        var alpha = new byte[columns * rows];
+        for (int i = 0; i < alpha.Length; i++) alpha[i] = pixels[i * 4 + 3];
+        byte[] glow = MediaGlow.Alpha(alpha, columns, rows, WidgetStyle.Glow);
+        for (int i = 0; i < glow.Length; i++)
+        {
+            int a = glow[i];
+            pixels[i * 4] = (byte)((tint.B * a + 127) / 255);
+            pixels[i * 4 + 1] = (byte)((tint.G * a + 127) / 255);
+            pixels[i * 4 + 2] = (byte)((tint.R * a + 127) / 255);
+            pixels[i * 4 + 3] = (byte)a;
+        }
+        var image = BitmapSource.Create(columns, rows, 96, 96, PixelFormats.Pbgra32, null, pixels, columns * 4);
+        image.Freeze();
+        drawing.DrawImage(image, new Rect(-reach, -reach, columns * cell, rows * cell));
+    }
+
+    private void Paint(DrawingContext drawing, double width, double height)
+    {
         var frame = new Rect(0, 0, width, height);
         if (Kind == "text")
         {
@@ -192,26 +207,26 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         {
             case "minimal":
             {
-                double st = s * (dual ? .07 : .045);
+                double st = s * (dual ? .07 : .045) * Thick;
                 double r = s / 2 - st / 2 - s * (dual ? .02 : .03);
                 StrokeArc(d, c, r, -90, 360, st, dual ? WithAlpha(_main.Color, 41) : _track);
                 StrokeArc(d, c, r, -90, 360 * _main.Fraction, st, _main.Color, true);
                 if (dual)
                 {
-                    double r2 = r - st - s * .025;
-                    StrokeArc(d, c, r2, -90, 360, st, WithAlpha(_ink, 31));
-                    StrokeArc(d, c, r2, -90, 360 * _inner.Fraction, st, _inner.Color, true);
+                    double st2 = s * .07 * InnerThick, r2 = r - (st + st2) / 2 - s * .025;
+                    StrokeArc(d, c, r2, -90, 360, st2, WithAlpha(_ink, 31));
+                    StrokeArc(d, c, r2, -90, 360 * _inner.Fraction, st2, _inner.Color, true);
                 }
-                ReadingAt(d, reading, c.X, c.Y + s * (dual ? .06 : .07), s * (dual ? .17 : .22) * k, "center", 500, max: s * .6);
+                ReadingAt(d, reading, c.X, c.Y, s * (dual ? .17 : .22) * k, "center", 500, max: s * .6, hang: true, middle: true);
                 LabelAt(d, centerName, c.X, c.Y + s * (dual ? .15 : .18), s * (dual ? .05 : .06) * k);
                 break;
             }
             case "matrix":
             {
-                double th = s * (dual ? .06 : .075);
+                double th = s * (dual ? .06 : .075) * Thick;
                 double r = s / 2 - th / 2 - s * .02;
                 Segments(d, c, r, th, 36, 135, 270, _main.Fraction, _main.Color, 2.2);
-                if (dual) Segments(d, c, r - s * .1, s * .045, 28, 135, 270, _inner.Fraction, _inner.Color, 3);
+                if (dual) Segments(d, c, r - s * .1, s * .045 * InnerThick, 28, 135, 270, _inner.Fraction, _inner.Color, 3);
                 LabelAt(d, centerName, c.X, c.Y - s * (dual ? .13 : .15), s * (dual ? .06 : .065) * k);
                 Matrix(d, reading, c.X, c.Y + s * .02, s * (dual ? .024 : .034) * k, "center", s * (dual ? .62 : .7));
                 if (dual) Legend(d, c, s);
@@ -221,16 +236,16 @@ internal sealed class MediaWidgetPreview : FrameworkElement
             {
                 double r = s * .45;
                 Dial(d, c, r, 135, 270, 6, 5, s);
-                if (dual) Needle(d, c, _inner.Fraction, 135, 270, _inner.Color, s * .012, r * .62, s * .05);
-                Needle(d, c, _main.Fraction, 135, 270, _main.Color, s * .018, r * .9, s * .06);
+                if (dual) Needle(d, c, _inner.Fraction, 135, 270, _inner.Color, s * .012 * InnerThick, r * .62, s * .05);
+                Needle(d, c, _main.Fraction, 135, 270, _main.Color, s * .018 * Thick, r * .9, s * .06);
                 Hub(d, c, s);
                 LabelAt(d, centerName, c.X, c.Y - s * .16, s * .06 * k);
-                ReadingAt(d, reading, c.X, c.Y + s * .3, s * .12 * k, "center", 400, max: s * .5);
+                ReadingAt(d, reading, c.X, c.Y + s * .3, s * .12 * k, "center", 400, max: s * .5, hang: true);
                 break;
             }
             case "segment":
-                RadialBars(d, c, s * .47, s * (dual ? .08 : .1), 44, 135, 270, _main.Fraction, _main.Color, s * .014);
-                if (dual) RadialBars(d, c, s * .36, s * .05, 34, 135, 270, _inner.Fraction, _inner.Color, s * .012);
+                RadialBars(d, c, s * .47, s * (dual ? .08 : .1) * Thick, 44, 135, 270, _main.Fraction, _main.Color, s * .014);
+                if (dual) RadialBars(d, c, s * .36, s * .05 * InnerThick, 34, 135, 270, _inner.Fraction, _inner.Color, s * .012);
                 LabelAt(d, centerName, c.X, c.Y - s * (dual ? .13 : .16), s * (dual ? .055 : .06) * k);
                 Seven(d, reading.Text, c.X, c.Y + s * (dual ? .03 : .04), s * (dual ? .13 : .18) * k,
                     reading.Color, "center", s * (dual ? .55 : .66));
@@ -241,7 +256,7 @@ internal sealed class MediaWidgetPreview : FrameworkElement
                 string title = dual ? (WidgetStyle.CenterLabel.Length == 0 ? _label : WidgetStyle.CenterLabel) : _label;
                 Frame(d, box, title, s * .07 * k);
                 ReadingAt(d, reading, c.X, box.Top + s * (dual ? .42 : .5), s * (dual ? .24 : .3) * k, "center",
-                    500, Mono, s * .84);
+                    500, Mono, s * .84, hang: true);
                 double left = box.Left + s * .08, right = box.Right - s * .08;
                 if (dual)
                 {
@@ -252,25 +267,26 @@ internal sealed class MediaWidgetPreview : FrameworkElement
                         Put(d, Tp(ShortName(outer), size, _muted, 400, Mono), left, y, "left");
                         FormattedText text = Tp(entry.Text, size, _ink, 500, Mono);
                         Put(d, text, right, y, "right");
-                        Meter(d, left + s * .14, right - text.Width - s * .04, y, s * .05, entry.Fraction, entry.Color);
+                        Meter(d, left + s * .14, right - text.Width - s * .04, y, s * .05 * (outer ? Thick : InnerThick),
+                            entry.Fraction, entry.Color);
                     }
                 }
                 else
                 {
-                    Meter(d, left, right, box.Top + s * .74, s * .075, _main.Fraction, _main.Color);
+                    Meter(d, left, right, box.Top + s * .74, s * .075 * Thick, _main.Fraction, _main.Color);
                     ScaleEnds(d, new Point(left, box.Top + s * .86), right - left, s * .05);
                 }
                 break;
             }
             default:
             {
-                double st = s * (dual ? .045 : .055);
+                double st = s * (dual ? .045 : .055) * Thick;
                 double r = s / 2 - st / 2 - s * .02;
                 StrokeArc(d, c, r, 135, 270, st, _track);
                 StrokeArc(d, c, r, 135, 270 * _main.Fraction, st, _main.Color);
                 if (dual)
                 {
-                    double st2 = s * .032, r2 = r - s * .1;
+                    double st2 = s * .032 * InnerThick, r2 = r - s * .1;
                     StrokeArc(d, c, r2, 135, 270, st2, _track);
                     StrokeArc(d, c, r2, 135, 270 * _inner.Fraction, st2, _inner.Color);
                 }
@@ -282,7 +298,7 @@ internal sealed class MediaWidgetPreview : FrameworkElement
                 }
                 Marker(d, c, r, st, 135 + 270 * _main.Fraction);
                 LabelAt(d, centerName, c.X, c.Y - s * (dual ? .1 : .12), s * (dual ? .065 : .07) * k);
-                ReadingAt(d, reading, c.X, c.Y + s * .1, s * (dual ? .23 : .25) * k, "center", max: s * .62);
+                ReadingAt(d, reading, c.X, c.Y + s * .1, s * (dual ? .23 : .25) * k, "center", max: s * .62, hang: true);
                 if (dual) Legend(d, c, s);
                 break;
             }
@@ -296,11 +312,11 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         {
             case "minimal":
             {
-                double st = w * .05, r = Math.Min(w * .36, box.Height * .5);
+                double st = w * .05 * Thick, r = Math.Min(w * .36, box.Height * .5);
                 var c = new Point(cx, box.Top + st / 2 + r + w * .02);
                 StrokeArc(d, c, r, 150, 240, st, _track, true);
                 StrokeArc(d, c, r, 150, 240 * _main.Fraction, st, _main.Color, true);
-                ReadingAt(d, _main, cx, c.Y + w * .05, w * .15 * k, "center", 500, max: r * 1.4);
+                ReadingAt(d, _main, cx, c.Y + w * .05, w * .15 * k, "center", 500, max: r * 1.4, hang: true);
                 LabelAt(d, _label, cx, c.Y + w * .13, w * .045 * k);
                 break;
             }
@@ -308,7 +324,7 @@ internal sealed class MediaWidgetPreview : FrameworkElement
             {
                 double r = Math.Min(w * .4, box.Height * .78);
                 var c = new Point(cx, box.Top + box.Height * .92);
-                Segments(d, c, r, w * .09, 20, 180, 180, _main.Fraction, _main.Color, 2.6);
+                Segments(d, c, r, w * .09 * Thick, 20, 180, 180, _main.Fraction, _main.Color, 2.6);
                 LabelAt(d, _label, cx, c.Y - r * .52, w * .045 * k);
                 Matrix(d, _main, cx, c.Y - r * .18, w * .022 * k, "center", r * 1.2);
                 break;
@@ -318,37 +334,37 @@ internal sealed class MediaWidgetPreview : FrameworkElement
                 double r = Math.Min(w * .42, box.Height * .66);
                 var c = new Point(cx, box.Top + box.Height * .74);
                 Dial(d, c, r, 200, 140, 5, 4, w);
-                Needle(d, c, _main.Fraction, 200, 140, _main.Color, w * .018, r * .92, w * .05);
+                Needle(d, c, _main.Fraction, 200, 140, _main.Color, w * .018 * Thick, r * .92, w * .05);
                 Hub(d, c, w);
                 LabelAt(d, _label, box.Left, box.Top + w * .05, w * .045 * k, "left");
-                ReadingAt(d, _main, cx, box.Bottom - w * .005, w * .09 * k, "center", 400, max: r);
+                ReadingAt(d, _main, cx, box.Bottom - w * .005, w * .09 * k, "center", 400, max: r, hang: true);
                 break;
             }
             case "segment":
             {
                 var c = new Point(cx, box.Top + box.Height * .92);
                 double r = Math.Min(w * .44, box.Height * .86);
-                RadialBars(d, c, r, w * .12, 30, 180, 180, _main.Fraction, _main.Color, w * .016);
+                RadialBars(d, c, r, w * .12 * Thick, 30, 180, 180, _main.Fraction, _main.Color, w * .016);
                 LabelAt(d, _label, cx, c.Y - r * .5, w * .045 * k);
                 Seven(d, _main.Text, cx, c.Y - r * .22, w * .1 * k, _main.Color, "center", r * 1.1);
                 break;
             }
             case "terminal":
                 Frame(d, box, _label, w * .05 * k);
-                ReadingAt(d, _main, cx, box.Top + box.Height * .56, w * .19 * k, "center", 500, Mono, w * .84);
-                Meter(d, box.Left + w * .06, box.Right - w * .06, box.Top + box.Height * .84, w * .06,
+                ReadingAt(d, _main, cx, box.Top + box.Height * .56, w * .19 * k, "center", 500, Mono, w * .84, hang: true);
+                Meter(d, box.Left + w * .06, box.Right - w * .06, box.Top + box.Height * .84, w * .06 * Thick,
                     _main.Fraction, _main.Color);
                 break;
             default:
             {
-                double st = w * .045, r = Math.Min(w * .4, box.Height * .82);
+                double st = w * .045 * Thick, r = Math.Min(w * .4, box.Height * .82);
                 var c = new Point(cx, box.Top + box.Height * .9);
                 StrokeArc(d, c, r, 180, 180, st, _track);
                 StrokeArc(d, c, r, 180, 180 * _main.Fraction, st, _main.Color);
                 Ticks(d, c, r - st / 2 - w * .025, 180, 180, 20, 5, w * .018, w * .04, _main.Fraction, _main.Color);
                 Marker(d, c, r, st, 180 + 180 * _main.Fraction);
                 LabelAt(d, _label, cx, c.Y - r * .5, w * .045 * k);
-                ReadingAt(d, _main, cx, c.Y - r * .06, w * .15 * k, "center", max: r * 1.3);
+                ReadingAt(d, _main, cx, c.Y - r * .06, w * .15 * k, "center", max: r * 1.3, hang: true);
                 break;
             }
         }
@@ -370,10 +386,13 @@ internal sealed class MediaWidgetPreview : FrameworkElement
             : align == "right" ? outer.Right - w : outer.Left, outer.Top, w, h);
         bool labelled = _label.Length > 0;
         double x = AlignX(frame);
+        // Centred, the figure sits on the centre and the unit hangs off it,
+        // as on a ring, so a value under a ring lines up with its figure.
+        bool hang = align == "center";
         switch (WidgetStyle.Look)
         {
             case "minimal":
-                ReadingAt(d, _main, x, h * (labelled ? .66 : .78), h * (labelled ? .62 : .78) * k, align, 500, max: w);
+                ReadingAt(d, _main, x, h * (labelled ? .66 : .78), h * (labelled ? .62 : .78) * k, align, 500, max: w, hang: hang);
                 if (labelled) LabelAt(d, _label, x, h * .95, h * .2 * k, align);
                 break;
             case "matrix":
@@ -389,17 +408,17 @@ internal sealed class MediaWidgetPreview : FrameworkElement
                 Frame(d, frame, _label, h * .17 * k);
                 double inset = w * .05;
                 ReadingAt(d, _main, align == "center" ? frame.Left + w / 2 : align == "right" ? frame.Right - inset : frame.Left + inset,
-                    h * .78, h * .52 * k, align, 500, Mono, w - inset * 2);
+                    h * .78, h * .52 * k, align, 500, Mono, w - inset * 2, hang);
                 break;
             }
             case "analog":
                 if (labelled) LabelAt(d, _label, x, h * .2, h * .17 * k, align);
-                ReadingAt(d, _main, x, h * .66, h * .44 * k, align, 400, max: w);
+                ReadingAt(d, _main, x, h * .66, h * .44 * k, align, 400, max: w, hang: hang);
                 Ruler(d, frame, h * .84, _main.Fraction, h);
                 break;
             default:
                 if (labelled) LabelAt(d, _label, x, h * .22, h * .17 * k, align);
-                ReadingAt(d, _main, x, h * (labelled ? .95 : .82), h * (labelled ? .66 : .82) * k, align, max: w);
+                ReadingAt(d, _main, x, h * (labelled ? .95 : .82), h * (labelled ? .66 : .82) * k, align, max: w, hang: hang);
                 break;
         }
     }
@@ -426,9 +445,12 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         Reading[] ends = [Read(_widget.Metric, _widget.Maximum, 1, Colors.White),
             Read(_widget.Metric, _widget.Minimum, 0, Colors.White)];
         double Widest(Func<Reading, double> width) => ends.Max(width);
+        // A centred reading hangs its unit off a centred figure, so it needs
+        // the unit's room on both sides.
         double ReadingWidth(Reading r, double size, int weight, string? family) =>
             Tp(r.Number, size, _ink, weight, family).Width
-            + (r.Unit.Length == 0 ? 0 : size * .04 + Tp(r.Unit, size * .36, _muted, 400, family).Width);
+            + (r.Unit.Length == 0 ? 0 : size * .04 + Tp(r.Unit, size * .36, _muted, 400, family).Width)
+            * (WidgetStyle.Alignment == "center" ? 2 : 1);
         double Label(double size, string? family = null) => labelled ? Tp(_label, size, _muted, 500, family).Width : 0;
         double content = WidgetStyle.Look switch
         {
@@ -548,7 +570,7 @@ internal sealed class MediaWidgetPreview : FrameworkElement
             case "minimal":
                 ReadingAt(d, _main, frame.Left, h * .24, w * .1 * k, "left", 500, max: w * .6);
                 LabelAt(d, _label, frame.Right, h * .2, w * .05 * k, "right");
-                Curve(d, new Rect(0, h * .38, w, h * .57), Share, _main.Color, 2.5, false, true, true);
+                Curve(d, new Rect(0, h * .38, w, h * .57), Share, _main.Color, 2.5 * Thick, false, true, true);
                 break;
             case "matrix":
                 LabelAt(d, _label, frame.Left, h * .14, w * .05 * k, "left");
@@ -566,7 +588,7 @@ internal sealed class MediaWidgetPreview : FrameworkElement
                     double v = Share(_history[i]);
                     if (!double.IsFinite(v)) continue;
                     double x = n == 1 ? w / 2 : (w - 4) * i / (n - 1) + 2;
-                    Line(d, new Point(x, bottom), new Point(x, bottom - (bottom - top) * v), Math.Max(2, w * .024),
+                    Line(d, new Point(x, bottom), new Point(x, bottom - (bottom - top) * v), Math.Max(2, w * .024) * Thick,
                         i == n - 1 ? _main.Color : WithAlpha(_main.Color, 153));
                 }
                 break;
@@ -591,7 +613,7 @@ internal sealed class MediaWidgetPreview : FrameworkElement
                     double y = plot.Top + plot.Height * i / 4;
                     Line(d, new Point(plot.Left, y), new Point(plot.Right, y), 1, WithAlpha(_ink, (byte)(i % 2 == 0 ? 31 : 13)));
                 }
-                Curve(d, plot, Share, _main.Color, 1.6, false, false, false);
+                Curve(d, plot, Share, _main.Color, 1.6 * Thick, false, false, false);
                 break;
             }
             default:
@@ -600,7 +622,7 @@ internal sealed class MediaWidgetPreview : FrameworkElement
                 ReadingAt(d, _main, frame.Right, h * .24, w * .1 * k, "right", max: w * .5);
                 var plot = new Rect(0, h * .36, w, h * .6);
                 foreach (double f in new[] { .25, .5, .75 }) Dashed(d, plot.Bottom - plot.Height * f, w);
-                Curve(d, plot, Share, _main.Color, 2, true, true, true);
+                Curve(d, plot, Share, _main.Color, 2 * Thick, true, true, true);
                 break;
             }
         }
@@ -907,7 +929,7 @@ internal sealed class MediaWidgetPreview : FrameworkElement
             double v = share(shown[i]);
             int lit = double.IsFinite(v) ? (int)Math.Round(v * rows) : 0;
             for (int r = 0; r < rows; r++)
-                Dot(d, new Point(plot.Left + i * p + p / 2, plot.Bottom - (r + .5) * rowH), Math.Min(p, rowH) * .32,
+                Dot(d, new Point(plot.Left + i * p + p / 2, plot.Bottom - (r + .5) * rowH), Math.Min(p, rowH) * Math.Min(.5, .32 * Thick),
                     r < lit ? (i == shown.Length - 1 ? _main.Color : WithAlpha(_main.Color, 191)) : Color.FromArgb(13, 255, 255, 255));
         }
     }
@@ -927,7 +949,7 @@ internal sealed class MediaWidgetPreview : FrameworkElement
                 bool edge = r >= lit - 2;
                 if (!edge && (i + r) % 2 == 1) continue;
                 Dot(d, new Point(plot.Left + plot.Width * i / Math.Max(1, cols - 1), plot.Bottom - plot.Height * (r + .5) / rows),
-                    plot.Height / rows * (edge ? .28 : .24), edge ? _main.Color : WithAlpha(_main.Color, 77));
+                    plot.Height / rows * Math.Min(.5, (edge ? .28 : .24) * Thick), edge ? _main.Color : WithAlpha(_main.Color, 77));
             }
         }
     }
@@ -959,17 +981,28 @@ internal sealed class MediaWidgetPreview : FrameworkElement
     }
 
     /// <summary>A number with its unit small and raised beside it, shrunk to fit rather than clipped.</summary>
+    /// <remarks>
+    /// <paramref name="hang"/> centres the number itself and hangs the unit
+    /// off it, as a gauge does, so its figure sits in the middle of the ring.
+    /// <paramref name="middle"/> takes <paramref name="baseline"/> as where the
+    /// figure's middle goes instead, so it stays there at any font size.
+    /// </remarks>
     private void ReadingAt(DrawingContext d, Reading reading, double x, double baseline, double size, string align,
-        int weight = 300, string? family = null, double max = double.PositiveInfinity)
+        int weight = 300, string? family = null, double max = double.PositiveInfinity, bool hang = false,
+        bool middle = false)
     {
         double Width(double s) => Tp(reading.Number, s, _ink, weight, family).Width
-            + (reading.Unit.Length == 0 ? 0 : s * .04 + Tp(reading.Unit, s * .36, _muted, 400, family).Width);
+            + (reading.Unit.Length == 0 ? 0 : s * .04 + Tp(reading.Unit, s * .36, _muted, 400, family).Width) * (hang ? 2 : 1);
         double s = size, width = Width(s);
         if (width > max) s *= max / width;
         FormattedText number = Tp(reading.Number, s, _ink, weight, family);
         FormattedText? unit = reading.Unit.Length == 0 ? null : Tp(reading.Unit, s * .36, _muted, 400, family);
-        double total = number.Width + (unit == null ? 0 : s * .04 + unit.Width);
+        double total = hang ? number.Width : number.Width + (unit == null ? 0 : s * .04 + unit.Width);
         double left = align == "center" ? x - total / 2 : align == "right" ? x - total : x;
+        // Placements are made for the default font size. At any other size, or
+        // shrunk to fit, the figure keeps its middle where it was meant to be
+        // instead of growing up off its baseline.
+        baseline += FigureHeight / 2 * (middle ? s : s - size / _scale);
         Put(d, number, left, baseline, "left");
         if (unit != null) Put(d, unit, left + number.Width + s * .04, baseline - s * .42, "left");
     }

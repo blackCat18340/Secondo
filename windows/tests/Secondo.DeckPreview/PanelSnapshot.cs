@@ -14,8 +14,8 @@ namespace Secondo.DeckPreview;
 internal static partial class Program
 {
     /// <summary>
-    /// The user's media panel drawn the editor's way (widgets through Placed(),
-    /// glow and all) on the A71's grid: 411x914 dp at 2.625, so it lines up
+    /// The user's media panel drawn the editor's way, glow and all, on the
+    /// A71's grid: 411x914 dp at 2.625, so it lines up
     /// pixel for pixel with an adb screencap of the phone. Reads the settings only.
     /// </summary>
     private static void RenderPanelSnapshot(string output)
@@ -55,10 +55,9 @@ internal static partial class Program
             {
                 Width = box.Width, Height = box.Height,
             };
-            FrameworkElement placed = preview.Placed();
-            Canvas.SetLeft(placed, box.X);
-            Canvas.SetTop(placed, box.Y);
-            canvas.Children.Add(placed);
+            Canvas.SetLeft(preview, box.X);
+            Canvas.SetTop(preview, box.Y);
+            canvas.Children.Add(preview);
         }
         canvas.Measure(new Size(w, h));
         canvas.Arrange(new Rect(0, 0, w, h));
