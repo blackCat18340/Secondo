@@ -65,10 +65,8 @@ secrets/
 # Local Marketplace downloads
 /*.streamDeckPlugin
 
-# README assets: keep vid/sd.mp4, vid/mp.mp4, and vid/deck-demo.mp4 during cleanup.
-# Full-resolution local recordings are user assets, not disposable build output.
-/vid/originals/
-/vid/deck.mp4
+# Recordings and the cover tooling are the user's local assets, not source.
+/vid/
 
 # Scenario output that leaked into the repository root when a harness was
 # given a relative path instead of a scratch directory.
@@ -77,13 +75,14 @@ secrets/
 /*.png
 **/*_wpftmp.csproj
 
-# Tool caches
+# Tool caches, and the design and agent tooling local to this machine
 /.better-design/
+/.superdesign/
+/.claude/
 
 # SwitchBot's own application credentials, supplied per machine.
 **/switchbot.secrets.props
 **/SwitchBotSecrets.targets
-.superdesign/tmp/
 
 # CodeGraph index, rebuilt per machine.
 .codegraph/
