@@ -1,7 +1,3 @@
-<div align="center">
-
-# Secondo
-
 <img src="assets/banner.webp" alt="Secondo: one Android device, four ways to use it" width="100%">
 
 [Download](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [Releases](https://github.com/blackCat18340/Secondo-Release/releases) · [繁體中文](README.zh-TW.md)
