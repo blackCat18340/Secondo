@@ -2,7 +2,7 @@
 
 [English](BUILDING.md) | **繁體中文**
 
-Windows 與行動端原始碼版本：**1.0.0**；Flutter 接收端版本碼：**73**。
+Windows 與行動端原始碼版本：**1.0.0**；Flutter 接收端版本碼：**74**。
 以下命令皆在 Windows 11 x64 的專案根目錄執行。
 
 ## 建置環境

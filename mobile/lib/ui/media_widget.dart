@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../receiver/models.dart';
 import 'deck.dart';
@@ -119,7 +120,8 @@ class MediaWidgetPainter extends CustomPainter {
   }) : style = MediaWidgetStyle(
           object(spec['style']),
           text(spec['kind'], 'value'),
-        );
+        ),
+        super(repaint: _glowTurn);
 
   final Map<String, dynamic> spec;
   final Map<String, Object?> values;
@@ -202,38 +204,43 @@ class MediaWidgetPainter extends CustomPainter {
         : deckColor(raw);
   }
 
-  ui.Image? _glow;
+  /// Each blur costs the phone a few milliseconds however small it is, so
+  /// when a reading lands only one widget re-blurs its glow per frame; the
+  /// rest keep the glow they had and take their turn on the frames after.
+  static final _glowTurn = ValueNotifier(0);
+  static Duration? _glowFrame;
+
+  ui.Image? _glow, _stale;
   Size? _glowSize;
 
   @override
   void paint(Canvas canvas, Size size) {
     _prepare();
     if (style.glow > 0) {
-      // The glow only changes with the reading, but blurring it is costly and
-      // the panel repaints for every frame of a GIF beside it, which held a
-      // 25 fps GIF to 15. So it is blurred once, at the screen's resolution,
-      // into an image every later frame just draws.
+      // The glow only changes with the reading, but the panel repaints for
+      // every frame of a GIF beside it, so it is blurred once into an image
+      // every later frame just draws.
       final shortEdge = size.width / math.max(.01, number(spec['width'], .35));
       final reach = shortEdge * .2;
-      final ratio =
-          ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1;
       if (_glow == null || _glowSize != size) {
-        _glow?.dispose();
-        final recorder = ui.PictureRecorder();
-        _paintGlow(Canvas(recorder)
-          ..scale(ratio)
-          ..translate(reach, reach), size, shortEdge);
-        final picture = recorder.endRecording();
-        _glow = picture.toImageSync(((size.width + reach * 2) * ratio).ceil(),
-            ((size.height + reach * 2) * ratio).ceil());
-        picture.dispose();
-        _glowSize = size;
+        final scheduler = _stale == null ? null : SchedulerBinding.instance;
+        final frame = scheduler?.currentSystemFrameTimeStamp;
+        if (scheduler == null || _glowFrame != frame) {
+          _glowFrame = frame ?? _glowFrame;
+          _glow?.dispose();
+          _glow = _renderGlow(size, shortEdge, reach);
+          _glowSize = size;
+          _stale?.dispose();
+          _stale = null;
+        } else {
+          scheduler.addPostFrameCallback((_) => _glowTurn.value++);
+        }
       }
-      final glow = _glow!;
+      final glow = _glow ?? _stale!;
       canvas.drawImageRect(
           glow,
           Offset.zero & Size(glow.width.toDouble(), glow.height.toDouble()),
-          Rect.fromLTWH(-reach, -reach, glow.width / ratio, glow.height / ratio),
+          Rect.fromLTWH(-reach, -reach, glow.width.toDouble(), glow.height.toDouble()),
           Paint()..filterQuality = FilterQuality.medium);
     }
     _draw(canvas, size);
@@ -245,10 +252,25 @@ class MediaWidgetPainter extends CustomPainter {
   /// drawing already wearing the glows inside it, as the editor's outer
   /// shadows are. Sized against the panel's short edge, so a thin bar glows
   /// as far as a large ring.
-  void _paintGlow(Canvas canvas, Size size, double shortEdge) {
+  ///
+  /// It is all blur, so it is drawn at the panel's logical resolution, and
+  /// each glow is blurred once and reused as an image: blurring at the
+  /// screen's resolution for every layer stalled the panel at each reading.
+  ui.Image _renderGlow(Size size, double shortEdge, double reach) {
     final colour =
         (kind == 'text' ? _ink : _main.color).withValues(alpha: style.glow);
-    void glow(double sigma, void Function() content) {
+    final width = (size.width + reach * 2).ceil(),
+        height = (size.height + reach * 2).ceil();
+    ui.Image record(void Function(Canvas canvas) paint) {
+      final recorder = ui.PictureRecorder();
+      paint(Canvas(recorder)..translate(reach, reach));
+      final picture = recorder.endRecording();
+      final image = picture.toImageSync(width, height);
+      picture.dispose();
+      return image;
+    }
+
+    void glow(Canvas canvas, double sigma, void Function() content) {
       canvas.saveLayer(
         null,
         Paint()
@@ -260,19 +282,28 @@ class MediaWidgetPainter extends CustomPainter {
       canvas.restore();
     }
 
-    void tight() => glow(shortEdge * .00667, () => _draw(canvas, size));
-    void worn() {
-      tight();
-      _draw(canvas, size);
+    // Each image spans the glow's frame, so it goes back at -reach.
+    void put(Canvas canvas, ui.Image image) =>
+        canvas.drawImage(image, Offset(-reach, -reach), Paint());
+    final tight =
+        record((c) => glow(c, shortEdge * .00667, () => _draw(c, size)));
+    void worn(Canvas c) {
+      put(c, tight);
+      _draw(c, size);
     }
 
-    void wide(void Function() content) => glow(shortEdge * .02667, content);
-    wide(() {
-      wide(worn);
-      worn();
+    final wide = record((c) => glow(c, shortEdge * .02667, () => worn(c)));
+    final result = record((c) {
+      glow(c, shortEdge * .02667, () {
+        put(c, wide);
+        worn(c);
+      });
+      put(c, wide);
+      put(c, tight);
     });
-    wide(worn);
-    tight();
+    tight.dispose();
+    wide.dispose();
+    return result;
   }
 
   void _prepare() {
@@ -1303,11 +1334,16 @@ class MediaWidgetPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant MediaWidgetPainter oldDelegate) {
-    // The old painter is done with; a picture already drawn keeps its own
-    // reference to the glow.
-    if (oldDelegate != this) {
-      oldDelegate._glow?.dispose();
-      oldDelegate._glow = null;
+    // The old painter's glow stands in until this one's turn to blur comes.
+    // A picture already drawn keeps its own reference to it.
+    // The framework may ask twice, so only a painter still holding a glow
+    // hands it over.
+    final glow = oldDelegate._glow ?? oldDelegate._stale;
+    if (oldDelegate != this && glow != null) {
+      _stale?.dispose();
+      _stale = glow;
+      if (oldDelegate._glow != null) oldDelegate._stale?.dispose();
+      oldDelegate._glow = oldDelegate._stale = null;
     }
     return true;
   }
