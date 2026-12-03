@@ -1,0 +1,63 @@
+; Device-relative development APO, created under the selected audio device
+; by Secondo.MicApo.Extension.inf. No kernel driver or global COM keys.
+; https://learn.microsoft.com/windows-hardware/drivers/audio/implementing-audio-processing-objects
+
+[Version]
+Signature   = "$WINDOWS NT$"
+Class       = AudioProcessingObject
+ClassGuid   = {5989fce8-9cd0-467d-8a6a-5419e31529d4}
+Provider    = %Manufacturer%
+CatalogFile = Secondo.MicApo.cat
+DriverVer   = 10/21/2026,1.0.1.0
+PnpLockdown = 1
+
+[Manufacturer]
+%Manufacturer% = Models, NTamd64.10.0...22621
+
+[Models.NTamd64.10.0...22621]
+%ComponentDesc% = MicApo_Install, SWC\VEN_SBRG&AUDIO_EFFECTPACK_MICPROBE
+
+[SourceDisksNames]
+1 = %DiskName%
+
+[SourceDisksFiles]
+Secondo.MicApo.dll = 1
+
+[DestinationDirs]
+MicApo_CopyFiles = 13            ; Package's DriverStore directory
+
+[MicApo_CopyFiles]
+Secondo.MicApo.dll
+
+[MicApo_Install.NT]
+CopyFiles = MicApo_CopyFiles
+AddReg = MicApo_Registration
+
+[MicApo_Install.NT.Services]
+AddService = ,2
+
+[MicApo_Registration]
+HKR,,FriendlyName,,%ComponentDesc%
+HKR,Classes\CLSID\%MicApoClsid%,,,%ComponentDesc%
+HKR,Classes\CLSID\%MicApoClsid%\InprocServer32,,%REG_EXPAND_SZ%,"%13%\Secondo.MicApo.dll"
+HKR,Classes\CLSID\%MicApoClsid%\InprocServer32,ThreadingModel,,"Both"
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,FriendlyName,,%ComponentDesc%
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,Copyright,,%Manufacturer%
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MajorVersion,%REG_DWORD%,1
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MinorVersion,%REG_DWORD%,0
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,Flags,%REG_DWORD%,0x0000000D
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MinInputConnections,%REG_DWORD%,1
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MaxInputConnections,%REG_DWORD%,1
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MinOutputConnections,%REG_DWORD%,1
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MaxOutputConnections,%REG_DWORD%,1
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,MaxInstances,%REG_DWORD%,0xFFFFFFFF
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,NumAPOInterfaces,%REG_DWORD%,1
+HKR,AudioEngine\AudioProcessingObjects\%MicApoClsid%,APOInterface0,,"{FD7F2B29-24D0-4B5C-B177-592C39F9CA10}"
+
+[Strings]
+Manufacturer   = "Secondo"
+DiskName       = "Secondo microphone effect package"
+ComponentDesc  = "Secondo microphone pass-through probe"
+MicApoClsid    = "{974E8C7F-1B61-4352-AE25-0B2940BC6BE4}"
+REG_DWORD      = 0x00010001
+REG_EXPAND_SZ  = 0x00020000

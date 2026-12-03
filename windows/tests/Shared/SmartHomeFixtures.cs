@@ -1,6 +1,6 @@
 using System;
 
-namespace ScreenBridge.Host.SmartHome;
+namespace Secondo.Host.SmartHome;
 
 internal static class SmartHomeFixtures
 {

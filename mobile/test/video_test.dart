@@ -3,7 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:screenbridge_receiver/protocol/video.dart';
+import 'package:secondo_receiver/protocol/video.dart';
 
 void main() {
   test('UDP receiver reorders fragments and waits for an IDR after a missing frame', () async {

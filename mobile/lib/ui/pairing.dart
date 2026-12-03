@@ -15,7 +15,7 @@ abstract final class WindowsStyle {
   static const border = Color(0xff3a3531);
   static const text = Color(0xfff0f3f5);
   static const muted = Color(0xff929ca2);
-  static const accent = Color(0xff147d8e);
+  static const accent = Color(0xff2f9271);
   static const chip = Color(0xff17292d);
 
   static const radiusCard = Radius.circular(10);
@@ -35,7 +35,7 @@ abstract final class PairingStyle {
   static const faceTop = Color(0xff1a1816); // EditorRailBrush
   static const button = Color(0xff2c2926); // CardHoverBrush
   static const buttonInk = Color(0xfff0f3f5); // TextBrush
-  static const accent = Color(0xff147d8e); // AccentBrush
+  static const accent = Color(0xff2f9271); // AccentBrush
   static const request = Color(0xff34c99a); // SuccessBrush: a live request
 }
 

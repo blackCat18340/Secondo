@@ -1,8 +1,8 @@
-# 建置 ScreenBridge
+# 建置 Secondo
 
 [English](BUILDING.md) | **繁體中文**
 
-Windows 與行動端原始碼版本：**0.9.0**；Flutter 接收端版本碼：**62**。
+Windows 與行動端原始碼版本：**1.0.0**；Flutter 接收端版本碼：**72**。
 以下命令皆在 Windows 11 x64 的專案根目錄執行。
 
 ## 建置環境
@@ -38,7 +38,7 @@ keystore 與簽署設定不得納入版本控制。後續 APK 更新須沿用相
 ## 建置 Windows 安裝程式
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.9.0
+.\scripts\build-installer.ps1 -Version 1.0.0
 ```
 
 腳本會建置 Windows 應用程式與代理、原生擷取及麥克風 APO、顯示與輸入驅動程式、
@@ -47,9 +47,9 @@ Rust Spotify 輔助程式及 Android 接收端。受控應用程式以自包含 
 輸出位置：
 
 ```text
-artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe
-artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe.json
-artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe.manifest.json
+artifacts\installer\Secondo-1.0.0-win-x64-setup.exe
+artifacts\installer\Secondo-1.0.0-win-x64-setup.exe.json
+artifacts\installer\Secondo-1.0.0-win-x64-setup.exe.manifest.json
 ```
 
 兩份 JSON 記錄安裝檔及套件內檔案的雜湊值，請與安裝程式一起保留，供安裝驗證使用。
@@ -77,10 +77,10 @@ artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe.manifest.json
 
 ## 不產生安裝程式的建置方式
 
-建立應用程式套件，輸出至 `artifacts/ScreenBridge`：
+建立應用程式套件，輸出至 `artifacts/Secondo`：
 
 ```powershell
-.\scripts\build-package.ps1 -Version 0.9.0 -Configuration Release
+.\scripts\build-package.ps1 -Version 1.0.0 -Configuration Release
 ```
 
 套件包含 `app/`、`android/`、`driver/`、`scripts/`、`licenses/` 及
@@ -104,7 +104,7 @@ APK 分別輸出至 `mobile/build/app/outputs/flutter-apk/app-debug.apk` 與
 使用版本控制內的相依套件鎖定檔，只建置 Spotify 輔助程式：
 
 ```powershell
-cargo build --release --locked --manifest-path .\rust\screenbridge-spotify\Cargo.toml
+cargo build --release --locked --manifest-path .\rust\secondo-spotify\Cargo.toml
 ```
 
 ## 選用檢查
@@ -119,8 +119,8 @@ cargo build --release --locked --manifest-path .\rust\screenbridge-spotify\Cargo
 
 ```powershell
 .\scripts\verify-acceptance.ps1 `
-  -Installer artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe `
-  -Installed 'C:\Program Files\ScreenBridge'
+  -Installer artifacts\installer\Secondo-1.0.0-win-x64-setup.exe `
+  -Installed 'C:\Program Files\Secondo'
 ```
 
 ## 更新版本
@@ -131,9 +131,9 @@ cargo build --release --locked --manifest-path .\rust\screenbridge-spotify\Cargo
 | --- | --- |
 | `windows/Directory.Build.props` | 受控應用程式版本 |
 | `mobile/pubspec.yaml` | `version`：版本名稱與遞增的建置碼 |
-| `windows/src/ScreenBridge.App/AndroidPairingService.cs` | 隨附接收端版本名稱與版本碼 |
+| `windows/src/Secondo.App/AndroidPairingService.cs` | 隨附接收端版本名稱與版本碼 |
 | `scripts/build-installer.ps1` | 預設安裝程式版本 |
 | `scripts/install-local.ps1` | 預設安裝檔名稱 |
-| `installer/ScreenBridge.iss` | 預設 `MyAppVersion` |
+| `installer/Secondo.iss` | 預設 `MyAppVersion` |
 
 README 與版本說明也須同步更新。產品版本與協定版本各自管理。

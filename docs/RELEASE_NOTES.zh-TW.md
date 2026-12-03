@@ -1,4 +1,4 @@
-# ScreenBridge 0.9.0
+# Secondo 0.9.0
 
 [English](RELEASE_NOTES.md) | **繁體中文**
 

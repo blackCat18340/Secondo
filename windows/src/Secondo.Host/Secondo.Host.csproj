@@ -1,0 +1,37 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Secondo.SpotifyCheck" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Secondo.Audio\Secondo.Audio.csproj" />
+    <ProjectReference Include="..\Secondo.Protocol\Secondo.Protocol.csproj" />
+    <ProjectReference Include="..\Secondo.Windows\Secondo.Windows.csproj" />
+    <ProjectReference Include="..\Secondo.Monitoring\Secondo.Monitoring.csproj" />
+    <ProjectReference Include="..\Secondo.MonitorAgent\Secondo.MonitorAgent.csproj" ReferenceOutputAssembly="false" />
+    <None Include="..\..\native\Secondo.Native\x64\$(Configuration)\Secondo.Native.dll"
+          Link="Secondo.Native.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\..\native\Secondo.Native\x64\$(Configuration)\Secondo.Native.dll')" />
+    <None Include="..\..\native\Secondo.Capture\x64\$(Configuration)\Secondo.Capture.exe"
+          Link="Secondo.Capture.exe"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\..\native\Secondo.Capture\x64\$(Configuration)\Secondo.Capture.exe')" />
+    <None Include="..\..\native\Secondo.Capture\x64\$(Configuration)\libvpl.dll"
+          Link="libvpl.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\..\native\Secondo.Capture\x64\$(Configuration)\libvpl.dll')" />
+  </ItemGroup>
+  <Import Project="$(MSBuildThisFileDirectory)..\..\SwitchBotSecrets.targets" />
+
+</Project>

@@ -17,11 +17,11 @@ function Expect-Rejected([string]$Name, [scriptblock]$Work) {
 }
 try {
     foreach ($program in @(
-        @{ Directory='app'; Name='ScreenBridge.App' },
-        @{ Directory='app/host'; Name='ScreenBridge.Host' },
-        @{ Directory='app/display-agent'; Name='ScreenBridge.DisplayAgent' },
-        @{ Directory='app/monitor-agent'; Name='ScreenBridge.MonitorAgent' },
-        @{ Directory='app/audio-agent'; Name='ScreenBridge.AudioAgent' }
+        @{ Directory='app'; Name='Secondo.App' },
+        @{ Directory='app/host'; Name='Secondo.Host' },
+        @{ Directory='app/display-agent'; Name='Secondo.DisplayAgent' },
+        @{ Directory='app/monitor-agent'; Name='Secondo.MonitorAgent' },
+        @{ Directory='app/audio-agent'; Name='Secondo.AudioAgent' }
     )) {
         $dir = Join-Path $fixture $program.Directory
         New-Item -ItemType Directory -Path $dir -Force | Out-Null
@@ -35,9 +35,9 @@ try {
         New-Item -ItemType Directory -Path (Split-Path $path -Parent) -Force | Out-Null
         [IO.File]::WriteAllBytes($path, [byte[]]@(1,2,3))
     }
-    $manifest = New-ScreenBridgePackageManifest $fixture '0.8.1' ('A' * 64) 48
+    $manifest = New-SecondoPackageManifest $fixture '0.8.1' ('A' * 64) 48
     $manifestPath = Join-Path $fixture 'package-manifest.json'
-    Test-ScreenBridgePackageManifest $fixture $manifestPath | Out-Null
+    Test-SecondoPackageManifest $fixture $manifestPath | Out-Null
     $checks++
     Write-Host 'PASS: complete fixture accepted (hash/format only; not a runtime test)'
     # The normal installer build removes its package directory. Verification
@@ -63,39 +63,39 @@ try {
     $timestamp = (Get-Item -LiteralPath $hostRuntime).LastWriteTimeUtc
     [IO.File]::WriteAllBytes($hostRuntime, [byte[]]@(4,5,6))
     (Get-Item -LiteralPath $hostRuntime).LastWriteTimeUtc = $timestamp
-    Expect-Rejected 'changed bytes with identical size and timestamp' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
+    Expect-Rejected 'changed bytes with identical size and timestamp' { Test-SecondoPackageManifest $fixture $manifestPath }
     [IO.File]::WriteAllBytes($hostRuntime, [byte[]]@(1,2,3))
     $missing = Join-Path $fixture 'app/dotnet/host/fxr/10.0.10/hostfxr.dll'
     Remove-Item -LiteralPath $missing
-    Expect-Rejected 'missing private runtime' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
+    Expect-Rejected 'missing private runtime' { Test-SecondoPackageManifest $fixture $manifestPath }
     [IO.File]::WriteAllBytes($missing, [byte[]]@(1,2,3))
     $extra = Join-Path $fixture 'app/old.dll'
     [IO.File]::WriteAllBytes($extra, [byte[]]@(1))
-    Expect-Rejected 'unlisted package dependency' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
-    Expect-Rejected 'unlisted installed dependency' { Test-ScreenBridgePackageManifest $fixture $manifestPath -Installed }
+    Expect-Rejected 'unlisted package dependency' { Test-SecondoPackageManifest $fixture $manifestPath }
+    Expect-Rejected 'unlisted installed dependency' { Test-SecondoPackageManifest $fixture $manifestPath -Installed }
     Remove-Item -LiteralPath $extra
-    $config = Join-Path $fixture 'app/host/ScreenBridge.Host.runtimeconfig.json'
+    $config = Join-Path $fixture 'app/host/Secondo.Host.runtimeconfig.json'
     [IO.File]::WriteAllText($config, '{"runtimeOptions":{"framework":{"name":"Microsoft.WindowsDesktop.App","version":"10.0.0"}}}')
-    Expect-Rejected 'Host needing a framework the private .NET lacks' { Assert-ScreenBridgeRuntimes $fixture }
+    Expect-Rejected 'Host needing a framework the private .NET lacks' { Assert-SecondoRuntimes $fixture }
     [IO.File]::WriteAllText($config, '{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.11"}}}')
-    Expect-Rejected 'Host needing a newer .NET than the private one' { Assert-ScreenBridgeRuntimes $fixture }
+    Expect-Rejected 'Host needing a newer .NET than the private one' { Assert-SecondoRuntimes $fixture }
     [IO.File]::WriteAllText($config, '{"runtimeOptions":{"framework":{"name":"Microsoft.NETCore.App","version":"10.0.0"}}}')
     $ownRuntime = Join-Path $fixture 'app/host/hostfxr.dll'
     [IO.File]::WriteAllBytes($ownRuntime, [byte[]]@(1))
-    Expect-Rejected 'Host carrying a runtime of its own' { Assert-ScreenBridgeRuntimes $fixture }
+    Expect-Rejected 'Host carrying a runtime of its own' { Assert-SecondoRuntimes $fixture }
     Remove-Item -LiteralPath $ownRuntime
     $manifest.Files[0].Path = '../outside.exe'
-    $manifest.BuildId = Get-ScreenBridgeBuildId $manifest.Version $manifest.SourceFingerprint $manifest.Files
+    $manifest.BuildId = Get-SecondoBuildId $manifest.Version $manifest.SourceFingerprint $manifest.Files
     $manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $manifestPath -Encoding utf8
-    Expect-Rejected 'manifest path traversal' { Test-ScreenBridgePackageManifest $fixture $manifestPath }
+    Expect-Rejected 'manifest path traversal' { Test-SecondoPackageManifest $fixture $manifestPath }
 
     $cleanupRepo = Join-Path $fixture 'cleanup-repo'
     $probeRoot = Join-Path $cleanupRepo 'windows/src/Probe'
     $probeBin = Join-Path $probeRoot 'bin'
-    $apoOutput = Join-Path $cleanupRepo 'windows/native/ScreenBridge.MicApo/x64'
-    $apoBin = Join-Path $cleanupRepo 'windows/native/ScreenBridge.MicApo/bin'
-    $apoObj = Join-Path $cleanupRepo 'windows/native/ScreenBridge.MicApo/obj'
-    $vendorBin = Join-Path $cleanupRepo 'windows/native/ScreenBridge.Capture/third_party/onevpl/bin'
+    $apoOutput = Join-Path $cleanupRepo 'windows/native/Secondo.MicApo/x64'
+    $apoBin = Join-Path $cleanupRepo 'windows/native/Secondo.MicApo/bin'
+    $apoObj = Join-Path $cleanupRepo 'windows/native/Secondo.MicApo/obj'
+    $vendorBin = Join-Path $cleanupRepo 'windows/native/Secondo.Capture/third_party/onevpl/bin'
     New-Item -ItemType Directory -Path $probeBin,$apoOutput,$apoBin,$apoObj,$vendorBin -Force | Out-Null
     $vendorDll = Join-Path $vendorBin 'libvpl.dll'
     [IO.File]::WriteAllBytes($vendorDll, [byte[]]@(1,2,3))
@@ -103,7 +103,7 @@ try {
     $temporaryProject = Join-Path $probeRoot 'Probe_test_wpftmp.csproj'
     [IO.File]::WriteAllText($source, 'source fixture')
     [IO.File]::WriteAllText($temporaryProject, 'generated fixture')
-    Remove-ScreenBridgeBuildIntermediates -ProjectRoot $cleanupRepo
+    Remove-SecondoBuildIntermediates -ProjectRoot $cleanupRepo
     if (-not (Test-Path -LiteralPath $source) -or -not (Test-Path -LiteralPath $vendorDll) -or
         (Test-Path -LiteralPath $probeBin) -or
         (Test-Path -LiteralPath $temporaryProject) -or
@@ -115,20 +115,20 @@ try {
     $checks++
     Write-Host 'PASS: build cleanup preserves source/vendor assets and removes temporary projects and APO output'
     Expect-Rejected 'cleanup of the project root' {
-        Remove-ScreenBridgeBuildIntermediates -ProjectRoot $cleanupRepo -AdditionalPaths @($cleanupRepo)
+        Remove-SecondoBuildIntermediates -ProjectRoot $cleanupRepo -AdditionalPaths @($cleanupRepo)
     }
     Expect-Rejected 'cleanup outside the project' {
-        Remove-ScreenBridgeBuildIntermediates -ProjectRoot $cleanupRepo -AdditionalPaths @((Join-Path $fixture 'app'))
+        Remove-SecondoBuildIntermediates -ProjectRoot $cleanupRepo -AdditionalPaths @((Join-Path $fixture 'app'))
     }
     Expect-Rejected 'cleanup traversal outside the project' {
-        Remove-ScreenBridgeBuildIntermediates -ProjectRoot $cleanupRepo -AdditionalPaths @((Join-Path $cleanupRepo '../app'))
+        Remove-SecondoBuildIntermediates -ProjectRoot $cleanupRepo -AdditionalPaths @((Join-Path $cleanupRepo '../app'))
     }
     New-Item -ItemType Directory -Path $probeBin -Force | Out-Null
     $junction = Join-Path $probeBin 'redirect'
     New-Item -ItemType Junction -Path $junction -Target (Join-Path $fixture 'app') | Out-Null
     try {
         Expect-Rejected 'cleanup through a descendant junction' {
-            Remove-ScreenBridgeBuildIntermediates -ProjectRoot $cleanupRepo
+            Remove-SecondoBuildIntermediates -ProjectRoot $cleanupRepo
         }
         if (-not (Test-Path -LiteralPath $hostRuntime) -or -not (Test-Path -LiteralPath $source)) {
             throw 'Rejected cleanup changed a preserved file.'

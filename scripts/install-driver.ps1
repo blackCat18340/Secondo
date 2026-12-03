@@ -31,27 +31,27 @@ trap {
 
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $driverRoot = Join-Path $projectRoot 'driver'
-$certificate = Join-Path $driverRoot 'ScreenBridgeIdd.cer'
-$driverInf = Join-Path $driverRoot 'ScreenBridgeIdd.inf'
+$certificate = Join-Path $driverRoot 'SecondoIdd.cer'
+$driverInf = Join-Path $driverRoot 'SecondoIdd.inf'
 $inputDriverInf = Join-Path `
     $driverRoot `
-    'input\ScreenBridgeInput.inf'
-$deviceInstanceId = 'SWD\ScreenBridgeIdd\ScreenBridgeIdd'
+    'input\SecondoInput.inf'
+$deviceInstanceId = 'SWD\SecondoIdd\SecondoIdd'
 $displayAgent = Join-Path `
     $projectRoot `
-    'app\display-agent\ScreenBridge.DisplayAgent.exe'
+    'app\display-agent\Secondo.DisplayAgent.exe'
 
 if (-not (Test-Path -LiteralPath $certificate)) {
-    throw "Missing ScreenBridge driver certificate: $certificate"
+    throw "Missing Secondo driver certificate: $certificate"
 }
 if (-not (Test-Path -LiteralPath $driverInf)) {
-    throw "Missing ScreenBridge driver package: $driverInf"
+    throw "Missing Secondo driver package: $driverInf"
 }
 if (-not (Test-Path -LiteralPath $inputDriverInf)) {
-    throw "Missing ScreenBridge input driver package: $inputDriverInf"
+    throw "Missing Secondo input driver package: $inputDriverInf"
 }
 if (-not (Test-Path -LiteralPath $displayAgent)) {
-    throw "Missing ScreenBridge display agent: $displayAgent"
+    throw "Missing Secondo display agent: $displayAgent"
 }
 
 function Invoke-ExternalProcess {
@@ -93,7 +93,7 @@ function Invoke-DisplayAgent {
 
     $agentStatusPath = Join-Path `
         ([System.IO.Path]::GetTempPath()) `
-        ("ScreenBridge-display-agent-{0}.txt" -f (
+        ("Secondo-display-agent-{0}.txt" -f (
             [System.Guid]::NewGuid().ToString('N')))
     try {
         $exitCode = Invoke-ExternalProcess `
@@ -199,7 +199,7 @@ function Get-DisplayAdapterDiagnostic {
             "problem=$($problem.Data)")
     }
     catch {
-        return 'The ScreenBridge PnP device is not currently enumerated.'
+        return 'The Secondo PnP device is not currently enumerated.'
     }
 }
 
@@ -250,7 +250,7 @@ function Install-DriverPackage {
             '/install') `
         -TimeoutSeconds 120
     if ($exitCode -notin 0, 259, 1641, 3010) {
-        throw "Unable to install the ScreenBridge $DriverName driver. " +
+        throw "Unable to install the Secondo $DriverName driver. " +
             "pnputil exited with code $exitCode."
     }
     return $exitCode
@@ -271,7 +271,7 @@ function Add-DriverCertificate {
                 $store,
                 "`"$CertificatePath`"")
         if ($exitCode -ne 0) {
-            throw "Unable to trust the ScreenBridge development " +
+            throw "Unable to trust the Secondo development " +
                 "certificate in $store."
         }
     }
@@ -298,7 +298,7 @@ if ($inputProbe.ExitCode -ne 0) {
     $inputProbe = Invoke-DisplayAgent -Mode '--ensure-input'
 }
 if ($inputProbe.ExitCode -ne 0) {
-    throw "The ScreenBridge virtual input driver could not be started. " +
+    throw "The Secondo virtual input driver could not be started. " +
         $inputProbe.Detail
 }
 
@@ -310,7 +310,7 @@ if ($existingProbe.ExitCode -eq 0 -and
     $installedDriverVersion -ge $packagedDriverVersion) {
     Write-InstallerStatus -Message 'OK'
     Write-Host (
-        "ScreenBridge display driver $installedDriverVersion is active. " +
+        "Secondo display driver $installedDriverVersion is active. " +
         'Its PnP identity was preserved.')
     return
 }
@@ -379,10 +379,10 @@ if ($finalProbe.ExitCode -ne 0) {
 
 if ($finalProbe.ExitCode -ne 0) {
     $diagnostics.Add((Get-DisplayAdapterDiagnostic))
-    throw "The ScreenBridge driver package was staged, but the display " +
+    throw "The Secondo driver package was staged, but the display " +
         "adapter could not be started. " +
         ($diagnostics -join ' ')
 }
 
 Write-InstallerStatus -Message 'OK'
-Write-Host 'ScreenBridge display driver installed successfully.'
+Write-Host 'Secondo display driver installed successfully.'

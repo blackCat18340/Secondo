@@ -1,10 +1,10 @@
-ScreenBridge 目前為 Alpha 測試版本。
+Secondo 目前為 Alpha 測試版本。
 
 安裝前請先確認：
 
 1. 僅支援 Windows 11 x64。
 2. 目前串流需要顯示卡支援硬體 H.264 編碼。
-3. 安裝程式會要求系統管理員權限，並安裝 ScreenBridge 虛擬顯示驅動。
+3. 安裝程式會要求系統管理員權限，並安裝 Secondo 虛擬顯示驅動。
 4. 目前驅動仍使用開發測試憑證；安裝程式會將該憑證加入本機的
    Trusted Root 與 Trusted Publishers 憑證存放區。
 5. USB 連線需要在 Android 裝置開啟 USB 偵錯並確認授權；Wi-Fi
@@ -14,6 +14,6 @@ ScreenBridge 目前為 Alpha 測試版本。
 
 若你不接受安裝開發測試憑證，請取消安裝並等待正式簽章版本。
 
-ScreenBridge is currently an alpha build. The installer requires elevation
+Secondo is currently an alpha build. The installer requires elevation
 and installs a development certificate plus a test-signed virtual display
 driver. Cancel Setup if you do not accept this.

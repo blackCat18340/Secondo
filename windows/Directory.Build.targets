@@ -1,9 +1,9 @@
 <Project>
   <Target Name="CopyMonitoringAgent" AfterTargets="Build"
-          Condition="'$(MSBuildProjectName)' == 'ScreenBridge.App' Or '$(MSBuildProjectName)' == 'ScreenBridge.Host'">
+          Condition="'$(MSBuildProjectName)' == 'Secondo.App' Or '$(MSBuildProjectName)' == 'Secondo.Host'">
     <ItemGroup>
-      <MonitoringAgentFile Include="$(MSBuildThisFileDirectory)src\ScreenBridge.MonitorAgent\bin\$(Configuration)\net10.0\win-x64\**\*"
-                           Exclude="$(MSBuildThisFileDirectory)src\ScreenBridge.MonitorAgent\bin\$(Configuration)\net10.0\win-x64\**\*.pdb" />
+      <MonitoringAgentFile Include="$(MSBuildThisFileDirectory)src\Secondo.MonitorAgent\bin\$(Configuration)\net10.0\win-x64\**\*"
+                           Exclude="$(MSBuildThisFileDirectory)src\Secondo.MonitorAgent\bin\$(Configuration)\net10.0\win-x64\**\*.pdb" />
     </ItemGroup>
     <Copy SourceFiles="@(MonitoringAgentFile)"
           DestinationFiles="@(MonitoringAgentFile->'$(TargetDir)monitor-agent\%(RecursiveDir)%(Filename)%(Extension)')"

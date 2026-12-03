@@ -27,22 +27,42 @@ class DeckLevelControl extends StatefulWidget {
   State<DeckLevelControl> createState() => _DeckLevelControlState();
 }
 
+/// Where a knob's centre sits in its key, shared by the drawing and the drag.
+Offset knobCentre(Size size, bool named) {
+  final u = math.min(size.width, size.height);
+  final top = (size.height - u) / 2;
+  return Offset(size.width / 2, top + u * (named ? .41 : .46));
+}
+
 class _DeckLevelControlState extends State<DeckLevelControl> {
   double? dragging;
   Offset start = Offset.zero;
   double initial = 0;
+  double turnedFrom = 0;
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
       final value = dragging ?? widget.level;
+      final centre = knobCentre(box.biggest, widget.title.isNotEmpty);
+      double angle(Offset at) => math.atan2(at.dy - centre.dy, at.dx - centre.dx);
       void update(Offset at) {
-        final delta = widget.vertical || widget.dial
-            ? start.dy - at.dy
-            : at.dx - start.dx;
-        final extent = widget.vertical || widget.dial
-            ? box.maxHeight
-            : box.maxWidth;
-        final next = (initial + delta / math.max(60, extent)).clamp(0.0, 1.0);
+        final double next;
+        if (widget.dial) {
+          // A knob turns: the angle swept round its centre moves it, the
+          // drawn 270 degrees being the whole range, clockwise up.
+          final now = angle(at), previous = turnedFrom;
+          turnedFrom = now;
+          // Close to the centre the angle swings under a finger that barely moves.
+          if ((at - centre).distance < box.biggest.shortestSide * .08) return;
+          var swept = now - previous;
+          if (swept > math.pi) swept -= 2 * math.pi;
+          if (swept < -math.pi) swept += 2 * math.pi;
+          next = ((dragging ?? initial) + swept / (1.5 * math.pi)).clamp(0.0, 1.0);
+        } else {
+          final delta = widget.vertical ? start.dy - at.dy : at.dx - start.dx;
+          final extent = widget.vertical ? box.maxHeight : box.maxWidth;
+          next = (initial + delta / math.max(60, extent)).clamp(0.0, 1.0);
+        }
         setState(() => dragging = next);
         widget.onChanged(next);
       }
@@ -70,6 +90,7 @@ class _DeckLevelControlState extends State<DeckLevelControl> {
           onPanStart: widget.enabled
               ? (d) {
                   start = d.localPosition;
+                  turnedFrom = angle(d.localPosition);
                   initial = value.clamp(0, 1);
                   dragging = initial;
                 }
@@ -218,7 +239,7 @@ class DeckLevelPainter extends CustomPainter {
     // Nearly as much of its square as a key's cap, a little less when a
     // name has to fit under it.
     final named = title.isNotEmpty;
-    final c = Offset(size.width / 2, top + u * (named ? .41 : .46));
+    final c = knobCentre(size, named);
     final body = u * (named ? .27 : .29), ring = u * (named ? .37 : .40);
     final known = level >= 0, f = level.clamp(0.0, 1.0);
     const n = 21;

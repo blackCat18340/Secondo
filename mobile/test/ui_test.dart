@@ -6,15 +6,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:screenbridge_receiver/main.dart';
-import 'package:screenbridge_receiver/receiver/controller.dart';
-import 'package:screenbridge_receiver/receiver/models.dart';
+import 'package:secondo_receiver/main.dart';
+import 'package:secondo_receiver/receiver/controller.dart';
+import 'package:secondo_receiver/receiver/models.dart';
 
 import 'dart:math' as math;
 
-import 'package:screenbridge_receiver/ui/deck.dart';
-import 'package:screenbridge_receiver/ui/color_picker.dart';
-import 'package:screenbridge_receiver/ui/media_widget.dart';
+import 'package:secondo_receiver/ui/deck.dart';
+import 'package:secondo_receiver/ui/color_picker.dart';
+import 'package:secondo_receiver/ui/media_widget.dart';
 
 Future<void> captureReceiver(
   WidgetTester tester,
@@ -72,7 +72,7 @@ Future<void> captureReceiver(
               .evaluate()
               .map((child) => (child.widget as Text).data ?? '')
               .join(' '),
-        _ => 'ScreenBridge icon',
+        _ => 'Secondo icon',
       };
       elements.add({
         'type': w is Text
@@ -121,7 +121,7 @@ void main() {
         Future.value(
           ByteData.sublistView(
             File(
-              '../windows/src/ScreenBridge.App/Assets/Fonts/NotoSansTC-Regular.ttf',
+              '../windows/src/Secondo.App/Assets/Fonts/NotoSansTC-Regular.ttf',
             ).readAsBytesSync(),
           ),
         ),
@@ -138,6 +138,14 @@ void main() {
       );
     await loader.load();
     await material.load();
+    // Knob and monitor readings are set in the monospace family.
+    final mono = FontLoader('monospace')
+      ..addFont(
+        Future.value(
+          ByteData.sublistView(File('C:/Windows/Fonts/consola.ttf').readAsBytesSync()),
+        ),
+      );
+    await mono.load();
     await DeckArtwork.icons;
     expect((await DeckArtwork.icons).containsKey('brightness'), true);
   });
@@ -158,12 +166,12 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundary,
-          child: ScreenBridgeApp(controller: receiver, start: false),
+          child: SecondoApp(controller: receiver, start: false),
         ),
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(find.text('ScreenBridge'), findsOneWidget);
+      expect(find.text('Secondo'), findsOneWidget);
       expect(find.text('iPad'), findsNothing);
       expect(find.text('Licenses'), findsNothing);
       expect(find.text('Forget paired computers'), findsNothing);
@@ -234,7 +242,7 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundary,
-          child: ScreenBridgeApp(controller: receiver, start: false),
+          child: SecondoApp(controller: receiver, start: false),
         ),
       );
       await tester.pumpAndSettle();
@@ -271,7 +279,7 @@ void main() {
     );
     request('012345');
     await tester.pumpWidget(
-      ScreenBridgeApp(controller: receiver, start: false),
+      SecondoApp(controller: receiver, start: false),
     );
     await tester.pumpAndSettle();
     expect(answers, isEmpty);
@@ -340,7 +348,7 @@ void main() {
         await tester.pumpWidget(
           RepaintBoundary(
             key: boundary,
-            child: ScreenBridgeApp(controller: receiver, start: false),
+            child: SecondoApp(controller: receiver, start: false),
           ),
         );
         await tester.pumpAndSettle();
@@ -430,7 +438,7 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundary,
-          child: ScreenBridgeApp(controller: receiver, start: false),
+          child: SecondoApp(controller: receiver, start: false),
         ),
       );
       await tester.pump();
@@ -574,7 +582,7 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundary,
-          child: ScreenBridgeApp(controller: receiver, start: false),
+          child: SecondoApp(controller: receiver, start: false),
         ),
       );
       await tester.pumpAndSettle();
@@ -789,7 +797,7 @@ void main() {
       await tester.pumpWidget(
         RepaintBoundary(
           key: boundary,
-          child: ScreenBridgeApp(controller: receiver, start: false),
+          child: SecondoApp(controller: receiver, start: false),
         ),
       );
       await tester.pumpAndSettle();

@@ -119,6 +119,7 @@ final class ReceiverSession {
           'virtualDeckColorPicker': true,
           'virtualDeckTrackList': true,
           'virtualDeckVisibility': true,
+          'mediaFonts': 1,
           'mediaCachedHashes': await assets.hashes(),
         });
       if (_keys != null) {
@@ -189,7 +190,7 @@ final class ReceiverSession {
               ...udp,
               'videoPort': _video!.port,
               // Unsigned hexadecimal, the way the host parses it: sending
-              // the number made ScreenBridge.Host throw on every connect.
+              // the number made Secondo.Host throw on every connect.
               'videoSession': _video!.session.toRadixString(16),
             });
           }
@@ -264,7 +265,7 @@ final class ReceiverSession {
       await connection.json(PacketType.pairingRequired, {
         'deviceId': identity.id,
         'deviceName': capabilities['deviceName'],
-        'reason': 'Pair this device again in ScreenBridge.',
+        'reason': 'Pair this device again in Secondo.',
       });
       return false;
     }
@@ -544,7 +545,7 @@ final class ReceiverSession {
 
   /// What the installer says when the device is already on this build or a
   /// newer one, which the host reports differently from a real failure.
-  static const alreadyCurrent = 'screenbridge:up-to-date';
+  static const alreadyCurrent = 'secondo:up-to-date';
 
   /// Installing a package the desktop sent over the link it streams on.
   /// Android can do this and iOS cannot, which is the platform's answer to
@@ -588,7 +589,7 @@ final class ReceiverSession {
         digest.length != 64) {
       return 'The computer offered an update link this receiver cannot use.';
     }
-    final file = File('${Directory.systemTemp.path}/screenbridge-update.apk');
+    final file = File('${Directory.systemTemp.path}/secondo-update.apk');
     try {
       await fetchVerified(uri, length: length, sha256: digest, into: file);
       return await native.installUpdateFile(file.path);
@@ -689,9 +690,20 @@ final class ReceiverSession {
         throw const FormatException('Media changed during the transfer.');
       }
     }
+    // Fonts the widgets name follow the layers, each registered under the
+    // key the widgets use once its bytes are verified.
+    final fonts = deck ? const <Map<String, dynamic>>[] : objects(value['fonts']);
+    if (fonts.length > 16 ||
+        fonts.any((font) => !isFontKey(text(font['family'])))) {
+      throw const FormatException('Invalid media panel font.');
+    }
     _layout = value;
     _files.clear();
-    _pending = descriptors.map(IncomingAsset.new).toList();
+    _pending = [
+      ...descriptors.map(IncomingAsset.new),
+      for (final font in fonts)
+        IncomingAsset({...font, 'id': 'font:${text(font['family'])}'}),
+    ];
     _assetIndex = 0;
     await _nextAsset();
   }
@@ -714,6 +726,7 @@ final class ReceiverSession {
     // Everything this layout uses stays; the rest goes if the cache has
     // outgrown its budget.
     await assets.prune([for (final asset in _pending) asset.hash]);
+    await _registerFonts();
     await connection.json(
       mode == ReceiverMode.deck
           ? PacketType.deckResult
@@ -727,6 +740,24 @@ final class ReceiverSession {
     // composition only after its result is on the wire, including when
     // pruning/cached assets yield back to Flutter during startup.
     events.composition(mode, ActiveComposition(_layout, Map.from(_files)));
+  }
+
+  /// Families already handed to the engine, by key, with the hash of the
+  /// file they were made from. The engine cannot drop a family again, so
+  /// the same file is never registered twice.
+  static final Map<String, String> _registeredFonts = {};
+
+  Future<void> _registerFonts() async {
+    for (final asset in _pending.where((asset) => asset.id.startsWith('font:'))) {
+      final family = asset.id.substring(5);
+      final file = _files[asset.id];
+      if (file == null || _registeredFonts[family] == asset.hash) continue;
+      final bytes = await file.readAsBytes();
+      await (FontLoader(family)
+            ..addFont(Future.value(ByteData.sublistView(bytes))))
+          .load();
+      _registeredFonts[family] = asset.hash;
+    }
   }
 
   void event(Map<String, dynamic> value) {

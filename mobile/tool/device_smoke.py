@@ -31,8 +31,8 @@ def nodes():
     # the next frame's accessibility tree. Wait for the announced mode.
     phase = globals().get('line', '')
     for attempt in range(10):
-        command("shell", "uiautomator", "dump", "/data/local/tmp/screenbridge-flutter.xml")
-        ui = list(ET.fromstring(command("shell", "cat", "/data/local/tmp/screenbridge-flutter.xml")).iter("node"))
+        command("shell", "uiautomator", "dump", "/data/local/tmp/secondo-flutter.xml")
+        ui = list(ET.fromstring(command("shell", "cat", "/data/local/tmp/secondo-flutter.xml")).iter("node"))
         if phase.startswith('DECK:'):
             ready = any(n.get('clickable') == 'true' and 'Flutter connected' in n.get('content-desc', '') for n in ui)
         elif phase.startswith('TOUCHPAD:'):
@@ -65,10 +65,10 @@ def capture(name):
 
 
 command("shell", "input", "keyevent", "KEYCODE_WAKEUP")
-command("shell", "am", "start", "-n", "com.screenbridge.client/.MainActivity")
+command("shell", "am", "start", "-n", "com.secondo.client/.MainActivity")
 subprocess.run(["dotnet", "build", "mobile/tool/discovery", "--nologo", "--verbosity", "quiet"], cwd=ROOT, check=True)
 user = command('shell','am','get-current-user').decode().strip() if usb else None
-port = command('forward','tcp:0',f'localabstract:screenbridge_{user}').decode().strip() if usb else None
+port = command('forward','tcp:0',f'localabstract:secondo_{user}').decode().strip() if usb else None
 if not (output / "test-pattern.h264").exists():
     subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
                     "testsrc2=size=640x360:rate=30", "-t", "2", "-c:v", "libx264", "-preset", "ultrafast",
@@ -150,7 +150,7 @@ finally:
             process.terminate()
         process.wait(timeout=10)
     (output / 'device-check.log').write_text(''.join(lines),encoding='utf-8')
-    command("shell", "rm", "-f", "/data/local/tmp/screenbridge-flutter.xml")
+    command("shell", "rm", "-f", "/data/local/tmp/secondo-flutter.xml")
     if port:
         command('forward','--remove',f'tcp:{port}')
     for name in ("test-pattern.h264", "test-pattern.mp4"):

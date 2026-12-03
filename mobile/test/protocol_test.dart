@@ -4,11 +4,11 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pointycastle/export.dart';
-import 'package:screenbridge_receiver/protocol/packet.dart';
-import 'package:screenbridge_receiver/protocol/security.dart';
-import 'package:screenbridge_receiver/protocol/video.dart';
-import 'package:screenbridge_receiver/receiver/models.dart';
-import 'package:screenbridge_receiver/receiver/storage.dart';
+import 'package:secondo_receiver/protocol/packet.dart';
+import 'package:secondo_receiver/protocol/security.dart';
+import 'package:secondo_receiver/protocol/video.dart';
+import 'package:secondo_receiver/receiver/models.dart';
+import 'package:secondo_receiver/receiver/storage.dart';
 
 void main() {
   final fixture = jsonDecode(
@@ -154,7 +154,7 @@ void main() {
   });
   test('assets are activated only after verified length and SHA-256', () async {
     final directory = await Directory.systemTemp.createTemp(
-      'screenbridge-assets-',
+      'secondo-assets-',
     );
     final store = ReceiverAssets();
     final content = bytes(0, 1024);

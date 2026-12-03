@@ -22,6 +22,10 @@ int integer(Object? value, [int fallback = 0]) =>
     value is num ? value.toInt() : fallback;
 double number(Object? value, [double fallback = 0]) =>
     value is num && value.isFinite ? value.toDouble() : fallback;
+/// One of the four built-in faces, a bundled font's id or an imported
+/// font's key: the same rule MediaWidgetStyle.IsFontKey keeps on Windows.
+bool isFontKey(String value) => RegExp(r'^[a-z0-9][a-z0-9-]{0,63}$').hasMatch(value);
+
 String text(Object? value, [String fallback = '']) =>
     value is String ? value : fallback;
 

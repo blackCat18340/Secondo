@@ -1,7 +1,7 @@
-name: screenbridge_assets
-description: Canonical ScreenBridge app icon and key artwork shared by the receivers.
+name: secondo_assets
+description: Canonical Secondo app icon and key artwork shared by the receivers.
 publish_to: none
-version: 0.9.0
+version: 1.0.0
 environment:
   sdk: '>=3.3.0 <4.0.0'
 dependencies:
@@ -10,4 +10,4 @@ dependencies:
 flutter:
   assets:
     - deck-icons.json
-    - screenbridge.png
+    - secondo.png

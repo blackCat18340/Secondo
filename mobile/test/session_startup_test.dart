@@ -8,13 +8,13 @@ import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride, TargetPlatform;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
-import 'package:screenbridge_receiver/protocol/packet.dart';
-import 'package:screenbridge_receiver/protocol/security.dart';
-import 'package:screenbridge_receiver/receiver/models.dart';
-import 'package:screenbridge_receiver/receiver/native_bridge.dart';
-import 'package:screenbridge_receiver/receiver/session.dart';
-import 'package:screenbridge_receiver/receiver/storage.dart';
-import 'package:screenbridge_receiver/ui/input_surface.dart';
+import 'package:secondo_receiver/protocol/packet.dart';
+import 'package:secondo_receiver/protocol/security.dart';
+import 'package:secondo_receiver/receiver/models.dart';
+import 'package:secondo_receiver/receiver/native_bridge.dart';
+import 'package:secondo_receiver/receiver/session.dart';
+import 'package:secondo_receiver/receiver/storage.dart';
+import 'package:secondo_receiver/ui/input_surface.dart';
 
 class StartupEvents implements ReceiverEvents {
   void Function()? onAuthorized, onComposition, onVideo;
@@ -153,7 +153,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(creation?['viewType'], 'screenbridge/video');
+        expect(creation?['viewType'], 'secondo/video');
         expect(creation?['hybrid'], true);
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pumpAndSettle();
@@ -266,6 +266,69 @@ void main() {
       },
     );
   }
+
+  test('a media panel receives and registers the fonts its widgets name', () async {
+    // Orbitron (OFL) stands in for any bundled or imported font.
+    final font = File('test/fixtures/fonts/Orbitron.ttf').readAsBytesSync();
+    final hash = BridgeSecurity.hash(font)
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    final link = StartupLink();
+    await link.open('media', extra: {
+      'media': {'layers': []},
+    });
+    addTearDown(link.close);
+    final shown = link.events.compositionChanges.stream.first;
+    await link.host.json(PacketType.mediaConfig, {
+      'name': 'Media Panel',
+      'orientation': 'portrait',
+      'backgroundColor': '#000000',
+      'layers': [],
+      'widgets': [
+        {
+          'id': 'title',
+          'kind': 'text',
+          'metric': 'cpu.usage',
+          'text': 'SECONDO',
+          'style': {'fontFamily': 'orbitron'},
+        },
+      ],
+      'fonts': [
+        {
+          'family': 'orbitron',
+          'mime': 'font/ttf',
+          'length': font.length,
+          'sha256': hash,
+          'cached': false,
+        },
+      ],
+    });
+    await link.host.send(PacketType.mediaChunk, font);
+    await link.host.send(PacketType.mediaCommit, []);
+    final result = await link.read();
+    expect(result.type, PacketType.mediaResult);
+    expect(result.json['accepted'], true);
+    await shown;
+    expect(await link.events.compositions.last.files['font:orbitron']!.readAsBytes(), font);
+
+    // Laid out in the registered family, the text no longer has the width
+    // of the fallback face.
+    double width(String? family) => (TextPainter(
+          text: TextSpan(text: 'SECONDO', style: TextStyle(fontFamily: family, fontSize: 40)),
+          textDirection: TextDirection.ltr,
+        )..layout())
+            .width;
+    expect(width('orbitron'), isNot(width(null)));
+    expect(link.events.failure, isNull);
+  });
+
+  test('a font key outside the allowed spelling refuses the layout', () {
+    expect(isFontKey('orbitron'), isTrue);
+    expect(isFontKey('user-0123456789abcdef'), isTrue);
+    expect(isFontKey('Orbitron'), isFalse);
+    expect(isFontKey('../fonts'), isFalse);
+    expect(isFontKey(''), isFalse);
+  });
 
   test('USB display waits for configuration before sending touch or decoding TCP frames', () async {
     final link = StartupLink();

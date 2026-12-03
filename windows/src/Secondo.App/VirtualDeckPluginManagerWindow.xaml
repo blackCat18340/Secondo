@@ -1,0 +1,308 @@
+﻿<Window x:Class="Secondo.App.VirtualDeckPluginManagerWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="{DynamicResource VirtualDeck.PluginManager}"
+        Width="720"
+        Height="560"
+        MinWidth="580"
+        MinHeight="440"
+        Icon="Assets/Secondo.ico"
+        WindowStyle="None"
+        ResizeMode="CanResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        FontFamily="{StaticResource EditorFontFamily}"
+        Background="{StaticResource EditorCanvasBrush}">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="56"
+                            ResizeBorderThickness="6"
+                            GlassFrameThickness="-1"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+
+    <Window.Resources>
+        <!-- The editor opens this window, so it is quiet the same way the
+             editor is: no accent anywhere, and the only filled control is
+             the one thing this window is for. -->
+        <SolidColorBrush x:Key="FieldFocusBrush" Color="#8C847A"/>
+
+        <!-- One installed plugin: the row states it, and opening the row
+             says what it actually added and where that ended up. -->
+        <Style x:Key="PluginRow" TargetType="Expander">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <Border x:Name="Card"
+                                CornerRadius="9"
+                                Background="Transparent"
+                                BorderBrush="{StaticResource EditorRuleBrush}"
+                                BorderThickness="1"
+                                UseLayoutRounding="True">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <ToggleButton x:Name="Head"
+                                              Cursor="Hand"
+                                              Focusable="True"
+                                              IsChecked="{Binding IsExpanded,
+                                                  Mode=TwoWay,
+                                                  RelativeSource={RelativeSource TemplatedParent}}">
+                                    <ToggleButton.Template>
+                                        <ControlTemplate TargetType="ToggleButton">
+                                            <Border Background="Transparent"
+                                                    Padding="13,11">
+                                                <ContentPresenter Content="{Binding Header,
+                                                    RelativeSource={RelativeSource AncestorType=Expander}}"/>
+                                            </Border>
+                                        </ControlTemplate>
+                                    </ToggleButton.Template>
+                                </ToggleButton>
+                                <Border x:Name="Body"
+                                        Grid.Row="1"
+                                        Padding="66,2,13,11"
+                                        BorderBrush="{StaticResource EditorRuleBrush}"
+                                        BorderThickness="0,1,0,0"
+                                        Visibility="Collapsed">
+                                    <ContentPresenter/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="Body" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Card" Property="Background" Value="#262320"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <Grid Background="{StaticResource EditorCanvasBrush}"
+          TextElement.Foreground="{StaticResource EditorInkBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="56"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="62"/>
+        </Grid.RowDefinitions>
+
+        <Border BorderBrush="{StaticResource EditorRuleBrush}"
+                BorderThickness="0,0,0,1"
+                UseLayoutRounding="True">
+            <Grid Margin="28,0,28,0">
+                <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                    <TextBlock VerticalAlignment="Bottom"
+                               FontSize="{StaticResource TextSubhead}"
+                               FontWeight="SemiBold"
+                               Text="{DynamicResource VirtualDeck.PluginManager}"/>
+                    <TextBlock Margin="12,0,0,0"
+                               VerticalAlignment="Bottom"
+                               FontSize="{StaticResource TextCaption}"
+                               Foreground="{StaticResource EditorMutedBrush}"
+                               Text="{DynamicResource VirtualDeck.PluginSubtitle}"/>
+                </StackPanel>
+                
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" Margin="20,16,20,10">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="10"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+
+            <Grid x:Name="ListHeader">
+                <TextBlock FontSize="{StaticResource TextCaption}"
+                           Foreground="{StaticResource EditorMutedBrush}"
+                           Text="{DynamicResource VirtualDeck.PluginInstalled}"/>
+                <TextBlock x:Name="PluginCountText"
+                           HorizontalAlignment="Right"
+                           FontSize="{StaticResource TextCaption}"
+                           Foreground="{StaticResource EditorMutedBrush}"/>
+            </Grid>
+
+            <Grid Grid.Row="2">
+                <ListBox x:Name="PluginList"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Focusable="False"
+                         Foreground="{StaticResource EditorInkBrush}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         HorizontalContentAlignment="Stretch">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="0"/>
+                            <Setter Property="Margin" Value="0,0,0,10"/>
+                            <Setter Property="Focusable" Value="False"/>
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <ContentPresenter/>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Expander Style="{StaticResource PluginRow}">
+                                <Expander.Header>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border Width="40"
+                                                Height="40"
+                                                Margin="0,0,13,0"
+                                                CornerRadius="8"
+                                                Background="{StaticResource EditorWellBrush}">
+                                            <TextBlock HorizontalAlignment="Center"
+                                                       VerticalAlignment="Center"
+                                                       FontFamily="Segoe Fluent Icons"
+                                                       FontSize="16"
+                                                       Foreground="#D7D1C8"
+                                                       Text="&#xECAA;"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock FontSize="{StaticResource TextBody}"
+                                                       Foreground="{StaticResource EditorInkBrush}"
+                                                       Text="{Binding Name}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Margin="0,3,0,0"
+                                                       FontSize="{StaticResource TextCaption}"
+                                                       Foreground="{StaticResource EditorMutedBrush}"
+                                                       Text="{Binding Origin}"
+                                                       TextTrimming="CharacterEllipsis"/>
+                                        </StackPanel>
+                                        <StackPanel Grid.Column="2"
+                                                    Orientation="Horizontal"
+                                                    VerticalAlignment="Center">
+                                            <TextBlock Margin="0,0,14,0"
+                                                       VerticalAlignment="Center"
+                                                       FontSize="{StaticResource TextCaption}"
+                                                       Foreground="{StaticResource EditorMutedBrush}"
+                                                       Text="{Binding ActionSummary}"/>
+                                            <!-- Removal belongs to the plugin
+                                                 being removed, not to the
+                                                 window's bottom edge. -->
+                                            <Button Margin="0,0,12,0"
+                                                    Padding="2,0"
+                                                    Height="26"
+                                                    Foreground="#EF8C96"
+                                                    Style="{StaticResource EditorQuietLink}"
+                                                    Content="{DynamicResource VirtualDeck.PluginRemove}"
+                                                    Click="RemovePlugin_Click"/>
+                                            <TextBlock VerticalAlignment="Center"
+                                                       FontFamily="Segoe Fluent Icons"
+                                                       FontSize="11"
+                                                       Foreground="{StaticResource EditorMutedBrush}"
+                                                       Text="&#xE76C;"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Expander.Header>
+                                <ItemsControl ItemsSource="{Binding Actions}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Margin="0,7,0,0">
+                                                <TextBlock FontSize="{StaticResource TextBody}"
+                                                           Foreground="{StaticResource EditorInkBrush}"
+                                                           Text="{Binding Name}"
+                                                           TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock HorizontalAlignment="Right"
+                                                           FontSize="{StaticResource TextCaption}"
+                                                           Foreground="{StaticResource EditorMutedBrush}"
+                                                           Text="{DynamicResource VirtualDeck.PluginFoundIn}"/>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </Expander>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <!-- Nothing installed: say what installing one does, and put
+                     the button under the sentence that asks for it. -->
+                <StackPanel x:Name="EmptyState"
+                            Width="380"
+                            HorizontalAlignment="Center"
+                            VerticalAlignment="Center">
+                    <TextBlock HorizontalAlignment="Center"
+                               FontSize="{StaticResource TextBody}"
+                               Foreground="{StaticResource EditorInkBrush}"
+                               Text="{DynamicResource VirtualDeck.PluginNone}"/>
+                    <TextBlock Margin="0,8,0,0"
+                               HorizontalAlignment="Center"
+                               TextAlignment="Center"
+                               TextWrapping="Wrap"
+                               FontSize="{StaticResource TextCaption}"
+                               Foreground="{StaticResource EditorMutedBrush}"
+                               Text="{DynamicResource VirtualDeck.PluginEmptyHint}"/>
+                    <Button x:Name="EmptyInstallButton"
+                            Margin="0,18,0,0"
+                            MinWidth="128"
+                            MinHeight="36"
+                            Padding="18,0"
+                            HorizontalAlignment="Center"
+                            FontWeight="SemiBold"
+                            Foreground="#1A1816"
+                            Background="{StaticResource EditorInkBrush}"
+                            Style="{StaticResource RoundedButton}"
+                            Click="InstallButton_Click"
+                            Content="{DynamicResource VirtualDeck.PluginInstall}"/>
+                </StackPanel>
+            </Grid>
+        </Grid>
+
+        <Border Grid.Row="2"
+                BorderBrush="{StaticResource EditorRuleBrush}"
+                BorderThickness="0,1,0,0"
+                UseLayoutRounding="True">
+            <Grid Margin="20,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Button x:Name="InstallButton"
+                        MinWidth="128"
+                        MinHeight="36"
+                        Padding="18,0"
+                        FontWeight="SemiBold"
+                        Foreground="#1A1816"
+                        Background="{StaticResource EditorInkBrush}"
+                        Style="{StaticResource RoundedButton}"
+                        Click="InstallButton_Click"
+                        Content="{DynamicResource VirtualDeck.PluginInstall}"/>
+                <Button Grid.Column="1"
+                        Margin="16,0,0,0"
+                        Padding="2,0"
+                        Height="30"
+                        Style="{StaticResource EditorQuietLink}"
+                        Click="MarketplaceButton_Click"
+                        Content="{DynamicResource VirtualDeck.PluginMarketplace}"/>
+                <TextBlock x:Name="StatusText"
+                           Grid.Column="2"
+                           Margin="16,0,0,0"
+                           VerticalAlignment="Center"
+                           TextAlignment="Right"
+                           FontSize="{StaticResource TextCaption}"
+                           Foreground="{StaticResource EditorMutedBrush}"
+                           TextTrimming="CharacterEllipsis"/>
+                <Button Grid.Column="3" Margin="16,0,0,0" Style="{StaticResource DialogButton}" IsCancel="True"
+                        Click="CloseButton_Click" Content="{DynamicResource Common.Close}"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

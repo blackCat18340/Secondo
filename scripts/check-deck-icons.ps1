@@ -17,7 +17,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 $projectRoot = Split-Path $PSScriptRoot -Parent
-$app = Join-Path $projectRoot 'windows\src\ScreenBridge.App'
+$app = Join-Path $projectRoot 'windows\src\Secondo.App'
 $editor = Join-Path $app 'VirtualDeckEditor.xaml.cs'
 $overlay = Join-Path $app 'VirtualDeckOverlayWindow.xaml.cs'
 $renderer = Join-Path $app 'VirtualDeckIconRenderer.cs'
@@ -101,7 +101,7 @@ $glyphText = Get-Content -LiteralPath $glyphs -Raw
 if ($glyphText -notmatch 'deck-icons\.json') {
     throw 'Icon check: VirtualDeckGlyphs must read assets\deck-icons.json.'
 }
-if ((Get-Content -LiteralPath $phone -Raw) -notmatch 'screenbridge_assets/deck-icons\.json') {
+if ((Get-Content -LiteralPath $phone -Raw) -notmatch 'secondo_assets/deck-icons\.json') {
     throw 'Icon check: the phone deck must read assets\deck-icons.json.'
 }
 foreach ($platform in @(
@@ -127,10 +127,10 @@ foreach ($consumer in $editor, $overlay, $renderer) {
 # The phone has to be given the file, not just told about it.
 $assetPackage = Get-Content -LiteralPath (Join-Path $projectRoot 'assets\pubspec.yaml') -Raw
 $receiver = Get-Content -LiteralPath (Join-Path $projectRoot 'mobile\pubspec.yaml') -Raw
-if ($assetPackage -notmatch '(?m)^\s+- deck-icons\.json' -or $receiver -notmatch 'screenbridge_assets:') {
+if ($assetPackage -notmatch '(?m)^\s+- deck-icons\.json' -or $receiver -notmatch 'secondo_assets:') {
     throw 'Icon check: the phone build must carry assets\deck-icons.json.'
 }
-$csproj = Get-Content -LiteralPath (Join-Path $app 'ScreenBridge.App.csproj') -Raw
+$csproj = Get-Content -LiteralPath (Join-Path $app 'Secondo.App.csproj') -Raw
 if ($csproj -notmatch 'deck-icons\.json') {
     throw 'Icon check: the desktop build must embed assets\deck-icons.json.'
 }

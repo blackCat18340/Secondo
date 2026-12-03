@@ -1,0 +1,82 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <PlatformTarget>x64</PlatformTarget>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Secondo.ico</ApplicationIcon>
+    <AssemblyTitle>Secondo</AssemblyTitle>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Secondo.DeckPreview" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.8.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
+    <!-- One drawing per icon, shared with the Android client so a key
+         looks the same on both. -->
+    <EmbeddedResource Include="../../../assets/deck-icons.json" LogicalName="deck-icons.json" />
+    <Resource Include="Assets\Secondo.ico" />
+    <Resource Include="../../../assets/brand/secondo-icon-small.png" Link="Assets/SecondoSmall.png" />
+    <Resource Include="../../../assets/secondo-icon.png" Link="Assets/Secondo.png" />
+    <Resource Include="Assets\Brands\xiaomi.png" />
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Content Include="Assets\Fonts\OFL-*.txt" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Media panel fonts: the catalog always, the files once
+         scripts/fetch-fonts.ps1 has put them in .tools/fonts. -->
+    <Content Include="../../../assets/fonts/catalog.json" Link="fonts/catalog.json"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="../../../.tools/fonts/**/*.ttf;../../../.tools/fonts/**/*.otf" LinkBase="fonts"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <!-- Preset media panel layouts and the pictures they draw on. -->
+    <Content Include="../../../assets/media-presets/**/*" LinkBase="presets/media"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Resource Include="Assets\Brands\switchbot.png" />
+    <ProjectReference Include="..\Secondo.Audio\Secondo.Audio.csproj" />
+    <ProjectReference Include="..\Secondo.Protocol\Secondo.Protocol.csproj" />
+    <ProjectReference Include="..\Secondo.Windows\Secondo.Windows.csproj" />
+    <ProjectReference Include="..\Secondo.Monitoring\Secondo.Monitoring.csproj" />
+    <ProjectReference Include="..\Secondo.MonitorAgent\Secondo.MonitorAgent.csproj" ReferenceOutputAssembly="false" />
+    <Compile Include="..\Secondo.Host\Input\VirtualDeckActionExecutor.cs"
+             Link="Shared\VirtualDeckActionExecutor.cs" />
+    <Compile Include="..\Secondo.Host\Input\NativeInput.cs"
+             Link="Shared\NativeInput.cs" />
+    <Compile Include="..\Secondo.Host\Input\WindowActions.cs"
+             Link="Shared\WindowActions.cs" />
+    <Compile Include="..\Secondo.Host\Input\ScriptAction.cs"
+             Link="Shared\ScriptAction.cs" />
+    <Compile Include="..\Secondo.Host\Input\Spotify*.cs"
+             Link="Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\Secondo.Host\Input\MidiOutput.cs"
+             Link="Shared\MidiOutput.cs" />
+    <!-- The editor lists the devices a scan found, so it needs the same
+         discovery code the host drives them with. -->
+    <Compile Include="..\Secondo.Host\SmartHome\*.cs"
+             Link="Shared\SmartHome\%(Filename)%(Extension)" />
+    <Compile Include="..\Secondo.Host\Input\VirtualDeckPluginRunner.cs"
+             Link="Shared\VirtualDeckPluginRunner.cs" />
+    <Compile Include="..\Secondo.Host\Input\StreamDeckPluginRuntime.cs"
+             Link="Shared\StreamDeckPluginRuntime.cs" />
+    <Compile Include="..\Secondo.Host\Input\PluginWebSocketListener.cs"
+             Link="Shared\PluginWebSocketListener.cs" />
+    <Compile Include="..\Secondo.Host\Input\VirtualDeckForegroundApplication.cs"
+             Link="Shared\VirtualDeckForegroundApplication.cs" />
+    <Compile Include="..\Secondo.Host\Input\VirtualDeckNetworkActions.cs"
+             Link="Shared\VirtualDeckNetworkActions.cs" />
+    <Compile Include="..\Secondo.Host\Input\SystemAudioState.cs"
+             Link="Shared\SystemAudioState.cs" />
+    <None Include="..\..\native\Secondo.Native\x64\$(Configuration)\Secondo.Native.dll"
+          Link="Secondo.Native.dll"
+          CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\..\native\Secondo.Native\x64\$(Configuration)\Secondo.Native.dll')" />
+  </ItemGroup>
+  <Import Project="$(MSBuildThisFileDirectory)..\..\SwitchBotSecrets.targets" />
+
+</Project>

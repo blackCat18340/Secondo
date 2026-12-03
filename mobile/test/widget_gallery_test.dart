@@ -5,7 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:screenbridge_receiver/ui/media_widget.dart';
+import 'package:secondo_receiver/ui/media_widget.dart';
 
 /// Every monitor widget kind, built the way the editor builds a new one,
 /// drawn by the real painter. SB_CAPTURE_UI=1 writes the board to
@@ -35,7 +35,7 @@ Map<String, dynamic> spec(String kind, String metric, {String secondary = '', St
         _ => .06,
       },
       'innerStrokeWidth': 5 / 150,
-      'text': kind == 'text' ? 'ScreenBridge' : '',
+      'text': kind == 'text' ? 'Secondo' : '',
       'style': {
         'look': look,
         'alignment': const ['ring', 'dual-ring', 'arc'].contains(kind) ? 'center' : 'left',
@@ -48,7 +48,7 @@ void main() {
   setUpAll(() async {
     final font = FontLoader('Roboto')
       ..addFont(Future.value(ByteData.sublistView(
-          File('../windows/src/ScreenBridge.App/Assets/Fonts/NotoSansTC-Regular.ttf').readAsBytesSync())));
+          File('../windows/src/Secondo.App/Assets/Fonts/NotoSansTC-Regular.ttf').readAsBytesSync())));
     await font.load();
     // Android resolves 'monospace' to its system mono face; the test host has
     // none, so lend it Consolas to lay the mono looks out with real glyphs.

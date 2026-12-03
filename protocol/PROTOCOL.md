@@ -1,10 +1,10 @@
-# ScreenBridge Wire Protocol
+# Secondo Wire Protocol
 
-Applies to **ScreenBridge 0.9.0** (Android version code **62**).
+Applies to **Secondo 1.0.0** (Android version code **72**).
 See [release notes](../docs/RELEASE_NOTES.md). Product and protocol versions
 are independent.
 
-ScreenBridge uses the same 32-byte packet framing for USB and Wi-Fi control
+Secondo uses the same 32-byte packet framing for USB and Wi-Fi control
 traffic. USB also carries encoded video in that stream. Wi-Fi keeps control
 and input on TCP and sends authenticated video frames through a separate UDP
 protocol.
@@ -44,7 +44,7 @@ each direction for every connection.
 | 8     | `TouchFrame`        | Android to Windows | Compact touch-contact frame                       |
 | 9     | `StreamFeedback`    | Android to Windows | UTF-8 JSON                                        |
 | 10    | `TimeSync`          | Bidirectional      | Three 64-bit monotonic timestamps                 |
-| 11    | `UpdatePackage`     | Windows to Android | Signed ScreenBridge APK                           |
+| 11    | `UpdatePackage`     | Windows to Android | Signed Secondo APK                           |
 | 12    | `UpdateResult`      | Android to Windows | UTF-8 JSON                                        |
 | 14    | `TouchpadContacts`  | Android to Windows | Raw touchpad contact frame                        |
 | 15    | `TouchpadFeedback`  | Windows to Android | Confirmed touchpad action                         |
@@ -79,7 +79,7 @@ IDR.
 Windows broadcasts:
 
 ```text
-SCREENBRIDGE_DISCOVER_V2 <random nonce>
+SECONDO_DISCOVER_V2 <random nonce>
 ```
 
 to UDP port `28182`. Android returns JSON containing protocol `2`, the same
@@ -137,7 +137,7 @@ HMAC authentication and fresh AES-256-GCM keys as a streaming session.
 Windows sends the APK embedded in its installation as `UpdatePackage`, and
 Android returns `UpdateResult` after validating and staging it.
 
-Android accepts only a newer APK with the ScreenBridge package name and the
+Android accepts only a newer APK with the Secondo package name and the
 same signing certificate as the installed receiver. The Android package
 installer always requires device-user approval before replacing the app.
 
@@ -354,8 +354,8 @@ matching actions. If a double/long group has no assigned actions, the executor
 falls back to the single group. Built-in actions cover
 hotkeys, text, application, file and URL launching, media and volume keys,
 system actions, sound, HTTP webhooks, OBS WebSocket requests, and delays;
-retained ScreenBridge Deck plugins can add more. The plugin manager button is
-hidden in 0.9.0, and DRM-protected Marketplace packages are unsupported.
+retained Secondo Deck plugins can add more. The plugin manager button is
+hidden in 1.0.0, and DRM-protected Marketplace packages are unsupported.
 Page and back actions are local to the receiver.
 
 Controls declare `control` as `key`, `dial`, `fader`, `color`, or `trackList`. A fader or

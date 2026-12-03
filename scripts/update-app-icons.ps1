@@ -3,7 +3,7 @@ param()
 
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
-$source = Join-Path $projectRoot 'assets\screenbridge.png'
+$source = Join-Path $projectRoot 'assets\secondo.png'
 $flutter = Join-Path $projectRoot '.tools\flutter\bin\flutter.bat'
 $env:PUB_CACHE = Join-Path $projectRoot '.tools\pub-cache'
 
@@ -30,26 +30,10 @@ function ConvertTo-IconPng([int]$size) {
 }
 
 try {
-    # The EXE, WPF windows, tray, shortcuts and installer share this ICO.
-    $sizes = @(16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
-    $images = @($sizes | ForEach-Object { ,(ConvertTo-IconPng $_) })
-    $icoPath = Join-Path $projectRoot 'windows\src\ScreenBridge.App\Assets\ScreenBridge.ico'
-    $stream = [System.IO.File]::Create($icoPath)
-    $writer = [System.IO.BinaryWriter]::new($stream)
-    try {
-        $writer.Write([uint16]0); $writer.Write([uint16]1); $writer.Write([uint16]$sizes.Count)
-        $offset = 6 + 16 * $sizes.Count
-        for ($index = 0; $index -lt $sizes.Count; $index++) {
-            $dimension = if ($sizes[$index] -eq 256) { 0 } else { $sizes[$index] }
-            $writer.Write([byte]$dimension); $writer.Write([byte]$dimension)
-            $writer.Write([byte]0); $writer.Write([byte]0)
-            $writer.Write([uint16]1); $writer.Write([uint16]32)
-            $writer.Write([uint32]$images[$index].Length); $writer.Write([uint32]$offset)
-            $offset += $images[$index].Length
-        }
-        foreach ($bytes in $images) { $writer.Write([byte[]]$bytes) }
-    }
-    finally { $writer.Dispose(); $stream.Dispose() }
+    # The EXE, WPF windows, tray, shortcuts and installer share this ICO. It is
+    # drawn per size (no bezel at 16-32 px), so it is copied, not resampled.
+    Copy-Item -LiteralPath (Join-Path $projectRoot 'assets\brand\secondo.ico') `
+        -Destination (Join-Path $projectRoot 'windows\src\Secondo.App\Assets\Secondo.ico') -Force
 
     $launchRoot = Join-Path $projectRoot 'mobile\ios\Runner\Assets.xcassets\LaunchImage.imageset'
     [System.IO.File]::WriteAllBytes((Join-Path $launchRoot 'LaunchImage.png'), (ConvertTo-IconPng 72))
@@ -65,4 +49,4 @@ try {
 }
 finally { Pop-Location }
 
-Write-Host 'Windows, Android and iOS icons updated from assets\screenbridge.png.'
+Write-Host 'Windows, Android and iOS icons updated from assets\brand.'

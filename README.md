@@ -1,288 +1,110 @@
-﻿<p align="center">
-  <img src="assets/screenbridge-icon.png" alt="ScreenBridge" width="160">
-</p>
+<div align="center">
 
-<h1 align="center">ScreenBridge</h1>
+# Secondo
 
-<p align="center">
-  <strong>Turn your Android device into a second screen, touchpad, media panel, or control deck for Windows.</strong>
-</p>
+<img src="assets/banner.webp" alt="Secondo: one Android device, four ways to use it" width="100%">
 
-<p align="center">
-  <strong>English</strong> | <a href="README.zh-TW.md">繁體中文</a>
-</p>
+[Download](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [Releases](https://github.com/blackCat18340/Secondo-Release/releases) · [繁體中文](README.zh-TW.md)
 
-<p align="center">
-  <a href="https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest">Download</a>
-</p>
+</div>
 
-ScreenBridge creates independent virtual displays in Windows, sends the
-extended desktop to Android over USB or a local Wi-Fi network, and returns
-touch input to Windows. An Android device can also act as a low-latency
-touchpad, a USB media panel for persistent images, animations, and video, or
-an icon-first Virtual Deck for Windows controls.
-Each session has its own device assignment and pairing state.
-
-Current version: **0.9.0**. See the [release notes](docs/RELEASE_NOTES.md).
+Secondo is a Windows 11 app with an Android companion app. It lets an Android
+phone or tablet work as a Windows display, a virtual deck, a media panel, or a
+touchpad. The PC and the device connect directly over USB or your local
+network. There is no account, and nothing goes through a cloud service.
 
 ## Features
 
+### Display
 
-
-### Virtual Displays
-
-Create up to four independent Windows displays and assign each one to a
-different Android device. Every display has its own resolution, refresh rate,
-codec, bitrate, transport, orientation, and touch configuration.
-
-- Native device resolution and landscape or portrait display modes
-- `50`, `60`, `90`, `120`, `144`, and `165 FPS` options, capped by the
-receiver's native refresh rate
-- DXGI Desktop Duplication and D3D11 processing with H.264 or HEVC hardware
-encoding
-- Android MediaCodec hardware decoding with aspect-preserving presentation
-- Direct touch input with Windows cursor feedback
-- Independent USB or local Wi-Fi sessions
-
-ScreenBridge has been tested on NVIDIA GeForce RTX 3070 Ti, NVIDIA GeForce
-RTX 5080, and Intel Iris Xe Graphics. Achievable resolution and refresh rate
-still depend on the hardware encoder, Android decoder, power mode, and link
-quality.
-
-**Virtual display demo**
-
-https://github.com/user-attachments/assets/eccb7b9c-550c-4de5-8dd1-5a535e92a41c
-
-### Touchpad
-
-Use an Android touchscreen as a dedicated Windows touchpad without creating a
-virtual display.
-
-- Pointer acceleration, tap-to-click, tap-and-drag, and optional three-finger
-drag
-- High-resolution two-finger scrolling, pinch zoom, and haptic feedback
-- Browser back and forward navigation
-- Three- and four-finger Windows gestures
-- Palm rejection, physical-size calibration, and adaptive pointer filtering
-- Virtual HID input on elevated Windows surfaces and secure confirmation
-prompts
-
-
-
-### Media Panels
-
-Turn one or more USB-connected Android devices into persistent media panels
-for a PC case, desk, or other fixed installation. Media panels do not create a
-Windows display or run the desktop video encoder.
-
-- Multiple saved panels with persistent device assignments
-- Managed image, animation, and video library
-- Layered layouts with position, size, rotation, opacity, crop, and fit controls
-- Hardware monitoring widgets for CPU, GPU, memory, storage, and network
-readings, updated once a second alongside the artwork
-- Automatic startup and USB reconnect
-- Independent content and layout for every panel
-
-Readings the machine does not expose, and those whose elevation prompt is
-declined, show as a dash; a panel never stops because a sensor is unavailable.
-
-**Media panel demo**
-
-https://github.com/user-attachments/assets/4a080853-7167-406a-865d-923138ac4a1a
+Adds the Android device as a Windows display, up to four of them. It runs at the
+device's native resolution and up to 165 FPS, depending on the device's screen.
+You can use Windows with touch on the device.
 
 ### Virtual Deck
 
-Turn your phone or desktop into a control surface of your own. Keep app
-shortcuts, music, sound effects, and lighting controls together while you
-work, play, or stream.
+Keys, dials, and sliders in pages you lay out yourself. Pages can switch
+automatically with the active Windows app. A key can:
 
-Arrange keys with your own icons and animations, create pages for different
-tasks, and switch layouts automatically when you change Windows apps. Give
-one key different actions for a short press, a long press, and a double press.
+- open apps, type text, send shortcuts, and control OBS
+- control Spotify playback and volume
+- play sound effects, optionally mixed into your microphone
+- turn lights on and off and set brightness, colour temperature, and colour
+- show CPU, GPU, and other hardware readings
 
-- **Work and streaming:** Launch apps, enter text, run shortcuts, or control
-OBS scenes and recording.
-- **Music:** Browse Spotify tracks, skip songs, and adjust volume.
-- **Sound effects:** Play effects mixed with your voice while keeping your
-original microphone selected in voice apps.
-- **Smart home:** Switch lights and adjust brightness, temperature, and colour.
-- **Hardware monitoring:** Keep CPU, GPU, and other sensor readings in view.
+One key can do different things on a short press, a long press, and a double
+press. You can also open the deck on the PC desktop as an always-on-top window.
 
-Connect your phone over USB or encrypted Wi-Fi, or open an always-on-top
-desktop deck from the Deck card. Export and import layouts to keep a
-backup of your setup.
+### Media Panel
 
-**Virtual Deck demo**
+A device connected over USB shows images, GIFs, video, and live CPU, GPU,
+memory, storage, and network readings, for a PC case or a desk. It comes with
+20 preset layouts. A panel can start automatically and reconnects after the
+connection drops. USB only; Wi-Fi is not supported.
 
-https://github.com/user-attachments/assets/95ac3f4b-d9eb-4d56-b945-5eaf241796b1
+### Touchpad
 
-### Connections and Android Receiver Management
+Uses the device only as a touchpad, with no display: tap, drag, two-finger
+scroll and zoom, and three- and four-finger Windows gestures.
 
-- Direct USB transport and low-latency local Wi-Fi transport
-- Six-digit first-connection pairing with separate remember choices on
-Windows and Android
-- Authenticated Wi-Fi pairing with encrypted control and video traffic
-- Receiver discovery and user-confirmed installation over USB
-- Local QR download for installing the Android receiver without a USB cable
-- Receiver version discovery and authenticated in-app updates over Wi-Fi
-- Persistent display, touchpad, media panel, and device assignments
+## Install
 
+1. Download `Secondo-<version>-win-x64-setup.exe` from
+   [Releases](https://github.com/blackCat18340/Secondo-Release/releases/latest)
+   and run it. Setup asks for administrator access to install the drivers.
+2. In Secondo, open **Settings › Android app › Get app** and scan the QR code
+   with the device to install the app. Over USB, turn on USB debugging and
+   Secondo offers to install it for you.
+3. Open the Android app. In Secondo, select **+** and choose **Display**,
+   **Virtual Deck**, **Media Panel**, or **Touchpad**.
+4. Pick the device and start. On the first connection, check that both screens
+   show the same six-digit code.
 
+Closing the main window keeps Secondo running in the notification area.
 
-### Performance and Diagnostics
+<details>
+<summary>Optional: connect Spotify</summary>
 
-- Event-driven capture and a bounded shared GPU texture pool that avoid
-duplicate idle frames and stale-frame backlogs
-- Paced Wi-Fi video transport with packet reordering and adaptive Reed-Solomon
-packet-loss recovery
-- End-to-end Wi-Fi metrics that separate transport, MediaCodec decode, and
-Android presentation latency
-- Structured logs with severity, component, session, transport, time, and text
-filters in the Windows settings dialog
+With your Spotify Premium account, create a Web API app in the
+[Spotify Developer Dashboard](https://developer.spotify.com/dashboard/create),
+add `http://127.0.0.1:28187/spotify/` as its Redirect URI, then enter its
+Client ID in Secondo's **Connect Spotify** dialog.
 
-
+</details>
 
 ## Requirements
 
-- Windows 11 x64
+- Windows 11 x64, with administrator access for setup
 - Android 11 or later
-- A GPU with hardware H.264 encoding support; HEVC requires hardware support
-on both the Windows GPU and Android receiver
-- A data-capable USB connection with Android USB debugging, or both endpoints
-connected to the same local IPv4 network
-- Administrator access for driver installation
+- A GPU with hardware H.264 encoding; HEVC needs hardware support on both the
+  GPU and the Android device
+- A USB data cable with USB debugging on, or both devices on the same local
+  network (5 GHz or 6 GHz is more stable)
 
-For Wi-Fi, use a direct 5 GHz or 6 GHz local connection with low channel
-contention. Laptop power mode and GPU driver settings directly affect the
-available frame rate.
+Tested on NVIDIA GeForce RTX 3070 Ti, RTX 5080, and Intel Iris Xe Graphics. The
+resolution and frame rate you get depend on the encoder, the Android decoder,
+the power mode, and the connection.
 
-## Install and Start
+> [!IMPORTANT]
+> The display and input drivers are test-signed. To let Windows load them,
+> setup adds the Secondo driver certificate to this computer's Trusted Root and
+> Trusted Publishers certificate stores. Uninstalling Secondo removes it.
 
-1. Download `ScreenBridge-0.9.0-win-x64-setup.exe` from
-  [ScreenBridge Releases](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest).
-2. Run the installer. Setup installs the ScreenBridge display and virtual
-  input drivers, the microphone APO and its audio service, then offers desktop
-   and Start menu shortcuts.
-3. For Wi-Fi, open the Android receiver and keep it open while Windows
-  discovers or streams to it. Connect both endpoints to the same local
-   network. For USB, enable Developer options and USB debugging, then connect
-   the device to Windows with a data-capable cable. To install the receiver
-   without USB, open **Settings > Android app > Get app** on Windows and scan
-   the local QR code.
-4. Open ScreenBridge and select `+`, then choose **Display**, **Touchpad**,
-  **Media Panel**, or **Virtual Deck**.
-5. For a display, choose the Android device and transport, resolution, frame
-  rate, bitrate, codec, and touch setting. For a touchpad, choose the device
-   and configure pointer, scrolling, clicking, and gesture behavior.
-6. Start the display, touchpad, media panel, or Virtual Deck session.
-  ScreenBridge prompts
-   to install the receiver over USB when required. On the first connection,
-   confirm the same pairing code on Windows and Android.
+## Troubleshooting
 
-When Windows discovers an older receiver over Wi-Fi, it marks the device as
-requiring an update. An updater-capable receiver can accept the packaged APK
-through its authenticated encrypted connection; Android then presents the
-required installation confirmation.
-
-Closing the main window keeps ScreenBridge and active sessions in the Windows
-notification area. Use the notification-area menu to reopen the window or
-exit the application.
-
-> [!NOTE]
-> The installer uses test-signed ScreenBridge display and virtual input
-> drivers.
-
-
-
-### Spotify setup
-
-To connect Spotify Web API features, register a Web API application in the
-[Spotify Developer Dashboard](https://developer.spotify.com/dashboard/create)
-using your Spotify Premium account. Add `http://127.0.0.1:28187/spotify/` as its
-Redirect URI, then enter the application's Client ID in ScreenBridge's
-**Connect Spotify** dialog and authorise your account.
-
-## Performance and Input Behavior
-
-The configured FPS is a maximum update rate. ScreenBridge submits a frame only
-when DXGI reports new desktop or cursor content, so a static desktop can report
-less than the selected FPS without reducing motion smoothness.
-
-Capture and encoding run on independent D3D11 devices and worker threads
-connected by a bounded shared-texture pool. The encoder always consumes the
-newest completed surface and recycles stale surfaces. This keeps latency
-bounded while leaving GPU time available to games and other applications.
-
-Physical keyboards and mice remain on the normal Windows input path. Android
-touch packets travel back through an independent asynchronous control path and
-are mapped to Windows synthetic touch input. Single-contact interaction also
-updates the Windows cursor on the selected virtual display.
-
-Touchpad mode sends ordered high-rate contact samples with stable contact IDs,
-position, pressure, contact size, confidence, and sample time over the paired
-USB or encrypted Wi-Fi control channel. The Host applies physical-size
-calibration, palm rejection, adaptive low-latency pointer filtering,
-deliberate tap and drag thresholds, high-resolution scrolling with inertia,
-direction-latched browser back and forward navigation, pinch zoom, and
-three- or four-finger Windows gestures. Optional three-finger drag provides
-direct item and window movement in place of three-finger app gestures.
-
-The Wi-Fi path keeps control and input on an authenticated AES-256-GCM TCP
-channel. H.264 or HEVC frames use a separate paced UDP channel, are
-authenticated and encrypted once per frame, and are divided into small
-shards. A bounded reordering window and adaptive Reed-Solomon parity recover
-short bursts of packet loss while expired frame assemblies are discarded.
-Receiver feedback smooths pacing and adjusts loss-driven parity while
-keyframe requests restore decoding after an unrecoverable loss. The selected
-network bitrate is the complete transport budget. The encoder budget is
-recalculated from the active FEC level and protocol overhead, so a clean link
-gives more bandwidth back to the video encoder while a lossy link reserves
-additional recovery capacity. The receiver reports frame-ready, MediaCodec
-decode, and presentation timing separately, distinguishing decoder work from
-Android output-queue and display-refresh waiting.
-
-## Build from Source
-
-The build requires:
-
-- Windows 11 x64
-- .NET 10 SDK
-- Visual Studio 2022 C++ Build Tools
-- Windows 11 SDK and Windows Driver Kit
-- JDK 17
-- Rust stable for the Spotify client-protocol helper
-- Inno Setup 6 or 7 for the Windows installer
-
-```powershell
-git clone https://github.com/blackCat18340/ScreenBridge.git
-cd ScreenBridge
-
-.\scripts\setup-android.ps1
-.\scripts\build-package.ps1
-.\scripts\build-installer.ps1 -Version 0.9.0
-```
-
-Build outputs:
-
-- Application package: `artifacts/ScreenBridge`
-- Windows installer: `artifacts/installer`
-
-`setup-android.ps1` prepares Android SDK 35 under `.tools`.
-`build-package.ps1` builds the Windows applications, native capture process,
-IddCx driver, and Android receiver. `build-installer.ps1` produces the Windows
-x64 setup executable and clears its build intermediates. Packaging verifies
-the payload; regression and live-device checks are run separately.
-
-## Documentation
-
-- [Build and signing workflow](docs/BUILDING.md)
-- [0.9.0 release notes](docs/RELEASE_NOTES.md)
-- [System architecture](docs/ARCHITECTURE.md)
-
-
+- **The Android app says "Could not start. Please retry.":** Another app holds
+  its network ports (TCP 28183, UDP 28182), usually the older ScreenBridge app.
+  Force-stop or uninstall it, then open Secondo again.
+- **Windows does not find the device over Wi-Fi:** Keep the Android app in the
+  foreground and put both devices on the same network. Guest networks usually
+  keep devices from seeing each other.
+- **A USB device does not appear:** Use a data cable, turn on USB debugging,
+  and allow USB debugging on the device.
+- **Anything else:** Open **Settings › Diagnostic logs › View logs** to filter
+  and export the logs.
 
 ## License
 
-All rights to the original ScreenBridge source code are reserved. Third-party
-components and their license terms are listed in
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+All rights reserved. Third-party components and their license terms are listed
+in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which is also included in the
+installation folder.

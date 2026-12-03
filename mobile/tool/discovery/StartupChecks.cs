@@ -1,5 +1,5 @@
 using System.Text.Json;
-using ScreenBridge.Protocol;
+using Secondo.Protocol;
 
 internal static class StartupChecks
 {

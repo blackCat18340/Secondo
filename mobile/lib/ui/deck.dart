@@ -384,7 +384,12 @@ class _DeckKeyState extends State<DeckKey> {
         );
       } else if (s['monitor'] is Map) {
         body = MetricFace(
-          spec: object(s['monitor']),
+          // The computer resolves the colour, thresholds included, and sends
+          // it beside the reading; the key's own colour stands in until then.
+          spec: {
+            ...object(s['monitor']),
+            if ((s['color'] ?? k['color']) case final Object color) 'color': color,
+          },
           value: object(s['monitor'])['value'],
           title: text(k['title']),
           receiver: r,
@@ -649,7 +654,7 @@ class DeckArtwork extends StatelessWidget {
   /// Cover the box rather than fit inside it: a picture filling a key.
   final bool fill;
   static final icons = rootBundle
-      .loadString('packages/screenbridge_assets/deck-icons.json')
+      .loadString('packages/secondo_assets/deck-icons.json')
       .then(
         (v) => _loaded = object(jsonDecode(v))['icons'] as Map<String, dynamic>,
       );

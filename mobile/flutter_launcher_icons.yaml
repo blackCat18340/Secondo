@@ -1,7 +1,12 @@
 flutter_launcher_icons:
   android: true
   ios: true
-  image_path: ../assets/screenbridge.png
+  # Full-bleed square: iOS and the launcher apply their own mask.
+  image_path: ../assets/secondo.png
+  adaptive_icon_background: "#201C1A"
+  adaptive_icon_foreground: ../assets/brand/secondo-android-foreground.png
+  # The artwork already sits inside the 66-unit safe zone; no extra inset.
+  adaptive_icon_foreground_inset: 0
   min_sdk_android: 30
   remove_alpha_ios: true
-  background_color_ios: "#102442"
+  background_color_ios: "#201C1A"

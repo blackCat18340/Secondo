@@ -87,7 +87,7 @@ abstract final class BridgeSecurity {
     List<int> deviceNonce,
   ) => bytes(
     utf8.encode(
-      'ScreenBridge session v2\n$host\n$device\n'
+      'Secondo session v2\n$host\n$device\n'
       '${base64Encode(hostNonce)}\n${base64Encode(deviceNonce)}',
     ),
   );
@@ -96,22 +96,22 @@ abstract final class BridgeSecurity {
       hmac(
         token,
         utf8.encode(
-          'ScreenBridge host proof v2\n$host\n'
+          'Secondo host proof v2\n$host\n'
           '${base64Encode(nonce)}\n',
         ),
       );
 
   static Uint8List deviceProof(List<int> token, Uint8List transcript) => hmac(
     token,
-    [...utf8.encode('ScreenBridge device proof v2\n'), ...transcript],
+    [...utf8.encode('Secondo device proof v2\n'), ...transcript],
   );
 
   static SessionKeys sessionKeys(List<int> token, Uint8List transcript) {
     final key = hmac(hash(transcript), token);
     return (
-      incoming: _expand(key, 'ScreenBridge host to device control v2'),
-      outgoing: _expand(key, 'ScreenBridge device to host control v2'),
-      video: _expand(key, 'ScreenBridge video v2'),
+      incoming: _expand(key, 'Secondo host to device control v2'),
+      outgoing: _expand(key, 'Secondo device to host control v2'),
+      video: _expand(key, 'Secondo video v2'),
     );
   }
 
@@ -154,7 +154,7 @@ abstract final class BridgeSecurity {
     List<int> deviceKey,
   ) => bytes(
     utf8.encode(
-      'ScreenBridge pairing v2\n$host\n$device\n'
+      'Secondo pairing v2\n$host\n$device\n'
       '${base64Encode(hostNonce)}\n${base64Encode(hostKey)}\n'
       '${base64Encode(deviceNonce)}\n${base64Encode(deviceKey)}',
     ),
@@ -163,10 +163,10 @@ abstract final class BridgeSecurity {
   static PairingKeys pairingKeys(List<int> secret, Uint8List transcript) {
     final key = hmac(hash(transcript), secret);
     return (
-      code: _expand(key, 'ScreenBridge pairing code v2'),
-      confirm: _expand(key, 'ScreenBridge pairing confirm v2'),
-      token: _expand(key, 'ScreenBridge pairing token v2'),
-      result: _expand(key, 'ScreenBridge pairing result v2'),
+      code: _expand(key, 'Secondo pairing code v2'),
+      confirm: _expand(key, 'Secondo pairing confirm v2'),
+      token: _expand(key, 'Secondo pairing token v2'),
+      result: _expand(key, 'Secondo pairing result v2'),
     );
   }
 

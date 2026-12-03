@@ -15,7 +15,7 @@ if (-not $OutputDirectory) { $OutputDirectory = Join-Path $artifactsRoot ('accep
 $output = [IO.Path]::GetFullPath($OutputDirectory)
 if (-not $output.StartsWith($artifactsRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw 'Acceptance output must be inside artifacts.' }
 New-Item -ItemType Directory -Path $output -Force | Out-Null
-$fingerprint = Get-ScreenBridgeSourceFingerprint $projectRoot
+$fingerprint = Get-SecondoSourceFingerprint $projectRoot
 $checks = [Collections.Generic.List[object]]::new()
 function Add-Result($Name, $Status, $Scope, $Evidence) {
     $checks.Add([ordered]@{ Name=$Name; Status=$Status; Scope=$Scope; Evidence=$Evidence })
@@ -28,7 +28,7 @@ function Invoke-Check($Name, $Scope, [scriptblock]$Work) {
 Invoke-Check 'Delivery integrity negative cases' 'synthetic package; no application/runtime execution' {
     & (Join-Path $PSScriptRoot 'test-delivery-integrity.ps1')
 }
-foreach ($project in @('ScreenBridge.SpotifyCheck', 'ScreenBridge.DeckPreview', 'ScreenBridge.DisplayCheck', 'ScreenBridge.AudioCheck')) {
+foreach ($project in @('Secondo.SpotifyCheck', 'Secondo.DeckPreview', 'Secondo.DisplayCheck', 'Secondo.AudioCheck')) {
     Invoke-Check "Build $project" 'build' {
         $projectPath = Join-Path $projectRoot "windows/tests/$project/$project.csproj"
         & dotnet restore $projectPath --ignore-failed-sources -m:1 -nr:false -p:NuGetAudit=false -p:RestoreIgnoreFailedSources=true
@@ -39,7 +39,7 @@ foreach ($project in @('ScreenBridge.SpotifyCheck', 'ScreenBridge.DeckPreview', 
 }
 Invoke-Check 'Display topology preservation' 'synthetic CCD configurations; no monitor changes' {
     $logPath = Join-Path $output 'display-topology.txt'
-    $results = @(& dotnet (Join-Path $projectRoot 'windows/tests/ScreenBridge.DisplayCheck/bin/Release/net10.0/ScreenBridge.DisplayCheck.dll'))
+    $results = @(& dotnet (Join-Path $projectRoot 'windows/tests/Secondo.DisplayCheck/bin/Release/net10.0/Secondo.DisplayCheck.dll'))
     $code = $LASTEXITCODE
     $results | Out-File -LiteralPath $logPath -Encoding utf8
     if ($code -ne 0 -or @($results | Where-Object { $_ -match '^PASS ' }).Count -eq 0) {
@@ -49,7 +49,7 @@ Invoke-Check 'Display topology preservation' 'synthetic CCD configurations; no m
 }
 Invoke-Check 'Soundboard routing and microphone lifecycle' 'fake audio buses; no real playback or microphone capture' {
     $logPath = Join-Path $output 'soundboard.txt'
-    $results = @(& dotnet (Join-Path $projectRoot 'windows/tests/ScreenBridge.AudioCheck/bin/Release/net10.0-windows/ScreenBridge.AudioCheck.dll'))
+    $results = @(& dotnet (Join-Path $projectRoot 'windows/tests/Secondo.AudioCheck/bin/Release/net10.0-windows/Secondo.AudioCheck.dll'))
     $code = $LASTEXITCODE
     $results | Out-File -LiteralPath $logPath -Encoding utf8
     if ($code -ne 0 -or @($results | Where-Object { $_ -match '^PASS:' }).Count -eq 0) {
@@ -59,7 +59,7 @@ Invoke-Check 'Soundboard routing and microphone lifecycle' 'fake audio buses; no
 }
 Invoke-Check 'Windows offline contracts' 'fake-providers; no real Spotify account' {
     $reportPath = Join-Path $output 'windows.json'
-    & dotnet (Join-Path $projectRoot 'windows/tests/ScreenBridge.SpotifyCheck/bin/Release/net10.0-windows/ScreenBridge.SpotifyCheck.dll') --report $reportPath |
+    & dotnet (Join-Path $projectRoot 'windows/tests/Secondo.SpotifyCheck/bin/Release/net10.0-windows/Secondo.SpotifyCheck.dll') --report $reportPath |
         Out-File -LiteralPath (Join-Path $output 'windows.txt') -Encoding utf8
     if ($LASTEXITCODE -notin @(0, 2)) { throw "Windows contracts failed; see $reportPath" }
     $result = Get-Content -LiteralPath $reportPath -Raw -Encoding utf8 | ConvertFrom-Json
@@ -69,7 +69,7 @@ Invoke-Check 'Windows offline contracts' 'fake-providers; no real Spotify accoun
 }
 Invoke-Check 'Windows native media integration' 'real Windows media manager; read-only; no playback commands' {
     $reportPath = Join-Path $output 'native-media.json'
-    $probeOutput = @(& dotnet (Join-Path $projectRoot 'windows/tests/ScreenBridge.SpotifyCheck/bin/Release/net10.0-windows/ScreenBridge.SpotifyCheck.dll') --native-media-check $reportPath)
+    $probeOutput = @(& dotnet (Join-Path $projectRoot 'windows/tests/Secondo.SpotifyCheck/bin/Release/net10.0-windows/Secondo.SpotifyCheck.dll') --native-media-check $reportPath)
     $probeCode = $LASTEXITCODE
     $probeOutput | Out-File -LiteralPath (Join-Path $output 'native-media.txt') -Encoding utf8
     if (-not (Test-Path -LiteralPath $reportPath)) { throw 'Native media check produced no report.' }
@@ -78,7 +78,7 @@ Invoke-Check 'Windows native media integration' 'real Windows media manager; rea
     if ($probeCode -ne 0 -or $probe.Status -ne 'Pass') { throw "Native media check failed: $($probe.Detail) HRESULT $($probe.HResult)" }
     $probeOutput
 }
-foreach ($scenario in @('spotify-follow', 'spotify-seek', 'state-contract', 'spotify-clicks', 'spotify-responsive', 'playlist-controls', 'en-playlist-controls', 'layout-panel-ui', 'en-layout-panel-ui', 'header-toolbar-ui', 'en-header-toolbar-ui', 'transfers', 'footer-actions', 'en-footer-actions', 'zoom-clipping', 'editor-shell', 'en-editor-shell', 'session-resume', 'deck-transport')) {
+foreach ($scenario in @('spotify-follow', 'spotify-seek', 'state-contract', 'spotify-clicks', 'spotify-responsive', 'playlist-controls', 'en-playlist-controls', 'layout-panel-ui', 'en-layout-panel-ui', 'header-toolbar-ui', 'en-header-toolbar-ui', 'transfers', 'footer-actions', 'en-footer-actions', 'zoom-clipping', 'editor-shell', 'en-editor-shell', 'session-resume', 'media-panels', 'deck-transport')) {
     $scope = switch ($scenario) {
         'spotify-clicks' { 'real WPF and native pointer; fake playback' }
         'transfers' { 'ZIP/filesystem/merge contracts; isolated fixtures' }
@@ -87,7 +87,7 @@ foreach ($scenario in @('spotify-follow', 'spotify-seek', 'state-contract', 'spo
     }
     Invoke-Check "Desktop $scenario" $scope {
         $renderOutput = Join-Path $output $scenario
-        & dotnet (Join-Path $projectRoot 'windows/tests/ScreenBridge.DeckPreview/bin/Release/net10.0-windows/ScreenBridge.DeckPreview.dll') $renderOutput $scenario |
+        & dotnet (Join-Path $projectRoot 'windows/tests/Secondo.DeckPreview/bin/Release/net10.0-windows/Secondo.DeckPreview.dll') $renderOutput $scenario |
             Out-File -LiteralPath (Join-Path $output ($scenario + '.txt')) -Encoding utf8
         if ($LASTEXITCODE -eq 2) { throw "BLOCKED: native pointer could not reach the WPF window; see $scenario/result.txt" }
         if ($LASTEXITCODE -ne 0) { throw "WPF fixture failed: $scenario" }
@@ -124,7 +124,7 @@ Invoke-Check 'Receiver unit contracts' 'Flutter test VM; no physical receiver' {
 $buildId = ''
 if ($Package) {
     Invoke-Check 'Package integrity' 'all packaged bytes and the private .NET runtime' {
-        $manifest = Test-ScreenBridgePackageManifest $Package (Join-Path $Package 'package-manifest.json')
+        $manifest = Test-SecondoPackageManifest $Package (Join-Path $Package 'package-manifest.json')
         if ($manifest.SourceFingerprint -ne $fingerprint) { throw 'Package was built from different source.' }
         $script:buildId = $manifest.BuildId
         "Build $($manifest.BuildId), $($manifest.Files.Count) files"
@@ -142,7 +142,7 @@ if ($Installed -and $Package) {
     Invoke-Check 'Installed Windows build' 'read-only byte comparison; no installation performed' {
         if ((Get-FileHash -LiteralPath (Join-Path $Installed 'package-manifest.json') -Algorithm SHA256).Hash -ne
             (Get-FileHash -LiteralPath (Join-Path $Package 'package-manifest.json') -Algorithm SHA256).Hash) { throw 'Installed manifest differs.' }
-        (Test-ScreenBridgePackageManifest $Installed (Join-Path $Package 'package-manifest.json') -Installed).BuildId
+        (Test-SecondoPackageManifest $Installed (Join-Path $Package 'package-manifest.json') -Installed).BuildId
     }
 } else { Add-Result 'Installed Windows build' 'NotRun' 'installed application' 'Installation has not been verified.' }
 $live = $null
@@ -180,7 +180,7 @@ foreach ($group in @(
     }
 }
 Invoke-Check 'Source stayed unchanged' 'source/content identity' {
-    if ((Get-ScreenBridgeSourceFingerprint $projectRoot) -ne $fingerprint) { throw 'Source changed during acceptance.' }
+    if ((Get-SecondoSourceFingerprint $projectRoot) -ne $fingerprint) { throw 'Source changed during acceptance.' }
     $fingerprint
 }
 $complete = @($checks | Where-Object { $_.Status -ne 'Pass' }).Count -eq 0

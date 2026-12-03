@@ -129,6 +129,8 @@ final class IncomingAsset {
     'image/svg+xml': 'svg',
     'video/mp4': 'mp4',
     'video/webm': 'webm',
+    'font/ttf': 'ttf',
+    'font/otf': 'otf',
   };
 }
 

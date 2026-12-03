@@ -150,7 +150,7 @@ class _InputSurfaceState extends State<InputSurface> {
                 ? AndroidVideoSurface(
                     hybrid: widget.receiver.surfaceControl,
                   )
-                : const UiKitView(viewType: 'screenbridge/video'),
+                : const UiKitView(viewType: 'secondo/video'),
           ),
         ),
       );
@@ -177,7 +177,7 @@ class AndroidVideoSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => PlatformViewLink(
-    viewType: 'screenbridge/video',
+    viewType: 'secondo/video',
     surfaceFactory: (context, controller) => AndroidViewSurface(
       controller: controller as AndroidViewController,
       hitTestBehavior: PlatformViewHitTestBehavior.opaque,
@@ -187,13 +187,13 @@ class AndroidVideoSurface extends StatelessWidget {
         (hybrid
               ? PlatformViewsService.initHybridAndroidView(
                   id: params.id,
-                  viewType: 'screenbridge/video',
+                  viewType: 'secondo/video',
                   layoutDirection: Directionality.of(context),
                   onFocus: () => params.onFocusChanged(true),
                 )
               : PlatformViewsService.initExpensiveAndroidView(
                   id: params.id,
-                  viewType: 'screenbridge/video',
+                  viewType: 'secondo/video',
                   layoutDirection: Directionality.of(context),
                   onFocus: () => params.onFocusChanged(true),
                 ))

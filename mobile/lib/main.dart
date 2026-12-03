@@ -15,11 +15,11 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await DeckArtwork.icons;
   await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
-  runApp(ScreenBridgeApp(controller: ReceiverController()));
+  runApp(SecondoApp(controller: ReceiverController()));
 }
 
-class ScreenBridgeApp extends StatefulWidget {
-  const ScreenBridgeApp({
+class SecondoApp extends StatefulWidget {
+  const SecondoApp({
     super.key,
     required this.controller,
     this.start = true,
@@ -27,10 +27,10 @@ class ScreenBridgeApp extends StatefulWidget {
   final ReceiverController controller;
   final bool start;
   @override
-  State<ScreenBridgeApp> createState() => _ScreenBridgeAppState();
+  State<SecondoApp> createState() => _SecondoAppState();
 }
 
-class _ScreenBridgeAppState extends State<ScreenBridgeApp>
+class _SecondoAppState extends State<SecondoApp>
     with WidgetsBindingObserver {
   ReceiverController get r => widget.controller;
   @override
@@ -59,7 +59,7 @@ class _ScreenBridgeAppState extends State<ScreenBridgeApp>
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    title: 'ScreenBridge',
+    title: 'Secondo',
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       brightness: Brightness.dark,

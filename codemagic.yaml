@@ -51,7 +51,7 @@ workflows:
       xcode: latest
       ios_signing:
         distribution_type: app_store
-        bundle_identifier: com.screenbridge.client
+        bundle_identifier: com.secondo.client
     scripts:
       - name: Dependencies
         script: flutter pub get --enforce-lockfile

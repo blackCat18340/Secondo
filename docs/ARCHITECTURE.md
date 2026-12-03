@@ -1,10 +1,10 @@
-# ScreenBridge Architecture
+# Secondo Architecture
 
 **English** | [繁體中文](ARCHITECTURE.zh-TW.md)
 
-Applies to **ScreenBridge 0.9.0**. See [release notes](RELEASE_NOTES.md).
+Applies to **Secondo 1.0.0**. See [release notes](RELEASE_NOTES.md).
 
-ScreenBridge presents Android devices to Windows as independent IddCx
+Secondo presents Android devices to Windows as independent IddCx
 displays. Each active display has an isolated capture, encode, transport,
 decode, and input session. A stream can use either a direct ADB USB tunnel or
 the authenticated local Wi-Fi transport. Touchpad sessions carry raw
@@ -17,16 +17,16 @@ display.
 ```mermaid
 flowchart LR
     subgraph WINDOWS["Windows"]
-        DWM["DWM"] --> IDD["ScreenBridge IddCx monitor"]
+        DWM["DWM"] --> IDD["Secondo IddCx monitor"]
         IDD --> DDA["DXGI Desktop Duplication"]
         DDA --> CURSOR["D3D11 desktop and cursor composition"]
         CURSOR --> NV12["D3D11 BGRA to NV12 conversion"]
         NV12 --> ENCODER["Display-GPU H.264 or HEVC encoder"]
         ENCODER --> PIPE["Named pipe"]
-        PIPE --> HOST["ScreenBridge Host"]
+        PIPE --> HOST["Secondo Host"]
         LIBRARY["Managed media library"] --> HOST
         HOST --> WINTOUCH["Windows synthetic touch input"]
-        HOST --> VHID["ScreenBridge virtual HID pointer"]
+        HOST --> VHID["Secondo virtual HID pointer"]
         VHID --> HIDCLASS["Windows HID input stack"]
         HOST --> WINGESTURE["Windows wheel and gesture input"]
     end
@@ -54,20 +54,20 @@ flowchart LR
 
 | Component | Responsibility |
 | --- | --- |
-| `ScreenBridge.App` | WPF user interface, device discovery, display layout, pairing, settings, media library, and session lifecycle |
-| `ScreenBridge.Audio` | Soundboard decoding, effect playback through the Windows default output, and communication with the original-microphone injection service |
-| `ScreenBridge.AudioAgent` | Windows service that transfers effect PCM to the microphone APO |
-| `ScreenBridge.MicApo` | Native APO that mixes effects into the selected physical microphone |
-| `ScreenBridge.DeckPluginSdk` | Public contracts used by managed Virtual Deck plugins |
-| `ScreenBridge.DisplayAgent` | Elevated creation and probing of the software display adapter |
-| `ScreenBridge.Monitoring` | Hardware sensor collection and the named-pipe contract used to reach the elevated agent |
-| `ScreenBridge.MonitorAgent` | Elevated sensor sampling for the readings that require ring-0 access |
-| `ScreenBridge.Native` | Native bridge for software-device and driver control operations |
-| `ScreenBridgeIdd` | IddCx adapter, monitor connectors, EDID generation, and display mode publication |
-| `ScreenBridgeInput` | UMDF virtual HID mouse reports for touchpad pointer movement and buttons |
-| `ScreenBridge.Capture` | DDA capture, cursor composition, D3D11 conversion, and hardware H.264 or HEVC encoding |
-| `ScreenBridge.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video and media transfer, transport feedback, display-touch injection, and touchpad input injection |
-| `ScreenBridge.Protocol` | Packet framing, network security, UDP video framing, Reed-Solomon recovery, display-touch definitions, and raw touchpad contact frames |
+| `Secondo.App` | WPF user interface, device discovery, display layout, pairing, settings, media library, and session lifecycle |
+| `Secondo.Audio` | Soundboard decoding, effect playback through the Windows default output, and communication with the original-microphone injection service |
+| `Secondo.AudioAgent` | Windows service that transfers effect PCM to the microphone APO |
+| `Secondo.MicApo` | Native APO that mixes effects into the selected physical microphone |
+| `Secondo.DeckPluginSdk` | Public contracts used by managed Virtual Deck plugins |
+| `Secondo.DisplayAgent` | Elevated creation and probing of the software display adapter |
+| `Secondo.Monitoring` | Hardware sensor collection and the named-pipe contract used to reach the elevated agent |
+| `Secondo.MonitorAgent` | Elevated sensor sampling for the readings that require ring-0 access |
+| `Secondo.Native` | Native bridge for software-device and driver control operations |
+| `SecondoIdd` | IddCx adapter, monitor connectors, EDID generation, and display mode publication |
+| `SecondoInput` | UMDF virtual HID mouse reports for touchpad pointer movement and buttons |
+| `Secondo.Capture` | DDA capture, cursor composition, D3D11 conversion, and hardware H.264 or HEVC encoding |
+| `Secondo.Host` | USB or Wi-Fi session setup, authenticated protocol handshake, video and media transfer, transport feedback, display-touch injection, and touchpad input injection |
+| `Secondo.Protocol` | Packet framing, network security, UDP video framing, Reed-Solomon recovery, display-touch definitions, and raw touchpad contact frames |
 | Android receiver | Discovery, pairing, transport authentication, packet recovery, MediaCodec decoding, media presentation, display-touch transmission, and raw touchpad contact sampling |
 
 ## Display Lifecycle
@@ -88,18 +88,18 @@ The driver builds the monitor EDID from that data and publishes the native mode
 alongside the built-in landscape and portrait modes. Windows can then attach
 the monitor to the extended desktop through DisplayConfig.
 
-Replacing an Android assignment keeps the ScreenBridge slot stable. When the
+Replacing an Android assignment keeps the Secondo slot stable. When the
 new device changes the native dimensions or physical size, the UI replaces the
 monitor identity for that slot, waits for the display topology to settle, and
-restores the saved display state. Other active ScreenBridge slots retain their
+restores the saved display state. Other active Secondo slots retain their
 own monitor objects and streaming sessions.
 
 ## Display State
 
-ScreenBridge stores one record per connector in:
+Secondo stores one record per connector in:
 
 ```text
-%LOCALAPPDATA%\ScreenBridge\display-settings.json
+%LOCALAPPDATA%\Secondo\display-settings.json
 ```
 
 Each record contains:
@@ -114,23 +114,23 @@ Each record contains:
 - Touch setting
 
 The store also tracks the last selected refresh rate for each Android serial.
-When a slot returns, ScreenBridge restores its Windows layout and stream
+When a slot returns, Secondo restores its Windows layout and stream
 settings. When a different device is assigned, native dimensions and the
 device-specific refresh preference are adapted before the monitor is
 reconnected.
 
 Application preferences are stored in
-`%LOCALAPPDATA%\ScreenBridge\application-settings.json`. Windows pairing data
-is stored in `%LOCALAPPDATA%\ScreenBridge\pairing.json`.
+`%LOCALAPPDATA%\Secondo\application-settings.json`. Windows pairing data
+is stored in `%LOCALAPPDATA%\Secondo\pairing.json`.
 
 Media panel definitions are stored in
-`%LOCALAPPDATA%\ScreenBridge\media-panel-settings.json`. Imported content is
-kept in `%LOCALAPPDATA%\ScreenBridge\media-library` so moving the source file
+`%LOCALAPPDATA%\Secondo\media-panel-settings.json`. Imported content is
+kept in `%LOCALAPPDATA%\Secondo\media-library` so moving the source file
 does not break an assigned panel.
 
 ## Stream Lifecycle
 
-One `ScreenBridge.Host` process is created for every active stream.
+One `Secondo.Host` process is created for every active stream.
 
 1. The UI validates the selected display and Android device.
 2. Receiver capabilities provide native pixel dimensions, physical size, and
@@ -170,7 +170,7 @@ UDP port, random session identifier, and session keys.
 ### GPU Selection
 
 The Host resolves the DXGI adapter that owns the selected virtual display.
-`ScreenBridge.Capture` creates independent capture and encoder D3D11 devices
+`Secondo.Capture` creates independent capture and encoder D3D11 devices
 on that adapter, so desktop duplication, color conversion, and encoding remain
 on the display GPU. This is especially important on hybrid-GPU laptops.
 
@@ -250,7 +250,7 @@ The Host addresses every ADB operation with the selected Android serial. It
 starts the receiver activity, waits for the per-user bridge socket, and creates
 an ADB forward from a dedicated loopback TCP port to that socket.
 
-The connection carries ScreenBridge packet framing in both directions:
+The connection carries Secondo packet framing in both directions:
 
 - Windows to Android: handshake, video configuration, encoded access units,
   and media panel content
@@ -289,7 +289,7 @@ from the local subnet and removes the rule during uninstallation.
 An older updater-capable receiver can obtain the APK embedded in the Windows
 installation through a dedicated authenticated session. The connection reuses
 the remembered pairing secret, derives fresh directional AES-256-GCM keys, and
-accepts only the ScreenBridge package signed by the installed receiver's
+accepts only the Secondo package signed by the installed receiver's
 certificate. Android's native package installer stages the APK and requires
 the device user to approve installation.
 
@@ -373,7 +373,7 @@ touch hardware's reported resolution when available. It rejects palms,
 applies speed-adaptive pointer filtering without mouse-event coalescing, and
 separates movement from tap or double-tap drag using physical-distance
 thresholds. Pointer and button events are delivered through the
-`ScreenBridgeInput` UMDF HID minidriver and the Windows HID input stack, so
+`SecondoInput` UMDF HID minidriver and the Windows HID input stack, so
 they remain usable on elevated and secure Windows surfaces. The Host also
 generates high-resolution
 two-finger scrolling with decaying inertia, direction-latched horizontal
@@ -396,7 +396,7 @@ SHA-256 hash during the handshake. Android reuses a matching cached asset or
 accepts the file in bounded protocol packets, verifies its length and hash,
 and then presents it in a dedicated full-screen media view. Media transfer
 does not start desktop capture, D3D11 conversion, hardware encoding, or the
-ScreenBridge low-latency video decoder.
+Secondo low-latency video decoder.
 
 A layout can also carry monitoring widgets, which draw live hardware readings
 instead of a file. While such a panel runs, the Host samples the requested
@@ -404,7 +404,7 @@ sensors once a second and sends them as `MediaMetrics`.
 
 Most readings come from the Host process itself. CPU temperature, power, and
 clock, along with the storage metrics, need ring-0 access, so those are sampled
-by `ScreenBridge.MonitorAgent` instead: the Host starts it elevated, hands it
+by `Secondo.MonitorAgent` instead: the Host starts it elevated, hands it
 the requested metric names over a per-session named pipe whose client process
 identity it verifies, and tears it down with the panel. The prompt appears only
 when a layout actually asks for one of those readings.
@@ -433,9 +433,9 @@ performs folder, back, page, and toggle changes locally, and sends only stable
 button IDs and toggle state back to the Host.
 
 The Host executes actions from its trusted local layout rather than accepting
-commands or paths from Android. Virtual Deck shares the normal ScreenBridge
+commands or paths from Android. Virtual Deck shares the normal Secondo
 pairing, USB/Wi-Fi transport, and physical-device assignment rules, so one
-Android device cannot be active in another ScreenBridge mode at the same time.
+Android device cannot be active in another Secondo mode at the same time.
 Foreground-process, audio, and hardware-sensor watchers emit
 `VirtualDeckState` updates
 through the same serialized packet writer as the input loop. The update can
@@ -475,15 +475,15 @@ shows its existing loading state while context is being fetched.
 
 ## Soundboard audio
 
-`ScreenBridge.Audio` decodes sound assets and sends effect samples both to the
-Windows default playback device and, through the `ScreenBridgeAudio` service,
+`Secondo.Audio` decodes sound assets and sends effect samples both to the
+Windows default playback device and, through the `SecondoAudio` service,
 to the selected microphone's endpoint APO. The EFX APO mixes effect samples
 with the microphone capture stream. Voice applications continue to select
 that physical microphone; no virtual cable or replacement input is required.
 
 Each sound action stores its own 0–200% gain. A separate 0–100% soundboard
 master is stored with the microphone selection in
-`%LOCALAPPDATA%\ScreenBridge\soundboard.json`, not in the shared deck layout.
+`%LOCALAPPDATA%\Secondo\soundboard.json`, not in the shared deck layout.
 The effect contribution is `sample × key gain × master gain` on both output
 paths. The master also affects active sounds and leaves microphone voice gain
 unchanged. The APO clamps the final mixed samples to the valid output range.
@@ -507,7 +507,7 @@ state. Drag previews are separate from canonical observations.
 
 Spotify's per-user broker owns the shared playback cache and controls. Native
 Windows readings drive playback state; cloud data supplies playlist context,
-Tracks, and library membership. `ScreenBridge.Host --spotify-capabilities`
+Tracks, and library membership. `Secondo.Host --spotify-capabilities`
 inspects prerequisites without Web API requests. It distinguishes configured
 paths from verified local capabilities and reports cooldown/unavailable reasons.
 Context-only changes remain polled; no realtime context guarantee is advertised.
@@ -518,8 +518,8 @@ and [queue retrieval](https://developer.spotify.com/documentation/web-api/refere
 
 ## Diagnostics
 
-`ScreenBridge.App`, `ScreenBridge.Host`, and `ScreenBridge.DisplayAgent` write
-JSON Lines files under `%LOCALAPPDATA%\ScreenBridge\Logs`. Each process writes
+`Secondo.App`, `Secondo.Host`, and `Secondo.DisplayAgent` write
+JSON Lines files under `%LOCALAPPDATA%\Secondo\Logs`. Each process writes
 through a bounded queue on a background task. Capture and input threads never
 wait for the log file.
 
@@ -528,6 +528,10 @@ slot, hashed device ID, and transport. Host output, native capture failures,
 driver probes, session changes, and aggregated stream metrics use the same
 format. The settings dialog can filter entries by severity, component,
 session, transport, time, or text and export the filtered result.
+
+The Android receiver reports frame-ready, MediaCodec decode, and presentation
+times separately, so the Wi-Fi metrics tell decoder work apart from waiting in
+the Android output queue and for the display refresh.
 
 Log files rotate at 5 MiB. Files older than seven days are removed, and the
 directory is capped at 50 MiB. Pairing tokens, device serials, touch

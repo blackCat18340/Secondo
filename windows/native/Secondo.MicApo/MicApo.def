@@ -1,0 +1,4 @@
+LIBRARY "Secondo.MicApo.dll"
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow PRIVATE

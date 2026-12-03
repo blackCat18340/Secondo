@@ -6,12 +6,12 @@ import 'dart:typed_data';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:screenbridge_receiver/protocol/packet.dart';
-import 'package:screenbridge_receiver/protocol/security.dart';
-import 'package:screenbridge_receiver/receiver/models.dart';
-import 'package:screenbridge_receiver/receiver/native_bridge.dart';
-import 'package:screenbridge_receiver/receiver/session.dart';
-import 'package:screenbridge_receiver/receiver/storage.dart';
+import 'package:secondo_receiver/protocol/packet.dart';
+import 'package:secondo_receiver/protocol/security.dart';
+import 'package:secondo_receiver/receiver/models.dart';
+import 'package:secondo_receiver/receiver/native_bridge.dart';
+import 'package:secondo_receiver/receiver/session.dart';
+import 'package:secondo_receiver/receiver/storage.dart';
 
 class Events implements ReceiverEvents {
   final closedSignal = Completer<Object?>();
@@ -59,7 +59,7 @@ void main() {
   });
   test('UDP arriving while native configuration is pending cannot reach an unkeyed decoder', () async {
     final directory = await Directory.systemTemp.createTemp(
-      'screenbridge-video-start-',
+      'secondo-video-start-',
     );
     final assets = ReceiverAssets();
     await assets.initialize(directory: directory);
@@ -193,7 +193,7 @@ void main() {
     'authenticated encrypted Deck session transfers assets, state and gestures',
     () async {
       final directory = await Directory.systemTemp.createTemp(
-        'screenbridge-session-',
+        'secondo-session-',
       );
       final assets = ReceiverAssets();
       await assets.initialize(directory: directory);

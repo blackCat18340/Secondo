@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>ScreenBridge</string>
+	<string>Secondo</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -15,11 +15,11 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>ScreenBridge</string>
+	<string>Secondo</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>ScreenBridge connects to your Windows PC on the local network for displays, touchpad, media panels, and control decks.</string>
+	<string>Secondo connects to your Windows PC on the local network for displays, touchpad, media panels, and control decks.</string>
 	<key>NSBonjourServices</key>
-	<array><string>_screenbridge._tcp</string></array>
+	<array><string>_secondo._tcp</string></array>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>

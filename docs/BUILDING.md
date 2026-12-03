@@ -1,8 +1,8 @@
-# Building ScreenBridge
+# Building Secondo
 
 **English** | [繁體中文](BUILDING.zh-TW.md)
 
-Windows and mobile source version: **0.9.0**. Flutter receiver build: **62**.
+Windows and mobile source version: **1.0.0**. Flutter receiver build: **72**.
 Run the commands below from the repository root on Windows 11 x64.
 
 ## Prerequisites
@@ -43,7 +43,7 @@ same signing key for subsequent APK updates.
 ## Build the Windows installer
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 0.9.0
+.\scripts\build-installer.ps1 -Version 1.0.0
 ```
 
 This builds the Windows applications and agents, native capture and
@@ -55,9 +55,9 @@ themselves; nothing depends on a .NET install on the user's machine.
 Output:
 
 ```text
-artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe
-artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe.json
-artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe.manifest.json
+artifacts\installer\Secondo-1.0.0-win-x64-setup.exe
+artifacts\installer\Secondo-1.0.0-win-x64-setup.exe.json
+artifacts\installer\Secondo-1.0.0-win-x64-setup.exe.manifest.json
 ```
 
 The JSON files record the installer hash and packaged file hashes. Keep them
@@ -89,10 +89,10 @@ signing.
 
 ## Build without an installer
 
-Create the application package under `artifacts/ScreenBridge`:
+Create the application package under `artifacts/Secondo`:
 
 ```powershell
-.\scripts\build-package.ps1 -Version 0.9.0 -Configuration Release
+.\scripts\build-package.ps1 -Version 1.0.0 -Configuration Release
 ```
 
 The package contains `app/`, `android/`, `driver/`, `scripts/`, `licenses/`,
@@ -118,7 +118,7 @@ the mobile build guide describes unsigned compilation and TestFlight signing.
 Build only the Spotify helper, using the checked-in dependency lock:
 
 ```powershell
-cargo build --release --locked --manifest-path .\rust\screenbridge-spotify\Cargo.toml
+cargo build --release --locked --manifest-path .\rust\secondo-spotify\Cargo.toml
 ```
 
 
@@ -135,8 +135,8 @@ Run acceptance checks separately after installation:
 
 ```powershell
 .\scripts\verify-acceptance.ps1 `
-  -Installer artifacts\installer\ScreenBridge-0.9.0-win-x64-setup.exe `
-  -Installed 'C:\Program Files\ScreenBridge'
+  -Installer artifacts\installer\Secondo-1.0.0-win-x64-setup.exe `
+  -Installed 'C:\Program Files\Secondo'
 ```
 
 
@@ -150,10 +150,10 @@ Keep these values aligned before building a release:
 | ------------------------------------------------------- | ------------------------------------------- |
 | `windows/Directory.Build.props`                         | Managed application version                 |
 | `mobile/pubspec.yaml`                                   | `version`: name and incremented build code  |
-| `windows/src/ScreenBridge.App/AndroidPairingService.cs` | Packaged receiver version name and code     |
+| `windows/src/Secondo.App/AndroidPairingService.cs` | Packaged receiver version name and code     |
 | `scripts/build-installer.ps1`                           | Default installer version                   |
 | `scripts/install-local.ps1`                             | Default installer filename                  |
-| `installer/ScreenBridge.iss`                            | Default `MyAppVersion`                      |
+| `installer/Secondo.iss`                            | Default `MyAppVersion`                      |
 
 
 Update the README and release notes to match. Product and protocol versions

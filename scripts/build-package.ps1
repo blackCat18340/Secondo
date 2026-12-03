@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.9.0',
+    [string]$Version = '1.0.0',
     [string]$Configuration = "Release",
     [string]$OutputDirectory = ""
 )
@@ -10,10 +10,10 @@ $ErrorActionPreference = "Stop"
 
 $projectRoot = Split-Path $PSScriptRoot -Parent
 . (Join-Path $PSScriptRoot 'delivery-integrity.ps1')
-$sourceFingerprint = Get-ScreenBridgeSourceFingerprint $projectRoot
+$sourceFingerprint = Get-SecondoSourceFingerprint $projectRoot
 $androidBuildFile = Join-Path $projectRoot "mobile\pubspec.yaml"
 $pairingServiceFile = Join-Path $projectRoot `
-    "windows\src\ScreenBridge.App\AndroidPairingService.cs"
+    "windows\src\Secondo.App\AndroidPairingService.cs"
 $androidBuildText = Get-Content -LiteralPath $androidBuildFile -Raw
 $pairingServiceText = Get-Content -LiteralPath $pairingServiceFile -Raw
 $androidVersionCodeMatch = [regex]::Match(
@@ -31,7 +31,7 @@ if ($androidVersionCodeMatch.Groups[1].Value `
     throw "The Android APK and Windows update version codes do not match."
 }
 if ([string]::IsNullOrWhiteSpace($OutputDirectory)) {
-    $OutputDirectory = Join-Path $projectRoot "artifacts\ScreenBridge"
+    $OutputDirectory = Join-Path $projectRoot "artifacts\Secondo"
 }
 $outputPath = [System.IO.Path]::GetFullPath($OutputDirectory)
 $artifactsRoot = [System.IO.Path]::GetFullPath(
@@ -54,8 +54,13 @@ $cargo = $cargoCandidates | Select-Object -First 1
 if ([string]::IsNullOrWhiteSpace($cargo)) {
     throw 'Rust Cargo was not found. Install the Rust toolchain before packaging.'
 }
+# The media panel fonts are part of the app's content; the publish below
+# picks them up from .tools/fonts.
+& (Join-Path $PSScriptRoot 'fetch-fonts.ps1')
+$fontCatalog = Get-Content -LiteralPath (Join-Path $projectRoot 'assets\fonts\catalog.json') -Raw -Encoding utf8 | ConvertFrom-Json
+
 $spotifyManifest = Join-Path $projectRoot `
-    'rust\screenbridge-spotify\Cargo.toml'
+    'rust\secondo-spotify\Cargo.toml'
 & $cargo build --release --locked --manifest-path $spotifyManifest
 if ($LASTEXITCODE -ne 0) {
     throw 'Spotify client-protocol helper build failed.'
@@ -79,7 +84,7 @@ if ([string]::IsNullOrWhiteSpace($nativeMsbuild)) {
 }
 & $nativeMsbuild `
     (Join-Path $projectRoot `
-        "windows\native\ScreenBridge.Native\ScreenBridge.Native.vcxproj") `
+        "windows\native\Secondo.Native\Secondo.Native.vcxproj") `
     "/p:Configuration=$Configuration" `
     "/p:Platform=x64" `
     "/m:1" `
@@ -90,7 +95,7 @@ if ($LASTEXITCODE -ne 0) {
 
 & $nativeMsbuild `
     (Join-Path $projectRoot `
-        "windows\native\ScreenBridge.Capture\ScreenBridge.Capture.vcxproj") `
+        "windows\native\Secondo.Capture\Secondo.Capture.vcxproj") `
     "/p:Configuration=$Configuration" `
     "/p:Platform=x64" `
     "/m:1" `
@@ -100,7 +105,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 & $nativeMsbuild `
-    (Join-Path $projectRoot "windows\driver\ScreenBridgeIdd.sln") `
+    (Join-Path $projectRoot "windows\driver\SecondoIdd.sln") `
     "/p:Configuration=$Configuration" `
     "/p:Platform=x64" `
     "/p:Inf2CatUseLocalTime=true" `
@@ -110,7 +115,7 @@ if ($LASTEXITCODE -ne 0) {
     throw "Display driver build failed."
 }
 
-& $nativeMsbuild (Join-Path $projectRoot 'windows\native\ScreenBridge.MicApo\ScreenBridge.MicApo.vcxproj') "/p:Configuration=$Configuration" /p:Platform=x64 /m:1 /nr:false /v:minimal
+& $nativeMsbuild (Join-Path $projectRoot 'windows\native\Secondo.MicApo\Secondo.MicApo.vcxproj') "/p:Configuration=$Configuration" /p:Platform=x64 /m:1 /nr:false /v:minimal
 if ($LASTEXITCODE -ne 0) { throw 'Microphone soundboard APO build failed.' }
 
 & (Join-Path $PSScriptRoot "build-android.ps1") -Release
@@ -130,23 +135,23 @@ New-Item -ItemType Directory `
 # publish.
 $runtimeGroups = @(
     @{
-        Project = "windows\src\ScreenBridge.DisplayAgent\ScreenBridge.DisplayAgent.csproj"
+        Project = "windows\src\Secondo.DisplayAgent\Secondo.DisplayAgent.csproj"
         Destination = $displayAgentOutput
     },
     @{
-        Project = "windows\src\ScreenBridge.MonitorAgent\ScreenBridge.MonitorAgent.csproj"
+        Project = "windows\src\Secondo.MonitorAgent\Secondo.MonitorAgent.csproj"
         Destination = Join-Path $applicationOutput "monitor-agent"
     },
     @{
-        Project = "windows\src\ScreenBridge.AudioAgent\ScreenBridge.AudioAgent.csproj"
+        Project = "windows\src\Secondo.AudioAgent\Secondo.AudioAgent.csproj"
         Destination = Join-Path $applicationOutput "audio-agent"
     },
     @{
-        Project = "windows\src\ScreenBridge.App\ScreenBridge.App.csproj"
+        Project = "windows\src\Secondo.App\Secondo.App.csproj"
         Destination = $applicationOutput
     },
     @{
-        Project = "windows\src\ScreenBridge.Host\ScreenBridge.Host.csproj"
+        Project = "windows\src\Secondo.Host\Secondo.Host.csproj"
         Destination = $hostApplicationOutput
     }
 )
@@ -209,7 +214,7 @@ foreach ($runtimeGroup in $runtimeGroups) {
 # The app and the host reference the monitor agent only so it gets built. Its
 # runtime files land beside them as well, where nothing runs them.
 foreach ($programFolder in $applicationOutput, $hostApplicationOutput) {
-    Get-ChildItem -LiteralPath $programFolder -Filter 'ScreenBridge.MonitorAgent.*' -File | Remove-Item -Force
+    Get-ChildItem -LiteralPath $programFolder -Filter 'Secondo.MonitorAgent.*' -File | Remove-Item -Force
 }
 # The runtime the SDK targets, copied from this machine's .NET install: the
 # resolver, the base framework and the desktop one (WPF and Windows Forms).
@@ -233,23 +238,23 @@ foreach ($part in @(
     New-Item -ItemType Directory -Path (Split-Path $target -Parent) -Force | Out-Null
     Copy-Item -LiteralPath $source -Destination $target -Recurse -Force
 }
-Copy-Item -LiteralPath (Join-Path $projectRoot "windows\native\ScreenBridge.MicApo\bin\x64\$Configuration\ScreenBridge.MicApo.dll") -Destination (Join-Path $applicationOutput 'audio-agent\ScreenBridge.MicApo.dll')
+Copy-Item -LiteralPath (Join-Path $projectRoot "windows\native\Secondo.MicApo\bin\x64\$Configuration\Secondo.MicApo.dll") -Destination (Join-Path $applicationOutput 'audio-agent\Secondo.MicApo.dll')
 
 Copy-Item -LiteralPath (
     Join-Path $projectRoot `
-        "windows\native\ScreenBridge.Capture\x64\$Configuration\ScreenBridge.Capture.exe") `
+        "windows\native\Secondo.Capture\x64\$Configuration\Secondo.Capture.exe") `
     -Destination $hostApplicationOutput `
     -Force
 Copy-Item -LiteralPath (
     Join-Path $projectRoot `
-        "windows\native\ScreenBridge.Capture\x64\$Configuration\libvpl.dll") `
+        "windows\native\Secondo.Capture\x64\$Configuration\libvpl.dll") `
     -Destination $hostApplicationOutput `
     -Force
 
 # The librespot helper reads the playlists the Spotify Web API refuses to
 # list. It is built above as part of this package, then copied beside the host.
 $spotifyHelper = Join-Path $projectRoot `
-    "rust/screenbridge-spotify/target/release/screenbridge-spotify.exe"
+    "rust/secondo-spotify/target/release/secondo-spotify.exe"
 if (-not (Test-Path -LiteralPath $spotifyHelper)) {
     throw 'The Spotify client-protocol helper build produced no executable.'
 }
@@ -258,7 +263,7 @@ Copy-Item -LiteralPath $spotifyHelper `
     -Force
 
 $oneVplLicenseSource = Join-Path $projectRoot `
-    "windows\native\ScreenBridge.Capture\third_party\onevpl"
+    "windows\native\Secondo.Capture\third_party\onevpl"
 $oneVplLicenseDestination = Join-Path $outputPath `
     "licenses\onevpl"
 New-Item -ItemType Directory `
@@ -281,7 +286,7 @@ New-Item -ItemType Directory `
     -Force | Out-Null
 Copy-Item -LiteralPath (
     Join-Path $projectRoot `
-        "windows\native\ScreenBridge.Capture\third_party\amf\LICENSE.txt") `
+        "windows\native\Secondo.Capture\third_party\amf\LICENSE.txt") `
     -Destination $amfLicenseDestination `
     -Force
 
@@ -292,14 +297,14 @@ New-Item -ItemType Directory `
     -Force | Out-Null
 Copy-Item -LiteralPath (
     Join-Path $projectRoot `
-        "windows\src\ScreenBridge.App\third_party\qrcoder\LICENSE.txt") `
+        "windows\src\Secondo.App\third_party\qrcoder\LICENSE.txt") `
     -Destination $qrCoderLicenseDestination `
     -Force
 
 $monitorLicenseDestination = Join-Path $outputPath "licenses\monitoring"
 New-Item -ItemType Directory -Path $monitorLicenseDestination -Force | Out-Null
 Get-ChildItem -LiteralPath (
-    Join-Path $projectRoot "windows\src\ScreenBridge.Monitoring\third_party") `
+    Join-Path $projectRoot "windows\src\Secondo.Monitoring\third_party") `
     -File | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName `
             -Destination $monitorLicenseDestination -Force
@@ -309,7 +314,7 @@ $webViewLicenseDestination = Join-Path $outputPath "licenses\webview2"
 New-Item -ItemType Directory -Path $webViewLicenseDestination -Force | Out-Null
 Copy-Item -LiteralPath (
     Join-Path $projectRoot `
-        "windows\src\ScreenBridge.App\third_party\webview2\LICENSE.txt") `
+        "windows\src\Secondo.App\third_party\webview2\LICENSE.txt") `
     -Destination $webViewLicenseDestination `
     -Force
 
@@ -318,15 +323,15 @@ $naudioLicenseDestination = Join-Path $outputPath "licenses\naudio"
 $xiaomiLicenseDestination = Join-Path $outputPath "licenses\xiaomi-tokens"
 New-Item -ItemType Directory -Path $xiaomiLicenseDestination -Force | Out-Null
 Copy-Item -LiteralPath (Join-Path $projectRoot `
-    "windows\src\ScreenBridge.Host\third_party\xiaomi-tokens\LICENSE.txt") `
+    "windows\src\Secondo.Host\third_party\xiaomi-tokens\LICENSE.txt") `
     -Destination $xiaomiLicenseDestination -Force
 Copy-Item -LiteralPath (Join-Path $projectRoot `
-    "windows\src\ScreenBridge.Host\third_party\xiaomi-tokens\NOTICE.txt") `
+    "windows\src\Secondo.Host\third_party\xiaomi-tokens\NOTICE.txt") `
     -Destination $xiaomiLicenseDestination -Force
 New-Item -ItemType Directory -Path $naudioLicenseDestination -Force | Out-Null
 Copy-Item -LiteralPath (
     Join-Path $projectRoot `
-        "windows\src\ScreenBridge.Host\third_party\naudio\LICENSE.txt") `
+        "windows\src\Secondo.Host\third_party\naudio\LICENSE.txt") `
     -Destination $naudioLicenseDestination `
     -Force
 
@@ -349,14 +354,14 @@ foreach ($adbRuntimeFile in $adbRuntimeFiles) {
 $driverBuild = Join-Path $projectRoot "windows\driver\x64\$Configuration"
 $driverPackage = Join-Path $outputPath "driver"
 New-Item -ItemType Directory -Path $driverPackage -Force | Out-Null
-Copy-Item -LiteralPath (Join-Path $driverBuild "ScreenBridgeIdd.cer") `
+Copy-Item -LiteralPath (Join-Path $driverBuild "SecondoIdd.cer") `
     -Destination $driverPackage
-Copy-Item -Path (Join-Path $driverBuild "ScreenBridgeIdd\*") `
+Copy-Item -Path (Join-Path $driverBuild "SecondoIdd\*") `
     -Destination $driverPackage `
     -Force
 $inputDriverBuild = Join-Path `
     $projectRoot `
-    "windows\driver\ScreenBridgeInput\x64\$Configuration\ScreenBridgeInput"
+    "windows\driver\SecondoInput\x64\$Configuration\SecondoInput"
 $inputDriverPackage = Join-Path $driverPackage "input"
 New-Item -ItemType Directory `
     -Path $inputDriverPackage `
@@ -379,21 +384,35 @@ $androidDestination = Join-Path $outputPath "android"
 New-Item -ItemType Directory -Path $androidDestination -Force | Out-Null
 Copy-Item -LiteralPath (
     Join-Path $projectRoot "mobile\build\app\outputs\flutter-apk\app-release.apk") `
-    -Destination (Join-Path $androidDestination "ScreenBridge-Android.apk")
+    -Destination (Join-Path $androidDestination "Secondo-Android.apk")
 
 Copy-Item -LiteralPath (Join-Path $projectRoot "THIRD_PARTY_NOTICES.md") `
     -Destination (Join-Path $outputPath "THIRD_PARTY_NOTICES.md")
 
 $dotnetRoot = Split-Path (Get-Command dotnet).Source -Parent
+$fontLicenseDestination = Join-Path $outputPath 'licenses\fonts'
+New-Item -ItemType Directory -Path $fontLicenseDestination -Force | Out-Null
+foreach ($font in $fontCatalog.fonts) {
+    if (-not (Test-Path -LiteralPath (Join-Path $applicationOutput "fonts\$($font.id)\$($font.file)"))) {
+        throw "The package is missing the font $($font.id)."
+    }
+    Copy-Item -LiteralPath (Join-Path $projectRoot ".tools\fonts\$($font.id)\LICENSE.txt") `
+        -Destination (Join-Path $fontLicenseDestination "$($font.id).txt")
+}
+
+if (-not (Test-Path -LiteralPath (Join-Path $applicationOutput 'presets\media\presets.json'))) {
+    throw 'The package is missing the preset media panel layouts.'
+}
+
 $dotnetLicenseDestination = Join-Path $outputPath 'licenses/dotnet'
 New-Item -ItemType Directory -Path $dotnetLicenseDestination -Force | Out-Null
 foreach ($name in @('LICENSE.txt', 'ThirdPartyNotices.txt')) {
     Copy-Item -LiteralPath (Join-Path $dotnetRoot $name) -Destination $dotnetLicenseDestination -Force
 }
 Get-ChildItem -LiteralPath $outputPath -Recurse -File -Filter '*.pdb' | Remove-Item -Force
-if ((Get-ScreenBridgeSourceFingerprint $projectRoot) -ne $sourceFingerprint) {
+if ((Get-SecondoSourceFingerprint $projectRoot) -ne $sourceFingerprint) {
     throw 'Source changed during packaging. Build again from a stable source tree.'
 }
-$manifest = New-ScreenBridgePackageManifest $outputPath $Version $sourceFingerprint ([int]$androidVersionCodeMatch.Groups[1].Value)
+$manifest = New-SecondoPackageManifest $outputPath $Version $sourceFingerprint ([int]$androidVersionCodeMatch.Groups[1].Value)
 Write-Host "Build ID: $($manifest.BuildId)"
-Write-Host "ScreenBridge package created at $outputPath"
+Write-Host "Secondo package created at $outputPath"

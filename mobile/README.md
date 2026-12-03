@@ -1,4 +1,4 @@
-# ScreenBridge mobile receiver
+# Secondo mobile receiver
 
 Flutter receiver for Android, iPhone and iPad. Windows remains the host.
 The shared Dart code handles pairing, encrypted control packets, Wi-Fi video
@@ -18,7 +18,7 @@ From the repository root:
 
 Flutter is pinned to **3.47.8**, Dart **3.13.7**. Android requires API 30 or newer;
 iPhone and iPad require iOS/iPadOS 15 or newer. The release APK uses the existing
-`secrets/android/signing.properties` identity and application ID `com.screenbridge.client`,
+`secrets/android/signing.properties` identity and application ID `com.secondo.client`,
 so an update preserves app data. Pairing must be confirmed again after migrating
 from the Java receiver; its stable device ID is retained.
 
@@ -30,7 +30,9 @@ iOS uses TestFlight or another Apple-signed distribution method.
 The waiting screen keeps the original receiver layout: app icon, name and a
 single Windows connection prompt. Licenses and pairing reset are in the overflow
 menu. Connected modes fill the screen; disconnect from Windows or use Android Back.
-The shared app artwork is `assets/screenbridge.png`. After replacing it, run
+The app artwork is `assets/secondo.png` (full-bleed 1024 px, used for iOS,
+legacy Android and the waiting screen) plus `assets/brand/secondo.ico` and
+`assets/brand/secondo-android-foreground.png`. After replacing them, run
 `.\scripts\update-app-icons.ps1` to regenerate Windows, Android and iOS icons.
 
 ## iPhone and iPad without a local Mac
@@ -42,15 +44,15 @@ Import this repository in Codemagic and select a workflow from
   compilation; its unsigned `.app` cannot be installed on an iPhone.
 - `ios-testflight`: builds a signed IPA and sends it to TestFlight. Add an App Store
   Connect integration named **ScreenBridge App Store Connect**, register
-  `com.screenbridge.client` in your Apple developer account and App Store Connect,
+  `com.secondo.client` in your Apple developer account and App Store Connect,
   and enable automatic distribution signing in Codemagic. Keep credentials in
   Codemagic; they do not belong in this repository.
 - `android`: analyzes, tests and builds a debug APK.
 
-Open ScreenBridge on the mobile device, allow local network access, and select it
-in ScreenBridge on Windows. Confirm the same pairing code on both devices.
+Open Secondo on the mobile device, allow local network access, and select it
+in Secondo on Windows. Confirm the same pairing code on both devices.
 The Windows session selects display, touchpad, media or Deck mode. Bonjour
-advertises `_screenbridge._tcp`; Wi-Fi control uses TCP 28183 and encrypted video
+advertises `_secondo._tcp`; Wi-Fi control uses TCP 28183 and encrypted video
 uses an ephemeral UDP port. Keep the app in the foreground. Backgrounding ends the
 session; reopening advertises the receiver again.
 

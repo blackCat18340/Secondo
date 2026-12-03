@@ -1,239 +1,99 @@
-﻿<p align="center">
-  <img src="assets/screenbridge-icon.png" alt="ScreenBridge" width="160">
-</p>
+<div align="center">
 
-<h1 align="center">ScreenBridge</h1>
+# Secondo
 
-<p align="center">
-  <strong>將 Android 裝置變成 Windows 的延伸螢幕、觸控板、媒體面板或控制台。</strong>
-</p>
+<img src="assets/banner.zh-TW.webp" alt="Secondo：一台 Android 裝置，四種接上電腦的方式" width="100%">
 
-<p align="center">
-  <a href="README.md">English</a> | <strong>繁體中文</strong>
-</p>
+[下載](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [版本紀錄](https://github.com/blackCat18340/Secondo-Release/releases) · [English](README.md)
 
-<p align="center">
-  <a href="https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest">下載</a>
-</p>
+</div>
 
-ScreenBridge 會在 Windows 建立獨立的虛擬顯示器，透過 USB 或區域 Wi-Fi
-將延伸桌面傳送到 Android，並把觸控輸入送回 Windows。Android 裝置也能獨立
-作為低延遲觸控板、用來持續顯示圖片、動畫與影片的 USB 媒體面板，或以大圖示操作
-Windows 的虛擬控制台。每個工作階段
-都有自己的裝置指派與配對狀態。
-
-目前版本：**0.9.0**。變更內容見[版本說明](docs/RELEASE_NOTES.zh-TW.md)。
+Secondo 是 Windows 11 程式，搭配 Android App 使用，可以把 Android 手機或平板當成
+Windows 的螢幕、虛擬控制台、媒體面板或觸控板。電腦和裝置用 USB 或區域網路直接連線，
+不用註冊帳號，資料也不經過雲端。
 
 ## 功能
 
-### 虛擬顯示器
+### 螢幕
 
-最多可建立四個獨立的 Windows 顯示器，並將每個顯示器分別指派給不同的 Android
-裝置。每個顯示器都能個別設定解析度、更新率、編碼格式、碼率、傳輸方式、方向與觸控。
-
-- 使用裝置原生解析度，並支援橫向與直向顯示模式
-- 提供 `50`、`60`、`90`、`120`、`144` 與 `165 FPS`，上限依接收端原生更新率決定
-- 使用 DXGI Desktop Duplication 與 D3D11 處理畫面，支援 H.264 或 HEVC 硬體編碼
-- Android MediaCodec 硬體解碼與等比例畫面輸出
-- 直接觸控操作，並在 Windows 顯示游標回饋
-- 每個顯示器可獨立使用 USB 或區域 Wi-Fi
-
-已實機測試的 GPU 包括 NVIDIA GeForce RTX 3070 Ti、NVIDIA GeForce RTX 5080
-與 Intel Iris Xe Graphics。實際可達解析度與更新率仍會受到硬體編碼器、Android
-裝置解碼能力、電源模式及連線品質影響。
-
-**虛擬顯示器示範**
-
-https://github.com/user-attachments/assets/eccb7b9c-550c-4de5-8dd1-5a535e92a41c
-
-### 觸控板
-
-不建立虛擬顯示器，直接將 Android 觸控螢幕作為 Windows 觸控板。
-
-- 游標加速、輕觸點擊、輕觸拖曳與選用的三指拖曳
-- 高解析度雙指捲動、縮放與震動回饋
-- 瀏覽器上一頁與下一頁手勢
-- Windows 三指與四指手勢
-- 手掌排除、實體尺寸校正與自適應游標濾波
-- 透過虛擬 HID 操作已提權視窗與安全確認畫面
-
-
-
-### 媒體面板
-
-將一台或多台 USB 連接的 Android 裝置作為機殼內、桌面或其他固定位置的媒體面板。
-媒體面板不會建立 Windows 顯示器，也不會啟動桌面影像編碼器。
-
-- 多個獨立媒體面板與持久化裝置指派
-- 集中管理圖片、動畫與影片素材
-- 多圖層版面，支援位置、尺寸、旋轉、透明度、裁切與適應方式
-- 硬體監控元件，顯示 CPU、GPU、記憶體、儲存與網路讀數，每秒更新，可與素材並存
-- 開機自動啟動與 USB 重新連線
-- 每個面板使用獨立內容與版面
-
-硬體不支援的讀數，以及使用者拒絕提權要求的讀數，會顯示為破折號；面板不會因為
-感測器讀不到而中斷。
-
-**媒體面板示範**
-
-https://github.com/user-attachments/assets/4a080853-7167-406a-865d-923138ac4a1a
+把 Android 裝置加成 Windows 的一塊螢幕，最多四塊。使用裝置的原生解析度，更新率最高
+165 FPS（依裝置螢幕而定）。可以直接在裝置上用手指操作 Windows。
 
 ### 虛擬控制台
 
-把手機或桌面變成自己的快捷控制台。常用程式、音樂、音效與燈光操作集中在同一個
-版面，工作、遊戲或直播時隨手就能控制。
+用按鍵、旋鈕和推桿排出自己的控制台，可以分成多頁，切到不同的 Windows 程式時自動換頁。
+按鍵可以：
 
-用自己的圖示和動畫排列按鍵，依不同情境建立分頁；切換 Windows 程式時，也能
-自動換到對應版面。同一顆按鈕可透過短按、長按或連按兩下執行不同操作。
+- 開啟程式、輸入文字、送出快捷鍵、控制 OBS
+- 控制 Spotify 的播放和音量
+- 播放音效，也可以混進麥克風
+- 開關燈，調整亮度、色溫和顏色
+- 顯示 CPU、GPU 等硬體數值
 
-- **工作與直播**：啟動程式、輸入文字、執行快捷鍵，或控制 OBS 場景與錄影。
-- **音樂播放**：直接瀏覽 Spotify 歌曲清單、切歌與調整音量。
-- **音效互動**：一鍵播放音效並與麥克風人聲混合，語音軟體繼續使用原麥克風。
-- **智慧家庭**：開關燈具，調整亮度、色溫與顏色。
-- **系統監控**：把 CPU、GPU 等硬體讀數放在控制台，隨時查看運作狀況。
+同一顆按鍵可以分別設定短按、長按和連按兩下。也可以在電腦桌面上開一個置頂的控制台。
 
-手機可透過 USB 或加密 Wi-Fi 連線，也能從控制台卡片開啟置頂的桌面控制台。
-版面可備份、匯入與匯出，方便保留自己的配置。
+### 媒體面板
 
-**虛擬控制台示範**
+裝置用 USB 接著電腦，持續顯示圖片、GIF、影片，以及即時的 CPU、GPU、記憶體、儲存和網路
+數值，可以放在機殼裡或桌上。
+內建 20 組預設版面。可以設定自動啟動，斷線後會自動重連。
+只支援 USB，不支援 Wi-Fi。
 
-https://github.com/user-attachments/assets/95ac3f4b-d9eb-4d56-b945-5eaf241796b1
+### 觸控板
 
-### 連線與 Android 接收端管理
+不建立螢幕，只把裝置當觸控板用：點擊、拖曳、雙指捲動和縮放，以及三指、四指的 Windows
+手勢。
 
-- USB 直接傳輸與低延遲區域 Wi-Fi 傳輸
-- 初次連線使用六位數配對碼，Windows 與 Android 可分別選擇是否記住裝置
-- Wi-Fi 控制與影像流量皆經過驗證與加密
-- 透過 USB 偵測接收端，並由使用者確認安裝
-- 沒有 USB 線時，可掃描區域網路 QR Code 下載 Android 接收端
-- 透過 Wi-Fi 偵測接收端版本，並在已驗證的連線內更新 APK
-- 保留顯示器、觸控板、媒體面板與裝置指派
+## 安裝
 
+1. 從 [Releases](https://github.com/blackCat18340/Secondo-Release/releases/latest) 下載
+   `Secondo-<版本>-win-x64-setup.exe` 並執行。安裝驅動程式時需要系統管理員權限。
+2. 在 Secondo 開啟 **設定 › Android App › 取得 App**，用手機掃描 QR Code 安裝 App。
+   用 USB 連接的話，開啟 USB 偵錯後，Secondo 會詢問要不要幫你安裝。
+3. 開啟 Android App。在 Secondo 按 **+**，選擇 **螢幕**、**虛擬控制台**、**媒體面板**
+   或 **觸控板**。
+4. 選擇裝置後開始。第一次連線時，確認兩邊顯示的六位數配對碼相同。
 
+關掉主視窗後，Secondo 會留在通知區域繼續執行。
 
-### 效能與診斷
+<details>
+<summary>選用：連接 Spotify</summary>
 
-- 事件驅動畫面擷取與有界共用 GPU texture pool，避免重複編碼靜止畫面及累積過時影格
-- Wi-Fi 影像封包節奏控制、短期封包重排與自適應 Reed-Solomon 遺失修復
-- 分別顯示傳輸、MediaCodec 解碼與 Android 畫面呈現延遲
-- Windows 設定中的結構化診斷日誌，可依層級、元件、工作階段、傳輸方式、時間與文字篩選
+用自己的 Spotify Premium 帳號在
+[Spotify 開發者頁面](https://developer.spotify.com/dashboard/create)建立 Web API
+應用程式，把 `http://127.0.0.1:28187/spotify/` 加為 Redirect URI，再到 Secondo 的
+**連接 Spotify** 對話框填入它的 Client ID。
 
-
+</details>
 
 ## 系統需求
 
-- Windows 11 x64
-- Android 11 或更新版本
-- 支援 H.264 硬體編碼的 GPU；HEVC 需要 Windows GPU 與 Android 接收端同時支援
-- 支援資料傳輸且已啟用 Android USB 偵錯的 USB 連線，或位於相同區域 IPv4 網路的兩端裝置
-- 安裝驅動程式所需的系統管理員權限
+- Windows 11 x64，安裝時需要系統管理員權限
+- Android 11 以上
+- 支援硬體 H.264 編碼的 GPU；使用 HEVC 時，GPU 和 Android 裝置都要支援硬體編解碼
+- 可傳輸資料的 USB 線並開啟 USB 偵錯，或兩台裝置連在同一個區域網路
+  （5 GHz 或 6 GHz 較穩定）
 
-使用 Wi-Fi 時，建議採用干擾較少的 5 GHz 或 6 GHz 直接區域連線。筆電電源模式與
-GPU 驅動設定會直接影響可達更新率。
+已在 NVIDIA GeForce RTX 3070 Ti、RTX 5080 和 Intel Iris Xe Graphics 上測試。
+實際的解析度和更新率，取決於編碼器、Android 解碼器、電源模式和連線品質。
 
-## 安裝與開始使用
+> [!IMPORTANT]
+> 螢幕和輸入驅動程式使用測試簽署。為了讓 Windows 載入它們，安裝程式會把 Secondo
+> 驅動程式憑證加進這台電腦的「受信任的根憑證授權單位」和「受信任的發行者」。
+> 解除安裝 Secondo 時會一併移除。
 
-1. 從 [ScreenBridge Releases](https://github.com/blackCat18340/ScreenBridge-Releases/releases/latest)
-  下載 `ScreenBridge-0.9.0-win-x64-setup.exe`。
-2. 執行安裝程式。安裝程式會部署 ScreenBridge 顯示與虛擬輸入驅動程式、麥克風 APO
-  與音訊服務，並可建立桌面與開始功能表捷徑。
-3. 使用 Wi-Fi 時，在 Android 開啟接收端，並於 Windows 搜尋或串流期間保持開啟；
-  兩端必須連接相同區域網路。使用 USB 時，先啟用開發人員選項與 USB 偵錯，再以
-   支援資料傳輸的線材連接 Windows。若沒有 USB 線，請在 Windows 開啟
-   **設定 > Android 應用程式 > 取得應用程式**，再掃描區域下載 QR Code。
-4. 開啟 ScreenBridge，選擇 `+`，再選擇 **顯示器**、**觸控板**、**媒體面板**或
-  **虛擬控制台**。
-5. 顯示器可設定 Android 裝置、傳輸方式、解析度、更新率、碼率、編碼格式與觸控。
-  觸控板可設定裝置、游標、捲動、點擊與手勢行為。
-6. 啟動顯示器、觸控板、媒體面板或虛擬控制台工作階段。必要時，ScreenBridge 會
-  詢問是否透過
-   USB 安裝接收端。第一次連線時，請在 Windows 與 Android 確認相同配對碼。
+## 疑難排解
 
-透過 Wi-Fi 發現舊版接收端時，ScreenBridge 會將裝置標示為需要更新。支援內建更新的
-接收端可透過已驗證且加密的連線接收隨附 APK，之後由 Android 顯示必要的安裝確認畫面。
-
-關閉主視窗後，ScreenBridge 與執行中的工作階段會留在 Windows 通知區域。可從通知區域
-選單重新開啟視窗或結束程式。
-
-> [!NOTE]
-> 安裝程式使用測試簽署的 ScreenBridge 顯示與虛擬輸入驅動程式。
-
-
-
-### Spotify 設定
-
-使用 Spotify Web API 功能時，先以自己的 Spotify Premium 帳號在
-[Spotify 開發者頁面](https://developer.spotify.com/dashboard/create)建立 Web API 應用程式，
-加入 `http://127.0.0.1:28187/spotify/` 作為 Redirect URI，再於 ScreenBridge 的
-**連接 Spotify** 對話框填入該應用程式的 Client ID，完成帳號授權。
-
-## 效能與輸入行為
-
-設定的 FPS 是最高畫面更新率。ScreenBridge 只會在 DXGI 回報新的桌面或游標內容時送出
-影格，因此靜止桌面顯示的 FPS 可能低於設定值，但不會降低動態畫面的流暢度。
-
-畫面擷取與編碼分別在獨立的 D3D11 裝置與工作執行緒上執行，並透過有界共用 texture
-pool 連接。編碼器只取用最新完成的畫面，並回收過時畫面，在限制延遲的同時保留 GPU
-時間給遊戲與其他應用程式。
-
-實體鍵盤與滑鼠維持原本的 Windows 輸入路徑。Android 觸控封包透過獨立的非同步控制
-路徑送回，並映射成 Windows 合成觸控輸入。單點操作也會更新所選虛擬顯示器上的
-Windows 游標。
-
-觸控板模式會透過已配對的 USB 或加密 Wi-Fi 控制通道傳送有序的高頻率接觸資料，包括
-穩定接觸 ID、位置、壓力、接觸尺寸、可信度與取樣時間。Host 會處理實體尺寸校正、手掌
-排除、自適應低延遲游標濾波、明確的輕觸與拖曳門檻、高解析度慣性捲動、方向鎖定的瀏覽器
-上一頁與下一頁、縮放，以及 Windows 三指或四指手勢。啟用三指拖曳後，可用它直接移動
-項目與視窗，取代三指應用程式手勢。
-
-Wi-Fi 控制與輸入使用已驗證的 AES-256-GCM TCP 通道。H.264 或 HEVC 影格使用獨立且具
-節奏控制的 UDP 通道，每個影格只驗證與加密一次，再切分為小型 shard。有界重排視窗與
-自適應 Reed-Solomon parity 可修復短暫封包遺失；逾時影格組合會被捨棄，無法修復時則要求
-關鍵影格恢復解碼。接收端回饋會平滑調整傳輸節奏，並依遺失狀況調整 parity。設定的網路
-碼率是完整傳輸預算，編碼器預算會依當前 FEC 與協定負擔重新計算：連線乾淨時將更多頻寬
-交還影像編碼器，遺失增加時則保留更多修復容量。接收端會分別回報影格就緒、MediaCodec
-解碼與畫面呈現時間，以區分解碼負擔、Android 輸出佇列等待與顯示更新等待。
-
-## 從原始碼建置
-
-建置環境需要：
-
-- Windows 11 x64
-- .NET 10 SDK
-- Visual Studio 2022 C++ Build Tools
-- Windows 11 SDK 與 Windows Driver Kit
-- JDK 17
-- 用於 Spotify client-protocol helper 的 Rust stable 工具鏈
-- 用於建立 Windows 安裝程式的 Inno Setup 6 或 7
-
-```powershell
-git clone https://github.com/blackCat18340/ScreenBridge.git
-cd ScreenBridge
-
-.\scripts\setup-android.ps1
-.\scripts\build-package.ps1
-.\scripts\build-installer.ps1 -Version 0.9.0
-```
-
-建置輸出：
-
-- 應用程式套件：`artifacts/ScreenBridge`
-- Windows 安裝程式：`artifacts/installer`
-
-`setup-android.ps1` 會在 `.tools` 準備 Android SDK 35。`build-package.ps1`
-會建置 Windows 應用程式、原生擷取程序、IddCx 驅動程式與 Android 接收端。
-`build-installer.ps1` 會建立 Windows x64 安裝程式並清除建置中間檔。打包會檢查套件內容；
-回歸測試與實機驗證分開執行。
-
-## 文件
-
-- [建置與簽署流程](docs/BUILDING.zh-TW.md)
-- [0.9.0 版本說明](docs/RELEASE_NOTES.zh-TW.md)
-- [系統架構](docs/ARCHITECTURE.zh-TW.md)
-
-
+- **Android App 顯示「啟動失敗，請重試」：** 有其他程式佔用了它的網路埠
+  （TCP 28183、UDP 28182），通常是舊版的 ScreenBridge App。強制停止或解除安裝它，
+  再重新開啟 Secondo。
+- **Wi-Fi 找不到裝置：** 讓 Android App 停在前景，兩台裝置連同一個網路。訪客網路通常
+  會讓裝置彼此看不到。
+- **USB 接上後沒有出現裝置：** 使用可傳輸資料的線，開啟 USB 偵錯，並在裝置上允許
+  USB 偵錯。
+- **其他問題：** 開啟 **設定 › 診斷日誌 › 檢視日誌**，可以篩選和匯出日誌。
 
 ## 授權
 
-ScreenBridge 原始程式碼保留所有權利。第三方元件及其授權條款列於
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Secondo 保留所有權利。使用的第三方元件和授權條款列在 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)，
+安裝目錄裡也有一份。

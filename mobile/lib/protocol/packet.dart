@@ -115,7 +115,7 @@ final class PacketConnection {
         fields.getUint64(16, Endian.little) != _receiveSequence ||
         length > PacketCodec.maximumPayload + (receiveKey == null ? 0 : 16) ||
         (receiveKey != null && length < 16)) {
-      throw const FormatException('Invalid ScreenBridge packet.');
+      throw const FormatException('Invalid Secondo packet.');
     }
     var payload = await _read(length);
     if (receiveKey case final key?) {

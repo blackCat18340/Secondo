@@ -4,7 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text.Json;
-using ScreenBridge.App;
+using Secondo.App;
 
 internal static class DeviceSmoke
 {
@@ -55,7 +55,7 @@ internal static class DeviceSmoke
             Console.WriteLine("PASS: raw touchpad contact packet.");
         }
         await Task.Delay(150, stop.Token);
-        foreach (var asset in new[] { (Path: "assets/screenbridge.png", Mime: "image/png"),
+        foreach (var asset in new[] { (Path: "assets/secondo.png", Mime: "image/png"),
             (Path: Path.ChangeExtension(videoPath,"mp4"), Mime: "video/mp4") }) {
         byte[] image = await File.ReadAllBytesAsync(asset.Path, stop.Token);
         var layer = new { mime = asset.Mime, length = image.Length, sha256 = Convert.ToHexString(SHA256.HashData(image)).ToLowerInvariant(),

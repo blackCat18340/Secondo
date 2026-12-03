@@ -4,11 +4,11 @@ import 'package:flutter/services.dart';
 
 /// Only display decoding and OS integration cross this boundary.
 final class ReceiverNative {
-  static const channel = MethodChannel('screenbridge/receiver');
+  static const channel = MethodChannel('secondo/receiver');
 
   /// Frames are kept off the channel that serves the user interface: on
   /// Android this one is answered on a background thread of its own.
-  static const frames = MethodChannel('screenbridge/frames');
+  static const frames = MethodChannel('secondo/frames');
 
   Future<Map<String, dynamic>> deviceInfo() async => Map<String, dynamic>.from(
     await channel.invokeMapMethod<String, dynamic>('deviceInfo') ?? const {},

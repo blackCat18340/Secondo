@@ -15,7 +15,7 @@ val releaseRequested = gradle.startParameter.taskNames.any { it.contains("releas
 if (releaseRequested && !signingFile.isFile) throw GradleException("Android release signing is not configured.")
 
 android {
-    namespace = "com.screenbridge.client"
+    namespace = "com.secondo.client"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -26,7 +26,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.screenbridge.client"
+        applicationId = "com.secondo.client"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 30
@@ -46,7 +46,7 @@ android {
 
     buildTypes {
         release {
-            if (signingFile.isFile) signingConfig = signingConfigs.create("screenbridgeRelease") {
+            if (signingFile.isFile) signingConfig = signingConfigs.create("secondoRelease") {
                 storeFile = signingFile.parentFile.resolve(signingProperties.getProperty("storeFile"))
                 storePassword = signingProperties.getProperty("storePassword")
                 keyAlias = signingProperties.getProperty("keyAlias")

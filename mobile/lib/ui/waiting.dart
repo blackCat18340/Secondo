@@ -12,7 +12,7 @@ class WaitingView extends StatelessWidget {
   Future<void> _action(BuildContext context, String action) async {
     final r = receiver;
     if (action == 'licenses') {
-      showLicensePage(context: context, applicationName: 'ScreenBridge');
+      showLicensePage(context: context, applicationName: 'Secondo');
     } else if (action == 'forget') {
       final approved = await showDialog<bool>(
         context: context,
@@ -58,7 +58,7 @@ class WaitingView extends StatelessWidget {
                       ClipRRect(
                         borderRadius: BorderRadius.circular(18),
                         child: Image.asset(
-                          'packages/screenbridge_assets/screenbridge.png',
+                          'packages/secondo_assets/secondo.png',
                           key: const ValueKey('receiver-logo'),
                           width: 72,
                           height: 72,
@@ -67,7 +67,7 @@ class WaitingView extends StatelessWidget {
                       ),
                       const SizedBox(height: 24),
                       const Text(
-                        'ScreenBridge',
+                        'Secondo',
                         key: ValueKey('receiver-title'),
                         style: TextStyle(
                           fontSize: 22,

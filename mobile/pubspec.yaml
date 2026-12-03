@@ -1,7 +1,7 @@
-name: screenbridge_receiver
-description: ScreenBridge receiver for Android, iPhone, and iPad.
+name: secondo_receiver
+description: Secondo receiver for Android, iPhone, and iPad.
 publish_to: 'none'
-version: 0.9.0+66
+version: 1.0.0+72
 
 environment:
   sdk: ^3.13.7
@@ -16,7 +16,7 @@ dependencies:
   path_parsing: ^1.1.0
   pointycastle: ^4.0.0
   video_player: ^2.14.1
-  screenbridge_assets:
+  secondo_assets:
     path: ../assets
 
 dev_dependencies:

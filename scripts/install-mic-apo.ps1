@@ -6,9 +6,9 @@ param(
 $ErrorActionPreference='Stop'
 if (-not $BinaryDirectory) { $BinaryDirectory=Join-Path (Split-Path -Parent $PSScriptRoot) 'app\audio-agent' }
 $audioDirectory=[IO.Path]::GetFullPath($BinaryDirectory)
-$audioExe=Join-Path $audioDirectory 'ScreenBridge.AudioAgent.exe'
-$audioDll=Join-Path $audioDirectory 'ScreenBridge.MicApo.dll'
-$audioServiceName='ScreenBridgeAudio'
+$audioExe=Join-Path $audioDirectory 'Secondo.AudioAgent.exe'
+$audioDll=Join-Path $audioDirectory 'Secondo.MicApo.dll'
+$audioServiceName='SecondoAudio'
 $audioCommand='"'+$audioExe+'" --service'
 $audioService=Get-Service -Name $audioServiceName -ErrorAction SilentlyContinue
 if ($Action -eq 'Status') {
@@ -20,11 +20,11 @@ if ($Action -eq 'Status') {
 }
 $audioIdentity=[Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not ([Security.Principal.WindowsPrincipal]::new($audioIdentity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    throw 'Audio installation requires the same administrator permission as ScreenBridge Setup.'
+    throw 'Audio installation requires the same administrator permission as Secondo Setup.'
 }
 if ($audioService) {
-    $audioInstalledService=Get-CimInstance Win32_Service -Filter "Name='ScreenBridgeAudio'"
-    if ($audioInstalledService.PathName -ine $audioCommand) { throw 'Another path owns ScreenBridgeAudio; it was preserved.' }
+    $audioInstalledService=Get-CimInstance Win32_Service -Filter "Name='SecondoAudio'"
+    if ($audioInstalledService.PathName -ine $audioCommand) { throw 'Another path owns SecondoAudio; it was preserved.' }
 }
 if ($Action -in @('PrepareUpgrade','Remove')) {
     if ($audioService -and $audioService.Status -ne 'Stopped') {
@@ -48,7 +48,7 @@ if ($Action -in @('PrepareUpgrade','Remove')) {
 }
 foreach ($audioFile in @($audioExe,$audioDll)) { if (-not (Test-Path -LiteralPath $audioFile)) { throw ('Missing audio payload: '+$audioFile) } }
 if (-not $audioService) {
-    New-Service -Name $audioServiceName -BinaryPathName $audioCommand -DisplayName 'ScreenBridge Microphone Audio' -StartupType Automatic -DependsOn 'AudioEndpointBuilder' | Out-Null
+    New-Service -Name $audioServiceName -BinaryPathName $audioCommand -DisplayName 'Secondo Microphone Audio' -StartupType Automatic -DependsOn 'AudioEndpointBuilder' | Out-Null
 }
 & sc.exe failure $audioServiceName reset= 86400 actions= restart/3000/restart/10000/restart/30000 | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Audio service recovery configuration failed.' }

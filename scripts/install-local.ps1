@@ -3,23 +3,23 @@
 param(
     [string]$Installer = '',
     [string]$Package = '',
-    [string]$Installed = 'C:\Program Files\ScreenBridge',
+    [string]$Installed = 'C:\Program Files\Secondo',
     [switch]$VerifyOnly
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'delivery-integrity.ps1')
 if ([string]::IsNullOrWhiteSpace($Installer)) {
-    $Installer = Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts/installer/ScreenBridge-0.8.1-win-x64-setup.exe'
+    $Installer = Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts/installer/Secondo-0.8.1-win-x64-setup.exe'
 }
 $installerPath = [IO.Path]::GetFullPath($Installer)
 $manifestPath = if ($Package) { Join-Path $Package 'package-manifest.json' } else { $installerPath + '.manifest.json' }
 $manifest = if ($Package) {
-    Test-ScreenBridgePackageManifest $Package $manifestPath
+    Test-SecondoPackageManifest $Package $manifestPath
 } else {
     $savedManifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding utf8 | ConvertFrom-Json
     if ($savedManifest.Schema -ne 1 -or $savedManifest.SourceFingerprint -notmatch '^[A-F0-9]{64}$' -or
         $savedManifest.Files.Count -eq 0 -or $savedManifest.BuildId -notmatch '^[A-F0-9]{64}$' -or
-        (Get-ScreenBridgeBuildId $savedManifest.Version $savedManifest.SourceFingerprint $savedManifest.Files) -ne $savedManifest.BuildId) {
+        (Get-SecondoBuildId $savedManifest.Version $savedManifest.SourceFingerprint $savedManifest.Files) -ne $savedManifest.BuildId) {
         throw 'Installer package manifest has an invalid content identity.'
     }
     $savedManifest
@@ -32,7 +32,7 @@ if ($receipt.BuildId -ne $manifest.BuildId -or
 }
 if (-not $VerifyOnly) {
     # The installer owns process shutdown, driver setup, and UAC. No /MIR or
-    # broad process termination against unrelated ScreenBridge processes.
+    # broad process termination against unrelated Secondo processes.
     $setup = Start-Process -FilePath $installerPath -ArgumentList @('/NORESTART') -Wait -PassThru
     if ($setup.ExitCode -ne 0) { throw "Setup exited with code $($setup.ExitCode). Installation is not verified." }
 }
@@ -42,5 +42,5 @@ if (-not (Test-Path -LiteralPath $installedManifest) -or
     (Get-FileHash -LiteralPath $manifestPath -Algorithm SHA256).Hash) {
     throw 'Installed build receipt is missing or differs from the expected build.'
 }
-$verified = Test-ScreenBridgePackageManifest $Installed $manifestPath -Installed
+$verified = Test-SecondoPackageManifest $Installed $manifestPath -Installed
 Write-Output "Verified installed build: $($verified.BuildId)"

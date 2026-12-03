@@ -1,4 +1,4 @@
-using ScreenBridge.App;
+using Secondo.App;
 using System.Text.Json;
 
 if (args.FirstOrDefault() == "--check-startup") return StartupChecks.Run();

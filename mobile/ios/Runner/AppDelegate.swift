@@ -15,14 +15,14 @@ import CryptoKit
 
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
-    guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ScreenBridgeReceiver") else { return }
+    guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "SecondoReceiver") else { return }
     let receiver = ReceiverBridge()
-    registrar.register(receiver, withId: "screenbridge/video")
-    let channel = FlutterMethodChannel(name: "screenbridge/receiver", binaryMessenger: registrar.messenger())
+    registrar.register(receiver, withId: "secondo/video")
+    let channel = FlutterMethodChannel(name: "secondo/receiver", binaryMessenger: registrar.messenger())
     channel.setMethodCallHandler { call, result in receiver.handle(call, result) }
     // Video frames use a channel of their own, which Android answers off the
     // UI thread. Here the same handler already hands them to its own queue.
-    let frames = FlutterMethodChannel(name: "screenbridge/frames", binaryMessenger: registrar.messenger())
+    let frames = FlutterMethodChannel(name: "secondo/frames", binaryMessenger: registrar.messenger())
     frames.setMethodCallHandler { call, result in receiver.handle(call, result) }
   }
 }
@@ -36,7 +36,7 @@ private final class ReceiverBridge: NSObject, FlutterPlatformViewFactory {
   private var parameterSets: [Int: Data] = [:]
   private var format: CMVideoFormatDescription?
   private var configured = false
-  private let queue = DispatchQueue(label: "ScreenBridge.video", qos: .userInteractive)
+  private let queue = DispatchQueue(label: "Secondo.video", qos: .userInteractive)
 
   func createArgsCodec() -> FlutterMessageCodec & NSObjectProtocol { FlutterStandardMessageCodec.sharedInstance() }
   func create(withFrame frame: CGRect, viewIdentifier viewId: Int64, arguments args: Any?) -> FlutterPlatformView {

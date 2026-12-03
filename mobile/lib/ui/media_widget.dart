@@ -12,13 +12,15 @@ import 'deck.dart';
 class MediaWidgetStyle {
   MediaWidgetStyle(Map<String, dynamic> value, String kind)
       : look = _choice(value['look'], 'instrument', looks),
-        fontFamily = _choice(value['fontFamily'], 'system',
-            const ['system', 'sans', 'mono', 'serif']),
+        fontFamily = isFontKey(text(value['fontFamily']))
+            ? text(value['fontFamily'])
+            : 'system',
         fontWeight = _weight(integer(value['fontWeight'], 550)),
         fontSize = _bounded(value['fontSize'], _defaultFontSize(kind), .04, .90),
         alignment = _choice(value['alignment'], 'left',
             const ['left', 'center', 'right']),
         graphicSize = _bounded(value['graphicSize'], 1, .25, 1),
+        glow = _bounded(value['glow'], 0, 0, 1),
         graphicX = _bounded(value['graphicX'], 0, -.6, .6),
         graphicY = _bounded(value['graphicY'], 0, -.6, .6),
         borderColor = deckColor(value['borderColor'], const Color(0xff3c5356)),
@@ -53,7 +55,7 @@ class MediaWidgetStyle {
   final String centerColorMode, centerMetric, centerLabel, outerLabel;
   final String legendPosition, caption;
   final int fontWeight;
-  final double fontSize, graphicSize, graphicX, graphicY;
+  final double fontSize, graphicSize, graphicX, graphicY, glow;
   final double borderWidth, borderRadius, innerMaximum;
   final Color borderColor, centerColor;
   final bool hasCenterColor;
@@ -202,6 +204,31 @@ class MediaWidgetPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    _prepare();
+    if (style.glow > 0) {
+      // The same drawing, blurred and tinted, under the sharp one: a tight
+      // glow on the strokes and a wide one around them, which is what the
+      // editor's two zero-depth shadows draw. Sized against the panel's
+      // short edge, so a thin bar glows as far as a large ring.
+      final shortEdge = size.width / math.max(.01, number(spec['width'], .35));
+      final colour =
+          (kind == 'text' ? _ink : _main.color).withValues(alpha: style.glow);
+      for (final sigma in [shortEdge * .0167, shortEdge * .005]) {
+        canvas.saveLayer(
+          null,
+          Paint()
+            ..imageFilter = ui.ImageFilter.blur(
+                sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.decal)
+            ..colorFilter = ColorFilter.mode(colour, BlendMode.srcIn),
+        );
+        _draw(canvas, size);
+        canvas.restore();
+      }
+    }
+    _draw(canvas, size);
+  }
+
+  void _prepare() {
     _ink = deckColor(spec['textColor']);
     _muted = _ink.withAlpha(140);
     _track = _trackColor(spec['trackColor']);
@@ -209,7 +236,7 @@ class MediaWidgetPainter extends CustomPainter {
     _label = spec['showTitle'] == true ? text(spec['title']) : '';
     _main = _read(
         text(spec['metric']),
-        deckColor(spec['color'], const Color(0xfff2a93b)),
+        deckColor(spec['color'], const Color(0xff2f9271)),
         style.colorMode,
         MediaWidgetStyle._thresholds(spec['thresholds']),
         fraction);
@@ -224,7 +251,9 @@ class MediaWidgetPainter extends CustomPainter {
         style.centerMetric.isEmpty ? text(spec['metric']) : style.centerMetric;
     _center = _read(centerKey, style.hasCenterColor ? style.centerColor : _ink,
         style.centerColorMode, style.centerThresholds, fraction);
+  }
 
+  void _draw(Canvas canvas, Size size) {
     final frame = Offset.zero & size;
     if (kind == 'text') {
       _textWidget(canvas, size);
@@ -1034,6 +1063,10 @@ class MediaWidgetPainter extends CustomPainter {
   }
 
   // -------------------------------------------------------------- lettering
+  /// A font file the panel received, rather than one of the built-in faces.
+  bool get _fileFont =>
+      !const ['system', 'sans', 'mono', 'serif'].contains(style.fontFamily);
+
   String get _family => switch (style.fontFamily) {
         'mono' => 'monospace',
         'serif' => 'serif',
@@ -1048,8 +1081,13 @@ class MediaWidgetPainter extends CustomPainter {
         style: TextStyle(
           color: color,
           fontSize: math.max(1, size),
-          fontFamily: family ?? _family,
+          // A chosen font file wins over a look's own monospace, as in the
+          // editor; a variable one is set to the weight on its axis.
+          fontFamily: _fileFont ? style.fontFamily : family ?? _family,
           fontWeight: FontWeight.values[(weight ~/ 100).clamp(1, 9) - 1],
+          fontVariations: _fileFont
+              ? [ui.FontVariation('wght', weight.clamp(100, 900).toDouble())]
+              : null,
           fontFeatures: const [ui.FontFeature.tabularFigures()],
         ),
       ),

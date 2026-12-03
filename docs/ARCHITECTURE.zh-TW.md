@@ -1,10 +1,10 @@
-# ScreenBridge 系統架構
+# Secondo 系統架構
 
 [English](ARCHITECTURE.md) | **繁體中文**
 
-適用版本：**ScreenBridge 0.9.0**。變更內容見[版本說明](RELEASE_NOTES.zh-TW.md)。
+適用版本：**Secondo 1.0.0**。變更內容見[版本說明](RELEASE_NOTES.zh-TW.md)。
 
-ScreenBridge 將 Android 裝置呈現為獨立的 Windows IddCx 顯示器。每個執行中的
+Secondo 將 Android 裝置呈現為獨立的 Windows IddCx 顯示器。每個執行中的
 顯示器都有隔離的擷取、編碼、傳輸、解碼與輸入工作階段。串流可使用 ADB USB
 直接通道或已驗證的區域 Wi-Fi 傳輸。觸控板工作階段透過相同的配對與傳輸機制傳送
 原始多點接觸資料。USB 媒體面板則傳送受管理的圖片或影片素材，不建立 Windows
@@ -15,16 +15,16 @@ ScreenBridge 將 Android 裝置呈現為獨立的 Windows IddCx 顯示器。每�
 ```mermaid
 flowchart LR
     subgraph WINDOWS["Windows"]
-        DWM["DWM"] --> IDD["ScreenBridge IddCx 顯示器"]
+        DWM["DWM"] --> IDD["Secondo IddCx 顯示器"]
         IDD --> DDA["DXGI Desktop Duplication"]
         DDA --> CURSOR["D3D11 桌面與游標合成"]
         CURSOR --> NV12["D3D11 BGRA 轉 NV12"]
         NV12 --> ENCODER["顯示 GPU 的 H.264 或 HEVC 編碼器"]
         ENCODER --> PIPE["Named pipe"]
-        PIPE --> HOST["ScreenBridge Host"]
+        PIPE --> HOST["Secondo Host"]
         LIBRARY["受管理的媒體庫"] --> HOST
         HOST --> WINTOUCH["Windows 合成觸控輸入"]
-        HOST --> VHID["ScreenBridge 虛擬 HID 游標"]
+        HOST --> VHID["Secondo 虛擬 HID 游標"]
         VHID --> HIDCLASS["Windows HID 輸入堆疊"]
         HOST --> WINGESTURE["Windows 滾輪與手勢輸入"]
     end
@@ -52,20 +52,20 @@ flowchart LR
 
 | 元件 | 職責 |
 | --- | --- |
-| `ScreenBridge.App` | WPF 使用者介面、裝置探索、顯示配置、配對、設定、媒體庫與工作階段生命週期 |
-| `ScreenBridge.Audio` | 音效版解碼、透過 Windows 預設輸出播放音效，以及與原麥克風注入服務通訊 |
-| `ScreenBridge.AudioAgent` | 將音效 PCM 傳給麥克風 APO 的 Windows 服務 |
-| `ScreenBridge.MicApo` | 將音效混入選定實體麥克風的原生 APO |
-| `ScreenBridge.DeckPluginSdk` | 受控 Virtual Deck 外掛使用的公開介面 |
-| `ScreenBridge.DisplayAgent` | 以提高權限建立及探測 software display adapter |
-| `ScreenBridge.Monitoring` | 硬體感測器收集，以及與提權代理程式溝通的 named-pipe 介面 |
-| `ScreenBridge.MonitorAgent` | 以提高權限讀取需要 ring-0 存取的硬體感測器 |
-| `ScreenBridge.Native` | software-device 與驅動程式控制操作的原生 bridge |
-| `ScreenBridgeIdd` | IddCx 介面卡、顯示器 connector、EDID 產生與顯示模式發佈 |
-| `ScreenBridgeInput` | 提供觸控板游標移動與按鍵報告的 UMDF 虛擬 HID 驅動程式 |
-| `ScreenBridge.Capture` | DDA 擷取、游標合成、D3D11 轉換，以及 H.264 或 HEVC 硬體編碼 |
-| `ScreenBridge.Host` | USB／Wi-Fi 工作階段、已驗證握手、影像與媒體傳輸、傳輸回饋、顯示器觸控與觸控板輸入注入 |
-| `ScreenBridge.Protocol` | 封包 framing、網路安全、UDP 影像 framing、Reed-Solomon 修復、顯示器觸控與原始觸控板 frame 定義 |
+| `Secondo.App` | WPF 使用者介面、裝置探索、顯示配置、配對、設定、媒體庫與工作階段生命週期 |
+| `Secondo.Audio` | 音效版解碼、透過 Windows 預設輸出播放音效，以及與原麥克風注入服務通訊 |
+| `Secondo.AudioAgent` | 將音效 PCM 傳給麥克風 APO 的 Windows 服務 |
+| `Secondo.MicApo` | 將音效混入選定實體麥克風的原生 APO |
+| `Secondo.DeckPluginSdk` | 受控 Virtual Deck 外掛使用的公開介面 |
+| `Secondo.DisplayAgent` | 以提高權限建立及探測 software display adapter |
+| `Secondo.Monitoring` | 硬體感測器收集，以及與提權代理程式溝通的 named-pipe 介面 |
+| `Secondo.MonitorAgent` | 以提高權限讀取需要 ring-0 存取的硬體感測器 |
+| `Secondo.Native` | software-device 與驅動程式控制操作的原生 bridge |
+| `SecondoIdd` | IddCx 介面卡、顯示器 connector、EDID 產生與顯示模式發佈 |
+| `SecondoInput` | 提供觸控板游標移動與按鍵報告的 UMDF 虛擬 HID 驅動程式 |
+| `Secondo.Capture` | DDA 擷取、游標合成、D3D11 轉換，以及 H.264 或 HEVC 硬體編碼 |
+| `Secondo.Host` | USB／Wi-Fi 工作階段、已驗證握手、影像與媒體傳輸、傳輸回饋、顯示器觸控與觸控板輸入注入 |
+| `Secondo.Protocol` | 封包 framing、網路安全、UDP 影像 framing、Reed-Solomon 修復、顯示器觸控與原始觸控板 frame 定義 |
 | Android 接收端 | 探索、配對、傳輸驗證、封包修復、MediaCodec 解碼、媒體呈現、顯示器觸控傳送與原始觸控板取樣 |
 
 ## 顯示器生命週期
@@ -84,16 +84,16 @@ UI 管理最多四個顯示器插槽。新增顯示器時，會指派可用的 c
 驅動程式依資料建立 EDID，並發佈原生模式及內建的橫向與直向模式。Windows 接著透過
 DisplayConfig 將該顯示器連接到延伸桌面。
 
-替換 Android 指派時，ScreenBridge 插槽會保持不變。若新裝置的原生尺寸或實體尺寸
+替換 Android 指派時，Secondo 插槽會保持不變。若新裝置的原生尺寸或實體尺寸
 不同，UI 會替換該插槽的顯示器身分、等待顯示拓撲穩定，再還原已儲存的顯示狀態。
-其他執行中的 ScreenBridge 插槽會保留自己的顯示器物件與串流工作階段。
+其他執行中的 Secondo 插槽會保留自己的顯示器物件與串流工作階段。
 
 ## 顯示器狀態
 
-ScreenBridge 會為每個 connector 在下列檔案儲存一筆記錄：
+Secondo 會為每個 connector 在下列檔案儲存一筆記錄：
 
 ```text
-%LOCALAPPDATA%\ScreenBridge\display-settings.json
+%LOCALAPPDATA%\Secondo\display-settings.json
 ```
 
 每筆記錄包含：
@@ -107,20 +107,20 @@ ScreenBridge 會為每個 connector 在下列檔案儲存一筆記錄：
 - Android 裝置指派
 - 觸控設定
 
-儲存區也會記錄每個 Android serial 最後選取的更新率。插槽恢復時，ScreenBridge 會
+儲存區也會記錄每個 Android serial 最後選取的更新率。插槽恢復時，Secondo 會
 還原 Windows 配置與串流設定。改指派其他裝置時，會先調整原生尺寸及該裝置的更新率
 偏好，再重新連接顯示器。
 
-應用程式偏好儲存在 `%LOCALAPPDATA%\ScreenBridge\application-settings.json`；
-Windows 配對資料儲存在 `%LOCALAPPDATA%\ScreenBridge\pairing.json`。
+應用程式偏好儲存在 `%LOCALAPPDATA%\Secondo\application-settings.json`；
+Windows 配對資料儲存在 `%LOCALAPPDATA%\Secondo\pairing.json`。
 
-媒體面板定義儲存在 `%LOCALAPPDATA%\ScreenBridge\media-panel-settings.json`。
-匯入內容會複製到 `%LOCALAPPDATA%\ScreenBridge\media-library`，因此移動原始檔案
+媒體面板定義儲存在 `%LOCALAPPDATA%\Secondo\media-panel-settings.json`。
+匯入內容會複製到 `%LOCALAPPDATA%\Secondo\media-library`，因此移動原始檔案
 不會破壞已指派的面板。
 
 ## 串流生命週期
 
-每個執行中的串流都會建立一個 `ScreenBridge.Host` 程序。
+每個執行中的串流都會建立一個 `Secondo.Host` 程序。
 
 1. UI 驗證所選顯示器與 Android 裝置。
 2. 接收端能力提供原生像素尺寸、實體尺寸與最高更新率。
@@ -149,7 +149,7 @@ TCP 連線、UDP port、隨機 session ID 與 session keys。
 
 ### GPU 選擇
 
-Host 會解析所選虛擬顯示器所屬的 DXGI adapter。`ScreenBridge.Capture` 會在該 adapter
+Host 會解析所選虛擬顯示器所屬的 DXGI adapter。`Secondo.Capture` 會在該 adapter
 分別建立擷取與編碼 D3D11 裝置，使桌面擷取、色彩轉換與編碼都留在顯示器所屬 GPU。
 這對混合 GPU 筆電尤其重要。
 
@@ -216,7 +216,7 @@ Host 的每個 ADB 操作都會指定所選 Android serial。它會啟動目前 
 receiver Activity、等待該使用者的 bridge socket，再建立從專用 loopback TCP port
 到該 socket 的 ADB forwarding。
 
-連線會雙向承載 ScreenBridge packet framing：
+連線會雙向承載 Secondo packet framing：
 
 - Windows 到 Android：握手、影像設定、已編碼 access unit 與媒體面板內容
 - Android 到 Windows：能力、配對回應與觸控 frame
@@ -243,7 +243,7 @@ Android Activity 擁有 UDP discovery socket、TCP control listener、畫面呈�
 
 較舊且支援更新的接收端，可透過專用且已驗證的工作階段取得 Windows 安裝內嵌的 APK。
 連線會重用已記住的配對 secret，以全新雙向 AES-256-GCM 金鑰加密，並且只接受與已安裝
-接收端使用相同憑證簽署的 ScreenBridge 套件。Android 原生 package installer 會暫存 APK，
+接收端使用相同憑證簽署的 Secondo 套件。Android 原生 package installer 會暫存 APK，
 並要求裝置使用者核准安裝。
 
 網路資料平面會分開處理延遲敏感流量：
@@ -304,7 +304,7 @@ frame，內容包含實體座標、壓力、接觸幾何、可信度及 100-micr
 
 Host 以百分之一英吋進行手勢辨識，並在可用時採用觸控硬體回報的解析度。它會排除手掌、
 套用依速度調整且不合併 mouse event 的游標濾波，並以實體距離門檻區分移動、輕觸與雙擊
-拖曳。游標與按鍵事件透過 `ScreenBridgeInput` UMDF HID minidriver 及 Windows HID
+拖曳。游標與按鍵事件透過 `SecondoInput` UMDF HID minidriver 及 Windows HID
 輸入堆疊送出，因此在提權與安全 Windows 畫面仍能使用。Host 也會透過 Windows 輸入
 路徑產生具衰減慣性的高解析度雙指捲動、方向鎖定的上一頁與下一頁、縮放、工作檢視、
 應用程式切換、虛擬桌面切換及選用三指拖曳。確認點擊、拖曳鎖定與多指手勢後，會先將
@@ -319,7 +319,7 @@ Windows UI 可儲存多個具名稱的媒體面板。每個面板都有自己的
 匯入的 JPG、PNG、GIF、WebP、MP4 與 WebM 檔案會複製到本機媒體庫，單檔上限
 512 MiB。Host 會在握手時傳送素材描述與 SHA-256 hash。Android 會重用 hash 相符的
 快取素材，或以有界協定封包接收檔案，驗證長度與 hash 後在專用全螢幕媒體畫面呈現。
-媒體傳輸不會啟動桌面擷取、D3D11 轉換、硬體編碼或 ScreenBridge 低延遲影像解碼器。
+媒體傳輸不會啟動桌面擷取、D3D11 轉換、硬體編碼或 Secondo 低延遲影像解碼器。
 
 已指派面板可在 USB 裝置出現時啟動。啟動只會在有界次數內重試；手動停止面板後，
 目前應用程式執行期間不會再自動重新啟動。
@@ -353,12 +353,12 @@ Windows 回報新歌曲或恢復播放時，共用播放器快取會進入最長
 
 ## 音效混音
 
-`ScreenBridge.Audio` 解碼音效，送往 Windows 預設播放裝置，並透過
-`ScreenBridgeAudio` 服務將音效樣本送到選定麥克風的 endpoint APO。EFX APO 將音效
+`Secondo.Audio` 解碼音效，送往 Windows 預設播放裝置，並透過
+`SecondoAudio` 服務將音效樣本送到選定麥克風的 endpoint APO。EFX APO 將音效
 混入麥克風擷取串流，語音軟體繼續選用該實體麥克風，不需要虛擬音源線或替代輸入。
 
 每個音效動作儲存自己的 0～200% 音量。獨立的 0～100% 音效總音量與麥克風選擇
-儲存在此電腦的 `%LOCALAPPDATA%\ScreenBridge\soundboard.json`，不放入共用控制台
+儲存在此電腦的 `%LOCALAPPDATA%\Secondo\soundboard.json`，不放入共用控制台
 版面。兩條輸出路徑的音效貢獻皆為「音效樣本 × 按鍵音量 × 總音量」；總音量也會影響
 正在播放的音效，不改變人聲增益。APO 會將最後混音樣本限制在有效輸出範圍內。
 
@@ -376,7 +376,7 @@ Deck 回報包含 `stateSession`、`sequence`、`source`、`quality` 與 `observ
 但不能將它當成目前已確認的播放狀態。拖曳預覽與正式觀測值分開保存。
 
 Spotify 由每位使用者的 broker 共用播放快取與控制。Windows 本機讀值提供播放狀態；
-雲端提供播放來源、Tracks 與收藏資訊。`ScreenBridge.Host --spotify-capabilities`
+雲端提供播放來源、Tracks 與收藏資訊。`Secondo.Host --spotify-capabilities`
 不呼叫 Web API，回報前置條件、本機已確認能力、冷卻或不可用原因；可設定的路徑
 不等同實測成功。只有來源改變、歌曲不變的情境仍靠輪詢，不宣告即時保證。
 目前推薦佇列的直接選曲仍不可用：公開播放器 API 沒有直接選取既有佇列項目的操作。
@@ -385,14 +385,17 @@ Spotify 由每位使用者的 broker 共用播放快取與控制。Windows 本�
 
 ## 診斷
 
-`ScreenBridge.App`、`ScreenBridge.Host` 與 `ScreenBridge.DisplayAgent` 會在
-`%LOCALAPPDATA%\ScreenBridge\Logs` 寫入 JSON Lines。每個程序都透過背景工作的
+`Secondo.App`、`Secondo.Host` 與 `Secondo.DisplayAgent` 會在
+`%LOCALAPPDATA%\Secondo\Logs` 寫入 JSON Lines。每個程序都透過背景工作的
 有界 queue 寫入，擷取與輸入 thread 不會等待日誌檔案。
 
 每筆記錄包含 run ID，並在適用時包含串流 session ID、顯示器插槽、雜湊後裝置 ID
 與傳輸方式。Host 輸出、原生擷取錯誤、驅動程式探測、工作階段變更及彙總串流指標使用
 相同格式。設定對話框可依層級、元件、工作階段、傳輸方式、時間或文字篩選，並匯出
 篩選結果。
+
+Android 接收端會分別回報影格就緒、MediaCodec 解碼與畫面呈現的時間，因此 Wi-Fi
+指標能分辨解碼本身的耗時，以及在 Android 輸出 queue 與等待螢幕更新的時間。
 
 日誌檔達到 5 MiB 時輪替，超過七天的檔案會被移除，整個目錄上限為 50 MiB。日誌不會
 記錄配對 token、裝置 serial、觸控座標、按鍵內容或影格內容。

@@ -1,6 +1,6 @@
 Set-StrictMode -Version Latest
 
-function Remove-ScreenBridgeBuildIntermediates {
+function Remove-SecondoBuildIntermediates {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory)]
@@ -35,16 +35,16 @@ function Remove-ScreenBridgeBuildIntermediates {
         'mobile\build',
         'mobile\android\.gradle',
         'mobile\android\.kotlin',
-        'rust\screenbridge-spotify\target',
+        'rust\secondo-spotify\target',
         'windows\driver\x64',
-        'windows\driver\ScreenBridgeIdd\x64',
-        'windows\driver\ScreenBridgeInput\x64',
-        'windows\native\ScreenBridge.Capture\x64',
-        'windows\native\ScreenBridge.Native\x64',
-        'windows\native\ScreenBridge.MicApo\x64',
+        'windows\driver\SecondoIdd\x64',
+        'windows\driver\SecondoInput\x64',
+        'windows\native\Secondo.Capture\x64',
+        'windows\native\Secondo.Native\x64',
+        'windows\native\Secondo.MicApo\x64',
         'artifacts\.build',
-        'artifacts\ScreenBridge',
-        'artifacts\ScreenBridge-installer-payload',
+        'artifacts\Secondo',
+        'artifacts\Secondo-installer-payload',
         'artifacts\acceptance',
         'artifacts\ui\spotify-api-budget'
     ) | ForEach-Object { Add-BuildPath (Join-Path $root $_) }
@@ -61,9 +61,9 @@ function Remove-ScreenBridgeBuildIntermediates {
     }
 
     foreach ($nativeProject in @(
-            'windows\native\ScreenBridge.Capture',
-            'windows\native\ScreenBridge.Native',
-            'windows\native\ScreenBridge.MicApo')) {
+            'windows\native\Secondo.Capture',
+            'windows\native\Secondo.Native',
+            'windows\native\Secondo.MicApo')) {
         $nativePath = Join-Path $root $nativeProject
         if (-not (Test-Path -LiteralPath $nativePath)) { continue }
         Get-ChildItem -LiteralPath $nativePath -Directory -Force |

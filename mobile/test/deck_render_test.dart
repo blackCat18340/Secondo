@@ -3,9 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:screenbridge_receiver/receiver/controller.dart';
-import 'package:screenbridge_receiver/receiver/models.dart';
-import 'package:screenbridge_receiver/ui/deck.dart';
+import 'package:secondo_receiver/receiver/controller.dart';
+import 'package:secondo_receiver/receiver/models.dart';
+import 'package:secondo_receiver/ui/deck.dart';
 
 Map<String, dynamic> key(
   String id,
@@ -38,7 +38,7 @@ void main() {
         Future.value(
           ByteData.sublistView(
             File(
-              '../windows/src/ScreenBridge.App/Assets/Fonts/NotoSansTC-Regular.ttf',
+              '../windows/src/Secondo.App/Assets/Fonts/NotoSansTC-Regular.ttf',
             ).readAsBytesSync(),
           ),
         ),

@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '0.9.0',
+    [string]$Version = '1.0.0',
     [string]$OutputDirectory = '',
     [switch]$KeepBuildIntermediates
 )
@@ -67,12 +67,12 @@ try {
         -Configuration Release `
         -OutputDirectory $packagePath
     if ($LASTEXITCODE -ne 0) {
-        throw 'ScreenBridge package build failed.'
+        throw 'Secondo package build failed.'
     }
 
     if (-not (Test-Path -LiteralPath (
-            Join-Path $packagePath 'app\ScreenBridge.App.exe'))) {
-        throw "ScreenBridge package is missing: $packagePath"
+            Join-Path $packagePath 'app\Secondo.App.exe'))) {
+        throw "Secondo package is missing: $packagePath"
     }
 
     New-Item -ItemType Directory -Path $payloadPath | Out-Null
@@ -85,35 +85,35 @@ try {
         -Force
 
     # Compile precisely the package that was verified; never publish it again.
-    $verified = Test-ScreenBridgePackageManifest $payloadPath (Join-Path $packagePath 'package-manifest.json')
+    $verified = Test-SecondoPackageManifest $payloadPath (Join-Path $packagePath 'package-manifest.json')
 
     $requiredPayloadFiles = @(
-        'app\ScreenBridge.App.exe',
-        'app\host\ScreenBridge.Host.exe',
-        'app\host\ScreenBridge.Native.dll',
-        'app\display-agent\ScreenBridge.DisplayAgent.exe',
-        'app\host\ScreenBridge.Capture.exe',
+        'app\Secondo.App.exe',
+        'app\host\Secondo.Host.exe',
+        'app\host\Secondo.Native.dll',
+        'app\display-agent\Secondo.DisplayAgent.exe',
+        'app\host\Secondo.Capture.exe',
         'app\host\libvpl.dll',
-        'app\ScreenBridge.Monitoring.dll',
+        'app\Secondo.Monitoring.dll',
         'app\LibreHardwareMonitorLib.dll',
-        'app\host\ScreenBridge.Monitoring.dll',
+        'app\host\Secondo.Monitoring.dll',
         'app\host\LibreHardwareMonitorLib.dll',
-        'app\monitor-agent\ScreenBridge.MonitorAgent.exe',
-        'app\monitor-agent\ScreenBridge.Monitoring.dll',
+        'app\monitor-agent\Secondo.MonitorAgent.exe',
+        'app\monitor-agent\Secondo.Monitoring.dll',
         'app\monitor-agent\LibreHardwareMonitorLib.dll',
-        'app\audio-agent\ScreenBridge.AudioAgent.exe',
-        'app\audio-agent\ScreenBridge.MicApo.dll',
+        'app\audio-agent\Secondo.AudioAgent.exe',
+        'app\audio-agent\Secondo.MicApo.dll',
         'scripts\install-mic-apo.ps1',
-        'app\ScreenBridge.Native.dll',
+        'app\Secondo.Native.dll',
         'app\tools\adb\adb.exe',
-        'android\ScreenBridge-Android.apk',
-        'driver\ScreenBridgeIdd.inf',
-        'driver\ScreenBridgeIdd.cat',
-        'driver\ScreenBridgeIdd.cer',
+        'android\Secondo-Android.apk',
+        'driver\SecondoIdd.inf',
+        'driver\SecondoIdd.cat',
+        'driver\SecondoIdd.cer',
         'driver\LICENSE-MS-PL.txt',
-        'driver\input\ScreenBridgeInput.inf',
-        'driver\input\ScreenBridgeInput.cat',
-        'driver\input\ScreenBridgeInput.dll',
+        'driver\input\SecondoInput.inf',
+        'driver\input\SecondoInput.cat',
+        'driver\input\SecondoInput.dll',
         'licenses\dotnet\LICENSE.txt',
         'licenses\dotnet\ThirdPartyNotices.txt',
         'licenses\onevpl\LICENSE.txt',
@@ -139,7 +139,7 @@ try {
     }
 
     $installerScript =
-        Join-Path $projectRoot 'installer\ScreenBridge.iss'
+        Join-Path $projectRoot 'installer\Secondo.iss'
     $innoArguments = @(
         "/DMyAppVersion=$Version",
         "/DPayloadDir=$payloadPath",
@@ -152,12 +152,12 @@ try {
     }
 
     $stagedInstallerPath = Join-Path $compilerOutputPath (
-        "ScreenBridge-$Version-win-x64-setup.exe")
+        "Secondo-$Version-win-x64-setup.exe")
     if (-not (Test-Path -LiteralPath $stagedInstallerPath)) {
         throw "Installer was not created: $stagedInstallerPath"
     }
 
-    if ((Get-ScreenBridgeSourceFingerprint $projectRoot) -ne $verified.SourceFingerprint) {
+    if ((Get-SecondoSourceFingerprint $projectRoot) -ne $verified.SourceFingerprint) {
         throw 'Source changed during installer compilation. This installer is not verified.'
     }
     $receipt = [ordered]@{ Schema=1; BuildId=$verified.BuildId; Version=$Version;
@@ -189,7 +189,7 @@ try {
 }
 finally {
     if (-not $KeepBuildIntermediates) {
-        Remove-ScreenBridgeBuildIntermediates `
+        Remove-SecondoBuildIntermediates `
             -ProjectRoot $projectRoot `
             -AdditionalPaths @($scratchRoot)
         $scratchParent = Split-Path $scratchRoot -Parent

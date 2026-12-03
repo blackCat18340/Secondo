@@ -101,7 +101,7 @@ final class ReceiverController extends ChangeNotifier
                 .decode(packet!.data, allowMalformed: true)
                 .split(' ');
             if (request.length != 2 ||
-                request[0] != 'SCREENBRIDGE_DISCOVER_V2' ||
+                request[0] != 'SECONDO_DISCOVER_V2' ||
                 request[1].length > 128) {
               continue;
             }
@@ -142,7 +142,7 @@ final class ReceiverController extends ChangeNotifier
     // whether to offer an update by comparing these with what it ships, so
     // a number that drifts from the APK offers an update that cannot apply.
     'versionCode': integer(info['versionCode'], 60),
-    'versionName': text(info['versionName'], '0.9.0'),
+    'versionName': text(info['versionName'], '1.0.0'),
     // 2: send a link to the build instead of the build itself. Flutter
     // releases are far past the single-packet limit the Java receiver took.
     'networkUpdateVersion': 2,
@@ -166,8 +166,8 @@ final class ReceiverController extends ChangeNotifier
           _bonjour = BonsoirBroadcast(
             printLogs: false,
             service: BonsoirService(
-              name: text(info['deviceName'], 'ScreenBridge'),
-              type: '_screenbridge._tcp',
+              name: text(info['deviceName'], 'Secondo'),
+              type: '_secondo._tcp',
               port: 28183,
               attributes: attributes,
             ),

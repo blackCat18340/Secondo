@@ -1,0 +1,70 @@
+<Window x:Class="Secondo.App.PairingDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="{DynamicResource Pairing.Title}" FontFamily="{StaticResource EditorFontFamily}"
+        Width="440" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStyle="None" Background="Transparent"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="20" ResizeBorderThickness="0"
+                            GlassFrameThickness="0" CornerRadius="12"
+                            UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
+    <Border Style="{StaticResource DialogSurface}">
+        <StackPanel Margin="24,20,24,24">
+            <!-- Amber tally: a phone is waiting on this answer. -->
+            <DockPanel x:Name="PairingHeader" LastChildFill="False">
+                <Ellipse Width="8" Height="8" Margin="0,0,10,0" Fill="{StaticResource WarningBrush}" VerticalAlignment="Center"/>
+                <Border x:Name="DeviceNameHost" ClipToBounds="True" VerticalAlignment="Center"/>
+                <TextBlock x:Name="RequestText" Margin="5,0,0,0"
+                           FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+            </DockPanel>
+            <!-- Keycaps, never editable or focusable fields. The space the
+                 code carries between its halves is a gap, not an empty key. -->
+            <ItemsControl x:Name="PairingCodeDigits" Margin="0,24,0,0" HorizontalAlignment="Center" Focusable="False">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border x:Name="Key" Width="48" Height="60" Margin="4,0" CornerRadius="8"
+                                Background="{StaticResource CardHoverBrush}"
+                                BorderBrush="#0A0A0B" BorderThickness="1,1,1,3"
+                                IsHitTestVisible="False">
+                            <TextBlock Text="{Binding}" FontFamily="{StaticResource MonoFontFamily}" FontSize="28"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Foreground="{StaticResource EditorInkBrush}"/>
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding}" Value=" ">
+                                <Setter TargetName="Key" Property="Width" Value="8"/>
+                                <Setter TargetName="Key" Property="Background" Value="Transparent"/>
+                                <Setter TargetName="Key" Property="BorderThickness" Value="0"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            <TextBlock Margin="0,16,0,0" FontSize="13" TextAlignment="Center" TextWrapping="Wrap"
+                       Foreground="{StaticResource EditorMutedBrush}" Text="{DynamicResource Pairing.Hint}"/>
+            <Grid Margin="0,24,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <CheckBox x:Name="RememberDeviceCheckBox" Margin="0,0,12,0" IsChecked="True" VerticalAlignment="Center"
+                          Foreground="{StaticResource EditorMutedBrush}"
+                          AutomationProperties.Name="{DynamicResource Pairing.Remember}">
+                    <TextBlock Text="{DynamicResource Pairing.Remember}" TextWrapping="Wrap"/>
+                </CheckBox>
+                <Button Grid.Column="1" x:Name="CancelButton" IsCancel="True"
+                        Style="{StaticResource DialogButton}" Content="{DynamicResource Common.Cancel}"/>
+                <Button Grid.Column="2" x:Name="PairButton" Margin="8,0,0,0" IsDefault="True"
+                        Style="{StaticResource DialogPrimaryButton}" Click="PairButton_Click"
+                        Content="{DynamicResource Pairing.Pair}"/>
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>
