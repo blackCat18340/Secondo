@@ -34,9 +34,14 @@ internal sealed class MediaWidgetPreview : FrameworkElement
             // own, so a temperature that turns red glows red. One blurred copy
             // spreads too thin to read as light, so a tight one sits on the
             // drawing and a wide one around both, as on the receiver.
-            Color glow = Kind == "text"
+            Color shade = Kind == "text"
                 ? Parse(widget.TextColor, Colors.White)
                 : ColorFor(Metric(widget.Metric));
+            // The shadow shader takes the colour as linear light and writes it
+            // out unconverted, which darkened and oversaturated the glow (a
+            // pink glowed red). Handing it the sRGB values as linear ones
+            // makes it glow in the colour itself, as the receiver does.
+            Color glow = Color.FromScRgb(1, shade.R / 255f, shade.G / 255f, shade.B / 255f);
             Effect = _tightGlow = new System.Windows.Media.Effects.DropShadowEffect
             {
                 ShadowDepth = 0, Opacity = widget.Style.Glow, Color = glow,
@@ -50,23 +55,31 @@ internal sealed class MediaWidgetPreview : FrameworkElement
 
     private readonly System.Windows.Media.Effects.DropShadowEffect? _tightGlow, _wideGlow;
 
-    /// <summary>The preview as it goes on a canvas: inside the wide glow when it has one.</summary>
+    /// <summary>
+    /// The preview as it goes on a canvas: inside the wide glow twice when it
+    /// has one, the outer cast by the drawing already wearing the inner.
+    /// </summary>
     internal FrameworkElement Placed() => _wideGlow == null
         ? this
-        : new Border { Child = this, Effect = _wideGlow, IsHitTestVisible = false };
+        : new Border
+        {
+            Child = new Border { Child = this, Effect = _wideGlow, IsHitTestVisible = false },
+            Effect = _wideGlow,
+            IsHitTestVisible = false,
+        };
 
     /// <summary>
     /// Glow is sized against the panel, not the widget, so a thin bar glows
-    /// as far as a large ring. The receiver blurs by sigmas of 0.5 % and
-    /// 1.67 % of the panel's short edge; WPF's radius is three sigmas.
+    /// as far as a large ring. The receiver blurs by sigmas of 0.67 % and
+    /// 2.67 % of the panel's short edge; WPF's radius is three sigmas.
     /// </summary>
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
         base.OnRenderSizeChanged(sizeInfo);
         if (_tightGlow == null) return;
         double shortEdge = ActualWidth / Math.Max(0.01, _widget.Width);
-        _tightGlow.BlurRadius = shortEdge * 0.015;
-        _wideGlow!.BlurRadius = shortEdge * 0.05;
+        _tightGlow.BlurRadius = shortEdge * 0.02;
+        _wideGlow!.BlurRadius = shortEdge * 0.08;
     }
 
     private sealed record Reading(string Number, string Unit, double Fraction, Color Color)

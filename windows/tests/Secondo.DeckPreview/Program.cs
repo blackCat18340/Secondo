@@ -136,6 +136,11 @@ internal static partial class Program
                     RenderWidgetGallery(output);
                     return;
                 }
+                if (Scenario == "panel-snapshot")
+                {
+                    RenderPanelSnapshot(output);
+                    return;
+                }
                 if (Scenario == "add-mode")
                 {
                     var addMode = new AddModeDialog(true, true, true, false);

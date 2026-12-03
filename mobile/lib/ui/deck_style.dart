@@ -362,18 +362,25 @@ class DeckFacePainter extends CustomPainter {
       );
       final light = appearance.led;
       if (light != null) {
-        canvas.drawRRect(
-          led.inflate(height),
-          Paint()
-            ..color = light
-            ..maskFilter = MaskFilter.blur(BlurStyle.normal, cell * .06),
-        );
-        canvas.drawRRect(
-          led.inflate(height * .3),
-          Paint()
-            ..color = light
-            ..maskFilter = MaskFilter.blur(BlurStyle.normal, cell * .02),
-        );
+        // The same two blurred copies as the desktop deck's KeyTemplate: grown
+        // by twice the LED's height and by 0.6 of it, sideways on each side and
+        // in height overall, blurred by radii of 12 % and 4 % of a cell. A WPF
+        // blur radius is three of Flutter's sigmas.
+        for (final (grow, radius) in [(height * 2, cell * .12), (height * .6, cell * .04)]) {
+          canvas.drawRRect(
+            RRect.fromRectAndRadius(
+              Rect.fromCenter(
+                center: led.center,
+                width: led.width + grow * 2,
+                height: led.height + grow,
+              ),
+              Radius.circular((led.height + grow) / 2),
+            ),
+            Paint()
+              ..color = light
+              ..maskFilter = MaskFilter.blur(BlurStyle.normal, radius / 3),
+          );
+        }
       }
       canvas.drawRRect(led, Paint()..color = light ?? DeckStyle.ledOff);
     }

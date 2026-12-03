@@ -202,30 +202,77 @@ class MediaWidgetPainter extends CustomPainter {
         : deckColor(raw);
   }
 
+  ui.Image? _glow;
+  Size? _glowSize;
+
   @override
   void paint(Canvas canvas, Size size) {
     _prepare();
     if (style.glow > 0) {
-      // The same drawing, blurred and tinted, under the sharp one: a tight
-      // glow on the strokes and a wide one around them, which is what the
-      // editor's two zero-depth shadows draw. Sized against the panel's
-      // short edge, so a thin bar glows as far as a large ring.
+      // The glow only changes with the reading, but blurring it is costly and
+      // the panel repaints for every frame of a GIF beside it, which held a
+      // 25 fps GIF to 15. So it is blurred once, at the screen's resolution,
+      // into an image every later frame just draws.
       final shortEdge = size.width / math.max(.01, number(spec['width'], .35));
-      final colour =
-          (kind == 'text' ? _ink : _main.color).withValues(alpha: style.glow);
-      for (final sigma in [shortEdge * .0167, shortEdge * .005]) {
-        canvas.saveLayer(
-          null,
-          Paint()
-            ..imageFilter = ui.ImageFilter.blur(
-                sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.decal)
-            ..colorFilter = ColorFilter.mode(colour, BlendMode.srcIn),
-        );
-        _draw(canvas, size);
-        canvas.restore();
+      final reach = shortEdge * .2;
+      final ratio =
+          ui.PlatformDispatcher.instance.implicitView?.devicePixelRatio ?? 1;
+      if (_glow == null || _glowSize != size) {
+        _glow?.dispose();
+        final recorder = ui.PictureRecorder();
+        _paintGlow(Canvas(recorder)
+          ..scale(ratio)
+          ..translate(reach, reach), size, shortEdge);
+        final picture = recorder.endRecording();
+        _glow = picture.toImageSync(((size.width + reach * 2) * ratio).ceil(),
+            ((size.height + reach * 2) * ratio).ceil());
+        picture.dispose();
+        _glowSize = size;
       }
+      final glow = _glow!;
+      canvas.drawImageRect(
+          glow,
+          Offset.zero & Size(glow.width.toDouble(), glow.height.toDouble()),
+          Rect.fromLTWH(-reach, -reach, glow.width / ratio, glow.height / ratio),
+          Paint()..filterQuality = FilterQuality.medium);
     }
     _draw(canvas, size);
+  }
+
+  /// The same drawing, blurred and tinted, to go under the sharp one: a tight
+  /// glow on the strokes and a wide one around them twice, which is what the
+  /// editor's three zero-depth shadows draw. Each wide one is cast by the
+  /// drawing already wearing the glows inside it, as the editor's outer
+  /// shadows are. Sized against the panel's short edge, so a thin bar glows
+  /// as far as a large ring.
+  void _paintGlow(Canvas canvas, Size size, double shortEdge) {
+    final colour =
+        (kind == 'text' ? _ink : _main.color).withValues(alpha: style.glow);
+    void glow(double sigma, void Function() content) {
+      canvas.saveLayer(
+        null,
+        Paint()
+          ..imageFilter = ui.ImageFilter.blur(
+              sigmaX: sigma, sigmaY: sigma, tileMode: TileMode.decal)
+          ..colorFilter = ColorFilter.mode(colour, BlendMode.srcIn),
+      );
+      content();
+      canvas.restore();
+    }
+
+    void tight() => glow(shortEdge * .00667, () => _draw(canvas, size));
+    void worn() {
+      tight();
+      _draw(canvas, size);
+    }
+
+    void wide(void Function() content) => glow(shortEdge * .02667, content);
+    wide(() {
+      wide(worn);
+      worn();
+    });
+    wide(worn);
+    tight();
   }
 
   void _prepare() {
@@ -958,9 +1005,11 @@ class MediaWidgetPainter extends CustomPainter {
   }
 
   void _dashed(Canvas canvas, double y, double w) {
+    // The editor's grid is 15/255 white, which an OLED's near-black swallows;
+    // the phone lifts it so the dots read as they do on the PC.
     final paint = Paint()
       ..strokeWidth = 1
-      ..color = Colors.white.withAlpha(15);
+      ..color = Colors.white.withAlpha(40);
     for (var x = 0.0; x < w; x += 6) {
       canvas.drawLine(Offset(x, y), Offset(math.min(w, x + 2), y), paint);
     }
@@ -1253,5 +1302,13 @@ class MediaWidgetPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant MediaWidgetPainter oldDelegate) => true;
+  bool shouldRepaint(covariant MediaWidgetPainter oldDelegate) {
+    // The old painter is done with; a picture already drawn keeps its own
+    // reference to the glow.
+    if (oldDelegate != this) {
+      oldDelegate._glow?.dispose();
+      oldDelegate._glow = null;
+    }
+    return true;
+  }
 }
