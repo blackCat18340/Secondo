@@ -86,6 +86,27 @@ the power mode, and the connection.
 > setup adds the Secondo driver certificate to this computer's Trusted Root and
 > Trusted Publishers certificate stores. Uninstalling Secondo removes it.
 
+## Performance
+
+Measured with an NVIDIA GeForce RTX 5080 (NVENC, HEVC) and a Lenovo TB373FU
+tablet over Wi-Fi, playing back scrolling and moving test content. Times are
+medians; where the two kinds of content differ, both are shown.
+
+| Resolution | Frame rate | Encoding on the PC | Decoding and display on the tablet |
+|---|---|---|---|
+| 1920 × 1080 | 60 FPS | 0.8 ms | 26 ms |
+| 1920 × 1080 | 144 FPS | 0.7 ms | 16–17 ms |
+| 2560 × 1440 | 60 FPS | 1.0 ms | 30–38 ms |
+| 2560 × 1440 | 144 FPS | 1.0 ms | 17 ms |
+| 3840 × 2160 | 60 FPS | 1.8–1.9 ms | 34–38 ms |
+| 3840 × 2160 | 144 FPS | 1.8 ms | 18–19 ms |
+
+No frames were dropped over Wi-Fi at any of these settings, including
+3840 × 2160 at 144 FPS. A round trip between the PC and the tablet took about
+4 ms. Most of the delay is the tablet's hardware decoder and the wait for its
+next screen refresh, so it differs between Android devices; this tablet was
+faster at 144 FPS than at 60 FPS.
+
 ## Troubleshooting
 
 - **The Android app says "Could not start. Please retry.":** Another app holds
