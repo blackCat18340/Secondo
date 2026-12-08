@@ -3,6 +3,7 @@ package com.secondo.client
 import android.app.GameManager
 import android.app.GameState
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Point
 import android.media.MediaCodecList
 import android.net.LocalServerSocket
@@ -26,9 +27,22 @@ import java.net.Socket
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
+    private data class CachedFrame(
+        val data: ByteArray,
+        val timestampUs: Long,
+        val flags: Int
+    )
+
     private val worker = Executors.newSingleThreadExecutor()
     private val decoderGate = Any()
     private var decoder: VideoDecoder? = null
+    private var decoderSurface: Surface? = null
+    private var lastKeyFrame: CachedFrame? = null
+    private val pendingUsbFrames = ArrayList<CachedFrame>()
+    private var pendingUsbBytes = 0
+    private var pendingFromKeyFrame = false
+    private var framesDroppedSinceKeyFrame = false
+    @Volatile private var forceKeyFrame = false
     @Volatile private var config: JSONObject? = null
     @Volatile private var streamFps = 60f
     @Volatile private var selectedRefreshRate = 60f
@@ -38,6 +52,14 @@ class MainActivity : FlutterActivity() {
     private var usb: LocalServerSocket? = null
     private val SHELL_UID = 2000
     private val usbPeers = java.util.concurrent.CopyOnWriteArrayList<java.io.Closeable>()
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        window.decorView.post {
+            window.decorView.requestLayout()
+            window.decorView.requestApplyInsets()
+        }
+    }
 
     override fun configureFlutterEngine(engine: FlutterEngine) {
         super.configureFlutterEngine(engine)
@@ -49,15 +71,30 @@ class MainActivity : FlutterActivity() {
                     view.holder.addCallback(object : SurfaceHolder.Callback {
                         override fun surfaceCreated(holder: SurfaceHolder) { if (!worker.isShutdown) worker.execute {
                             synchronized(decoderGate) {
+                                if (videoView !== view) return@execute
                                 decoder?.close()
-                                decoder = VideoDecoder(holder.surface, display?.appVsyncOffsetNanos ?: 0)
-                                config?.let { decoder?.configure(it) }
+                                val surface = holder.surface
+                                decoderSurface = surface
+                                val created = VideoDecoder(surface, display?.appVsyncOffsetNanos ?: 0)
+                                decoder = created
+                                config?.let { cfg ->
+                                    created.configure(cfg)
+                                    replayCachedFramesLocked(created)
+                                }
                             }
                             runOnUiThread { applyFrameRate() }
                         } }
-                        override fun surfaceChanged(holder: SurfaceHolder, f: Int, w: Int, h: Int) {}
+                        override fun surfaceChanged(holder: SurfaceHolder, f: Int, w: Int, h: Int) {
+                            runOnUiThread { applyFrameRate() }
+                        }
                         override fun surfaceDestroyed(holder: SurfaceHolder) { if (!worker.isShutdown) worker.execute {
-                            synchronized(decoderGate) { decoder?.close(); decoder = null }
+                            synchronized(decoderGate) {
+                                if (decoderSurface === holder.surface) {
+                                    decoder?.close()
+                                    decoder = null
+                                    decoderSurface = null
+                                }
+                            }
                         } }
                     })
                     return object : PlatformView {
@@ -89,7 +126,10 @@ class MainActivity : FlutterActivity() {
                         displayReady.await(500, java.util.concurrent.TimeUnit.MILLISECONDS)
                         incoming.put("displayRefreshRate", selectedRefreshRate.toDouble())
                         config = incoming
-                        synchronized(decoderGate) { decoder?.configure(incoming) }
+                        synchronized(decoderGate) {
+                            clearCachedFramesLocked()
+                            decoder?.configure(incoming)
+                        }
                         video?.let { receiver ->
                             receiver.setTargetFps((args["fps"] as? Number)?.toInt() ?: 60)
                             (args["key"] as ByteArray?)?.let(receiver::configureSecurity)
@@ -156,7 +196,17 @@ class MainActivity : FlutterActivity() {
                     try {
                         val value: Any? = when (call.method) {
                             "startVideo" -> startVideo(call.argument<String>("peer") ?: "")
-                            "videoFeedback" -> feedback.also { feedback = null } ?: emptyMap<String, Any>()
+                            "videoFeedback" -> {
+                                val base = feedback.also { feedback = null }
+                                if (forceKeyFrame) {
+                                    forceKeyFrame = false
+                                    val merged = HashMap<String, Any>(base ?: emptyMap())
+                                    merged["requestKeyFrame"] = true
+                                    merged
+                                } else {
+                                    base ?: emptyMap<String, Any>()
+                                }
+                            }
                             "videoStats" -> {
                                 val snapshot = HashMap<String, Any>()
                                 decoder?.takeTelemetrySnapshot()?.let { snapshot.putAll(it) }
@@ -167,9 +217,17 @@ class MainActivity : FlutterActivity() {
                                 snapshot
                             }
                             "stopVideo" -> {
-                                runOnUiThread { setGameState(false) }
+                                runOnUiThread {
+                                    setGameState(false)
+                                    resetDisplayMode()
+                                }
                                 video?.close(); video = null; feedback = null
-                                synchronized(decoderGate) { decoder?.close(); decoder = null }
+                                synchronized(decoderGate) {
+                                    clearCachedFramesLocked()
+                                    decoder?.close()
+                                    decoder = null
+                                    decoderSurface = null
+                                }
                                 config = null; null
                             }
                             else -> { runOnUiThread { result.notImplemented() }; return@execute }
@@ -178,6 +236,47 @@ class MainActivity : FlutterActivity() {
                     } catch (e: Exception) { runOnUiThread { result.error("receiver", e.message, null) } }
                 }
             }
+        }
+    }
+
+    private fun clearCachedFramesLocked() {
+        lastKeyFrame = null
+        pendingUsbFrames.clear()
+        pendingUsbBytes = 0
+        pendingFromKeyFrame = false
+        framesDroppedSinceKeyFrame = false
+        forceKeyFrame = false
+    }
+
+    private fun replayCachedFramesLocked(target: VideoDecoder) {
+        val keyFrame = lastKeyFrame ?: return
+        target.offerFrame(
+            keyFrame.data,
+            keyFrame.data.size,
+            keyFrame.timestampUs,
+            keyFrame.flags,
+            -1L,
+            System.nanoTime(),
+            {}
+        )
+        if (pendingFromKeyFrame) {
+            for (frame in pendingUsbFrames) {
+                target.offerFrame(
+                    frame.data,
+                    frame.data.size,
+                    frame.timestampUs,
+                    frame.flags,
+                    -1L,
+                    System.nanoTime(),
+                    {}
+                )
+            }
+        }
+        pendingUsbFrames.clear()
+        pendingUsbBytes = 0
+        pendingFromKeyFrame = false
+        if (framesDroppedSinceKeyFrame) {
+            forceKeyFrame = true
         }
     }
 
@@ -190,8 +289,41 @@ class MainActivity : FlutterActivity() {
         clientRxCompleteNs: Long,
         release: Runnable
     ): Boolean {
-        val target = synchronized(decoderGate) { decoder } ?: return false
+        val isKeyFrame = (flags and 1) != 0
+        val target = synchronized(decoderGate) {
+            if (isKeyFrame && length > 0) {
+                lastKeyFrame = CachedFrame(data.copyOf(length), timestampUs, flags)
+                pendingUsbFrames.clear()
+                pendingUsbBytes = 0
+                pendingFromKeyFrame = decoder == null
+                framesDroppedSinceKeyFrame = false
+            } else if (decoder == null && length > 0) {
+                if (video == null &&
+                    pendingFromKeyFrame &&
+                    pendingUsbFrames.size < 60 &&
+                    pendingUsbBytes + length <= 8 * 1024 * 1024
+                ) {
+                    pendingUsbFrames.add(CachedFrame(data.copyOf(length), timestampUs, flags))
+                    pendingUsbBytes += length
+                } else {
+                    pendingFromKeyFrame = false
+                    pendingUsbFrames.clear()
+                    pendingUsbBytes = 0
+                    framesDroppedSinceKeyFrame = true
+                    forceKeyFrame = true
+                }
+            }
+            decoder
+        } ?: return false
         return target.offerFrame(data, length, timestampUs, flags, sourceFrameId, clientRxCompleteNs, release)
+    }
+
+    private fun resetDisplayMode() {
+        selectedRefreshRate = 60f
+        window.attributes = window.attributes.apply {
+            preferredDisplayModeId = 0
+            preferredRefreshRate = 0f
+        }
     }
 
     private fun selectDisplayMode(target: Float) {
@@ -350,9 +482,17 @@ class MainActivity : FlutterActivity() {
     }
     override fun onDestroy() {
         setGameState(false)
+        resetDisplayMode()
         stopUsb()
         video?.close(); video = null
-        worker.execute { synchronized(decoderGate) { decoder?.close(); decoder = null } }
+        worker.execute {
+            synchronized(decoderGate) {
+                clearCachedFramesLocked()
+                decoder?.close()
+                decoder = null
+                decoderSurface = null
+            }
+        }
         worker.shutdown()
         super.onDestroy()
     }

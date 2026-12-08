@@ -146,9 +146,10 @@ public partial class MainWindow
         {
             return;
         }
-        if (eventArgs.RemovedItems
-                .OfType<AdbDeviceInfo>()
-                .FirstOrDefault() is AdbDeviceInfo previousDevice
+        AdbDeviceInfo? previousDevice = eventArgs.RemovedItems
+            .OfType<AdbDeviceInfo>()
+            .FirstOrDefault();
+        if (previousDevice != null
             && FpsComboBox.SelectedItem is int previousFps)
         {
             RememberDeviceRefreshRate(
@@ -164,10 +165,19 @@ public partial class MainWindow
         ResolutionChoice? previousChoice =
             ResolutionComboBox.SelectedItem as ResolutionChoice;
         DisplayPreference preference = EnsurePreference(display);
+        AdbDeviceInfo? selectedDevice =
+            DeviceComboBox.SelectedItem as AdbDeviceInfo;
         int preferredFps = GetPreferredDeviceRefreshRate(
-            DeviceComboBox.SelectedItem as AdbDeviceInfo,
+            selectedDevice,
             preference.Fps);
-        if (previousChoice != null)
+        if (previousDevice == null
+            && selectedDevice?.HasNativeResolution == true
+            && !HasActiveStream(display.DeviceName))
+        {
+            preference = preference with { IsNative = true };
+            previousChoice = null;
+        }
+        else if (previousChoice != null)
         {
             preference = preference with
             {
@@ -638,6 +648,8 @@ public partial class MainWindow
 
         _deviceTransport = transport;
         _displayTransportChosen = true;
+        AdbDeviceInfo? previousDevice =
+            DeviceComboBox.SelectedItem as AdbDeviceInfo;
         ResolutionChoice? previousChoice =
             ResolutionComboBox.SelectedItem as ResolutionChoice;
         DisplayPreference preference = EnsurePreference(display);
@@ -645,6 +657,14 @@ public partial class MainWindow
         try
         {
             PopulateDeviceChoices(string.Empty);
+            if (previousDevice == null
+                && DeviceComboBox.SelectedItem is AdbDeviceInfo selectedDevice
+                && selectedDevice.HasNativeResolution
+                && !HasActiveStream(display.DeviceName))
+            {
+                preference = preference with { IsNative = true };
+                previousChoice = null;
+            }
             PopulateResolutionChoices(display, preference, previousChoice);
             PopulateFpsChoices(
                 GetPreferredDeviceRefreshRate(

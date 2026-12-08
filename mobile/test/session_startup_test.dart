@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:secondo_receiver/protocol/packet.dart';
 import 'package:secondo_receiver/protocol/security.dart';
+import 'package:secondo_receiver/receiver/controller.dart';
 import 'package:secondo_receiver/receiver/models.dart';
 import 'package:secondo_receiver/receiver/native_bridge.dart';
 import 'package:secondo_receiver/receiver/session.dart';
@@ -160,6 +161,187 @@ void main() {
     }
     debugDefaultTargetPlatformOverride = null;
   });
+
+  testWidgets(
+    'InputSurface waits for video config and rotation before creating Android SurfaceView, and recreates on size change',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.reset);
+      var creations = 0;
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform_views_2, (
+            call,
+          ) async {
+            if (call.method == 'create') creations++;
+            return null;
+          });
+      try {
+        final receiver = ReceiverController()
+          ..surfaceControl = true
+          ..mode = ReceiverMode.display;
+
+        Widget buildTree() => Directionality(
+          textDirection: TextDirection.ltr,
+          child: InputSurface(receiver: receiver),
+        );
+
+        // Before VideoConfig arrives, no AndroidVideoSurface should mount.
+        tester.view.physicalSize = const Size(1440, 3120);
+        await tester.pumpWidget(buildTree());
+        await tester.pump();
+        expect(find.byType(AndroidVideoSurface), findsNothing);
+        expect(creations, 0);
+
+        // Landscape VideoConfig arrives while the phone is still in portrait:
+        // hold off creating the HCPP SurfaceView while rotation settles.
+        receiver.video = {'width': 3120, 'height': 1440};
+        await tester.pumpWidget(buildTree());
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byType(AndroidVideoSurface), findsNothing);
+        expect(creations, 0);
+
+        // Once Android finishes rotating to landscape, mount at final size.
+        tester.view.physicalSize = const Size(3120, 1440);
+        await tester.pumpWidget(buildTree());
+        await tester.pumpAndSettle();
+        expect(find.byType(AndroidVideoSurface), findsOneWidget);
+        expect(
+          tester.widget<AndroidVideoSurface>(find.byType(AndroidVideoSurface))
+              .key,
+          const ValueKey<String>('true-3120x1440'),
+        );
+        expect(creations, 1);
+
+        // If the stream aspect ratio / surface pixel size changes later,
+        // AndroidVideoSurface gets a new ValueKey so HCPP recreates cleanly.
+        receiver.video = {'width': 2560, 'height': 1600};
+        await tester.pumpWidget(buildTree());
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<AndroidVideoSurface>(find.byType(AndroidVideoSurface))
+              .key,
+          const ValueKey<String>('true-2304x1440'),
+        );
+        expect(creations, 2);
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      } finally {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform_views_2, null);
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+
+  testWidgets(
+    'InputSurface mounts AndroidVideoSurface after fallback timeout if OS keeps portrait',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      tester.view.devicePixelRatio = 3.0;
+      tester.view.physicalSize = const Size(1440, 3120);
+      addTearDown(tester.view.reset);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            SystemChannels.platform_views_2,
+            (_) async => null,
+          );
+      try {
+        final receiver = ReceiverController()
+          ..surfaceControl = true
+          ..mode = ReceiverMode.display
+          ..video = {'width': 2560, 'height': 1600};
+
+        await tester.pumpWidget(
+          Directionality(
+            textDirection: TextDirection.ltr,
+            child: InputSurface(receiver: receiver),
+          ),
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(find.byType(AndroidVideoSurface), findsNothing);
+
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pumpAndSettle();
+        expect(find.byType(AndroidVideoSurface), findsOneWidget);
+        expect(
+          tester.widget<AndroidVideoSurface>(find.byType(AndroidVideoSurface))
+              .key,
+          const ValueKey<String>('true-1440x900'),
+        );
+
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      } finally {
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform_views_2, null);
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+
+  testWidgets(
+    'ReceiverController defers unlocking orientation until display mode unmounts',
+    (tester) async {
+      final orientationCalls = <List<dynamic>>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, (call) async {
+            if (call.method == 'SystemChrome.setPreferredOrientations') {
+              orientationCalls.add(List<dynamic>.from(call.arguments as List));
+            }
+            return null;
+          });
+      ServerSocket? server;
+      Socket? peer;
+      Socket? sessionSocket;
+      try {
+        await tester.runAsync(() async {
+          server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+          final accepted = server!.first;
+          peer = await Socket.connect(
+            InternetAddress.loopbackIPv4,
+            server!.port,
+          );
+          sessionSocket = await accepted;
+        });
+
+        final receiver = ReceiverController();
+        final session = ReceiverSession(
+          PacketConnection(sessionSocket!),
+          receiver.identity,
+          receiver.assets,
+          receiver.native,
+          receiver,
+          const {},
+        );
+        receiver.session = session;
+        receiver.authorized(ReceiverMode.display, 'Windows', const {});
+        receiver.videoConfigured({'width': 3120, 'height': 1440, 'fps': 120});
+        await tester.pump();
+        expect(orientationCalls.length, 1);
+        expect(orientationCalls.last, isNotEmpty);
+
+        receiver.closed(session, null);
+        expect(receiver.mode, ReceiverMode.waiting);
+        // Orientation must NOT be unlocked synchronously in the same frame as
+        // unmounting the video surface.
+        expect(orientationCalls.length, 1);
+
+        await tester.pump(const Duration(milliseconds: 150));
+        expect(orientationCalls.length, 2);
+        expect(orientationCalls.last, isEmpty);
+      } finally {
+        await tester.runAsync(() async {
+          await sessionSocket?.close();
+          await peer?.close();
+          await server?.close();
+        });
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform, null);
+      }
+    },
+  );
 
   for (final withImage in [false, true]) {
     test(

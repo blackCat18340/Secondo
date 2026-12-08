@@ -35,6 +35,10 @@ final class ReceiverController extends ChangeNotifier
   final Map<String, Map<String, dynamic>> states = {};
   final Map<String, List<double>> history = {};
   Timer? _metricsExpiry;
+  Timer? _orientationUnlock;
+  bool _orientationLocked = false;
+  @visibleForTesting
+  Duration orientationUnlockDelay = const Duration(milliseconds: 120);
   String host = '', error = '', discoveryError = '';
   bool ready = false, _starting = false;
   bool get chinese => text(
@@ -176,7 +180,13 @@ final class ReceiverController extends ChangeNotifier
   Future<void> disconnect() async => session?.close();
   Future<void> suspend() async {
     _foreground = false;
+    _orientationUnlock?.cancel();
+    _orientationUnlock = null;
     await disconnect();
+    if (_orientationLocked) {
+      _orientationLocked = false;
+      unawaited(SystemChrome.setPreferredOrientations([]));
+    }
     await _discoveryWrites;
     await _bonjour?.stop();
     _bonjour = null;
@@ -203,6 +213,8 @@ final class ReceiverController extends ChangeNotifier
     String computer,
     Map<String, dynamic> request,
   ) {
+    _orientationUnlock?.cancel();
+    _orientationUnlock = null;
     mode = value;
     host = computer;
     hello = request;
@@ -214,17 +226,19 @@ final class ReceiverController extends ChangeNotifier
 
   @override
   void composition(ReceiverMode value, ActiveComposition composition) {
+    _orientationUnlock?.cancel();
+    _orientationUnlock = null;
     content = composition;
     final orientation = text(composition.layout['orientation']);
-    unawaited(
-      SystemChrome.setPreferredOrientations(switch (orientation) {
-        'portrait' => [DeviceOrientation.portraitUp],
-        'reverse-portrait' => [DeviceOrientation.portraitDown],
-        'landscape' => [DeviceOrientation.landscapeLeft],
-        'reverse-landscape' => [DeviceOrientation.landscapeRight],
-        _ => [],
-      }),
-    );
+    final orientations = switch (orientation) {
+      'portrait' => [DeviceOrientation.portraitUp],
+      'reverse-portrait' => [DeviceOrientation.portraitDown],
+      'landscape' => [DeviceOrientation.landscapeLeft],
+      'reverse-landscape' => [DeviceOrientation.landscapeRight],
+      _ => <DeviceOrientation>[],
+    };
+    _orientationLocked = orientations.isNotEmpty;
+    unawaited(SystemChrome.setPreferredOrientations(orientations));
     states.clear();
     values = {};
     history.clear();
@@ -258,7 +272,10 @@ final class ReceiverController extends ChangeNotifier
 
   @override
   void videoConfigured(Map<String, dynamic> value) {
+    _orientationUnlock?.cancel();
+    _orientationUnlock = null;
     video = value;
+    _orientationLocked = true;
     unawaited(
       SystemChrome.setPreferredOrientations(
         integer(value['width']) > integer(value['height'])
@@ -299,9 +316,19 @@ final class ReceiverController extends ChangeNotifier
             '電腦已中斷連線，請從 Windows 重新連線。',
           )
         : '$failure';
-    unawaited(SystemChrome.setPreferredOrientations([]));
     unawaited(native.setAwake(false));
     if (ready) unawaited(retryDiscovery());
     notifyListeners();
+    if (_orientationLocked) {
+      _orientationUnlock?.cancel();
+      // Let Flutter unmount the HCPP video PlatformView before unlocking
+      // orientation so SurfaceControl teardown does not race rotation.
+      _orientationUnlock = Timer(orientationUnlockDelay, () {
+        _orientationUnlock = null;
+        if (mode != ReceiverMode.waiting || session != null) return;
+        _orientationLocked = false;
+        unawaited(SystemChrome.setPreferredOrientations([]));
+      });
+    }
   }
 }

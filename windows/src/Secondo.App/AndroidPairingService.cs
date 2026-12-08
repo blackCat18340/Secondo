@@ -2,7 +2,7 @@ namespace Secondo.App;
 
 internal sealed class AndroidPairingService
 {
-    internal const int PackagedVersionCode = 87;
+    internal const int PackagedVersionCode = 88;
     internal const string PackagedVersionName = "1.1.0";
     private const string LegacyPackageName = "com.screenbridge.client";
 

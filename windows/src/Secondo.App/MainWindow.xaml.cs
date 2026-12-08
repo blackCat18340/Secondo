@@ -1411,6 +1411,7 @@ public partial class MainWindow : Window
                 addedMonitorIndex.Value;
             _ownedMonitorDevicePaths[addedMonitorIndex.Value] =
                 info.MonitorDevicePath;
+            DisplayPreference? initialNativePreference = null;
             if (effectiveSaved != null)
             {
                 _preferences[info.DeviceName] =
@@ -1418,6 +1419,22 @@ public partial class MainWindow : Window
                         CreatePreference(
                             effectiveSaved,
                             assignedSerial));
+            }
+            else if (assignedDevice?.HasNativeResolution == true
+                && nativeWidth > 0
+                && nativeHeight > 0)
+            {
+                initialNativePreference = RestoreDeviceRefreshRate(
+                    new DisplayPreference(
+                        nativeWidth,
+                        nativeHeight,
+                        GetPreferredDeviceRefreshRate(
+                            assignedDevice,
+                            info.RefreshRate),
+                        120,
+                        assignedSerial,
+                        IsNative: true));
+                _preferences[info.DeviceName] = initialNativePreference;
             }
             else
             {
@@ -1437,6 +1454,21 @@ public partial class MainWindow : Window
                 info = await RestoreSavedDisplaySettingsAsync(
                     info.DeviceName,
                     effectiveSaved);
+            }
+            else if (initialNativePreference != null
+                && (info.Width != initialNativePreference.Width
+                    || info.Height != initialNativePreference.Height
+                    || info.RefreshRate != initialNativePreference.Fps))
+            {
+                await EnsureDisplayModeAvailableAsync(
+                    info.DeviceName,
+                    initialNativePreference);
+                info = _layout.SetDisplayMode(
+                    info.DeviceName,
+                    initialNativePreference.Width,
+                    initialNativePreference.Height,
+                    initialNativePreference.Fps);
+                await Task.Delay(400);
             }
             _layout.RestoreExistingTopology(existingTopology);
             await Task.Delay(250);
@@ -2326,10 +2358,15 @@ public partial class MainWindow : Window
                     GetDeviceAssignmentKey(
                         preference.DeviceSerial)),
             StringComparer.OrdinalIgnoreCase);
-        string serial = _adbDevices.FirstOrDefault(device =>
-                !assignedDeviceKeys.Contains(
-                    GetDeviceAssignmentKey(device)))?.Serial
-            ?? string.Empty;
+        AdbDeviceInfo? assigned = _adbDevices.FirstOrDefault(device =>
+            !assignedDeviceKeys.Contains(
+                GetDeviceAssignmentKey(device)));
+        string serial = assigned?.Serial ?? string.Empty;
+        bool isNative = assigned?.HasNativeResolution == true
+            && (assigned.NativeWidth == display.Width
+                    && assigned.NativeHeight == display.Height
+                || assigned.NativeWidth == display.Height
+                    && assigned.NativeHeight == display.Width);
         DisplayPreference preference =
             RestoreDeviceRefreshRate(
                 new DisplayPreference(
@@ -2337,7 +2374,8 @@ public partial class MainWindow : Window
                     display.Height,
                     display.RefreshRate,
                     120,
-                    serial));
+                    serial,
+                    IsNative: isNative));
         _preferences[display.DeviceName] = preference;
         return preference;
     }

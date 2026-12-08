@@ -337,6 +337,23 @@ static UINT GetModeCount(DWORD nativeWidth, DWORD nativeHeight)
     return count;
 }
 
+static UINT GetPreferredMonitorModeIndex(DWORD nativeWidth, DWORD nativeHeight)
+{
+    if (nativeWidth == 0 || nativeHeight == 0)
+    {
+        return 0;
+    }
+    for (UINT index = 0; index < ARRAYSIZE(SECONDO_MONITOR_MODES); ++index)
+    {
+        if (SECONDO_MONITOR_MODES[index].Width == nativeWidth
+            && SECONDO_MONITOR_MODES[index].Height == nativeHeight)
+        {
+            return index;
+        }
+    }
+    return ARRAYSIZE(SECONDO_MONITOR_MODES);
+}
+
 #pragma endregion
 
 #pragma region helpers
@@ -1377,9 +1394,11 @@ NTSTATUS SecondoParseMonitorDescription(const IDARG_IN_PARSEMONITORDESCRIPTION* 
     const UINT modeCount =
         GetModeCount(nativeWidth, nativeHeight);
     pOutArgs->MonitorModeBufferOutputCount = modeCount;
+    const UINT preferredIndex =
+        GetPreferredMonitorModeIndex(nativeWidth, nativeHeight);
     if (pInArgs->MonitorModeBufferInputCount == 0)
     {
-        pOutArgs->PreferredMonitorModeIdx = 0;
+        pOutArgs->PreferredMonitorModeIdx = preferredIndex;
         return STATUS_SUCCESS;
     }
     if (pInArgs->MonitorModeBufferInputCount < modeCount)
@@ -1411,7 +1430,7 @@ NTSTATUS SecondoParseMonitorDescription(const IDARG_IN_PARSEMONITORDESCRIPTION* 
                     IDDCX_MONITOR_MODE_ORIGIN_MONITORDESCRIPTOR);
         }
     }
-    pOutArgs->PreferredMonitorModeIdx = 0;
+    pOutArgs->PreferredMonitorModeIdx = preferredIndex;
     return STATUS_SUCCESS;
 }
 
@@ -1429,9 +1448,12 @@ NTSTATUS SecondoMonitorGetDefaultModes(IDDCX_MONITOR MonitorObject, const IDARG_
             nativeHeight);
     }
     UINT modeCount = GetModeCount(nativeWidth, nativeHeight);
+    const UINT preferredIndex =
+        GetPreferredMonitorModeIndex(nativeWidth, nativeHeight);
     pOutArgs->DefaultMonitorModeBufferOutputCount = modeCount;
     if (pInArgs->DefaultMonitorModeBufferInputCount == 0)
     {
+        pOutArgs->PreferredMonitorModeIdx = preferredIndex;
         return STATUS_SUCCESS;
     }
     if (pInArgs->DefaultMonitorModeBufferInputCount < modeCount)
@@ -1461,7 +1483,7 @@ NTSTATUS SecondoMonitorGetDefaultModes(IDDCX_MONITOR MonitorObject, const IDARG_
         }
     }
 
-    pOutArgs->PreferredMonitorModeIdx = 0;
+    pOutArgs->PreferredMonitorModeIdx = preferredIndex;
     return STATUS_SUCCESS;
 }
 

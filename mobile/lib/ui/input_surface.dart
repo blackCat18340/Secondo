@@ -1,7 +1,8 @@
-import 'dart:io';
+import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show Factory;
+import 'package:flutter/foundation.dart'
+    show Factory, TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show PlatformViewHitTestBehavior;
@@ -27,6 +28,14 @@ class _InputSurfaceState extends State<InputSurface> {
   final contacts = <int, ({int id, Offset position, double pressure})>{};
   Size size = Size.zero;
   int lastMove = 0;
+  Timer? _orientationFallback;
+  bool _allowOrientationMismatch = false;
+
+  @override
+  void dispose() {
+    _orientationFallback?.cancel();
+    super.dispose();
+  }
   void send(PointerEvent event, int action) {
     if (size.isEmpty ||
         (action == 0 && contacts.length >= (widget.touchpad ? 5 : 10))) {
@@ -118,14 +127,48 @@ class _InputSurfaceState extends State<InputSurface> {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, box) {
+      final isAndroid = defaultTargetPlatform == TargetPlatform.android;
+      final videoWidth = number(widget.receiver.video['width']);
+      final videoHeight = number(widget.receiver.video['height']);
+      final hasVideo = videoWidth > 0 && videoHeight > 0;
+      final awaitingOrientation =
+          !widget.touchpad &&
+          isAndroid &&
+          hasVideo &&
+          videoWidth != videoHeight &&
+          box.maxWidth != box.maxHeight &&
+          (videoWidth > videoHeight) != (box.maxWidth > box.maxHeight);
+      if (awaitingOrientation) {
+        _orientationFallback ??= Timer(
+          const Duration(milliseconds: 450),
+          () {
+            if (!mounted) return;
+            setState(() => _allowOrientationMismatch = true);
+          },
+        );
+      } else {
+        _orientationFallback?.cancel();
+        _orientationFallback = null;
+        _allowOrientationMismatch = false;
+      }
+
       final ratio = widget.touchpad
           ? box.maxWidth / box.maxHeight
-          : number(widget.receiver.video['width'], box.maxWidth) /
-                number(widget.receiver.video['height'], box.maxHeight);
+          : hasVideo
+          ? videoWidth / videoHeight
+          : box.maxWidth / box.maxHeight;
       final width = box.maxWidth / box.maxHeight > ratio
           ? box.maxHeight * ratio
           : box.maxWidth;
       size = Size(width, width / ratio);
+      final showAndroidVideo =
+          hasVideo && (!awaitingOrientation || _allowOrientationMismatch);
+      final pixelRatio = MediaQuery.devicePixelRatioOf(context);
+      final surfaceKey = ValueKey<String>(
+        '${widget.receiver.surfaceControl}-'
+        '${(size.width * pixelRatio).round()}x'
+        '${(size.height * pixelRatio).round()}',
+      );
       return Center(
         child: SizedBox(
           width: size.width,
@@ -146,11 +189,16 @@ class _InputSurfaceState extends State<InputSurface> {
                       ),
                     ),
                   )
-                : Platform.isAndroid
-                ? AndroidVideoSurface(
-                    hybrid: widget.receiver.surfaceControl,
-                  )
-                : const UiKitView(viewType: 'secondo/video'),
+                : isAndroid
+                ? showAndroidVideo
+                    ? AndroidVideoSurface(
+                        key: surfaceKey,
+                        hybrid: widget.receiver.surfaceControl,
+                      )
+                    : const SizedBox.expand()
+                : hasVideo
+                ? const UiKitView(viewType: 'secondo/video')
+                : const SizedBox.expand(),
           ),
         ),
       );

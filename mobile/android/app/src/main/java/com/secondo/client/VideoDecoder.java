@@ -159,7 +159,9 @@ public final class VideoDecoder implements AutoCloseable {
         } catch (Exception ignored) {
         } finally {
             synchronized (gate) {
+                closed = true;
                 releaseQueuedFramesLocked();
+                gate.notifyAll();
             }
             release(codec);
         }

@@ -2,7 +2,7 @@
 
 **English** | [繁體中文](BUILDING.zh-TW.md)
 
-Windows and mobile source version: **1.1.0**. Flutter receiver build: **87**.
+Windows and mobile source version: **1.1.0**. Flutter receiver build: **88**.
 Run the commands below from the repository root on Windows 11 x64.
 
 ## Prerequisites
