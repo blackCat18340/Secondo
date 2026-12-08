@@ -8,8 +8,19 @@ owner considers, so it does not belong in proposals.
 
 ## Current figures
 
-The README's Performance section holds the latest end-to-end measurements
-(RTX 5080 NVENC HEVC to a Lenovo TB373FU over Wi-Fi, December 2026).
+The README's Performance section holds the latest **Secondo 1.1.0** end-to-end
+measurements (RTX 5080 NVENC HEVC 50 Mbps to a Lenovo TB373FU over Wi-Fi,
+December 2026, measured with OS-level `SurfaceFlinger --latency` across
+`1080p / 1440p / 2944×1840 native / 4K × 60 / 120 / 144 FPS` in both Default
+Cap 3 and Low latency Cap 2 modes).
+
+In 1.1.0, the Android receiver uses a pre-armed `URGENT_DISPLAY` physical VSync
+scheduler with adaptive jitter headroom (`FramePacingScheduler`), ±1000 ppm
+host–device crystal rate matching, dynamic sysfs/cpuset non-Prime big-core
+affinity (`CpuTopologyScheduler`), hardware-accelerated JCA AES-256-GCM control
+encryption (`ControlChannelCrypto`), and 120 Hz 2× integer panel cadence for
+60 FPS streams when supported. Default mode uses a 3-frame output queue (Cap 3);
+enabling the per-display Low latency toggle uses a 2-frame queue (Cap 2).
 
 ## Earlier measurements and experiments
 

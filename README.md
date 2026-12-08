@@ -2,8 +2,6 @@
 
 [Download](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [Releases](https://github.com/blackCat18340/Secondo-Release/releases) · [繁體中文](README.zh-TW.md)
 
-</div>
-
 Secondo is a Windows 11 app with an Android companion app. It lets an Android
 phone or tablet work as a Windows display, a virtual deck, a media panel, or a
 touchpad. The PC and the device connect directly over USB or your local
@@ -89,24 +87,39 @@ the power mode, and the connection.
 
 ## Performance
 
-Measured with an NVIDIA GeForce RTX 5080 (NVENC, HEVC) and a Lenovo TB373FU
-tablet over Wi-Fi, playing back scrolling and moving test content. Times are
-medians; where the two kinds of content differ, both are shown.
+Measured on **Secondo 1.1.0** with an NVIDIA GeForce RTX 5080 (NVENC, HEVC,
+50 Mbps) streaming to a Lenovo TB373FU tablet (Android 16, native
+`2944 × 1840 @ 144 Hz`) over Wi-Fi. Panel FPS and drop rates come from OS-level
+`SurfaceFlinger --latency` (`PresentFence`) with zero lost UDP fragments; decode
+and display times are medians (P50) from frame enqueue to VSync present.
 
-| Resolution | Frame rate | Encoding on the PC | Decoding and display on the tablet |
-|---|---|---|---|
-| 1920 × 1080 | 60 FPS | 0.8 ms | 26 ms |
-| 1920 × 1080 | 144 FPS | 0.7 ms | 16–17 ms |
-| 2560 × 1440 | 60 FPS | 1.0 ms | 30–38 ms |
-| 2560 × 1440 | 144 FPS | 1.0 ms | 17 ms |
-| 3840 × 2160 | 60 FPS | 1.8–1.9 ms | 34–38 ms |
-| 3840 × 2160 | 144 FPS | 1.8 ms | 18–19 ms |
+| Resolution | Target | Default FPS (Drops) | Default Decode + Display | Low-latency FPS (Drops) | Low-latency Decode + Display |
+|---|---:|---:|---:|---:|---:|
+| 1920 × 1080 | 60 FPS | 60.0 (0.27%) | 29.7 ms | 59.5 (0.82%) | 20.8 ms |
+| 1920 × 1080 | 120 FPS | 119.2 (0.68%) | 22.8 ms | 116.6 (2.90%) | 15.5 ms |
+| 1920 × 1080 | 144 FPS | 143.6 (0.23%) | 22.1 ms | 142.9 (0.68%) | 17.5 ms |
+| 2560 × 1440 | 60 FPS | 60.0 (0.00%) | 27.9 ms | 59.6 (0.68%) | 21.7 ms |
+| 2560 × 1440 | 120 FPS | 116.6 (2.85%) | 24.5 ms | 117.6 (2.04%) | 15.2 ms |
+| 2560 × 1440 | 144 FPS | 143.4 (0.34%) | 22.8 ms | 142.9 (0.68%) | 17.5 ms |
+| 2944 × 1840 (native) | 60 FPS | 59.9 (0.27%) | 30.1 ms | 59.1 (1.49%) | 23.1 ms |
+| 2944 × 1840 (native) | 120 FPS | 118.0 (1.70%) | 24.2 ms | 118.8 (1.01%) | 21.9 ms |
+| 2944 × 1840 (native) | 144 FPS | 143.9 (0.00%) | 24.2 ms | 141.2 (1.87%) | 15.2 ms |
+| 3840 × 2160 | 60 FPS | 60.1 (0.00%) | 34.5 ms | 59.7 (0.81%) | 24.1 ms |
+| 3840 × 2160 | 120 FPS | 118.2 (1.55%) | 25.4 ms | 118.5 (1.28%) | 20.3 ms |
+| 3840 × 2160 | 144 FPS | 143.6 (0.17%) | 24.5 ms | 143.2 (0.51%) | 17.3 ms |
 
-No frames were dropped over Wi-Fi at any of these settings, including
-3840 × 2160 at 144 FPS. A round trip between the PC and the tablet took about
-4 ms. Most of the delay is the tablet's hardware decoder and the wait for its
-next screen refresh, so it differs between Android devices; this tablet was
-faster at 144 FPS than at 60 FPS.
+- **Default mode** (3-frame pacing buffer) prioritizes smooth cadence: average
+  panel drops are **0.67%** across all 12 combinations, with **0.00%** drops at
+  native `2944 × 1840 @ 144 FPS` and `4K @ 60 FPS`, and `0.38–0.66 ms` P99
+  frame-time jitter at 144 FPS.
+- **Low latency mode** (2-frame buffer, per-display toggle in Display Settings)
+  cuts decode-to-display latency to **15.2–17.5 ms** at 144 FPS and
+  **20.8–24.1 ms** at 60 FPS (using 120 Hz panel cadence when supported), with
+  **1.23%** average panel drops.
+- PC-side NVENC encoding takes about **0.7–1.8 ms** (1080p to 4K) and Wi-Fi
+  round trip is about **4 ms**. Most of the remaining delay is the Android
+  device's hardware decoder (`7–11 ms`) and the wait for the next screen
+  refresh, so exact numbers vary by device.
 
 ## Troubleshooting
 
