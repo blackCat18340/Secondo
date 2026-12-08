@@ -50,20 +50,40 @@ Measured on **Secondo 1.1.0** with an NVIDIA GeForce RTX 5080 (NVENC, HEVC,
 `SurfaceFlinger --latency` (`PresentFence`) with zero lost UDP fragments; decode
 and display times are medians (P50) from frame enqueue to VSync present.
 
-| Resolution | Target | Default FPS (Drops) | Default Decode + Display | Low-latency FPS (Drops) | Low-latency Decode + Display |
-|---|---:|---:|---:|---:|---:|
-| 1920 × 1080 | 60 FPS | 60.0 (0.27%) | 29.7 ms | 59.5 (0.82%) | 20.8 ms |
-| 1920 × 1080 | 120 FPS | 119.2 (0.68%) | 22.8 ms | 116.6 (2.90%) | 15.5 ms |
-| 1920 × 1080 | 144 FPS | 143.6 (0.23%) | 22.1 ms | 142.9 (0.68%) | 17.5 ms |
-| 2560 × 1440 | 60 FPS | 60.0 (0.00%) | 27.9 ms | 59.6 (0.68%) | 21.7 ms |
-| 2560 × 1440 | 120 FPS | 116.6 (2.85%) | 24.5 ms | 117.6 (2.04%) | 15.2 ms |
-| 2560 × 1440 | 144 FPS | 143.4 (0.34%) | 22.8 ms | 142.9 (0.68%) | 17.5 ms |
-| 2944 × 1840 (native) | 60 FPS | 59.9 (0.27%) | 30.1 ms | 59.1 (1.49%) | 23.1 ms |
-| 2944 × 1840 (native) | 120 FPS | 118.0 (1.70%) | 24.2 ms | 118.8 (1.01%) | 21.9 ms |
-| 2944 × 1840 (native) | 144 FPS | 143.9 (0.00%) | 24.2 ms | 141.2 (1.87%) | 15.2 ms |
-| 3840 × 2160 | 60 FPS | 60.1 (0.00%) | 34.5 ms | 59.7 (0.81%) | 24.1 ms |
-| 3840 × 2160 | 120 FPS | 118.2 (1.55%) | 25.4 ms | 118.5 (1.28%) | 20.3 ms |
-| 3840 × 2160 | 144 FPS | 143.6 (0.17%) | 24.5 ms | 143.2 (0.51%) | 17.3 ms |
+<table>
+  <thead>
+    <tr>
+      <th rowspan="2" align="left">Resolution</th>
+      <th rowspan="2" align="right">Target</th>
+      <th colspan="3" align="center">Default (Cap 3)</th>
+      <th colspan="3" align="center">Low latency (Cap 2)</th>
+    </tr>
+    <tr>
+      <th align="right">FPS</th>
+      <th align="right">Drops</th>
+      <th align="right">Latency</th>
+      <th align="right">FPS</th>
+      <th align="right">Drops</th>
+      <th align="right">Latency</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr><td>1920&nbsp;×&nbsp;1080</td><td align="right">60&nbsp;Hz</td><td align="right">60.0</td><td align="right">0.27%</td><td align="right">29.7&nbsp;ms</td><td align="right">59.5</td><td align="right">0.82%</td><td align="right">20.8&nbsp;ms</td></tr>
+    <tr><td>1920&nbsp;×&nbsp;1080</td><td align="right">120&nbsp;Hz</td><td align="right">119.2</td><td align="right">0.68%</td><td align="right">22.8&nbsp;ms</td><td align="right">116.6</td><td align="right">2.90%</td><td align="right">15.5&nbsp;ms</td></tr>
+    <tr><td>1920&nbsp;×&nbsp;1080</td><td align="right">144&nbsp;Hz</td><td align="right">143.6</td><td align="right">0.23%</td><td align="right">22.1&nbsp;ms</td><td align="right">142.9</td><td align="right">0.68%</td><td align="right">17.5&nbsp;ms</td></tr>
+    <tr><td>2560&nbsp;×&nbsp;1440</td><td align="right">60&nbsp;Hz</td><td align="right">60.0</td><td align="right">0.00%</td><td align="right">27.9&nbsp;ms</td><td align="right">59.6</td><td align="right">0.68%</td><td align="right">21.7&nbsp;ms</td></tr>
+    <tr><td>2560&nbsp;×&nbsp;1440</td><td align="right">120&nbsp;Hz</td><td align="right">116.6</td><td align="right">2.85%</td><td align="right">24.5&nbsp;ms</td><td align="right">117.6</td><td align="right">2.04%</td><td align="right">15.2&nbsp;ms</td></tr>
+    <tr><td>2560&nbsp;×&nbsp;1440</td><td align="right">144&nbsp;Hz</td><td align="right">143.4</td><td align="right">0.34%</td><td align="right">22.8&nbsp;ms</td><td align="right">142.9</td><td align="right">0.68%</td><td align="right">17.5&nbsp;ms</td></tr>
+    <tr><td>2944&nbsp;×&nbsp;1840*</td><td align="right">60&nbsp;Hz</td><td align="right">59.9</td><td align="right">0.27%</td><td align="right">30.1&nbsp;ms</td><td align="right">59.1</td><td align="right">1.49%</td><td align="right">23.1&nbsp;ms</td></tr>
+    <tr><td>2944&nbsp;×&nbsp;1840*</td><td align="right">120&nbsp;Hz</td><td align="right">118.0</td><td align="right">1.70%</td><td align="right">24.2&nbsp;ms</td><td align="right">118.8</td><td align="right">1.01%</td><td align="right">21.9&nbsp;ms</td></tr>
+    <tr><td>2944&nbsp;×&nbsp;1840*</td><td align="right">144&nbsp;Hz</td><td align="right">143.9</td><td align="right">0.00%</td><td align="right">24.2&nbsp;ms</td><td align="right">141.2</td><td align="right">1.87%</td><td align="right">15.2&nbsp;ms</td></tr>
+    <tr><td>3840&nbsp;×&nbsp;2160</td><td align="right">60&nbsp;Hz</td><td align="right">60.1</td><td align="right">0.00%</td><td align="right">34.5&nbsp;ms</td><td align="right">59.7</td><td align="right">0.81%</td><td align="right">24.1&nbsp;ms</td></tr>
+    <tr><td>3840&nbsp;×&nbsp;2160</td><td align="right">120&nbsp;Hz</td><td align="right">118.2</td><td align="right">1.55%</td><td align="right">25.4&nbsp;ms</td><td align="right">118.5</td><td align="right">1.28%</td><td align="right">20.3&nbsp;ms</td></tr>
+    <tr><td>3840&nbsp;×&nbsp;2160</td><td align="right">144&nbsp;Hz</td><td align="right">143.6</td><td align="right">0.17%</td><td align="right">24.5&nbsp;ms</td><td align="right">143.2</td><td align="right">0.51%</td><td align="right">17.3&nbsp;ms</td></tr>
+  </tbody>
+</table>
+
+<sub>* Native resolution of the test tablet (Lenovo TB373FU). Latency is median (P50) decode-to-display time on the tablet.</sub>
 
 - **Default mode** (Cap 3 pacing buffer): **0.67%** average panel drops across
   all 12 points, **0.00%** drops at native `2944 × 1840 @ 144 FPS` and
