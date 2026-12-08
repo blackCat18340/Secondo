@@ -243,7 +243,7 @@ receiver Activity、等待該使用者的 bridge socket，再建立從專用 loo
 - Windows 到 Android：握手、影像設定、已編碼 access unit 與媒體面板內容
 - Android 到 Windows：能力、配對回應與觸控 frame
 
-封包格式定義於 [`protocol/PROTOCOL.md`](../protocol/PROTOCOL.md)。
+封包格式定義於 [`docs/PROTOCOL.md`](PROTOCOL.md)。
 
 ### 區域 Wi-Fi
 

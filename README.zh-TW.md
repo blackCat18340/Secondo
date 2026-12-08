@@ -85,10 +85,9 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 | `windows/tests/` | 自動化驗證與介面預覽測試工具（`Secondo.DisplayCheck`、`Secondo.DeckPreview`、`Secondo.AudioCheck`、`Secondo.SpotifyCheck`） |
 | `mobile/` | Flutter 接收端（`lib/`）、Android Java/Kotlin/C++ 解碼與 VSync 排程／CPU 拓樸／JCA 加密（`android/`）、iOS 專案（`ios/`），以及 Dart／JVM 單元測試（`test/`、`android/app/src/test/`） |
 | `rust/secondo-spotify/` | 本機 Spotify client-protocol 整合用 Rust 輔助程式 |
-| `protocol/` | 通訊協定規格文件（[PROTOCOL.md](protocol/PROTOCOL.md)） |
 | `installer/` 與 `scripts/` | Inno Setup 安裝腳本（`Secondo.iss`）及建置、簽章、驅動安裝、驗收等 PowerShell 腳本 |
 | `assets/` | 應用程式圖示、控制台圖示定義、媒體面板預設版面與封面橫幅（`assets/banner*.webp`） |
-| `docs/` | 系統架構、建置流程與版本說明 |
+| `docs/` | 系統架構、建置流程、通訊協定規格與版本說明 |
 
 以下為 `.gitignore` 忽略之本機開發目錄：
 
@@ -167,7 +166,7 @@ Android JVM 單元測試位於 `mobile/android/app/src/test/java/com/secondo/cli
 |---|---|
 | [docs/ARCHITECTURE.zh-TW.md](docs/ARCHITECTURE.zh-TW.md) · [English](docs/ARCHITECTURE.md) | 系統架構、處理程序分工、傳輸機制、驅動與智慧家庭本機路徑 |
 | [docs/BUILDING.zh-TW.md](docs/BUILDING.zh-TW.md) · [English](docs/BUILDING.md) | 工具鏈、簽章、封裝、本機部署與版本更新檢查清單 |
-| [protocol/PROTOCOL.md](protocol/PROTOCOL.md) | 通訊協定規格（TCP 控制、UDP 視訊／FEC、配對與遙測） |
+| [docs/PROTOCOL.md](docs/PROTOCOL.md) | 通訊協定規格（TCP 控制、UDP 視訊／FEC、配對與遙測） |
 | [docs/RELEASE_NOTES.zh-TW.md](docs/RELEASE_NOTES.zh-TW.md) · [English](docs/RELEASE_NOTES.md) | 版本更新紀錄與實機效能對照表 |
 | [mobile/README.md](mobile/README.md) | Flutter 行動接收端建置與 iOS／Codemagic 說明 |
 

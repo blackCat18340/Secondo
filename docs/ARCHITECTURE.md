@@ -284,8 +284,7 @@ The connection carries Secondo packet framing in both directions:
   and media panel content
 - Android to Windows: capabilities, pairing responses, and touch frames
 
-The packet format is defined in
-[`protocol/PROTOCOL.md`](../protocol/PROTOCOL.md).
+The packet format is defined in [`docs/PROTOCOL.md`](PROTOCOL.md).
 
 ### Local Wi-Fi
 

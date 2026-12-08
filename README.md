@@ -103,10 +103,9 @@ and display times are medians (P50) from frame enqueue to VSync present.
 | `windows/tests/` | Automated checks and UI preview harnesses (`Secondo.DisplayCheck`, `Secondo.DeckPreview`, `Secondo.AudioCheck`, `Secondo.SpotifyCheck`) |
 | `mobile/` | Flutter receiver (`lib/`), Android Java/Kotlin/C++ decoder, VSync pacing, CPU topology & JCA crypto (`android/`), iOS runner (`ios/`), and Dart/JVM tests (`test/`, `android/app/src/test/`) |
 | `rust/secondo-spotify/` | Rust helper for local Spotify client-protocol integration |
-| `protocol/` | Wire protocol specification ([PROTOCOL.md](protocol/PROTOCOL.md)) |
 | `installer/` & `scripts/` | Inno Setup definition (`Secondo.iss`) and build, signing, driver, install, and verification scripts |
 | `assets/` | App icons, deck icon definitions, media panel presets, and cover banners (`assets/banner*.webp`) |
-| `docs/` | Architecture, build workflow, and release notes |
+| `docs/` | Architecture, build workflow, wire protocol specification, and release notes |
 
 Git-ignored local directories created during development:
 
@@ -187,7 +186,7 @@ Android JVM unit tests live under `mobile/android/app/src/test/java/com/secondo/
 |---|---|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [繁體中文](docs/ARCHITECTURE.zh-TW.md) | System architecture, processes, transport, drivers, and smart-home local routes |
 | [docs/BUILDING.md](docs/BUILDING.md) · [繁體中文](docs/BUILDING.zh-TW.md) | Toolchains, signing, packaging, local deployment, and version-bump checklist |
-| [protocol/PROTOCOL.md](protocol/PROTOCOL.md) | Wire protocol specification (TCP control, UDP video/FEC, pairing, telemetry) |
+| [docs/PROTOCOL.md](docs/PROTOCOL.md) | Wire protocol specification (TCP control, UDP video/FEC, pairing, telemetry) |
 | [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) · [繁體中文](docs/RELEASE_NOTES.zh-TW.md) | Release changelog and measured performance tables |
 | [mobile/README.md](mobile/README.md) | Flutter mobile receiver build and iOS/Codemagic notes |
 
