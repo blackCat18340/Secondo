@@ -4,11 +4,6 @@ namespace Secondo.Protocol;
 
 public sealed record MediaWidgetStyle
 {
-    /// <summary>
-    /// How the widget is drawn: instrument (270° gauge with ticks), matrix
-    /// (dot-matrix LED), minimal, analog (needle dial), segment (seven-segment
-    /// VFD) or terminal. The receiver and the editor preview draw each the same.
-    /// </summary>
     public static readonly string[] Looks = ["instrument", "matrix", "minimal", "analog", "segment", "terminal"];
 
     [JsonPropertyName("look")]
@@ -24,11 +19,6 @@ public sealed record MediaWidgetStyle
     [JsonPropertyName("graphicSize")]
     public double GraphicSize { get; init; } = 1;
 
-    /// <summary>
-    /// How strongly the widget glows in its own colour, from 0 (none) to 1.
-    /// The glow is a blur of the drawing itself, sized against the widget,
-    /// so it reads the same in the editor and on the receiver.
-    /// </summary>
     [JsonPropertyName("glow")]
     public double Glow { get; init; }
     [JsonPropertyName("graphicX")]
@@ -66,23 +56,16 @@ public sealed record MediaWidgetStyle
     [JsonPropertyName("caption")]
     public string Caption { get; init; } = string.Empty;
 
-    /// <summary>Each shape carries a different amount of text, so each starts from a different share of its box.</summary>
     public static double DefaultFontSize(string kind) => kind switch
     {
         "ring" => 0.20, "dual-ring" => 0.17, "arc" => 0.26,
         "bar" => 0.28, "chart" => 0.24, "text" => 0.34, _ => 0.46,
     };
 
-    /// <summary>
-    /// The four built-in faces, a bundled font's id, or "user-" and the start
-    /// of an imported font's hash. Lower case letters, digits and hyphens only,
-    /// since the same key names the font's family on the receiver.
-    /// </summary>
     public static bool IsFontKey(string? value) =>
         value is { Length: > 0 and <= 64 } && char.IsAsciiLetterOrDigit(value[0])
         && value.All(ch => char.IsAsciiLetterLower(ch) || char.IsAsciiDigit(ch) || ch == '-');
 
-    /// <summary>A key that names a font file rather than one of the built-in faces.</summary>
     public static bool IsFileFont(string? value) =>
         IsFontKey(value) && value is not ("system" or "sans" or "mono" or "serif");
 

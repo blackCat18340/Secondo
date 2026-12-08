@@ -14,16 +14,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// The editor at the size it is actually used at.
-    /// </summary>
-    /// <remarks>
-    /// Every other check here runs in a 1380x840 window. A real one is
-    /// nearer 2065x1249, and the gutter rule turns on whether the deck fits
-    /// the bench -- so the small window takes one branch and the real one
-    /// takes the other. Measuring only the small window measured the branch
-    /// nobody uses.
-    /// </remarks>
     private static void AuditRealSize(string output)
     {
         Directory.CreateDirectory(output);
@@ -32,27 +22,14 @@ internal static partial class Program
         void Say(string line) { lines.Add(line); Console.WriteLine(line); }
         string Num(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
 
-        // The counts fade rather than vanish, so a frame grabbed straight
-        // after a change catches them half gone and reads as a bug.
         static void Settle()
         {
             DateTime until = DateTime.UtcNow.AddMilliseconds(320);
             while (DateTime.UtcNow < until) { Pump(); System.Threading.Thread.Sleep(10); }
         }
 
-        // A picture is the only form of this result the person who reported
-        // it can check without taking my word for it.
-        //
-        // Taken off the screen rather than with RenderTargetBitmap, which
-        // draws the visual tree again by itself and does not have to agree
-        // with what the compositor put on the glass -- and here it did not.
-        // Real pixels are the arbiter when the measurements and the picture
-        // disagree, so the window is shown where it can be photographed.
         static void Shot(Window window, string path)
         {
-            // CopyFromScreen counts physical pixels; a Window counts DIPs.
-            // On a 150% display that is a third of the window missing, which
-            // is what made the first of these captures look like a bug.
             DpiScale dpi = VisualTreeHelper.GetDpi(window);
             int width = (int)Math.Round(window.ActualWidth * dpi.DpiScaleX);
             int height = (int)Math.Round(window.ActualHeight * dpi.DpiScaleY);
@@ -78,7 +55,6 @@ internal static partial class Program
                 {
                     Width = windowWidth,
                     Height = 833,
-                    // On screen, because the picture is taken off the screen.
                     ShowInTaskbar = false, Left = 0, Top = 0,
                 };
                 editor.Show();
@@ -108,7 +84,6 @@ internal static partial class Program
                     + $"cut right {Num(Math.Max(0, deck.Right - viewport.ActualWidth))}, "
                     + $"blank right {Num(Math.Max(0, viewport.ActualWidth - deck.Right))}");
 
-                // And again after a drag, which is what the screenshots show.
                 panBy.Invoke(editor, [new Vector(-4000, 0)]);
                 Pump();
                 Rect after = frame.TransformToVisual(viewport).TransformBounds(
@@ -122,10 +97,6 @@ internal static partial class Program
                 Say(bad ? "   BUG the drag left blank beside the deck, or cut it" : "   drag is bounded correctly");
 
                 Settle();
-                // Measured again once everything has stopped moving. The
-                // reading above is taken the instant the drag ends, and if
-                // anything re-lays-out afterwards the deck slides without
-                // the clamp being consulted again.
                 Rect late = frame.TransformToVisual(viewport).TransformBounds(
                     new Rect(0, 0, frame.ActualWidth, frame.ActualHeight));
                 Say($"   after it settles: x {Num(late.X)} .. {Num(late.Right)}"

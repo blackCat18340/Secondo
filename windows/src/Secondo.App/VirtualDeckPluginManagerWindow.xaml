@@ -22,13 +22,8 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- The editor opens this window, so it is quiet the same way the
-             editor is: no accent anywhere, and the only filled control is
-             the one thing this window is for. -->
         <SolidColorBrush x:Key="FieldFocusBrush" Color="#8C847A"/>
 
-        <!-- One installed plugin: the row states it, and opening the row
-             says what it actually added and where that ended up. -->
         <Style x:Key="PluginRow" TargetType="Expander">
             <Setter Property="Template">
                 <Setter.Value>
@@ -192,9 +187,6 @@
                                                        FontSize="{StaticResource TextCaption}"
                                                        Foreground="{StaticResource EditorMutedBrush}"
                                                        Text="{Binding ActionSummary}"/>
-                                            <!-- Removal belongs to the plugin
-                                                 being removed, not to the
-                                                 window's bottom edge. -->
                                             <Button Margin="0,0,12,0"
                                                     Padding="2,0"
                                                     Height="26"
@@ -231,8 +223,6 @@
                     </ListBox.ItemTemplate>
                 </ListBox>
 
-                <!-- Nothing installed: say what installing one does, and put
-                     the button under the sentence that asks for it. -->
                 <StackPanel x:Name="EmptyState"
                             Width="380"
                             HorizontalAlignment="Center"

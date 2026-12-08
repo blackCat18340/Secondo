@@ -1,8 +1,6 @@
 package com.secondo.client;
 
 import android.media.MediaCodec;
-import android.media.MediaCodecInfo;
-import android.media.MediaCodecList;
 import android.media.MediaFormat;
 import android.os.Handler;
 import android.os.HandlerThread;
@@ -15,8 +13,8 @@ import org.json.JSONObject;
 import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.Deque;
-import java.util.Locale;
-import java.util.concurrent.ArrayBlockingQueue;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class VideoDecoder implements AutoCloseable {
     private static final int MAX_QUEUED_FRAMES = 1;
@@ -25,16 +23,11 @@ public final class VideoDecoder implements AutoCloseable {
 
     private final Surface surface;
     private final long appVsyncOffsetNanos;
-    // Latest decode-to-display time, written by the renderer thread and read
-    // by whoever builds transport feedback. Zero until a frame is shown.
-    private volatile long presentLatencyUs;
-    private volatile long decodeLatencyUs;
-    // How much of the decode latency is spent before MediaCodec is even
-    // handed the access unit: waiting behind the previous frame and waiting
-    // for a free input buffer. Without this split, a slow decoder and a
-    // decoder we are feeding late look exactly the same from the host.
-    private volatile long inputLatencyUs;
+    private final PlayoutTelemetry telemetry = new PlayoutTelemetry();
+    private volatile int activeSessionGen;
     private volatile String decoderName = "";
+    private volatile CpuTopologyScheduler.SessionAffinityScope sessionAffinityScope;
+
     private final Object gate = new Object();
     private final Deque<WorkItem> work = new ArrayDeque<>();
     private final Thread worker;
@@ -60,34 +53,10 @@ public final class VideoDecoder implements AutoCloseable {
         }
     }
 
-    /**
-     * Microseconds from handing an encoded frame to MediaCodec to the refresh
-     * that displayed it. Zero when nothing has been shown yet.
-     */
-    public long presentLatencyUs() {
-        return presentLatencyUs;
-    }
-
-    /**
-     * The MediaCodec share of {@link #presentLatencyUs()}. Whatever is left
-     * over is the output queue plus the wait for a refresh.
-     */
-    public long decodeLatencyUs() {
-        return decodeLatencyUs;
-    }
-
-    /**
-     * The share of {@link #decodeLatencyUs()} that is this app's own queue
-     * and the wait for an input buffer. The hardware's own share is the
-     * difference between the two.
-     */
-    public long inputLatencyUs() {
-        return inputLatencyUs;
-    }
-
-    /** Which decoder MediaCodec actually gave us, which nothing else says. */
-    public String decoderName() {
-        return decoderName;
+    public Map<String, Object> takeTelemetrySnapshot() {
+        Map<String, Object> snapshot = telemetry.takeWindowSnapshot();
+        snapshot.put("decoderName", decoderName);
+        return snapshot;
     }
 
     public boolean offerFrame(
@@ -95,6 +64,8 @@ public final class VideoDecoder implements AutoCloseable {
         int length,
         long timestampUs,
         int flags,
+        long sourceFrameId,
+        long clientRxCompleteNs,
         Runnable releaseBuffer
     ) {
         synchronized (gate) {
@@ -102,8 +73,6 @@ public final class VideoDecoder implements AutoCloseable {
                 return false;
             }
 
-            // Inter frames depend on earlier encoded frames. Apply
-            // backpressure instead of corrupting the prediction chain.
             while (!closed && queuedFrames >= MAX_QUEUED_FRAMES) {
                 try {
                     gate.wait();
@@ -116,20 +85,22 @@ public final class VideoDecoder implements AutoCloseable {
                 return false;
             }
 
-            // Match Moonlight: use the local enqueue time as the MediaCodec
-            // PTS. Do not invent a fixed 120 Hz media clock or space bursty
-            // transport arrivals into the future.
-            long nowUs = System.nanoTime() / 1_000L;
-            long localTimestampUs = nowUs;
-            if (localTimestampUs <= lastInputTimestampUs) {
-                localTimestampUs = lastInputTimestampUs + 1;
+            long enqueueNs = System.nanoTime();
+            long rxNs = clientRxCompleteNs > 0L ? clientRxCompleteNs : enqueueNs;
+            long localTimestampUs = nextMonotonicPtsUsLocked(enqueueNs);
+            int gen = activeSessionGen;
+            if (gen > 0) {
+                telemetry.onFrameEnqueued(gen, localTimestampUs, sourceFrameId, rxNs, enqueueNs);
             }
-            lastInputTimestampUs = localTimestampUs;
             work.addLast(WorkItem.frame(
                 new EncodedFrame(
                     data,
                     length,
                     localTimestampUs,
+                    sourceFrameId,
+                    rxNs,
+                    enqueueNs,
+                    gen,
                     flags,
                     releaseBuffer
                 )
@@ -138,6 +109,15 @@ public final class VideoDecoder implements AutoCloseable {
             gate.notifyAll();
             return true;
         }
+    }
+
+    private long nextMonotonicPtsUsLocked(long enqueueNs) {
+        long localTimestampUs = enqueueNs / 1_000L;
+        if (localTimestampUs <= lastInputTimestampUs) {
+            localTimestampUs = lastInputTimestampUs + 1;
+        }
+        lastInputTimestampUs = localTimestampUs;
+        return localTimestampUs;
     }
 
     private void run() {
@@ -168,7 +148,9 @@ public final class VideoDecoder implements AutoCloseable {
                             decode(codec, item.frame);
                         }
                     } finally {
-                        item.frame.releaseBuffer.run();
+                        if (item.frame.releaseBuffer != null) {
+                            item.frame.releaseBuffer.run();
+                        }
                     }
                 }
             }
@@ -187,92 +169,71 @@ public final class VideoDecoder implements AutoCloseable {
         String mime = config.getString("mime");
         int width = config.getInt("width");
         int height = config.getInt("height");
-        int fps = config.optInt("fps", 120);
+        int fps = Math.max(1, config.optInt("fps", 120));
+        double displayHz = config.optDouble("displayRefreshRate", fps);
+        if (Double.isNaN(displayHz) || displayHz <= 0.0) {
+            displayHz = fps;
+        }
+        boolean lowLatencyMode = config.optBoolean("lowLatencyMode", false);
+        FramePacingScheduler.Config schedulerConfig = FramePacingScheduler.Config.defaults(
+            fps,
+            displayHz,
+            appVsyncOffsetNanos,
+            lowLatencyMode
+        );
+
+        int sessionGen = telemetry.beginSession(fps, displayHz);
+        activeSessionGen = sessionGen;
+
+        CpuTopologyScheduler.Topology topo = CpuTopologyScheduler.discoverTopology();
+        int effectiveMask = CpuTopologyScheduler.resolveDecoderMask(topo);
+        CpuTopologyScheduler.SessionAffinityScope affinityScope =
+            new CpuTopologyScheduler.SessionAffinityScope();
+        sessionAffinityScope = affinityScope;
+
+        String selected = DecoderCapabilityProbe.selectHardwareDecoder(mime, width, height, fps);
 
         MediaFormat format = MediaFormat.createVideoFormat(mime, width, height);
         format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1);
         format.setInteger(MediaFormat.KEY_PRIORITY, 0);
-        // Keep the MediaTek decoder in its high-performance state even when
-        // an adaptive stream temporarily selects less than 120 fps.
-        // Moonlight requests the maximum operating rate so MediaTek never
-        // power-throttles the decode pipeline at 2K/120.
-        format.setFloat(MediaFormat.KEY_OPERATING_RATE, Short.MAX_VALUE);
+        format.setFloat(MediaFormat.KEY_OPERATING_RATE, (float) Short.MAX_VALUE);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, fps);
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, MAX_INPUT_SIZE);
-        // Moonlight enables this AOSP/MediaTek switch in addition to the
-        // Android 11 low-latency key. It maps to MTK's LowLatencyDecode
-        // decoder option on the Lenovo tablet's MediaTek SoC.
         format.setInteger("vdec-lowlatency", 1);
 
-        String selected = selectLowLatencyDecoder(mime, width, height, fps);
         MediaCodec result = selected != null
             ? MediaCodec.createByCodecName(selected)
             : MediaCodec.createDecoderByType(mime);
         decoderName = result.getName();
-        result.configure(format, surface, null, 0);
-        result.start();
-        outputRenderer = new OutputRenderer(result, fps);
-        outputRenderer.start();
-        return result;
-    }
-
-    private static String selectLowLatencyDecoder(
-        String mime,
-        int width,
-        int height,
-        int fps
-    ) {
-        String selected = null;
-        int selectedScore = Integer.MIN_VALUE;
-        MediaCodecInfo[] infos =
-            new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos();
-        for (MediaCodecInfo info : infos) {
-            if (info.isEncoder() || !info.isHardwareAccelerated()) {
-                continue;
-            }
-            for (String supportedType : info.getSupportedTypes()) {
-                if (!supportedType.equalsIgnoreCase(mime)) {
-                    continue;
-                }
-                try {
-                    MediaCodecInfo.CodecCapabilities caps =
-                        info.getCapabilitiesForType(supportedType);
-                    MediaCodecInfo.VideoCapabilities video =
-                        caps.getVideoCapabilities();
-                    if (video == null) {
-                        continue;
-                    }
-
-                    int score = 0;
-                    boolean declaredRateSupported =
-                        video.areSizeAndRateSupported(width, height, fps);
-                    if (declaredRateSupported) {
-                        score += 1000;
-                    } else if (video.isSizeSupported(width, height)) {
-                        score += 250;
-                    }
-                    String name =
-                        info.getName().toLowerCase(Locale.ROOT);
-                    if (caps.isFeatureSupported(
-                        MediaCodecInfo.CodecCapabilities.FEATURE_LowLatency
-                    )) {
-                        score += 100;
-                    }
-                    if (name.contains("lowlatency")) {
-                        score += 100;
-                    }
-                    if (name.startsWith("c2.")) {
-                        score += 10;
-                    }
-                    if (score > selectedScore) {
-                        selected = info.getName();
-                        selectedScore = score;
-                    }
-                } catch (RuntimeException ignored) {
-                }
-            }
+        try {
+            result.configure(format, surface, null, 0);
+            result.start();
+        } catch (RuntimeException startError) {
+            result.release();
+            throw startError;
         }
-        return selected;
+
+        if (effectiveMask > 0) {
+            affinityScope.applyCurrentThread(
+                "Secondo-MediaCodec",
+                effectiveMask,
+                Process.THREAD_PRIORITY_URGENT_DISPLAY
+            );
+            CpuTopologyScheduler.enforceCodecThreads(
+                affinityScope, effectiveMask, CpuTopologyScheduler.NICE_UNSET
+            );
+        }
+
+        OutputRenderer renderer = new OutputRenderer(
+            result,
+            schedulerConfig,
+            sessionGen,
+            effectiveMask,
+            affinityScope
+        );
+        outputRenderer = renderer;
+        renderer.start();
+        return result;
     }
 
     private void decode(MediaCodec codec, EncodedFrame frame) {
@@ -284,28 +245,29 @@ public final class VideoDecoder implements AutoCloseable {
             if (inputIndex < 0) {
                 return;
             }
-
             ByteBuffer input = codec.getInputBuffer(inputIndex);
             if (input == null || input.capacity() < frame.length) {
                 throw new IllegalStateException(
-                    "Access unit exceeds decoder input buffer: "
-                        + frame.length
+                    "Access unit exceeds decoder input buffer: " + frame.length
                 );
             }
             input.clear();
             input.put(frame.data, 0, frame.length);
-            int codecFlags = (frame.flags & 1) != 0
-                ? MediaCodec.BUFFER_FLAG_KEY_FRAME
-                : 0;
-            inputLatencyUs =
-                System.nanoTime() / 1_000L - frame.timestampUs;
-            codec.queueInputBuffer(
-                inputIndex,
-                0,
-                frame.length,
-                frame.timestampUs,
-                codecFlags
-            );
+
+            int gen = activeSessionGen;
+            if (frame.enqueuedGen != gen && gen > 0) {
+                telemetry.onFrameEnqueued(
+                    gen,
+                    frame.timestampUs,
+                    frame.sourceFrameId,
+                    frame.clientRxCompleteNs,
+                    frame.enqueueNs
+                );
+            }
+            telemetry.onDecoderInputQueued(gen, frame.timestampUs, System.nanoTime());
+
+            int codecFlags = (frame.flags & 1) != 0 ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
+            codec.queueInputBuffer(inputIndex, 0, frame.length, frame.timestampUs, codecFlags);
         } catch (MediaCodec.CodecException ignored) {
         }
     }
@@ -322,6 +284,11 @@ public final class VideoDecoder implements AutoCloseable {
             } catch (RuntimeException ignored) {
             }
             codec.release();
+        }
+        CpuTopologyScheduler.SessionAffinityScope scope = sessionAffinityScope;
+        sessionAffinityScope = null;
+        if (scope != null) {
+            scope.restoreAll();
         }
         return null;
     }
@@ -342,7 +309,7 @@ public final class VideoDecoder implements AutoCloseable {
 
     private void releaseQueuedFramesLocked() {
         for (WorkItem item : work) {
-            if (item.frame != null) {
+            if (item.frame != null && item.frame.releaseBuffer != null) {
                 item.frame.releaseBuffer.run();
             }
         }
@@ -351,36 +318,77 @@ public final class VideoDecoder implements AutoCloseable {
     }
 
     private final class OutputRenderer {
-        private static final int MAX_QUEUED_OUTPUT_FRAMES = 2;
-
         private final MediaCodec codec;
-        private final int fps;
-        private final ArrayBlockingQueue<DecodedFrame> outputBuffers =
-            new ArrayBlockingQueue<>(MAX_QUEUED_OUTPUT_FRAMES);
+        private final int sessionGen;
+        private final int cpuAffinityMask;
+        private final CpuTopologyScheduler.SessionAffinityScope affinityScope;
         private final Thread thread;
-        private final Choreographer.FrameCallback frameCallback =
-            this::doFrame;
+        private final Choreographer.FrameCallback frameCallback = this::doFrame;
+        private final AtomicBoolean vsyncArmed = new AtomicBoolean(false);
+        private final Runnable postFrameCallbackTask = this::postFrameCallback;
+        private final FramePacingScheduler scheduler;
         private HandlerThread choreographerThread;
         private Handler choreographerHandler;
         private volatile boolean stopping;
         private boolean frameCallbackPosted;
-        private long lastRenderedFrameTimeNanos;
 
-        OutputRenderer(MediaCodec codec, int fps) {
+        OutputRenderer(
+            MediaCodec codec,
+            FramePacingScheduler.Config schedulerConfig,
+            int sessionGen,
+            int cpuAffinityMask,
+            CpuTopologyScheduler.SessionAffinityScope affinityScope
+        ) {
             this.codec = codec;
-            this.fps = Math.max(1, fps);
-            thread = new Thread(this::run, "Secondo-Renderer");
-            thread.setPriority(Thread.MAX_PRIORITY);
+            this.sessionGen = sessionGen;
+            this.cpuAffinityMask = cpuAffinityMask;
+            this.affinityScope = affinityScope;
+            this.scheduler = new FramePacingScheduler(
+                schedulerConfig,
+                sessionGen,
+                telemetry,
+                new FramePacingScheduler.BufferReleaser() {
+                    @Override
+                    public boolean releaseBuffer(
+                        int bufferIndex,
+                        boolean render,
+                        long renderTimestampNs
+                    ) {
+                        try {
+                            if (!render) {
+                                codec.releaseOutputBuffer(bufferIndex, false);
+                            } else {
+                                codec.releaseOutputBuffer(bufferIndex, renderTimestampNs);
+                            }
+                            return true;
+                        } catch (IllegalStateException ignored) {
+                            return false;
+                        }
+                    }
+
+                    @Override
+                    public void scheduleVsync() {
+                        scheduleFrameCallback();
+                    }
+                }
+            );
+            this.thread = new Thread(this::run, "Secondo-Renderer");
+            this.thread.setPriority(Thread.MAX_PRIORITY);
         }
 
         void start() {
             choreographerThread = new HandlerThread(
                 "Secondo-VSync",
-                Process.THREAD_PRIORITY_DISPLAY
+                Process.THREAD_PRIORITY_URGENT_DISPLAY
             );
             choreographerThread.start();
-            choreographerHandler =
-                new Handler(choreographerThread.getLooper());
+            choreographerHandler = new Handler(choreographerThread.getLooper());
+            if (cpuAffinityMask > 0 && affinityScope != null) {
+                int mask = cpuAffinityMask;
+                choreographerHandler.post(() -> affinityScope.applyCurrentThread(
+                    "Secondo-VSync", mask, Process.THREAD_PRIORITY_URGENT_DISPLAY
+                ));
+            }
             thread.start();
         }
 
@@ -397,9 +405,9 @@ public final class VideoDecoder implements AutoCloseable {
             HandlerThread handlerThread = choreographerThread;
             if (handler != null && handlerThread != null) {
                 handler.post(() -> {
-                    Choreographer.getInstance()
-                        .removeFrameCallback(frameCallback);
+                    Choreographer.getInstance().removeFrameCallback(frameCallback);
                     frameCallbackPosted = false;
+                    vsyncArmed.set(false);
                     handlerThread.quitSafely();
                 });
                 try {
@@ -412,62 +420,38 @@ public final class VideoDecoder implements AutoCloseable {
                 }
             }
 
-            DecodedFrame decoded;
-            while ((decoded = outputBuffers.poll()) != null) {
-                try {
-                    codec.releaseOutputBuffer(decoded.index, false);
-                } catch (IllegalStateException ignored) {
-                }
-            }
+            scheduler.clearLifecycle();
         }
 
         private void doFrame(long frameTimeNanos) {
-            frameCallbackPosted = false;
             if (stopping || closed) {
+                frameCallbackPosted = false;
+                vsyncArmed.set(false);
                 return;
             }
+            telemetry.onVsyncCallback(sessionGen, frameTimeNanos, scheduler.displayPeriodNs());
 
-            long renderTimeNanos = Math.max(
-                0L,
-                frameTimeNanos - appVsyncOffsetNanos
-            );
-            long actualFrameDelta =
-                renderTimeNanos - lastRenderedFrameTimeNanos;
-            long expectedFrameDelta = 800_000_000L / fps;
-            if (lastRenderedFrameTimeNanos == 0L
-                || actualFrameDelta >= expectedFrameDelta) {
-                DecodedFrame decoded = outputBuffers.poll();
-                if (decoded != null) {
-                    try {
-                        codec.releaseOutputBuffer(
-                            decoded.index,
-                            renderTimeNanos
-                        );
-                        lastRenderedFrameTimeNanos = renderTimeNanos;
-                        // offerFrame stamps the PTS with nanoTime at enqueue,
-                        // so this is decode + output queue + vsync wait: the
-                        // part of the pipeline the transport metrics cannot
-                        // see. Measured against the callback's own vsync
-                        // rather than renderTimeNanos, because subtracting
-                        // appVsyncOffsetNanos would report the frame as
-                        // arriving before the refresh that shows it.
-                        presentLatencyUs =
-                            frameTimeNanos / 1_000L
-                                - decoded.presentationTimeUs;
-                        // Split out so the queue-and-vsync share is just
-                        // present minus decode. Without it there is no way
-                        // to tell a slow decoder from a deep output queue.
-                        decodeLatencyUs =
-                            decoded.decodeCompleteUs
-                                - decoded.presentationTimeUs;
-                    } catch (IllegalStateException ignored) {
-                        return;
-                    }
-                }
+            boolean preArmed = scheduler.shouldKeepVsyncArmed();
+            if (preArmed) {
+                frameCallbackPosted = true;
+                vsyncArmed.set(true);
+                Choreographer.getInstance().postFrameCallback(frameCallback);
+            } else {
+                frameCallbackPosted = false;
+                vsyncArmed.set(false);
             }
 
-            if (!outputBuffers.isEmpty()) {
-                postFrameCallback();
+            scheduler.onVsync(frameTimeNanos, System.nanoTime());
+
+            if (preArmed && !scheduler.shouldKeepVsyncArmed()) {
+                Choreographer.getInstance().removeFrameCallback(frameCallback);
+                frameCallbackPosted = false;
+                vsyncArmed.set(false);
+                telemetry.resetVsyncTracking();
+            } else if (!preArmed && scheduler.shouldKeepVsyncArmed()) {
+                frameCallbackPosted = true;
+                vsyncArmed.set(true);
+                Choreographer.getInstance().postFrameCallback(frameCallback);
             }
         }
 
@@ -476,11 +460,18 @@ public final class VideoDecoder implements AutoCloseable {
             if (handler == null || stopping || closed) {
                 return;
             }
-            handler.post(this::postFrameCallback);
+            if (!vsyncArmed.compareAndSet(false, true)) {
+                return;
+            }
+            handler.post(postFrameCallbackTask);
         }
 
         private void postFrameCallback() {
-            if (stopping || closed || frameCallbackPosted) {
+            if (stopping || closed) {
+                vsyncArmed.set(false);
+                return;
+            }
+            if (frameCallbackPosted) {
                 return;
             }
             frameCallbackPosted = true;
@@ -488,35 +479,24 @@ public final class VideoDecoder implements AutoCloseable {
         }
 
         private void run() {
+            if (cpuAffinityMask > 0 && affinityScope != null) {
+                affinityScope.applyCurrentThread(
+                    "Secondo-Renderer", cpuAffinityMask, Process.THREAD_PRIORITY_URGENT_DISPLAY
+                );
+            }
             MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
             while (!stopping && !closed) {
                 try {
-                    int outputIndex = codec.dequeueOutputBuffer(
-                        info,
-                        OUTPUT_DEQUEUE_TIMEOUT_US
-                    );
-                    if (outputIndex >= 0) {
-                        // Match Moonlight's balanced pacing path. Keep at most
-                        // two decoded frames so one frame can absorb USB and
-                        // decoder jitter, while the producer drops the oldest
-                        // stale output before it can build latency.
-                        if (outputBuffers.remainingCapacity() == 0) {
-                            DecodedFrame stale = outputBuffers.poll();
-                            if (stale != null) {
-                                codec.releaseOutputBuffer(stale.index, false);
-                            }
-                        }
-                        DecodedFrame decoded = new DecodedFrame(
-                            outputIndex,
-                            info.presentationTimeUs,
-                            System.nanoTime() / 1_000L
-                        );
-                        if (!outputBuffers.offer(decoded)) {
-                            codec.releaseOutputBuffer(outputIndex, false);
-                        } else {
-                            scheduleFrameCallback();
-                        }
+                    int outputIndex = codec.dequeueOutputBuffer(info, OUTPUT_DEQUEUE_TIMEOUT_US);
+                    if (outputIndex < 0) {
+                        continue;
                     }
+                    scheduler.onDecodedFrame(
+                        sessionGen,
+                        outputIndex,
+                        info.presentationTimeUs,
+                        System.nanoTime()
+                    );
                 } catch (MediaCodec.CodecException ignored) {
                     return;
                 } catch (IllegalStateException ignored) {
@@ -526,26 +506,14 @@ public final class VideoDecoder implements AutoCloseable {
         }
     }
 
-    private static final class DecodedFrame {
-        final int index;
-        final long presentationTimeUs;
-        final long decodeCompleteUs;
-
-        DecodedFrame(
-            int index,
-            long presentationTimeUs,
-            long decodeCompleteUs
-        ) {
-            this.index = index;
-            this.presentationTimeUs = presentationTimeUs;
-            this.decodeCompleteUs = decodeCompleteUs;
-        }
-    }
-
     private static final class EncodedFrame {
         final byte[] data;
         final int length;
         final long timestampUs;
+        final long sourceFrameId;
+        final long clientRxCompleteNs;
+        final long enqueueNs;
+        final int enqueuedGen;
         final int flags;
         final Runnable releaseBuffer;
 
@@ -553,12 +521,20 @@ public final class VideoDecoder implements AutoCloseable {
             byte[] data,
             int length,
             long timestampUs,
+            long sourceFrameId,
+            long clientRxCompleteNs,
+            long enqueueNs,
+            int enqueuedGen,
             int flags,
             Runnable releaseBuffer
         ) {
             this.data = data;
             this.length = length;
             this.timestampUs = timestampUs;
+            this.sourceFrameId = sourceFrameId;
+            this.clientRxCompleteNs = clientRxCompleteNs;
+            this.enqueueNs = enqueueNs;
+            this.enqueuedGen = enqueuedGen;
             this.flags = flags;
             this.releaseBuffer = releaseBuffer;
         }

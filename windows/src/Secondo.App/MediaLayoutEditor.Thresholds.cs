@@ -21,8 +21,6 @@ public partial class MediaLayoutEditor
         var section = new Expander
         {
             Header = LocalizationManager.Text(chinese, english), Content = fields,
-            // The header's summary line, not a place to park the key this
-            // group remembers itself by: that was being shown to the user.
             Tag = MetricChoices.FirstOrDefault(choice => choice.Key == source)?.Label ?? source,
             Style = (Style)FindResource("InspectorSection"),
             IsExpanded = _expandedWidgetSections.TryGetValue(key, out bool saved) && saved,

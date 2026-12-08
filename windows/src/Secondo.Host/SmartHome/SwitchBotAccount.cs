@@ -7,18 +7,11 @@ namespace Secondo.Host.SmartHome;
 internal static class SwitchBotAccount
 {
     private const string AccountApi = "https://account.api.switchbot.net";
-    // SwitchBot publishes no OAuth flow for anyone but itself, so one-click
-    // sign-in works by presenting that application's own credentials and
-    // unwrapping the reply with the fixed key it encrypts with. Those four
-    // values are SwitchBot's, not this project's, so they are supplied per
-    // machine from switchbot.secrets.props and are not in the repository.
-    // A build without that file still runs; it just has no sign-in to offer.
     private static readonly string OAuthClientId = SwitchBotSecrets.ClientId;
     private static readonly string OAuthClientSecret = SwitchBotSecrets.ClientSecret;
     private static readonly string CredentialKey = SwitchBotSecrets.CredentialKey;
     private static readonly string CredentialIv = SwitchBotSecrets.CredentialIv;
 
-    /// <summary>Whether this build was given what sign-in needs.</summary>
     internal static bool CanSignIn =>
         OAuthClientId.Length > 0 && OAuthClientSecret.Length > 0
         && CredentialKey.Length == 16 && CredentialIv.Length == 16;
@@ -88,8 +81,6 @@ internal static class SwitchBotAccount
             }
             catch (HttpRequestException)
             {
-                // The US endpoint is the documented fallback when account info
-                // cannot be read.
             }
 
             string endpoint = "https://wonderlabs." + region

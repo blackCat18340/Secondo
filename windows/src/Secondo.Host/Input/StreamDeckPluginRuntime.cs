@@ -197,11 +197,6 @@ internal static class StreamDeckPluginRuntime
         }
     }
 
-    /// <summary>
-    /// Ends every running plugin: tells it the deck has gone, closes the
-    /// socket and stops the process. Without this the plugin processes
-    /// outlived the session that started them.
-    /// </summary>
     internal static async Task ShutdownAsync()
     {
         foreach (KeyValuePair<string, PluginHost> pair in Hosts.ToArray())
@@ -346,11 +341,6 @@ internal static class StreamDeckPluginRuntime
             _globalSettings = LoadJson(SettingsPath("global"));
         }
 
-        /// <summary>
-        /// The other half of deviceDidConnect. A plugin that is told the
-        /// deck went away can put its own state down; one that is killed
-        /// mid-sentence cannot.
-        /// </summary>
         internal async Task StopAsync()
         {
             using var goodbye = new CancellationTokenSource(TimeSpan.FromSeconds(1));
@@ -377,7 +367,6 @@ internal static class StreamDeckPluginRuntime
                 or ObjectDisposedException or OperationCanceledException
                 or IOException)
             {
-                // It was already gone; nothing to say goodbye to.
             }
 
             _lifetime.Cancel();
@@ -388,13 +377,11 @@ internal static class StreamDeckPluginRuntime
             catch (Exception error) when (
                 error is ObjectDisposedException or SocketException)
             {
-                // Already stopped.
             }
             try
             {
                 if (_process is { HasExited: false })
                 {
-                    // Give it a moment to leave on its own before insisting.
                     try
                     {
                         await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromMilliseconds(1500)).ConfigureAwait(false);
@@ -410,7 +397,6 @@ internal static class StreamDeckPluginRuntime
                 or System.ComponentModel.Win32Exception
                 or NotSupportedException or TimeoutException)
             {
-                // It had already ended.
             }
             _process?.Dispose();
             _process = null;
@@ -457,8 +443,6 @@ internal static class StreamDeckPluginRuntime
             {
                 if (_registrations.TryGetValue(context, out Registration? existing))
                 {
-                    // Opening settings must not replace the live deck's observer
-                    // or reinitialize a running timer through another willAppear.
                     _registrations[context] = existing with { Action = action, Context = pluginContext, OnState = onState ?? existing.OnState };
                     return;
                 }
@@ -579,7 +563,6 @@ internal static class StreamDeckPluginRuntime
                 payload = Payload(action, pluginContext),
             });
             string inspectorUuid = Guid.NewGuid().ToString("N");
-            // Only an inspector launched by this host may attach to a context.
             foreach (var entry in _inspectorContexts.Where(entry => entry.Value.Context == context))
                 if (_inspectorContexts.TryRemove(entry.Key, out InspectorRegistration? previous)) previous.Ready.TrySetCanceled();
             var pending = new InspectorRegistration(context, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
@@ -651,8 +634,6 @@ internal static class StreamDeckPluginRuntime
                         timeout.Token.ThrowIfCancellationRequested();
                     }
                 }
-                // Both run for the life of the plugin and are never waited
-                // on; the cancellation source is what stops them.
                 _receiveTask = ReceiveAsync(_socket!, _lifetime.Token);
                 _acceptTask = AcceptInspectorsAsync(_lifetime.Token);
                 await SendAsync(new
@@ -714,9 +695,6 @@ internal static class StreamDeckPluginRuntime
             };
             if (Path.GetExtension(target).Equals(".html", StringComparison.OrdinalIgnoreCase))
             {
-                // Reuse the packaged WPF/WebView2 application as a dedicated
-                // worker. This path bypasses the normal app and its singleton,
-                // accounts, devices and preferences entirely.
                 string executable = new[] { Path.Combine(AppContext.BaseDirectory, "Secondo.App.exe"),
                     Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "Secondo.App.exe")) }
                     .FirstOrDefault(File.Exists)
@@ -776,12 +754,6 @@ internal static class StreamDeckPluginRuntime
             });
         }
 
-        /// <summary>
-        /// Where Node is. A plugin may carry its own, Secondo may have
-        /// been given one, or the machine may have it installed. Saying
-        /// "requires the bundled runtime" when there is no bundled runtime
-        /// tells nobody what to do.
-        /// </summary>
         private static string ResolveNode(string pluginDirectory)
         {
             string[] candidates =
@@ -813,7 +785,6 @@ internal static class StreamDeckPluginRuntime
                 }
                 catch (ArgumentException)
                 {
-                    // A malformed PATH entry is not worth failing over.
                 }
             }
             throw new FileNotFoundException(
@@ -1244,9 +1215,6 @@ internal static class StreamDeckPluginRuntime
                     return;
                 case "setFeedbackLayout":
                 case "setTriggerDescription":
-                    // These events describe Stream Deck+ presentation and
-                    // triggers. Virtual Deck has no dial canvas, but accepting
-                    // them keeps key-capable plugins connected.
                     return;
                 case "sendToPropertyInspector":
                     if (registration != null

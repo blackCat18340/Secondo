@@ -2,34 +2,18 @@
 
 namespace Secondo.App;
 
-/// <summary>
-/// Arranges a media panel composition: any number of stickers over an
-/// optional covering background, on a canvas shaped like the target device.
-/// </summary>
-/// <remarks>
-/// Opens simple by default: one image filling the panel, which is the common
-/// case and should not have to walk through a layer editor. Advanced reveals
-/// the canvas, the layer list, and saved layouts. Both are the same layout
-/// underneath, so a single image is just a layout with one covering layer.
-/// </remarks>
 public partial class MediaLayoutEditor : Window
 {
-    // Used when the panel device has not reported its own screen size yet.
     private const int FallbackShortEdge = 1080;
-    private const int FallbackLongEdge = 2400;
     private const double HandleSize = 11;
     private const double MinimumLayerWidth = 0.04;
 
-    /// <summary>How close a drag must come before a guide catches it.</summary>
     private const double SnapPixels = 6;
 
-    /// <summary>How far the rotate grip sits above the selection box.</summary>
     private const double RotateHandleReach = 26;
 
-    /// <summary>Marks the rotate grip among the adorner's shapes.</summary>
     private const string RotateGrip = "rotate";
 
-    // Use the Deck editor's warm selected surface for the layer list.
     private static readonly SolidColorBrush SelectedRowBrush =
         Freeze(new SolidColorBrush(Color.FromRgb(0x3A, 0x35, 0x31)));
 
@@ -46,10 +30,9 @@ public partial class MediaLayoutEditor : Window
         new(StringComparer.OrdinalIgnoreCase);
 
     private readonly int _shortEdge;
-    private readonly int _longEdge;
+    private readonly double _deviceAspect;
+    private double _aspect;
 
-    // The primary layer drives the handles and the property panel; the
-    // rest of the set only moves with it.
     private EditorLayer? _selected;
     private readonly HashSet<EditorLayer> _selection = [];
     private bool _portrait = true;
@@ -78,9 +61,10 @@ public partial class MediaLayoutEditor : Window
         _shortEdge = known
             ? Math.Min(deviceWidth, deviceHeight)
             : FallbackShortEdge;
-        _longEdge = known
-            ? Math.Max(deviceWidth, deviceHeight)
-            : FallbackLongEdge;
+        _deviceAspect = known
+            ? (double)Math.Max(deviceWidth, deviceHeight) / _shortEdge
+            : MediaLayout.DefaultDesignAspect;
+        _aspect = _deviceAspect;
         ReloadAssets();
         _layoutId = string.IsNullOrWhiteSpace(layout.LayoutId)
             ? null
@@ -91,14 +75,12 @@ public partial class MediaLayoutEditor : Window
         InitializeWorkspace();
     }
 
-    /// <summary>The composition the caller should store on the panel.</summary>
     internal MediaLayout Result { get; private set; } = new();
-
-    // ---- model <-> editor --------------------------------------------
 
     private void Apply(MediaLayout layout)
     {
         layout = AsShown(layout);
+        _aspect = layout.DesignAspect;
         _backgroundColor = layout.BackgroundColor;
         CanvasFrame.Background = (Brush)new BrushConverter().ConvertFromString(_backgroundColor)!;
         _portrait = layout.IsPortrait;
@@ -116,17 +98,15 @@ public partial class MediaLayoutEditor : Window
         InitializeWorkspace();
     }
 
-    /// <summary>
-    /// A layout as the canvas shows it: saved value widgets predate fitted
-    /// boxes and are fitted as they open, and pictures no longer in the
-    /// library are left out. Comparing against this is what keeps simply
-    /// opening a saved layout from reading as a change.
-    /// </summary>
+    private int LongEdge => (int)Math.Round(_shortEdge * _aspect);
+
     private MediaLayout AsShown(MediaLayout layout)
     {
-        double edgeOverWidth = (double)_shortEdge / (layout.IsPortrait ? _shortEdge : _longEdge);
+        double aspect = layout.IsEmpty ? _deviceAspect : MediaLayout.AspectOrDefault(layout.DesignAspect);
+        double edgeOverWidth = layout.IsPortrait ? 1 : 1 / aspect;
         return layout with
         {
+            DesignAspect = aspect,
             Widgets = [.. layout.Widgets.Select(widget => MediaWidgetGeometry.FitValue(widget, edgeOverWidth))],
             Layers = [.. layout.Layers.Where(layer => _assets.ContainsKey(layer.Path))],
         };
@@ -137,6 +117,7 @@ public partial class MediaLayoutEditor : Window
         return new MediaLayout
         {
             Orientation = MediaLayout.ComposeOrientation(_portrait, _flipped),
+            DesignAspect = _aspect,
             LayoutId = _layoutId ?? string.Empty,
             BackgroundColor = _backgroundColor,
             Layers = _layers.Select(layer => layer.ToModel()).ToArray(),
@@ -144,29 +125,15 @@ public partial class MediaLayoutEditor : Window
         };
     }
 
-    /// <summary>
-    /// Whether the canvas has moved away from the saved layout it came from.
-    /// Compared rather than tracked: selecting something, dragging it back
-    /// or opening a setting without changing it is not a change, and a
-    /// panel's copy may have drifted from the layout before the editor opened.
-    /// </summary>
     private bool DiffersFromSaved =>
         _layoutId != null
         && _layouts.Find(_layoutId) is SavedMediaLayout saved
         && !AsShown(saved.Layout).SameContent(Current());
 
-    /// <summary>
-    /// Collapses the selection onto one layer, or clears it. Keeping this in
-    /// one place stops the set and the primary from drifting apart.
-    /// </summary>
     private void SelectOnly(EditorLayer? layer)
     {
         ClearSelection();
         _selected = layer;
-        // Nothing selected is not the background. Leaving the flag set meant
-        // that after letting go of a cover layer the next picture dropped in
-        // silently replaced the background instead of becoming a layer; the
-        // Elements button used to clear it, which only hid this.
         _editingBackground = layer?.Cover == true;
         if (layer != null)
         {
@@ -174,16 +141,10 @@ public partial class MediaLayoutEditor : Window
         }
     }
 
-    // ---- canvas geometry ---------------------------------------------
+    private int CanvasPixelWidth => _portrait ? _shortEdge : LongEdge;
 
-    private int CanvasPixelWidth => _portrait ? _shortEdge : _longEdge;
+    private int CanvasPixelHeight => _portrait ? LongEdge : _shortEdge;
 
-    private int CanvasPixelHeight => _portrait ? _longEdge : _shortEdge;
-
-    /// <summary>
-    /// Layer widths are a share of this. It is the same number in either
-    /// orientation, so turning the canvas never resizes a sticker.
-    /// </summary>
     private int CanvasShortEdge => _shortEdge;
 
     private void SizeCanvas()
@@ -206,17 +167,11 @@ public partial class MediaLayoutEditor : Window
         CanvasFrame.Height = height;
         OverlayCanvas.Width = width;
         OverlayCanvas.Height = height;
-        // Nothing on the canvas until the view is off 100%, then the same
-        // quiet link back to it that the deck editor has.
         bool resting = Math.Abs(_canvasZoom - 1) < 0.001;
         ZoomResetButton.Visibility = resting ? Visibility.Collapsed : Visibility.Visible;
         ZoomResetButton.Content = string.Create(CultureInfo.InvariantCulture, $"{_canvasZoom * 100:0}%");
     }
 
-    /// <summary>
-    /// The layer's box in canvas units. Height follows the asset's own
-    /// proportions, so a layer can never be squashed by the canvas shape.
-    /// </summary>
     private Rect BoxOf(EditorLayer layer)
     {
         if (layer.Cover)
@@ -233,8 +188,6 @@ public partial class MediaLayoutEditor : Window
             height);
     }
 
-    // ---- rendering ----------------------------------------------------
-
     private void Render()
     {
         SizeCanvas();
@@ -245,9 +198,6 @@ public partial class MediaLayoutEditor : Window
         foreach (EditorLayer layer in _layers)
         {
             Rect box = BoxOf(layer);
-            // A covering layer is scaled and offset explicitly rather than
-            // through Stretch, because Stretch always centres and would hide
-            // the focal point the user drags.
             Rect painted = layer.Cover
                 ? CoverRect(layer, width, height)
                 : new Rect(
@@ -301,11 +251,6 @@ public partial class MediaLayoutEditor : Window
         RenderProperties();
         RenderWidgetProperties();
         RenderBackgroundTools();
-        // Only meaningful against a loaded layout. Without one there is
-        // nothing to be unsaved from, and saying so implied the panel would
-        // lose the composition, which it never does.
-        // ponytail: serialises both layouts on every render, cache the saved
-        // one's fingerprint if drags ever stutter.
         DirtyText.Text = DiffersFromSaved
             ? LocalizationManager.Text(
                 "· 與已儲存的版面不同",
@@ -319,7 +264,6 @@ public partial class MediaLayoutEditor : Window
 
     private Border CreateVideoBadge(Rect box, double width, double height)
     {
-        // A video has no still to show, so the box is labelled instead.
         var badge = new Border
         {
             Width = Math.Max(1, box.Width * width),
@@ -343,9 +287,6 @@ public partial class MediaLayoutEditor : Window
         return badge;
     }
 
-    /// <summary>
-    /// A dashed line showing what the dragged layer just snapped to.
-    /// </summary>
     private void AddGuide(Guide guide, double width, double height)
     {
         var line = new Rectangle
@@ -388,8 +329,6 @@ public partial class MediaLayoutEditor : Window
         OverlayCanvas.Children.Add(outline);
         if (!primary || layer.Cover)
         {
-            // Only the primary layer is resizable, and a covering layer has
-            // no free geometry at all.
             return;
         }
         foreach (Corner corner in Enum.GetValues<Corner>())
@@ -421,8 +360,6 @@ public partial class MediaLayoutEditor : Window
             OverlayCanvas.Children.Add(handle);
         }
 
-        // The rotate grip rides above the top edge and turns with the box,
-        // so the gesture is the same one every image editor uses.
         Point top = Rotate(
             new Point(centre.X, box.Y * height - RotateHandleReach),
             centre,
@@ -460,15 +397,6 @@ public partial class MediaLayoutEditor : Window
         OverlayCanvas.Children.Add(grip);
     }
 
-    /// <summary>
-    /// How a covering layer fills the canvas. WPF has a direct equivalent
-    /// for each of the three modes.
-    /// </summary>
-    /// <summary>
-    /// Where a covering layer actually paints, in canvas pixels. This is the
-    /// same arithmetic the receiver applies, so the preview and the panel
-    /// agree on what the crop keeps in view.
-    /// </summary>
     private Rect CoverRect(EditorLayer layer, double width, double height)
     {
         double ratio = layer.Asset.AspectRatio;
@@ -496,7 +424,6 @@ public partial class MediaLayoutEditor : Window
             scaleY);
     }
 
-    /// <summary>Turns a point about a centre, in degrees clockwise.</summary>
     private static Point Rotate(Point point, Point centre, double degrees)
     {
         if (degrees == 0)
@@ -530,7 +457,6 @@ public partial class MediaLayoutEditor : Window
             });
             return;
         }
-        // Topmost first, matching how they overlap on screen.
         foreach (EditorLayer layer in Enumerable.Reverse(_layers))
         {
             LayerListPanel.Children.Add(CreateLayerRow(layer));
@@ -595,7 +521,6 @@ public partial class MediaLayoutEditor : Window
         Grid.SetColumn(text, 1);
         row.Children.Add(text);
 
-        // Keep selection and the destructive row tools as separate controls.
         var content = new Grid();
         content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
         content.ColumnDefinitions.Add(new ColumnDefinition());
@@ -748,7 +673,6 @@ public partial class MediaLayoutEditor : Window
         {
             return;
         }
-        // Every selected layer follows, so fading a group needs one drag.
         foreach (EditorLayer layer in _selection)
         {
             layer.Opacity = OpacitySlider.Value;
@@ -756,17 +680,12 @@ public partial class MediaLayoutEditor : Window
         Render();
     }
 
-    // ---- canvas interaction -------------------------------------------
-
     private void Canvas_MouseLeftButtonDown(
         object sender,
         MouseButtonEventArgs eventArgs)
     {
         OverlayCanvas.Focus();
         Point point = eventArgs.GetPosition(OverlayCanvas);
-        // What sits on the wallpaper is reached through it: a widget or a
-        // picture under the pointer is picked even while the wallpaper is
-        // the selection, rather than the click dragging the wallpaper.
         if (TryStartWidgetDrag(point, eventArgs))
         {
             return;
@@ -830,7 +749,6 @@ public partial class MediaLayoutEditor : Window
     {
         double width = CanvasFrame.Width;
         double height = CanvasFrame.Height;
-        // Topmost wins, so search the list backwards.
         for (int index = _layers.Count - 1; index >= 0; index--)
         {
             EditorLayer layer = _layers[index];
@@ -840,8 +758,6 @@ public partial class MediaLayoutEditor : Window
                 box.Y * height,
                 box.Width * width,
                 box.Height * height);
-            // Undo the layer's rotation instead of rotating the rectangle,
-            // so the test stays a plain bounds check.
             Point local = Rotate(
                 point,
                 new Point(
@@ -887,10 +803,6 @@ public partial class MediaLayoutEditor : Window
         _guides.Clear();
         if (_editingBackground)
         {
-            // Track the pointer one to one. How far the focal point has to
-            // move for a given drag depends on the free travel, and its sign
-            // flips between cropping and letterboxing, so both come out of
-            // the painted rectangle rather than being assumed.
             Rect painted = CoverRect(layer, CanvasFrame.Width, CanvasFrame.Height);
             double freeX = CanvasFrame.Width - painted.Width;
             double freeY = CanvasFrame.Height - painted.Height;
@@ -922,8 +834,6 @@ public partial class MediaLayoutEditor : Window
             var centre = new Point(
                 (box.X + box.Width / 2) * CanvasFrame.Width,
                 (box.Y + box.Height / 2) * CanvasFrame.Height);
-            // The grip starts above the centre, which is -90 degrees on
-            // screen, so that offset comes back out here.
             double degrees = Math.Atan2(
                 point.Y - centre.Y,
                 point.X - centre.X) * 180 / Math.PI + 90;
@@ -947,9 +857,6 @@ public partial class MediaLayoutEditor : Window
             {
                 return;
             }
-            // Snap the layer being dragged, then move the rest of the
-            // selection by the same corrected amount so the group holds its
-            // relative arrangement.
             (double snappedX, double snappedY) = Snap(
                 layer,
                 _drag.OriginCenterX + dx,
@@ -969,8 +876,6 @@ public partial class MediaLayoutEditor : Window
         }
         else
         {
-            // Resizing pins the opposite corner and derives the height, so
-            // the sticker keeps its shape no matter how it is dragged.
             bool east = _drag.Corner
                 is Corner.NorthEast or Corner.SouthEast;
             bool south = _drag.Corner
@@ -994,10 +899,6 @@ public partial class MediaLayoutEditor : Window
         Render();
     }
 
-    /// <summary>
-    /// Quarter turns are what people actually want, so they get a little
-    /// pull. Everything else stays exactly where the pointer is.
-    /// </summary>
     private static double SnapToRightAngle(double degrees)
     {
         double wrapped = MediaLayoutRules.Rotation(degrees);
@@ -1064,8 +965,6 @@ public partial class MediaLayoutEditor : Window
         }
         if (TryHandleSelectionKey(eventArgs.Key, Keyboard.Modifiers)) eventArgs.Handled = true;
     }
-
-    // ---- toolbar ------------------------------------------------------
 
     private void OrientationButton_Click(
         object sender,
@@ -1152,7 +1051,6 @@ internal enum Corner
     SouthEast,
 }
 
-/// <summary>Mutable working copy of a layer while the editor is open.</summary>
 internal sealed class EditorLayer
 {
     internal EditorLayer(MediaLibraryItem asset, MediaLayer layer)
@@ -1209,13 +1107,10 @@ internal sealed record Drag(
 
     internal double OriginCenterY { get; } = Layer.CenterY;
 
-    /// <summary>Every moving layer and where it started.</summary>
     internal List<(EditorLayer Layer, double X, double Y)> Origins { get; } =
         [];
 
-    /// <summary>Set when the grab started on the rotate grip.</summary>
     internal bool Rotating { get; init; }
 }
 
-/// <summary>An alignment line the drag snapped to.</summary>
 internal readonly record struct Guide(bool Vertical, double Offset);

@@ -8,10 +8,6 @@ using Secondo.Protocol;
 
 namespace Secondo.DeckPreview;
 
-/// <summary>
-/// Imports a Stream Deck profile built here from the shapes Elgato writes,
-/// so the importer is checked without needing a profile from the store.
-/// </summary>
 internal static class ProfileChecks
 {
     private static int _checks;
@@ -46,7 +42,6 @@ internal static class ProfileChecks
             }
             catch (IOException)
             {
-                // A leftover in the temp folder is not worth failing over.
             }
         }
         CheckActionModes();
@@ -59,8 +54,6 @@ internal static class ProfileChecks
 
     private static void Inspect(VirtualDeckLayout layout)
     {
-        // Four keys across one row: the smallest real deck that holds that
-        // is the four by two, not a one-row sliver.
         Check("a sparse profile grows to a real deck size",
             layout.Columns == 4 && layout.Rows == 2,
             $"{layout.Columns} x {layout.Rows}");
@@ -108,8 +101,6 @@ internal static class ProfileChecks
 
     private static void Build(string path)
     {
-        // The shape Elgato writes: a folder per profile, a manifest inside,
-        // and keys addressed by "column,row".
         const string manifest = """
         {
           "Name": "Check profile",
@@ -160,11 +151,6 @@ internal static class ProfileChecks
         stream.Write(bytes, 0, bytes.Length);
     }
 
-    /// <summary>
-    /// Sequence waits for each action; parallel starts them together. Delay
-    /// actions make the difference measurable without touching audio, a
-    /// device or the network.
-    /// </summary>
     private static void CheckActionModes()
     {
         VirtualDeckButton Key(string mode) => new()
@@ -190,8 +176,6 @@ internal static class ProfileChecks
         long parallel = Run(Key(VirtualDeckButton.ParallelMode));
         Check("parallel starts every action at once", parallel < 600, $"{parallel} ms");
 
-        // A delay is still each action's own offset from the press, not a
-        // pause the rest of the key sits through.
         var staggered = new VirtualDeckButton
         {
             ExecutionMode = VirtualDeckButton.ParallelMode,

@@ -2,11 +2,6 @@
 
 namespace Secondo.App;
 
-/// <summary>
-/// The face of a knob or a fader. Both are the same idea drawn two ways: a
-/// value between nothing and everything, dragged rather than pressed. The
-/// deck and the editor build them from here so they match.
-/// </summary>
 internal static class VirtualDeckDialFace
 {
     internal static void Build(
@@ -29,7 +24,6 @@ internal static class VirtualDeckDialFace
             StringComparison.OrdinalIgnoreCase);
         if (!fader)
         {
-            // The knob draws its own name, sized with it.
             content.Children.Add(new Knob(value, known, (accent as SolidColorBrush)?.Color ?? Colors.White,
                 key.ShowTitle ? key.Title : string.Empty));
             return;
@@ -52,30 +46,16 @@ internal static class VirtualDeckDialFace
         }
     }
 
-    /// <summary>
-    /// A knob drawn straight on the panel: a ring of 21 LEDs lit up to the
-    /// value, the knob with a white pointer at it, the reading in the ring's
-    /// opening below the knob and the name at the foot. It spans nearly as
-    /// much of its square as a key's cap does, a little less when a name has
-    /// to fit under it. Fractions of the square it sits in, so a 2x2 knob is
-    /// the 1x1 one grown; the receiver's DeckLevelPainter draws the same.
-    /// </summary>
-    /// <summary>Where a knob's centre sits in its square, shared by the drawing and the drag.</summary>
     internal static Point KnobCentre(Size size, bool named)
     {
         double u = Math.Min(size.Width, size.Height);
         return new Point(size.Width / 2, (size.Height - u) / 2 + u * (named ? .41 : .46));
     }
 
-    /// <summary>
-    /// The angle, in radians, of a point round the knob drawn in a key; null
-    /// when the key has no knob or the point is too near its centre to tell.
-    /// </summary>
     internal static double? KnobAngle(FrameworkElement key, Point at)
     {
         if (FindKnob(key) is not Knob knob) return null;
         Vector offset = key.TranslatePoint(at, knob) - KnobCentre(knob.RenderSize, knob.Named);
-        // Close to the centre the angle swings under a pointer that barely moves.
         if (offset.Length < Math.Min(knob.ActualWidth, knob.ActualHeight) * .08) return null;
         return Math.Atan2(offset.Y, offset.X);
     }
@@ -181,13 +161,6 @@ internal static class VirtualDeckDialFace
         }
     }
 
-    /// <summary>
-    /// The LCD filled from the bottom (or the left) to the level, the way a
-    /// Stream Deck+ strip shows one: the reading on top, the mark below, a
-    /// line along the fill's edge. It runs the long way of the key. A colour
-    /// temperature key is its whole range with a line where it is set. The
-    /// receiver's DeckLevelPainter draws the same.
-    /// </summary>
     private static void Fader(
         Grid content,
         VirtualDeckButton key,
@@ -214,8 +187,6 @@ internal static class VirtualDeckDialFace
         }
         if (known)
         {
-            // Two star rows (or columns) split at the level; the fill is the
-            // second, with its edge line on the side that faces the rest.
             var strip = new Grid();
             GridLength Share(double share) => new(Math.Max(1e-4, share), GridUnitType.Star);
             var fill = new Border
@@ -253,7 +224,6 @@ internal static class VirtualDeckDialFace
                 Foreground = new SolidColorBrush(Color.FromRgb(0x5A, 0x3A, 0x12)),
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Bottom,
-                // Above the title when there is one, not on top of it.
                 Margin = new Thickness(0, 0, 0, cellSize * (titled ? 0.22 : 0.07)),
             });
             return;

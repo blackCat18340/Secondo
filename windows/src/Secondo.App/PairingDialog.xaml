@@ -13,15 +13,12 @@
     </shell:WindowChrome.WindowChrome>
     <Border Style="{StaticResource DialogSurface}">
         <StackPanel Margin="24,20,24,24">
-            <!-- Amber tally: a phone is waiting on this answer. -->
             <DockPanel x:Name="PairingHeader" LastChildFill="False">
                 <Ellipse Width="8" Height="8" Margin="0,0,10,0" Fill="{StaticResource WarningBrush}" VerticalAlignment="Center"/>
                 <Border x:Name="DeviceNameHost" ClipToBounds="True" VerticalAlignment="Center"/>
                 <TextBlock x:Name="RequestText" Margin="5,0,0,0"
                            FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </DockPanel>
-            <!-- Keycaps, never editable or focusable fields. The space the
-                 code carries between its halves is a gap, not an empty key. -->
             <ItemsControl x:Name="PairingCodeDigits" Margin="0,24,0,0" HorizontalAlignment="Center" Focusable="False">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>

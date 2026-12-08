@@ -1,12 +1,12 @@
+using System.Collections.Concurrent;
+
 namespace Secondo.App;
 
-/// <summary>
-/// Atomic JSON read/write shared by every Secondo settings file. A
-/// corrupt or unreadable file is logged and then treated as absent, so a bad
-/// file falls back to defaults instead of blocking startup.
-/// </summary>
 internal static class JsonStore
 {
+    private static readonly ConcurrentDictionary<string, byte> Unusable =
+        new(StringComparer.OrdinalIgnoreCase);
+
     private static readonly JsonSerializerOptions WriteOptions = new()
     {
         WriteIndented = true,
@@ -21,9 +21,6 @@ internal static class JsonStore
             fileName);
     }
 
-    /// <summary>
-    /// Returns null when the file is missing, unreadable, or malformed.
-    /// </summary>
     internal static T? Read<T>(string path)
         where T : class
     {
@@ -38,15 +35,11 @@ internal static class JsonStore
         }
         catch (JsonException error)
         {
-            ReportUnreadable(path, error);
+            Reject(path, $"{error.GetType().Name}: {error.Message}");
             return null;
         }
     }
 
-    /// <summary>
-    /// Raw text, for stores that inspect the format version before picking a
-    /// shape. Null on the same failures as <see cref="Read{T}"/>.
-    /// </summary>
     internal static string? ReadText(string path)
     {
         try
@@ -56,34 +49,55 @@ internal static class JsonStore
         catch (Exception error)
             when (error is IOException or UnauthorizedAccessException)
         {
-            ReportUnreadable(path, error);
+            Reject(path, $"{error.GetType().Name}: {error.Message}");
             return null;
         }
     }
 
-    /// <summary>
-    /// Writes through a temporary file so a crash mid-write cannot truncate
-    /// the previous settings.
-    /// </summary>
+    internal static void Reject(string path, string reason)
+    {
+        Unusable[Path.GetFullPath(path)] = 0;
+        DiagnosticLog.Warning(
+            "SettingsUnreadable",
+            $"{Path.GetFileName(path)} could not be used ({reason}). "
+                + "Falling back to defaults; the file is kept.");
+    }
+
     internal static void Write<T>(string path, T value)
     {
         string directory = Path.GetDirectoryName(path)
             ?? throw new InvalidOperationException(
                 "The Secondo settings directory is unavailable.");
         Directory.CreateDirectory(directory);
+        string full = Path.GetFullPath(path);
+        if (Unusable.TryRemove(full, out _) && File.Exists(full))
+        {
+            string kept = $"{full}.unusable-{DateTime.Now:yyyyMMdd-HHmmss-fffffff}";
+            try
+            {
+                File.Move(full, kept);
+            }
+            catch (Exception error)
+                when (error is IOException or UnauthorizedAccessException)
+            {
+                Unusable[full] = 0;
+                throw;
+            }
+            DiagnosticLog.Warning(
+                "SettingsKept",
+                $"{Path.GetFileName(path)} was kept as "
+                    + $"{Path.GetFileName(kept)} before new settings were written.");
+        }
         string temporaryPath = path + ".tmp";
-        File.WriteAllText(
-            temporaryPath,
-            JsonSerializer.Serialize(value, WriteOptions));
+        using (var stream = new FileStream(
+                   temporaryPath,
+                   FileMode.Create,
+                   FileAccess.Write,
+                   FileShare.None))
+        {
+            JsonSerializer.Serialize(stream, value, WriteOptions);
+            stream.Flush(flushToDisk: true);
+        }
         File.Move(temporaryPath, path, overwrite: true);
-    }
-
-    private static void ReportUnreadable(string path, Exception error)
-    {
-        DiagnosticLog.Warning(
-            "SettingsUnreadable",
-            $"{Path.GetFileName(path)} could not be read "
-                + $"({error.GetType().Name}: {error.Message}). "
-                + "Falling back to defaults.");
     }
 }

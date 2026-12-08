@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:flutter/services.dart';
 
+import '../protocol/control_crypto.dart';
 import '../protocol/packet.dart';
 import '../protocol/security.dart';
 import '../protocol/video.dart';
@@ -30,14 +31,17 @@ final class ReceiverSession {
     this.assets,
     this.native,
     this.events,
-    this.capabilities,
-  );
+    this.capabilities, {
+    this.bridgeKey,
+  });
   final PacketConnection connection;
   final ReceiverIdentity identity;
   final ReceiverAssets assets;
   final ReceiverNative native;
   final ReceiverEvents events;
   final Map<String, dynamic> capabilities;
+
+  final Uint8List? bridgeKey;
   final DeckStateOrder _order = DeckStateOrder();
   Map<String, dynamic> _hello = {}, _layout = {};
   List<IncomingAsset> _pending = [];
@@ -57,6 +61,15 @@ final class ReceiverSession {
   Future<void> run() async {
     Object? failure;
     try {
+      final bridge = bridgeKey;
+      if (bridge != null && connection.socket.remoteAddress.isLoopback) {
+        final presented = await connection
+            .readBytes(bridge.length)
+            .timeout(const Duration(seconds: 10));
+        if (!BridgeSecurity.equal(presented, bridge)) {
+          throw const FormatException('This local connection is not the USB bridge.');
+        }
+      }
       final hello = await connection.read().timeout(
         const Duration(seconds: 10),
       );
@@ -86,8 +99,6 @@ final class ReceiverSession {
           'Wi-Fi connections require secure pairing.',
         );
       }
-      // A package arriving over USB is not covered by the session keys, so
-      // an update is only taken from a paired, encrypted Wi-Fi link.
       if (purpose == 'update' && !network) {
         throw const FormatException(
           'App updates are available only over secure Wi-Fi.',
@@ -103,8 +114,6 @@ final class ReceiverSession {
         'touchpad' => ReceiverMode.touchpad,
         'media' => ReceiverMode.media,
         'deck' => ReceiverMode.deck,
-        // An update session shows nothing: the package goes to the platform
-        // installer, which puts its own prompt in front of the user.
         'update' => ReceiverMode.waiting,
         _ => throw const FormatException('Unsupported receiver mode.'),
       };
@@ -125,7 +134,6 @@ final class ReceiverSession {
       if (_keys != null) {
         result.addAll(_authentication!);
         if (mode == ReceiverMode.display) {
-          // What the host is told about the UDP channel, whoever owns it.
           const udp = {
             'videoTransport': 'udp',
             'videoDatagramSize': 1200,
@@ -133,12 +141,6 @@ final class ReceiverSession {
             'networkFec': 'reed-solomon',
           };
           if (platformVideo) {
-            // Android receives, reassembles, decrypts and decodes video in
-            // the platform, as the original receiver did. A Dart isolate
-            // cannot raise its thread priority, hold the low-latency Wi-Fi
-            // lock, mark video DSCP or avoid allocating per datagram, and
-            // every frame it assembled then had to cross back over the
-            // platform channel. That is where the frame rate went.
             final started = await native.startVideo(
               connection.socket.remoteAddress.address,
             );
@@ -189,8 +191,6 @@ final class ReceiverSession {
             result.addAll({
               ...udp,
               'videoPort': _video!.port,
-              // Unsigned hexadecimal, the way the host parses it: sending
-              // the number made Secondo.Host throw on every connect.
               'videoSession': _video!.session.toRadixString(16),
             });
           }
@@ -443,13 +443,17 @@ final class ReceiverSession {
     'rememberDevice': rememberDevice,
   };
 
-  /// One interval of the platform receiver's transport counters, sent on the
-  /// control connection the way the Dart receiver sends its own.
   Future<void> _reportVideo() async {
     if (_closed) return;
-    final value = await native.videoFeedback();
-    if (value.isEmpty || _closed) return;
-    _sendJson(PacketType.feedback, {...value, ...await native.videoStats()});
+    try {
+      final value = await native.videoFeedback();
+      if (value.isEmpty || _closed) return;
+      final stats = await native.videoStats();
+      if (_closed) return;
+      await connection.json(PacketType.feedback, {...value, ...stats});
+    } catch (error) {
+      unawaited(close(error));
+    }
   }
 
   Future<void> _handle(WirePacket packet) async {
@@ -472,6 +476,11 @@ final class ReceiverSession {
           throw const FormatException('Unsupported video configuration.');
         }
         _video?.setFps(integer(config['fps'], 60));
+        await connection.setCryptoBackend(
+          platformVideo
+              ? PlatformJcaControlCrypto(native.controlCryptoAesGcm)
+              : null,
+        );
         events.videoConfigured(config);
         await native.configureVideo(config, key: _keys?.video);
         _videoReady = true;
@@ -543,25 +552,15 @@ final class ReceiverSession {
     }
   }
 
-  /// What the installer says when the device is already on this build or a
-  /// newer one, which the host reports differently from a real failure.
   static const alreadyCurrent = 'secondo:up-to-date';
 
-  /// Installing a package the desktop sent over the link it streams on.
-  /// Android can do this and iOS cannot, which is the platform's answer to
-  /// give, not a reason to take the feature off Android.
   Future<void> _installUpdate(Uint8List payload) async {
     if (!_updateAuthorized) {
       throw const FormatException(
         'The computer has not authorized an app update.',
       );
     }
-    // One package per authorized session, so a second one cannot arrive
-    // behind the first while the installer is already open.
     _updateAuthorized = false;
-    // A build too large for one packet arrives as a link to the computer's
-    // own short-lived download server. An APK cannot be mistaken for it: a
-    // zip archive starts with PK, never with '{'.
     _sendJson(
       PacketType.updateResult,
       updateResult(
@@ -572,16 +571,11 @@ final class ReceiverSession {
     );
   }
 
-  /// Fetches the build from the computer's download server and installs it,
-  /// returning the reason the host is told, or an empty string once the
-  /// install is under way.
   Future<String> _installFromLink(Uint8List payload) async {
     final link = object(jsonDecode(utf8.decode(payload)));
     final uri = Uri.tryParse(text(link['url']));
     final length = integer(link['length']);
     final digest = text(link['sha256']);
-    // The link has to point back at the computer this session is already
-    // authenticated with, not somewhere else it was told to fetch from.
     if (uri == null ||
         uri.scheme != 'http' ||
         uri.host != connection.socket.remoteAddress.address ||
@@ -602,8 +596,6 @@ final class ReceiverSession {
     }
   }
 
-  /// The host's side of an install attempt, kept apart from the transfer so
-  /// the wording it shows can be checked on its own.
   static Map<String, dynamic> updateResult(String reason) {
     final current = reason == alreadyCurrent;
     return {
@@ -623,30 +615,15 @@ final class ReceiverSession {
     }
   }
 
-  /// Whether the platform owns UDP video reception, as Android's does. A
-  /// test drives either side of this; nothing else should set it.
   static bool platformVideo = Platform.isAndroid;
 
-  /// What this receiver understands, told to the host on connect and used
-  /// to refuse anything newer.
   static const deckProtocol = 3, mediaProtocol = 5, touchpadProtocol = 4;
 
-  /// What a layout has to satisfy before any of it is drawn. Separated from
-  /// the transfer so the rules can be read and checked on their own.
-  ///
-  /// Throws [FormatException] with the reason the host is told.
   static void checkLayout(Map<String, dynamic> value, bool deck) {
-    // A layout from a newer host is refused outright rather than drawn
-    // half-right: the receiver advertises what it understands, and anything
-    // past that is not something to guess at.
-    // MediaConfig is unversioned on the Windows wire; mediaProtocol is
-    // negotiated in Capabilities. DeckConfig carries its own version.
     final version = integer(value['version'], deck ? 0 : 1);
     if (version < 1 || version > (deck ? deckProtocol : mediaProtocol)) {
       throw const FormatException('Unsupported layout version.');
     }
-    // Two widgets with one identity would share history and state, so the
-    // second would silently inherit the first's readings.
     final widgetIds = <String>{};
     for (final widget in objects(value['widgets'])) {
       if (!widgetIds.add(text(widget['id']))) {
@@ -690,8 +667,6 @@ final class ReceiverSession {
         throw const FormatException('Media changed during the transfer.');
       }
     }
-    // Fonts the widgets name follow the layers, each registered under the
-    // key the widgets use once its bytes are verified.
     final fonts = deck ? const <Map<String, dynamic>>[] : objects(value['fonts']);
     if (fonts.length > 16 ||
         fonts.any((font) => !isFontKey(text(font['family'])))) {
@@ -723,8 +698,6 @@ final class ReceiverSession {
       _files[asset.id.isEmpty ? '$_assetIndex' : asset.id] = assets.file(asset);
       _assetIndex++;
     }
-    // Everything this layout uses stays; the rest goes if the cache has
-    // outgrown its budget.
     await assets.prune([for (final asset in _pending) asset.hash]);
     await _registerFonts();
     await connection.json(
@@ -736,15 +709,9 @@ final class ReceiverSession {
     _pending = [];
     if (_closed) return;
     _assetsReady = true;
-    // A Deck widget reports its page as soon as it is shown. Publish the
-    // composition only after its result is on the wire, including when
-    // pruning/cached assets yield back to Flutter during startup.
     events.composition(mode, ActiveComposition(_layout, Map.from(_files)));
   }
 
-  /// Families already handed to the engine, by key, with the hash of the
-  /// file they were made from. The engine cannot drop a family again, so
-  /// the same file is never registered twice.
   static final Map<String, String> _registeredFonts = {};
 
   Future<void> _registerFonts() async {

@@ -22,7 +22,6 @@ public static class NetworkSecurity
     private static readonly byte[] SessionTranscriptLabel =
         Encoding.UTF8.GetBytes("Secondo session v2\n");
 
-    /// <summary>The packet cipher a session key stands for.</summary>
     public static AesGcm CreateCipher(ReadOnlySpan<byte> key)
     {
         if (key.Length != KeySize)
@@ -209,7 +208,6 @@ public static class NetworkSecurity
                 encryptedToken.ToArray()));
     }
 
-    // ponytail: decrypt only. The device encrypts (NetworkSecurity.java).
     public static byte[] DecryptPairingToken(
         ReadOnlySpan<byte> tokenKey,
         ReadOnlySpan<byte> nonce,

@@ -6,9 +6,6 @@ using System.Text;
 
 namespace Secondo.Host.Input;
 
-// Plugins use a local WebSocket, not an HTTP server. Keep the port bound for
-// its entire lifetime and let .NET implement framing, masking and control frames.
-// This needs neither HTTP.sys nor a URL ACL / administrator account.
 internal sealed class PluginWebSocketListener : IDisposable
 {
     private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
@@ -33,8 +30,6 @@ internal sealed class PluginWebSocketListener : IDisposable
                 NetworkStream stream = client.GetStream();
                 byte[] header = new byte[16 * 1024];
                 int length = 0;
-                // Do not read past the header: some clients send their first
-                // WebSocket frame in the same TCP packet as the upgrade request.
                 while (length < header.Length)
                 {
                     if (await stream.ReadAsync(header.AsMemory(length, 1), timeout.Token).ConfigureAwait(false) == 0)
@@ -73,8 +68,6 @@ internal sealed class PluginWebSocketListener : IDisposable
             {
                 client.Dispose();
                 cancellationToken.ThrowIfCancellationRequested();
-                // A malformed or abandoned local upgrade must not consume the
-                // plugin's one registration opportunity.
             }
             catch { client.Dispose(); throw; }
         }

@@ -58,9 +58,6 @@ internal sealed class AdbUsbTunnel : IAsyncDisposable
             var client = new TcpClient(AddressFamily.InterNetwork)
             {
                 NoDelay = true,
-                // Keep only about two milliseconds of 500 Mbps video in the
-                // loopback TCP queue. A larger queue hides stalls by showing
-                // old frames later.
                 ReceiveBufferSize = 128 * 1024,
                 SendBufferSize = 128 * 1024,
             };

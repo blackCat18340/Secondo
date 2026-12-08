@@ -2,15 +2,6 @@
 
 namespace Secondo.App;
 
-/// <summary>
-/// The smart home half of the component library.
-/// </summary>
-/// <remarks>
-/// These entries are not fixed the way a hotkey is. What belongs here is
-/// whatever a scan of this network found, named the way its owner named it, so
-/// dragging "落地燈" onto a key gives a key that switches that lamp with nothing
-/// further to fill in.
-/// </remarks>
 public partial class VirtualDeckEditor
 {
     internal const string SmartHomePrefix = "smarthome:";
@@ -19,17 +10,6 @@ public partial class VirtualDeckEditor
     private IReadOnlyList<SmartHomeDevice> _smartHomeDevices = SmartHome.Known;
     private bool _smartHomeScanning;
 
-    /// <summary>
-    /// One tile per control a device actually has, not per device.
-    /// </summary>
-    /// <remarks>
-    /// A device is rarely one button. A colour bulb is a switch, a brightness
-    /// dial, a colour temperature dial and ten colours; a pet feeder is a
-    /// portion count and a feed action; a lock is two separate verbs that must
-    /// never share a toggle. The device states what it has and this turns each
-    /// one into the control that fits it, so nothing is offered that the device
-    /// cannot do and nothing it can do is left out.
-    /// </remarks>
     private IEnumerable<LibraryActionDefinition> SmartHomeEntries()
     {
         foreach (SmartHomeDevice device in _smartHomeDevices
@@ -39,8 +19,6 @@ public partial class VirtualDeckEditor
         {
             if (Primary(device) == null)
             {
-                // Nothing to press. A thermometer belongs on the device list,
-                // not on a key that would do nothing.
                 continue;
             }
 
@@ -54,38 +32,12 @@ public partial class VirtualDeckEditor
         }
     }
 
-    /// <summary>
-    /// What a key does when a device is dropped on it, before anything is
-    /// chosen.
-    /// </summary>
-    /// <remarks>
-    /// Switching the thing on is what nearly every device is wanted for, so
-    /// that is the default; a device without a switch — a lock, a vacuum —
-    /// takes its first real control instead.
-    /// </remarks>
     internal static SmartHomeCapability? Primary(SmartHomeDevice device) =>
         device.Capability(SmartHomeCapabilities.PowerId)
         ?? device.Capabilities.FirstOrDefault(
             capability => capability.Control != SmartHomeControl.Reading)
         ?? device.Capabilities.FirstOrDefault();
 
-    /// <summary>
-    /// A bulb for light, a power symbol for a switch, a brightness sun for a
-    /// level.
-    /// </summary>
-    /// <remarks>
-    /// Three icons, not one per device class. Every icon name has to be drawn
-    /// four separate times — the editor's table, the overlay's, the key
-    /// renderer's and the Android canvas — and a name missing from any one of
-    /// them silently falls back to the generic shortcut glyph rather than
-    /// failing, so the set stays small and the icon gate checks all of it.
-    /// </remarks>
-    /// <summary>
-    /// What a device is, for its row in the library and its card in the
-    /// inspector, read from what it can do: nearly everything has a power
-    /// switch, so a plug is only what has nothing else. Curtains, blinds and
-    /// motion sensors have no drawing of their own and keep the generic one.
-    /// </summary>
     private static string DeviceIcon(SmartHomeDevice device) =>
         device.Has(SmartHomeCapabilities.BrightnessId) || device.Has("brighter") ? "lightbulb"
         : device.Has("acMode") ? "aircon"
@@ -118,14 +70,6 @@ public partial class VirtualDeckEditor
     }
 
 
-    /// <summary>
-    /// One row of a picker: what it says, and what it means.
-    /// </summary>
-    /// <remarks>
-    /// A plain item rather than a bound object. WPF resolves a binding by
-    /// reflection and will not read a property off a type this class keeps to
-    /// itself, so a record here showed up in the list as its own ToString.
-    /// </remarks>
     private static ComboBoxItem Row(string label, string value) =>
         new() { Content = label, Tag = value };
 
@@ -139,9 +83,6 @@ public partial class VirtualDeckEditor
 
     private bool _populatingSmartHomePickers;
 
-    /// <summary>
-    /// Fill the inspector with what the selected key's device can do.
-    /// </summary>
     private void ShowSmartHomeSettings()
     {
         SmartHomeText.UseEnglish = LocalizationManager.IsEnglish;
@@ -153,7 +94,6 @@ public partial class VirtualDeckEditor
 
         action.Settings.TryGetValue("device", out string? deviceId);
         SmartHomeDevice? device = deviceId == null ? null : SmartHome.Find(deviceId);
-        // Offered to add the white/colour key, not on that key itself.
         AddLightModeButton.Visibility = device?.SupportsLightMode == true
             && Setting(action, "capability") != SmartHomeCapabilities.LightModeId
                 ? Visibility.Visible : Visibility.Collapsed;
@@ -253,7 +193,6 @@ public partial class VirtualDeckEditor
             && operation == SmartHomeOperations.Set
             && !action.Settings.ContainsKey("amount"))
         {
-            // Before operations existed, "set" meant the live fader.
             operation = SmartHomeOperations.Fader;
         }
         operation ??= SmartHomeOperations.DefaultFor(capability);
@@ -489,7 +428,6 @@ public partial class VirtualDeckEditor
             ? control ?? (_selected.Control == VirtualDeckButton.DialControl ? VirtualDeckButton.DialControl : VirtualDeckButton.FaderControl)
             : capability.IsColour ? VirtualDeckButton.ColorControl : VirtualDeckButton.KeyControl;
         ConfigureSmartHomeColor(_selected, action, capability);
-        // A knob stays square; only a fader or a palette grows to fit.
         KeepDialSquare(_selected);
         if (previousControl != _selected.Control
             && (fader && _selected.Control != VirtualDeckButton.DialControl || capability.IsColour)
@@ -544,7 +482,6 @@ public partial class VirtualDeckEditor
         RenderDeck();
     }
 
-    /// <summary>Fold the discovered devices into the library list.</summary>
     private void AppendSmartHomeLibrary()
     {
         _libraryActions = [.. _libraryActions, .. SmartHomeEntries()];
@@ -602,14 +539,6 @@ public partial class VirtualDeckEditor
             lines);
     }
 
-    /// <summary>
-    /// Offer the sign-ins that turn a mute brand into a working one.
-    /// </summary>
-    /// <remarks>
-    /// This is the same one-login-per-brand that makes Google's setup feel
-    /// effortless. The difference is where it leads: Xiaomi's sign-in is used
-    /// once to collect the local tokens and is then never contacted again.
-    /// </remarks>
     private void SmartHomeAccount_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = sender;
@@ -621,8 +550,6 @@ public partial class VirtualDeckEditor
             return;
         }
 
-        // Whatever the window did — a scan, a sign-in, an unlink — the library
-        // is rebuilt from the result so the tiles match what is actually there.
         _smartHomeDevices = SmartHome.Known;
         InitializeActionLibrary();
         RefreshSmartHomeLabels();
@@ -641,8 +568,6 @@ public partial class VirtualDeckEditor
         RefreshSmartHomeLabels();
         try
         {
-            // The window is generous because the Tuya half of a scan cannot ask
-            // anything: it has to sit and overhear a full announcement cycle.
             using var window = new CancellationTokenSource(TimeSpan.FromSeconds(90));
             _smartHomeDevices = await SmartHome.ScanAsync(window.Token)
                 .ConfigureAwait(true);
@@ -672,8 +597,6 @@ public partial class VirtualDeckEditor
             _smartHomeScanning = false;
         }
 
-        // The library is rebuilt from scratch so a device that has gone away
-        // stops being offered.
         InitializeActionLibrary();
         RefreshSmartHomeLabels();
         SmartHomeDeckControls.Normalize(_layout);
@@ -682,15 +605,6 @@ public partial class VirtualDeckEditor
         ShowSmartHomeSummary();
     }
 
-    /// <summary>
-    /// Say what the scan found, including what it cannot drive and why.
-    /// </summary>
-    /// <remarks>
-    /// A scan that lists only the six things it can switch leaves the owner
-    /// wondering about the rest. Naming the devices that need a key, and the ones
-    /// that answered nothing at all, is the difference between a result and a
-    /// shrug.
-    /// </remarks>
     private void ShowSmartHomeSummary()
     {
         if (_smartHomeDevices.Count == 0)
@@ -736,13 +650,6 @@ public partial class VirtualDeckEditor
         _ => LocalizationManager.Text("只認得出來", "Identified only"),
     };
 
-    /// <summary>
-    /// Turn a dragged device tile into a configured key.
-    /// </summary>
-    /// <remarks>
-    /// The key stores the device id, never its address. A scan can hand out a
-    /// different address after a router reboot and the key has to keep working.
-    /// </remarks>
     private VirtualDeckButton? SmartHomeButton(string libraryId)
     {
         bool dial = libraryId.StartsWith(
@@ -759,10 +666,6 @@ public partial class VirtualDeckEditor
             ? SmartHomeDialPrefix.Length
             : SmartHomePrefix.Length)..];
 
-        // "<device id>", or "<device id>#<capability>[=<value>]" from a deck
-        // built when the library listed every control separately. The device
-        // id itself contains colons, so the capability is split off at the
-        // hash rather than by counting separators.
         int hash = rest.IndexOf('#');
         string deviceId = hash < 0 ? rest : rest[..hash];
         string? chosen = null;
@@ -806,9 +709,6 @@ public partial class VirtualDeckEditor
             action.Settings["option"] = chosen;
         }
 
-        // A press that cannot be taken back asks for a deliberate one. The
-        // deck already knows how to require a long press, so a lock or a vacuum
-        // lands configured that way instead of firing on a brush of the screen.
         if (capability.Consequential)
         {
             action.Press = VirtualDeckAction.LongPress;
@@ -837,7 +737,6 @@ public partial class VirtualDeckEditor
         };
         if (action.Value == SmartHomeOperations.Fader)
         {
-            // A fader is a tall key: one column, two rows, like the other dials.
             button.RowSpan = 2;
         }
         if (capability.IsColour) (button.ColumnSpan, button.RowSpan) = (2, 2);

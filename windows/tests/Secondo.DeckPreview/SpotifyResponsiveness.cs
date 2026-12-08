@@ -81,8 +81,6 @@ internal static partial class Program
             deck.Show();
             api.ReleasePlayerRead();
 
-            // Check the actual native owner state: ShowDialog can disable a
-            // topmost deck even if the warning itself is not visible.
             api.RejectPlay = true;
             playlist.Actions[0].Settings["uri"] = "spotify:playlist:first";
             bool sawWarning = false, disabledOwner = false;

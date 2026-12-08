@@ -1,6 +1,5 @@
 ﻿namespace Secondo.App;
 
-/// <summary>Whether a row in the action list is a thing to select.</summary>
 internal sealed class ActionRowSelectableConverter : System.Windows.Data.IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
@@ -10,15 +9,6 @@ internal sealed class ActionRowSelectableConverter : System.Windows.Data.IValueC
         throw new NotSupportedException();
 }
 
-/// <summary>
-/// The icon-font character an action's icon is, when it is one.
-/// </summary>
-/// <remarks>
-/// Action icons come in two forms: drawn paths for the kinds that have their
-/// own artwork, and Segoe Fluent characters for the rest. The row drew only
-/// the first, so most actions showed an empty gutter where their icon should
-/// have been. Path data is always long; a character is one or two.
-/// </remarks>
 internal sealed class ActionIconFontConverter : System.Windows.Data.IValueConverter
 {
     public object Convert(object? value, Type targetType, object? parameter, System.Globalization.CultureInfo culture) =>
@@ -28,10 +18,6 @@ internal sealed class ActionIconFontConverter : System.Windows.Data.IValueConver
         throw new NotSupportedException();
 }
 
-/// <summary>
-/// Picks the look of one entry in a press's row of steps: a step, or the
-/// slot that adds another.
-/// </summary>
 internal sealed class ActionRowTemplateSelector : DataTemplateSelector
 {
     public DataTemplate? ActionTemplate { get; set; }
@@ -51,7 +37,6 @@ internal sealed class ActionRowTemplateSelector : DataTemplateSelector
 
 public partial class VirtualDeckEditor
 {
-    /// <summary>The row that adds another action to one trigger.</summary>
     internal sealed class ActionAddRow(string press)
     {
         internal string Press { get; } = press;
@@ -81,11 +66,8 @@ public partial class VirtualDeckEditor
                 _ => VirtualDeckAction.SinglePress,
             };
 
-    /// <summary>The press the sheet is showing; its press mark is raised.</summary>
     private string _actionPress = VirtualDeckAction.SinglePress;
 
-    /// <summary>The steps as they are shown: the chosen press's, in the order
-    /// they run, then the slot that adds another.</summary>
     private object[] TrayRows()
     {
         if (_selected == null) return [];
@@ -93,12 +75,6 @@ public partial class VirtualDeckEditor
             .Select(action => (object)new ActionListEntry(this, action)), new ActionAddRow(_actionPress)];
     }
 
-    /// <summary>
-    /// The three presses beside the key's name -- one tap, two taps, a tap
-    /// held -- each with how many steps it holds. The one being edited is
-    /// raised with its count in the accent; dropping a step on another moves it
-    /// there.
-    /// </summary>
     private void RefreshPressMarks()
     {
         if (PressMarksPanel == null) return;
@@ -179,7 +155,6 @@ public partial class VirtualDeckEditor
         args.Handled = true;
     }
 
-    /// <summary>A step dropped on another press runs on that press, last.</summary>
     private void PressMark_Drop(object sender, DragEventArgs args)
     {
         if (_selected == null || sender is not Button { Tag: string press }
@@ -201,7 +176,6 @@ public partial class VirtualDeckEditor
         RenderDeck();
     }
 
-    /// <summary>Which trigger a dropped or added action belongs to.</summary>
     private static string PressOfRow(object? row) => row switch
     {
         ActionAddRow add => add.Press,

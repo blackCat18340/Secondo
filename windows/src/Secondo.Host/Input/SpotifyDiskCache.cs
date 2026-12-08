@@ -4,7 +4,6 @@ using System.Text.Json;
 
 namespace Secondo.Host.Input;
 
-/// <summary>Bounded account-isolated content cache. Never stores tokens or playback state.</summary>
 internal static class SpotifyDiskCache
 {
     internal static string? DirectoryPath { get; set; } = Path.Combine(
@@ -49,7 +48,6 @@ internal static class SpotifyDiskCache
                 Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                 File.WriteAllBytes(temp, bytes);
                 File.Move(temp, path, overwrite: true);
-                // Only this cache's generated names are eligible for removal.
                 FileInfo[] files = new DirectoryInfo(Path.GetDirectoryName(path)!).GetFiles("*.json")
                     .Where(file => file.Name.Length == 69 && file.Name[..64].All(Uri.IsHexDigit))
                     .OrderByDescending(file => file.LastWriteTimeUtc).ToArray();

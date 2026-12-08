@@ -10,23 +10,11 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// What a monitoring key looks like before a reading arrives and after,
-    /// with and without its title.
-    /// </summary>
-    /// <remarks>
-    /// A monitoring key has two faces: until the reading arrives it is the
-    /// key's icon, and once it does the reading takes the whole face with an
-    /// identity drawing of its own in the corner. Nothing rendered both, so
-    /// "before" and "after" were only ever seen one at a time, on a running
-    /// machine, by chance.
-    /// </remarks>
     private static void RenderMonitorLook(string output)
     {
         Directory.CreateDirectory(output);
         string[] styles = ["text", "circle", "linear-bar", "sparkline"];
         string[] metrics = ["cpu.usage", "gpu.temperature", "memory.usage", "storage.usage"];
-        // Four pages, so the window's navigation renders with its dots.
         var layout = new VirtualDeckLayout
         {
             Columns = 4,
@@ -85,8 +73,6 @@ internal static partial class Program
             as System.Threading.CancellationTokenSource)?.Cancel();
         Pump();
 
-        // Rows 0 and 1 stay as they are: no reading has arrived, so they show
-        // what a key shows before monitoring starts.
         MethodInfo apply = typeof(VirtualDeckOverlayWindow).GetMethod(
             "ApplyState", BindingFlags.Instance | BindingFlags.NonPublic)!;
         double[] values = [42, 67, 73, 58];
@@ -121,16 +107,6 @@ internal static partial class Program
             + "rows 3-4: after (title on, title off)");
     }
 
-    /// <summary>
-    /// A reading at the shapes a key can be given, both ways round.
-    /// </summary>
-    /// <remarks>
-    /// The face rearranges itself with the shape it is handed, and a tall
-    /// key is not a wide one turned on its side: the ring, the number and
-    /// the heading each decide their own size from the shorter edge. Nothing
-    /// rendered those shapes together, so each was judged on its own on
-    /// whatever deck happened to use it.
-    /// </remarks>
     private static void RenderMonitorSizes(string output)
     {
         Directory.CreateDirectory(output);
@@ -142,7 +118,6 @@ internal static partial class Program
 
     private static void RenderMonitorShapes(string output, string style)
     {
-        // Every shape and its transpose, so the two can be compared directly.
         (int Columns, int Rows)[] shapes =
             [(1, 2), (2, 1), (1, 3), (3, 1), (2, 3), (3, 2), (2, 4), (4, 2), (3, 3)];
         var layout = new VirtualDeckLayout { Columns = 13, Rows = 10, Pages = [new VirtualDeckPage()] };
@@ -222,8 +197,6 @@ internal static partial class Program
                     Minimum = 0,
                     Maximum = 100,
                     Unit = "°C",
-                    // A wide key shares its top row between the name and the
-                    // reading: give it a real name, long enough to need the room.
                     Label = key.ColumnSpan > key.RowSpan ? "GPU usage" : key.Title,
                     History = [20, 26, 25, 49, 43, 70, 55, 76, 66, 58],
                 },

@@ -22,15 +22,12 @@ internal interface ISpotifyLocalMedia
     Task<bool> ExecuteAsync(int operation, long argument, CancellationToken cancellationToken);
     Task<string> ArtworkAsync(string key, CancellationToken cancellationToken);
 
-    /// <summary>Throws away the last reading, so the next read is a real one.</summary>
     void Invalidate();
 
-    // Implementations without notifications keep the existing local backstop.
     Task WaitForChangeAsync(CancellationToken cancellationToken) =>
         Task.Delay(Timeout.Infinite, cancellationToken);
 }
 
-/// <summary>SDK-backed GSMTC bridge, targeting Spotify only; never sends global media keys.</summary>
 internal sealed class SpotifyLocalMedia : ISpotifyLocalMedia
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -41,18 +38,8 @@ internal sealed class SpotifyLocalMedia : ISpotifyLocalMedia
     private ulong _revision;
     private ulong _eventRevision;
 
-    /// <summary>
-    /// How many times the Windows media session has actually been read, as
-    /// opposed to answered from the last reading. Reported so the saving can
-    /// be measured rather than asserted.
-    /// </summary>
     internal static long NativeReads;
 
-    /// <summary>
-    /// How long to trust the session's own change reporting before reading it
-    /// anyway. The handlers cover every field that matters, so this is only a
-    /// backstop against one going quiet.
-    /// </summary>
     private static readonly TimeSpan WatchedFloor = TimeSpan.FromSeconds(10);
 
     public async Task<SpotifyLocalReading?> ReadAsync(CancellationToken ct)
@@ -62,8 +49,6 @@ internal sealed class SpotifyLocalMedia : ISpotifyLocalMedia
         try
         {
             if (Reusable() is { } reused) return reused;
-            // Read the counter before the session, so a change that lands
-            // during the read is not mistaken for one already accounted for.
             ulong revision = Revision();
             _cached = await Task.Run(() =>
             {
@@ -93,16 +78,6 @@ internal sealed class SpotifyLocalMedia : ISpotifyLocalMedia
         finally { _gate.Release(); }
     }
 
-    /// <summary>
-    /// The last reading, with its position moved on, when the session has
-    /// reported nothing since it was taken. Null asks for a real read.
-    /// </summary>
-    /// <remarks>
-    /// Reading the session is two WinRT round trips and a COM apartment, once
-    /// a second, for an answer that only changes when a track ends or someone
-    /// presses something. The session reports both, so the usual answer is
-    /// the one already in hand with the clock applied to the position.
-    /// </remarks>
     private SpotifyLocalReading? Reusable()
     {
         if (_cached is not { } reading || _readAt == 0) return null;
@@ -116,11 +91,6 @@ internal sealed class SpotifyLocalMedia : ISpotifyLocalMedia
         return Advance(reading, age);
     }
 
-    /// <summary>
-    /// A reading as it stands <paramref name="age"/> later. Null once the
-    /// position would run past the end, because by then the track has changed
-    /// and the report has not arrived yet.
-    /// </summary>
     internal static SpotifyLocalReading? Advance(SpotifyLocalReading reading, TimeSpan age)
     {
         if (!reading.Playing || reading.DurationTicks <= 0) return reading;
@@ -166,17 +136,8 @@ internal sealed class SpotifyLocalMedia : ISpotifyLocalMedia
         }
     }
 
-    /// <summary>
-    /// Forgets the last reading. The session reports what it notices by
-    /// itself, but a command Secondo sent through the Web API -- play
-    /// this playlist, play this row -- changes the track without the report
-    /// having arrived yet, and until it does the reading in hand describes
-    /// the previous track. Everything derived from it is then wrong about
-    /// the thing the person just pressed.
-    /// </summary>
     public void Invalidate() => _readAt = 0;
 
-    /// <summary>The media session's change counter, for the probes.</summary>
     internal static ulong CurrentRevision()
     {
         try { return SecondoSpotifyRevision(out ulong value) == 0 ? value : 0; }
@@ -262,14 +223,10 @@ internal static partial class SpotifyClient
             lock (LocalTrackGate) _metadataPlaying = false;
             return;
         }
-        // Songs can share a cover; use the track's text as well as its artwork.
         string identity = string.Join('\n', reading.Title, reading.Artist, reading.ArtworkKey);
         lock (LocalTrackGate)
         {
             bool changedTrack = _metadataTrack != identity;
-            // The native session can start before Spotify's player endpoint
-            // catches up. Retry its provisional empty answer briefly, rather
-            // than holding it for the normal 30-second idle cache window.
             if (reading.Playing && (!_metadataPlaying || changedTrack))
                 Volatile.Write(ref _playerStartupUntil, Stopwatch.GetTimestamp() + 8 * Stopwatch.Frequency);
             else if (!reading.Playing) Volatile.Write(ref _playerStartupUntil, 0);
@@ -283,11 +240,6 @@ internal static partial class SpotifyClient
 
     private static SpotifySnapshot LocalSnapshot(SpotifyLocalReading reading)
     {
-        // Spotify answers with a null item, not a missing one, whenever the
-        // active device has nothing loaded on it. Reading a name out of that
-        // throws, and the throw came up through the whole read -- taking
-        // down whatever action was running, sometimes before its play
-        // command had been sent.
         bool match = _webPlayer is { } web && web.TryGetProperty("item", out var item)
             && item.ValueKind == System.Text.Json.JsonValueKind.Object
             && Track(item) == reading.Title && Artist(item) == reading.Artist;
@@ -311,14 +263,6 @@ internal static partial class SpotifyClient
         var snapshot = new SpotifySnapshot(reading.Playing, reading.Title, reading.Artist, same ? prior!.Art : "", progress,
             shuffle, repeat != "off",
             match ? String(_webPlayer!.Value.GetProperty("item"), "id") : reading.ArtworkKey,
-            // Which playlist is running belongs to the player, not to the
-            // track, so it does not stop being true because the media
-            // session has not caught up with the title yet. Requiring a
-            // title match left a freshly pressed playlist key reading as
-            // "not this playlist" for as long as the two disagreed -- which
-            // is the one moment someone is watching it -- and left the track
-            // list falling back to the queue, where picking a row plays a
-            // bare list of URIs and clears the context for real.
             context, repeat,
             -1, reading.ArtworkKey,
             shuffleKnown, reading.RepeatMode != null || webFresh && String(_webPlayer!.Value, "repeat_state").Length > 0,
@@ -326,8 +270,6 @@ internal static partial class SpotifyClient
             Quality: CloudConfirmationPending ? "pending" : "confirmed", ContextKnown: webFresh);
         if (_localConfirmation is { } pending && pending.ArtworkKey == reading.ArtworkKey && pending.Until > DateTimeOffset.UtcNow)
         {
-            // Once Windows acknowledges a field, stop overriding it: a
-            // subsequent external action must not wait for the grace period.
             if (pending.Playing == reading.Playing) pending = pending with { Playing = null };
             if (pending.Shuffle == reading.Shuffle) pending = pending with { Shuffle = null };
             if (pending.Repeat == reading.RepeatMode) pending = pending with { Repeat = null };
@@ -347,9 +289,6 @@ internal static partial class SpotifyClient
     {
         var reading = await LocalMedia.ReadAsync(ct).ConfigureAwait(false);
         ObserveLocalTrack(reading);
-        // An empty reading is a native handoff only if the command actually
-        // had a Windows track. A cloud-only player must still honor an
-        // explicitly invalidated API read instead of rebinding its old cache.
         if ((reading != null || Volatile.Read(ref _selectedPlayback)?.PreviousTrack.Length > 0)
             && ReconcileSelectedPlayback(reading) is { } confirmed) return ReconcileVolume(confirmed);
         return reading == null || string.IsNullOrWhiteSpace(reading.Title) ? null : LocalSnapshot(reading);

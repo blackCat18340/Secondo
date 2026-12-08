@@ -32,7 +32,6 @@
                 Property="Foreground"
                 Value="{StaticResource EditorInkBrush}" />
         </Style>
-        <!-- Share the Deck editor's field and action components. -->
         <Style x:Key="MediaImportButton" TargetType="Button" BasedOn="{StaticResource EditorGhostButton}">
             <Setter Property="MinHeight" Value="36" />
         </Style>
@@ -293,11 +292,6 @@
                 <RowDefinition
                     Height="Auto" />
             </Grid.RowDefinitions>
-            <!-- The same header the deck editor has: what you are editing on
-                 the left, and finishing on the right. A window does not need
-                 to tell you its own name, a layer tally is not something you
-                 act on, and the deck gets by without a close box because
-                 Cancel already is one. -->
             <Border
                 Background="{StaticResource EditorRailBrush}"
                 BorderBrush="{StaticResource BorderBrush}"
@@ -322,9 +316,6 @@
                             Style="{StaticResource DeckHeaderSelector}"
                             AutomationProperties.LabeledBy="{Binding ElementName=HeaderLayoutLabel}"
                             SelectionChanged="LayoutPicker_SelectionChanged">
-                            <!-- Each row carries its own delete, and the last
-                                 row makes another layout: the list is the
-                                 whole of layout management. -->
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
                                     <Grid
@@ -404,7 +395,6 @@
                     </StackPanel>
                 </Grid>
             </Border>
-            <!-- Saved layouts, so a composition can be reused on any panel. -->
             <Grid
                 x:Name="EditorWorkspace"
                 Grid.Row="2">
@@ -416,16 +406,12 @@
                         x:Name="StageColumn"
                         Width="*" />
                 </Grid.ColumnDefinitions>
-                <!-- Contextual tools stay below the canvas rather than covering its content. -->
                 <Grid.RowDefinitions>
                     <RowDefinition
                         Height="*" />
                     <RowDefinition
                         Height="Auto" />
                 </Grid.RowDefinitions>
-                <!-- The library stays on the left at a size you can actually
-                     recognise a sticker at. A thin strip of small thumbnails
-                     saves space you do not need and costs legibility you do. -->
                 <Border
                     x:Name="DropSurface"
                     Width="292"
@@ -439,11 +425,6 @@
                         Width="292"
                         Padding="14,16,14,16">
                         <DockPanel>
-                            <!-- What is already in this layout stays in
-                                 sight at the foot of the rail; the two
-                                 libraries above it scroll as they always
-                                 did. The deck pins its own footer the same
-                                 way. -->
                             <Border
                                 DockPanel.Dock="Bottom"
                                 Margin="0,14,0,0"
@@ -523,9 +504,6 @@
                         </DockPanel>
                     </Border>
                 </Border>
-                <!-- The canvas is the hero: everything else serves it. -->
-                <!-- A recessed well, so the canvas reads as a device sitting
-                     on a work surface rather than a rectangle on a panel. -->
                 <Border
                     x:Name="StagePane"
                     Grid.Column="1"
@@ -535,8 +513,6 @@
                     Background="{StaticResource CanvasDotBrush}"
                     BorderBrush="{StaticResource BorderBrush}"
                     BorderThickness="1,0,0,0" />
-                <!-- The same handle the deck editor has: it stands on the
-                     library's edge and rides it as the panel closes. -->
                 <Button
                     x:Name="LibraryHandle"
                     Grid.ColumnSpan="2"
@@ -600,9 +576,6 @@
                                     x:Name="CanvasHost"
                                     HorizontalAlignment="Center"
                                     VerticalAlignment="Center">
-                                    <!-- The device around the screen: a bezel drawn
-                                         behind the frame, so the frame keeps the
-                                         layout's exact size. -->
                                     <Border
                                         Margin="-10"
                                         CornerRadius="22"
@@ -628,8 +601,6 @@
                                             x:Name="LayerCanvas"
                                             IsHitTestVisible="False" />
                                     </Border>
-                                    <!-- Handles live outside the clipped frame, so a
-                             layer at the edge is still resizable. -->
                                     <Canvas
                                         x:Name="OverlayCanvas"
                                         Focusable="True"
@@ -659,10 +630,6 @@
                         ToolTip="{DynamicResource MediaLayout.ZoomFit}"
                         Click="ZoomFit_Click" />
                 </Grid>
-                <!-- One line that follows the selection, the way the deck's
-                     key strip does: what you always reach for lies on the
-                     strip itself, and the groups nobody opens twice in a row
-                     sit behind their own name. -->
                 <Button
                     x:Name="PanelSettingsButton"
                     Grid.Column="1"
@@ -710,8 +677,6 @@
                             FontSize="{StaticResource TextCaption}"
                             Foreground="{StaticResource EditorMutedBrush}"
                             TextTrimming="CharacterEllipsis" />
-                        <!-- What a background does all day: how it fills the
-                             screen and taking it off again. -->
                         <StackPanel
                             x:Name="BackgroundFitPanel"
                             VerticalAlignment="Center"
@@ -757,10 +722,6 @@
                                 Margin="14,6"
                                 Background="{StaticResource EditorRuleBrush}" />
                         </StackPanel>
-                        <!-- A picture layer really only has these: how solid
-                             it is and whether it is the background. X, Y,
-                             size and rotation used to be printed here
-                             read-only, which the canvas already shows. -->
                         <StackPanel
                             x:Name="MediaProperties"
                             VerticalAlignment="Center"
@@ -809,8 +770,6 @@
                                 Click="CoverLayer_Click"
                                 Content="{DynamicResource MediaLayout.Cover}" />
                         </StackPanel>
-                        <!-- A widget's first group is built straight into the
-                             strip; the rest become the links beside it. -->
                         <StackPanel
                             x:Name="WidgetStripFields"
                             VerticalAlignment="Center"
@@ -853,7 +812,6 @@
                         </ScrollViewer>
                     </Border>
                 </Popup>
-                <!-- The layouts the app ships, as pictures to pick from. -->
                 <Grid x:Name="PresetOverlay" Grid.ColumnSpan="2" Grid.RowSpan="2"
                       Visibility="Collapsed" Panel.ZIndex="20" Background="#80000000"
                       MouseLeftButtonDown="PresetBackdrop_MouseDown" KeyboardNavigation.TabNavigation="Cycle">
@@ -946,8 +904,6 @@
                     </Border>
                 </Grid>
             </Grid>
-            <!-- Closing applies the layout, so say so. Saving a layout is a
-                 separate, optional act for reusing it on another panel. -->
         </Grid>
     </Border>
 </Window>

@@ -9,7 +9,6 @@ internal static class VirtualDeckDisplayKey
         BitmapImage? art, Brush accent, double cell, string glyph)
     {
         content.Tag = ("nowPlayingMetrics", cell);
-        // Same LCD and proportional metrics as the Android canvas.
         double width = cell * (key.ColumnSpan + (key.ColumnSpan - 1) * VirtualDeckStyle.GapRatio)
             - 2 * VirtualDeckStyle.LcdInset(cell);
         double height = cell * (key.RowSpan + (key.RowSpan - 1) * VirtualDeckStyle.GapRatio)
@@ -22,8 +21,6 @@ internal static class VirtualDeckDisplayKey
             var picture = new Border { Width = size, Height = size, CornerRadius = new CornerRadius(cell * .09),
                 HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             if (art != null) picture.Background = new ImageBrush(art) { Stretch = Stretch.UniformToFill };
-            // The drawing, not a character in a font: the phone draws this
-            // same path, and a font it may not ship cannot be the source.
             else picture.Child = new System.Windows.Shapes.Path {
                 Data = GlyphGeometryConverter.For(glyph), Fill = accent, Stretch = Stretch.Uniform,
                 Width = size * VirtualDeckGlyphs.InkRatio, Height = size * VirtualDeckGlyphs.InkRatio,
@@ -92,10 +89,6 @@ internal static class VirtualDeckDisplayKey
         content.Children.Add(grid);
     }
 
-    /// <summary>
-    /// With a cover the art is the LCD, edge to edge, and the song sits over
-    /// its darkened foot: the receiver's DeckPlaybackFace draws the same.
-    /// </summary>
     private static void Bleed(Grid content, VirtualDeckState? state, BitmapImage art,
         string title, string artist, double cell)
     {

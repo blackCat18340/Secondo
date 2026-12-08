@@ -2,11 +2,6 @@ using System.Windows.Media.Imaging;
 
 namespace Secondo.App;
 
-/// <summary>
-/// The layouts the app ships: read-only starting points, kept apart from the
-/// layouts the user saves. presets/media holds them in the saved-layout
-/// format, with the pictures they draw on and a thumbnail each.
-/// </summary>
 internal static class MediaLayoutPresets
 {
     internal static string Folder { get; set; } = Path.Combine(AppContext.BaseDirectory, "presets", "media");
@@ -16,7 +11,6 @@ internal static class MediaLayoutPresets
     internal static IReadOnlyList<SavedMediaLayout> All =>
         _all ??= new MediaLayoutStore(Path.Combine(Folder, "presets.json")).Layouts;
 
-    /// <summary>The file names each preset "中文|English"; this is the half for the current language.</summary>
     internal static string DisplayName(SavedMediaLayout preset)
     {
         string[] parts = preset.Name.Split('|', 2);
@@ -91,12 +85,6 @@ public partial class MediaLayoutEditor
         return tile;
     }
 
-    /// <summary>
-    /// A preset becomes the canvas, unsaved: keeping it is "Save as new",
-    /// which makes it one of the user's own. Its pictures join the media
-    /// library, as anything placed on a canvas does; a GIF it names is the
-    /// user's own and comes from the library, or is left out.
-    /// </summary>
     private void ApplyPreset(SavedMediaLayout preset)
     {
         PresetOverlay.Visibility = Visibility.Collapsed;
@@ -117,7 +105,6 @@ public partial class MediaLayoutEditor
         ReloadAssets();
         _layoutId = null;
         Apply(preset.Layout with { Layers = layers, LayoutId = string.Empty });
-        // Apply picks the top layer, which here is a fade nobody means to edit.
         ClearSelection();
         RefreshLayoutPicker();
         Render();

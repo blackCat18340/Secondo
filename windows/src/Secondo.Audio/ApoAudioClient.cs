@@ -9,7 +9,6 @@ namespace Secondo.Audio;
 public sealed record ApoAudioStatus(bool Available, bool Attached, string EndpointId,
     string EndpointName, string? Error, int Repairs, long ProducedFrames, long ConsumedFrames);
 
-/// <summary>Only sound-effect PCM crosses this pipe. No microphone samples do.</summary>
 internal sealed class ApoAudioClient(int? trustedTrialProcessId = null)
 {
     internal const string PipeName = "Secondo.Audio.v2";

@@ -6,7 +6,7 @@ internal static class UpdateService
 {
     private const string ReleasesApi =
         "https://api.github.com/repos/"
-        + "blackCat18340/ScreenBridge-Releases/releases?per_page=20";
+        + "blackCat18340/Secondo-Release/releases?per_page=20";
     private static readonly HttpClient Client = CreateClient();
 
     internal static async Task<ReleaseInfo> GetLatestReleaseAsync()
@@ -22,7 +22,8 @@ internal static class UpdateService
         foreach (JsonElement release in
                  document.RootElement.EnumerateArray())
         {
-            if (release.GetProperty("draft").GetBoolean())
+            if (release.GetProperty("draft").GetBoolean()
+                || release.GetProperty("prerelease").GetBoolean())
             {
                 continue;
             }

@@ -12,6 +12,18 @@ import '../receiver/models.dart';
 import 'deck.dart';
 import 'media_widget.dart';
 
+Rect mediaDesignArea(Size canvas, double aspect, bool portrait) {
+  if (!(aspect >= 1) || canvas.isEmpty) return Offset.zero & canvas;
+  final width = portrait ? 1.0 : aspect, height = portrait ? aspect : 1.0;
+  final scale = math.min(canvas.width / width, canvas.height / height);
+  final size = Size(width * scale, height * scale);
+  return Offset(
+        (canvas.width - size.width) / 2,
+        (canvas.height - size.height) / 2,
+      ) &
+      size;
+}
+
 class MediaView extends StatelessWidget {
   const MediaView({super.key, required this.receiver});
   final ReceiverController receiver;
@@ -23,43 +35,58 @@ class MediaView extends StatelessWidget {
     return ColoredBox(
       color: deckColor(layout['backgroundColor'], Colors.black),
       child: LayoutBuilder(
-        builder: (context, box) => Stack(
-          clipBehavior: Clip.hardEdge,
-          children: [
-            for (var i = 0; i < layers.length; i++)
-              if (composition.files['$i'] != null)
-                Positioned.fill(
-                  child: _Layer(
-                    key: ValueKey('${composition.files['$i']!.path}:$i'),
-                    file: composition.files['$i']!,
-                    spec: layers[i],
-                  ),
-                ),
-            for (final spec in widgets)
-              () {
-                final edge = math.min(box.maxWidth, box.maxHeight);
-                final width = number(spec['width'], .35) * edge;
-                final height = number(spec['height'], .22) * edge;
-                return Positioned(
-                  left: number(spec['centerX'], .5) * box.maxWidth - width / 2,
-                  top: number(spec['centerY'], .5) * box.maxHeight - height / 2,
-                  width: width,
-                  height: height,
-                  child: CustomPaint(
-                    painter: MediaWidgetPainter(
-                      spec: spec,
-                      values: receiver.values,
-                      history: [
-                        for (final point
-                            in receiver.history[text(spec['metric'])] ?? const [])
-                          number(point),
-                      ],
+        builder: (context, box) {
+          final area = mediaDesignArea(
+            Size(box.maxWidth, box.maxHeight),
+            number(layout['designAspect']),
+            text(layout['orientation']).endsWith('portrait'),
+          );
+          return Stack(
+            clipBehavior: Clip.hardEdge,
+            children: [
+              for (var i = 0; i < layers.length; i++)
+                if (composition.files['$i'] != null)
+                  Positioned.fromRect(
+                    rect: area,
+                    child: _Layer(
+                      key: ValueKey('${composition.files['$i']!.path}:$i'),
+                      file: composition.files['$i']!,
+                      spec: layers[i],
                     ),
                   ),
-                );
-              }(),
-          ],
-        ),
+              for (final spec in widgets)
+                () {
+                  final edge = math.min(area.width, area.height);
+                  final width = number(spec['width'], .35) * edge;
+                  final height = number(spec['height'], .22) * edge;
+                  return Positioned(
+                    left:
+                        area.left +
+                        number(spec['centerX'], .5) * area.width -
+                        width / 2,
+                    top:
+                        area.top +
+                        number(spec['centerY'], .5) * area.height -
+                        height / 2,
+                    width: width,
+                    height: height,
+                    child: CustomPaint(
+                      painter: MediaWidgetPainter(
+                        spec: spec,
+                        values: receiver.values,
+                        history: [
+                          for (final point
+                              in receiver.history[text(spec['metric'])] ??
+                                  const [])
+                            number(point),
+                        ],
+                      ),
+                    ),
+                  );
+                }(),
+            ],
+          );
+        },
       ),
     );
   }

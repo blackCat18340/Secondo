@@ -36,7 +36,6 @@ internal static partial class Program
                 {
                     Point point = element.TranslatePoint(new Point(), window);
                     var frame = new Rect(point, element.RenderSize);
-                    // Record the visible part of scrollable native content.
                     for (DependencyObject? ancestor = element; ancestor != null;
                          ancestor = VisualTreeHelper.GetParent(ancestor))
                         if (ancestor is FrameworkElement clip && clip.ClipToBounds)
@@ -140,7 +139,6 @@ internal static partial class Program
             var sound = new VirtualDeckAsset { Id = "review-sound", Mime = "audio/wav", DisplayName = "Pipe", Path = @"C:\Sounds\pipe.wav" };
             typeof(VirtualDeckEditor).GetMethod("SelectSound", flags)!.Invoke(editor, [sound]);
             RenderWindow(Path.Combine(output, "sound-entry.png"), editor, close: false);
-            // The sheet closes from the × in its header, named for screen readers.
             Button close = DialogButtons((Grid)editor.FindName("SoundEntryOverlay"))
                 .Single(b => AutomationProperties.GetName(b) == (string)editor.FindResource("Common.Close"));
             close.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();

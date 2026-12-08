@@ -141,7 +141,7 @@ internal static partial class Program
             Seen.Clear();
             var volume = Action("volume", null);
             volume.Settings["level"] = "63";
-            await SpotifyClient.ExecuteAsync(volume, default); // Discover the target once after the isolated fixture reset.
+            await SpotifyClient.ExecuteAsync(volume, default);
             Seen.Clear();
             var confirmedVolume = await SpotifyClient.ExecuteAsync(volume, default);
             Check("an absolute volume update sends one command without device/player readback",

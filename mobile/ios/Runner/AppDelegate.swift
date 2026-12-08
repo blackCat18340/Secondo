@@ -20,15 +20,11 @@ import CryptoKit
     registrar.register(receiver, withId: "secondo/video")
     let channel = FlutterMethodChannel(name: "secondo/receiver", binaryMessenger: registrar.messenger())
     channel.setMethodCallHandler { call, result in receiver.handle(call, result) }
-    // Video frames use a channel of their own, which Android answers off the
-    // UI thread. Here the same handler already hands them to its own queue.
     let frames = FlutterMethodChannel(name: "secondo/frames", binaryMessenger: registrar.messenger())
     frames.setMethodCallHandler { call, result in receiver.handle(call, result) }
   }
 }
 
-// AVSampleBufferDisplayLayer performs hardware decoding and presentation without
-// passing decoded pixel buffers through Dart. Control and UDP assembly stay shared.
 private final class ReceiverBridge: NSObject, FlutterPlatformViewFactory {
   private weak var display: VideoSurface?
   private var key: SymmetricKey?
@@ -61,12 +57,10 @@ private final class ReceiverBridge: NSObject, FlutterPlatformViewFactory {
           ["mime": mime, "hardwareAccelerated": true, "targets": []] as [String: Any]
         }])
     case "setAwake": UIApplication.shared.isIdleTimerDisabled = args["enabled"] as? Bool ?? false; result(nil)
-    case "startUsbBridge", "stopUsbBridge": result(nil) // usbmux connects to the shared TCP listener directly.
-    // iOS installs apps only through the App Store; the desktop is told that
-    // in the update result it is waiting for. Android installs it for real.
+    case "startUsbBridge", "stopUsbBridge": result(nil)
     case "installUpdate", "installUpdateFile":
       result("Update this receiver through the App Store.")
-    case "videoStats": result([:]) // No fabricated decode/presentation timing.
+    case "videoStats": result([:])
     case "configureVideo":
       display?.videoLayer.flushAndRemoveImage()
       queue.async {

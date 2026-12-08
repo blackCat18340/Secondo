@@ -6,8 +6,6 @@ internal sealed record StreamDeckHtmlConnection(bool Started, string EntryPoint,
 
 internal static class StreamDeckHtmlBootstrap
 {
-    // Both the background HTML plugin and its inspector use this contract.
-    // Some older published packages expose connectSocket, not the newer name.
     internal static string Script(params string[] arguments)
     {
         return "(() => { const modern = typeof window.connectElgatoStreamDeckSocket === 'function'; "

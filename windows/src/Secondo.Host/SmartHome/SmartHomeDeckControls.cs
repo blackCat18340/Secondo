@@ -44,7 +44,6 @@ internal static class SmartHomeDeckControls
     {
         if (capability.IsColour)
         {
-            // Older colour controls used the white-light icon by default.
             if (button.Icon is "brightness" or "lightmode")
             {
                 button.Icon = "palette";

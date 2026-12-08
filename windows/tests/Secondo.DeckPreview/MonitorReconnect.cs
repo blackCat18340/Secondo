@@ -54,7 +54,7 @@ internal static partial class Program
                 {
                     byte[] request = new byte[1];
                     await interrupted.Client.ReadExactlyAsync(request);
-                    await interrupted.Client.WriteAsync(new byte[] { 32, 0 }); // incomplete reply header
+                    await interrupted.Client.WriteAsync(new byte[] { 32, 0 });
                     seen.SetResult();
                 });
                 Task<IReadOnlyDictionary<string, double>> read = interrupted.Session.ReadAsync(stop.Token);
@@ -128,7 +128,7 @@ internal static partial class Program
             Check(!Alive(session), "agent disconnect ends the observer and invalidates its shared session");
             using var replacement = Wait(MonitorPipe.CreateAsync());
             replacement.Serve(57);
-            Cache(replacement); // substitute the newly authorized transport without showing UAC in a test
+            Cache(replacement);
             deck.HideDesktopDeck();
             deck.ShowDesktopDeck();
             Until(() => Value(57));

@@ -31,8 +31,9 @@
     <sys:String x:Key="Main.Performance">Performance</sys:String>
     <sys:String x:Key="Main.Bitrate">Bitrate (Mbps)</sys:String>
     <sys:String x:Key="Main.Codec">Video codec</sys:String>
+    <sys:String x:Key="Main.LowLatency">Low latency</sys:String>
+    <sys:String x:Key="Main.LowLatencyHint">Use a smaller display buffer for faster response; may drop more frames on busy Wi-Fi</sys:String>
     <sys:String x:Key="Main.Detecting">Detecting…</sys:String>
-    <sys:String x:Key="Main.Device">Device</sys:String>
     <sys:String x:Key="Main.RefreshDevices">Refresh devices</sys:String>
     <sys:String x:Key="Main.AndroidDevice">Receiver device</sys:String>
     <sys:String x:Key="Main.DeviceStreaming">(Streaming)</sys:String>
@@ -115,7 +116,6 @@
     <sys:String x:Key="AddMode.TouchpadHint">Use the whole Android screen as a wireless or USB touchpad</sys:String>
 
     <sys:String x:Key="Touchpad.Title">Touchpad settings</sys:String>
-    <sys:String x:Key="Touchpad.Connection">Connection</sys:String>
     <sys:String x:Key="Touchpad.Pointing">Pointer and gestures</sys:String>
     <sys:String x:Key="Touchpad.PointerSpeed">Pointer speed</sys:String>
     <sys:String x:Key="Touchpad.NaturalScroll">Natural scrolling</sys:String>

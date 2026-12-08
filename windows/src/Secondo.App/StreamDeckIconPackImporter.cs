@@ -2,11 +2,6 @@
 
 namespace Secondo.App;
 
-/// <summary>
-/// Icon packs from the Stream Deck Marketplace. A pack is a zip of images
-/// with a manifest, and nothing in it is licensed to Elgato's software, so
-/// the ones a person has downloaded work here as they are.
-/// </summary>
 internal static class StreamDeckIconPackImporter
 {
     private static readonly string[] Pictures =
@@ -14,17 +9,11 @@ internal static class StreamDeckIconPackImporter
 
     internal sealed record Icon(string Name, string Path);
 
-    /// <summary>Where imported packs live, one folder each.</summary>
     internal static string Root => System.IO.Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         "Secondo",
         "icon-packs");
 
-    /// <summary>
-    /// Unpacks a .streamDeckIconPack and returns what it holds. The images
-    /// are kept on disk so a key can point at one without the layout file
-    /// swelling by a few hundred pictures.
-    /// </summary>
     internal static IReadOnlyList<Icon> Import(string path)
     {
         string name = System.IO.Path.GetFileNameWithoutExtension(path);
@@ -42,8 +31,6 @@ internal static class StreamDeckIconPackImporter
             {
                 continue;
             }
-            // A pack often carries both "icon.png" and "icon@2x.png"; the
-            // larger one is the one worth keeping.
             string file = System.IO.Path.GetFileName(entry.FullName);
             string target = System.IO.Path.Combine(destination, Safe(file));
             if (File.Exists(target) && new FileInfo(target).Length >= entry.Length)
@@ -70,7 +57,6 @@ internal static class StreamDeckIconPackImporter
             .ToArray();
     }
 
-    /// <summary>Every pack already imported, for the picker.</summary>
     internal static IReadOnlyList<Icon> Installed()
     {
         var found = new List<Icon>();
@@ -102,10 +88,6 @@ internal static class StreamDeckIconPackImporter
         return found;
     }
 
-    /// <summary>
-    /// The names a pack gives its icons, when it bothers to. Most packs list
-    /// them in a manifest; some only have filenames.
-    /// </summary>
     private static Dictionary<string, string> Names(ZipArchive archive)
     {
         var names = new Dictionary<string, string>(
@@ -140,7 +122,6 @@ internal static class StreamDeckIconPackImporter
         catch (Exception error) when (
             error is JsonException or InvalidDataException or IOException)
         {
-            // A pack without a readable manifest still has its files.
         }
         return names;
     }

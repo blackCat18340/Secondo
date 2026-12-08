@@ -70,8 +70,6 @@ internal static partial class SpotifyClient
             ?? (response.Headers.RetryAfter?.Date is { } date ? Math.Max(0, (date - now).TotalSeconds) : null);
         string kind = reason.Equals("QUOTA_EXCEEDED", StringComparison.OrdinalIgnoreCase)
             ? "quotaExceeded" : seconds.HasValue ? "rateLimited" : "unknown429";
-        // An absent header is not a server-provided reset time. Slow retries
-        // further for an exhausted quota instead of promising a 30s recovery.
         TimeSpan backoff = TimeSpan.FromSeconds(seconds ?? (kind == "quotaExceeded" ? 900 : 30));
         int count;
         lock (ApiDiagnosticsGate)

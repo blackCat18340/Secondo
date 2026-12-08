@@ -7,14 +7,9 @@ public partial class MediaLayoutEditor
 {
     private Panel? _widgetFieldPanel;
     private bool _stripFields;
-    // Colour groups nest their own expanders inside a section; those remember
-    // being open across a rebuild.
     private readonly Dictionary<string, bool> _expandedWidgetSections = new();
     private Panel WidgetFieldPanel => _widgetFieldPanel ?? WidgetStripFields;
 
-    /// <summary>Starts a group of widget fields. The first group lies along
-    /// the strip itself the way the deck's key strip carries title, icon and
-    /// colour; every later one becomes a link beside it.</summary>
     private void BeginWidgetSection(string chinese, string english, bool onStrip = false)
     {
         var fields = new StackPanel();
@@ -73,8 +68,6 @@ public partial class MediaLayoutEditor
         string label = LocalizationManager.Text(chinese, english);
         AutomationProperties.SetName(control, label);
         control.Tag = english;
-        // On the strip the label sits beside its control and the whole thing
-        // stays one line tall, the way the deck's key strip reads.
         var field = new StackPanel
         {
             Orientation = _stripFields ? Orientation.Horizontal : Orientation.Vertical,
@@ -139,11 +132,6 @@ public partial class MediaLayoutEditor
         public override string ToString() => Label;
     }
 
-    /// <summary>
-    /// Every font, each named in its own face and grouped by kind, with the
-    /// import button beside it. Only the rows on screen are drawn, so the
-    /// large Chinese fonts load when they are scrolled to, not all at once.
-    /// </summary>
     private void AddWidgetFontChoice(string key)
     {
         string basic = LocalizationManager.Text("基本", "Basic");
@@ -303,8 +291,6 @@ public partial class MediaLayoutEditor
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
-        // An unset colour ("" -- a track left to the faint default, a centre
-        // value that follows the text) has nothing to parse: an empty swatch.
         static Brush Swatch(string value) => value.Length == 7 && value[0] == '#' && value[1..].All(Uri.IsHexDigit)
             ? (Brush)new BrushConverter().ConvertFromString(value)! : Brushes.Transparent;
         var swatch = new Border

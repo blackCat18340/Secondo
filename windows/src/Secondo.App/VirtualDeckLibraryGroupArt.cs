@@ -2,16 +2,6 @@ using System.Windows.Data;
 
 namespace Secondo.App;
 
-/// <summary>
-/// A library category's tile: its colour and its mark, the way the Stream
-/// Deck app tiles each plugin's actions. Marks come from the shared glyph
-/// table, so the list and the keys draw the same shapes.
-/// </summary>
-/// <remarks>
-/// The binding hands it the category name (the header's DataContext, or an
-/// entry's Group); ConverterParameter "glyph" asks for the mark, anything
-/// else for the colour.
-/// </remarks>
 internal sealed class VirtualDeckLibraryGroupArt : IValueConverter
 {
     private static readonly Dictionary<string, (string Color, string Glyph)> Art =

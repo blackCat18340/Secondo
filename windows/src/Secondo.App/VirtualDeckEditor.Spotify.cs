@@ -40,7 +40,6 @@ public partial class VirtualDeckEditor
 
     private async Task LoadSpotifyPreviewCoverAsync(string uri)
     {
-        // Let the key finish rendering before a memory-cache hit updates it.
         await Task.Yield();
         var ct = _spotifyTargetLifetime.Token;
         try
@@ -68,7 +67,6 @@ public partial class VirtualDeckEditor
     private void UpdateSpotifyPreviewFaces(string uri)
     {
         if (!IsLoaded || _spotifyTargetLifetime.IsCancellationRequested) return;
-        // Preserve the outer key and its drag/click handlers when art arrives.
         foreach (var view in DeckCanvas.Children.OfType<Border>())
         {
             if (view.Tag is not VirtualDeckButton button
@@ -100,8 +98,6 @@ public partial class VirtualDeckEditor
             RememberSpotifyTargetName(action, uri, name);
             UpdateSpotifyPreviewFaces(uri);
         }
-        // Old settings still work while the name is being resolved. The
-        // lookup does not block editing or ask the playback API.
         ShowSpotifyTargetName(name.Length > 0 ? name
             : uri.Length == 0 ? LocalizationManager.Text("選擇播放清單", "Choose a playlist")
             : uri.StartsWith("spotify:album:", StringComparison.OrdinalIgnoreCase) ? LocalizationManager.Text("專輯", "Album")
@@ -146,7 +142,6 @@ public partial class VirtualDeckEditor
         catch (Exception error) when (error is OperationCanceledException or HttpRequestException
             or IOException or InvalidOperationException or TimeoutException)
         {
-            // A name lookup must not prevent configuring or playing a key.
         }
     }
 

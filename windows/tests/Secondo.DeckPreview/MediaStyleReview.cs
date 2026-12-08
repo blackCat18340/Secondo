@@ -13,8 +13,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    // A render-only review of production WPF controls. Nothing is applied to
-    // a real panel, imported into the library or saved to user preferences.
     private static void RenderMediaStyleReview(string output)
     {
         Directory.CreateDirectory(output);

@@ -1,18 +1,7 @@
 namespace Secondo.App;
 
-/// <summary>
-/// Reading the JSON payloads the Android app sends over the pairing, update,
-/// and discovery channels. Every field is untrusted, so each accessor states
-/// what it accepts and what it does when the value is missing or the wrong
-/// kind.
-/// </summary>
 internal static class DeviceJson
 {
-    /// <summary>
-    /// Reads one packet, converting the timeout into a
-    /// <see cref="TimeoutException"/> carrying <paramref name="timeoutMessage"/>
-    /// so the caller can say which exchange stalled.
-    /// </summary>
     internal static async Task<Packet> ReadWithTimeoutAsync(
         PacketReader reader,
         TimeSpan timeout,
@@ -36,7 +25,6 @@ internal static class DeviceJson
         }
     }
 
-    /// <summary>Empty when absent or not a string.</summary>
     internal static string OptionalString(JsonElement root, string name)
     {
         return root.TryGetProperty(name, out JsonElement value)
@@ -45,7 +33,6 @@ internal static class DeviceJson
                 : string.Empty;
     }
 
-    /// <summary>Throws when absent, not a string, or blank.</summary>
     internal static string RequiredString(JsonElement root, string name)
     {
         string value = OptionalString(root, name);
@@ -55,14 +42,12 @@ internal static class DeviceJson
             : value;
     }
 
-    /// <summary>False unless the value is literally true.</summary>
     internal static bool OptionalBoolean(JsonElement root, string name)
     {
         return root.TryGetProperty(name, out JsonElement value)
             && value.ValueKind is JsonValueKind.True;
     }
 
-    /// <summary>Zero when absent or not a 32-bit integer.</summary>
     internal static int OptionalInt(JsonElement root, string name)
     {
         return root.TryGetProperty(name, out JsonElement value)
@@ -71,12 +56,6 @@ internal static class DeviceJson
                 : 0;
     }
 
-    /// <summary>
-    /// Decodes a Base64 field of exactly <paramref name="expectedLength"/>
-    /// bytes, or of any length from 16 to 1024 when the expected length is
-    /// zero. A wrong length is wiped before throwing, because these fields
-    /// carry key material.
-    /// </summary>
     internal static byte[] RequiredBase64(
         JsonElement root,
         string name,

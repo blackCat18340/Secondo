@@ -1,9 +1,5 @@
 namespace Secondo.App;
 
-/// <summary>
-/// Sending the packaged Android app to devices that are behind, started
-/// from the status pill rather than from the middle of starting a stream.
-/// </summary>
 public partial class MainWindow
 {
     private async void DeviceStatus_Click(
@@ -41,11 +37,6 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// Sends the packaged APK to one device over its authenticated Wi-Fi
-    /// connection. A device this app has never paired with has no key to
-    /// send it under, so that one gets the download window instead.
-    /// </summary>
     private async Task PushUpdateAsync(AdbDeviceInfo device)
     {
         TrustedAndroidDevice? trusted =
@@ -81,8 +72,6 @@ public partial class MainWindow
         }
         catch (AndroidAlreadyCurrentException)
         {
-            // The device knows better than discovery does. Remember that so
-            // the prompt stops coming back.
             MarkDeviceCurrent(device);
             SetStreamStatus(
                 StreamStatusKind.Idle,

@@ -114,8 +114,6 @@ internal static class Program
             lifetime.Cancel();
             try { await Task.WhenAll(clients.Append(maintenance)).ConfigureAwait(false); }
             catch (OperationCanceledException) { }
-            // Persistent registration intentionally survives service restarts.
-            // The installer/uninstaller calls --detach while service is stopped.
             Log("Stopped", "Timeline inactive; original microphone remains pass-through.");
         }
     }

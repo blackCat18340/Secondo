@@ -1,7 +1,5 @@
 namespace Secondo.App;
 
-/// <summary>A device's full Windows name, presented without mixing the
-/// endpoint label and hardware description into one long line.</summary>
 internal sealed record AudioEndpointChoice(string Id, string Name)
 {
     private int DescriptionStart => Name.EndsWith(')')

@@ -25,8 +25,6 @@ Future<void> captureReceiver(
   if (Platform.environment['SB_CAPTURE_UI'] != '1') return;
   final prefix = Platform.environment['SB_CAPTURE_UI_PREFIX'];
   if (prefix != null && !name.startsWith(prefix)) return;
-  // Asset decoding can outlive pumpAndSettle's scheduled frames. Wait for the
-  // actual image before saving the production render.
   await tester.runAsync(() async {
     for (final element in find.byType(Image).evaluate()) {
       await precacheImage((element.widget as Image).image, element);
@@ -138,7 +136,6 @@ void main() {
       );
     await loader.load();
     await material.load();
-    // Knob and monitor readings are set in the monospace family.
     final mono = FontLoader('monospace')
       ..addFont(
         Future.value(
@@ -210,8 +207,6 @@ void main() {
       receiver.error = 'Network unavailable';
       receiver.notifyListeners();
       await tester.pumpAndSettle();
-      // Reconnection keeps the minimal waiting screen. A failure to listen
-      // on the local network still provides an actionable retry.
       expect(find.byKey(const ValueKey('receiver-status')), findsNothing);
       expect(find.text('Network unavailable'), findsNothing);
       receiver.discoveryError = 'NSD unavailable';
@@ -645,13 +640,9 @@ void main() {
               );
         });
       }
-      // The deck is full-bleed with painted navigation at its foot, the way
-      // the Android receiver draws it: no title bar and no Material icon
-      // buttons above the keys.
       expect(find.byType(IconButton), findsNothing);
       expect(find.text('Default  ·  Home'), findsNothing);
       expect(find.byType(DeckNavigation), findsOneWidget);
-      // The whole screen is the deck's body, in the frame colour.
       expect(
         tester.getSize(
           find.byWidgetPredicate(
@@ -661,15 +652,10 @@ void main() {
         ),
         size,
       );
-      // The page buttons sit under the keys, whole, on the screen.
       final navigation = tester.getRect(find.byType(DeckNavigation));
       final cpu = tester.getRect(find.byKey(const ValueKey('cpu')));
       expect((Offset.zero & size).intersect(navigation), navigation);
       expect(navigation.top, greaterThanOrEqualTo(cpu.bottom));
-      // Every cell nothing was placed in is still drawn as a key face, so a
-      // sparse page reads as a deck with empty slots rather than a handful of
-      // keys floating on black. Home fills its grid, so it has none. A knob
-      // sits on the panel with no cap, so it draws its own cell instead.
       final columns = integer(layout['columns'], 3);
       final rows = integer(layout['rows'], 2);
       final emptyFaces = find.byWidgetPredicate(
@@ -683,7 +669,6 @@ void main() {
               .where((e) => (e.widget as DeckKey).spec['control'] == 'dial')
               .length;
       expect(drawnCells(), columns * rows);
-      // A page change is a page change, not a relabelled header.
       await tester.tap(find.byKey(const ValueKey('music')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('back')), findsOneWidget);
@@ -699,7 +684,6 @@ void main() {
   });
 
   test('a wide deck reaches the far edge and keeps clear of the camera', () {
-    // A Galaxy A71 held sideways: 914 by 411, the camera in the left edge.
     final deck = DeckGeometry(
       const Size(914, 411),
       8,
@@ -788,9 +772,6 @@ void main() {
         'gpu.temperature': 64.0,
       };
 
-    // A widget's box comes off the shorter edge, so the same panel in
-    // landscape and portrait draws the same size widget. Using the width for
-    // both made a landscape panel's widgets more than twice too big.
     final boundary = GlobalKey();
     for (final size in [const Size(400, 900), const Size(900, 400)]) {
       await tester.binding.setSurfaceSize(size);
@@ -812,8 +793,6 @@ void main() {
       expect(box.height, closeTo(math.min(size.width, size.height) * .5, .5));
     }
 
-    // Every field the editor sends reaches the painter, instead of being
-    // dropped the way the Material stand-in dropped nineteen of them.
     final painter =
         (tester
                 .widgetList<CustomPaint>(
@@ -841,7 +820,6 @@ void main() {
     expect(style.innerThresholds.single.key, 50);
     expect(style.centerThresholds.single.key, 60);
 
-    // Thresholds actually choose the colour, and only in threshold mode.
     expect(
       painter.resolve(82, const Color(0xff34d6c4), 'threshold', [
         const MapEntry(70.0, Color(0xffffaa00)),
@@ -855,15 +833,12 @@ void main() {
       const Color(0xff34d6c4),
     );
 
-    // The reading is written the same way every surface writes it.
     expect(MediaWidgetPainter.format('gpu.usage', 82), '82%');
     expect(MediaWidgetPainter.format('gpu.temperature', 64), '64 °C');
     expect(MediaWidgetPainter.format('memory.used', 12.34), '12.3 GB');
     expect(MediaWidgetPainter.format('network.down', 8.5), '8.5 Mbps');
     expect(MediaWidgetPainter.format('gpu.usage', double.nan), '—');
 
-    // A shape with no text carries a different share of its box than a
-    // text widget does, which is what the per-kind default font size is for.
     expect(
       MediaWidgetStyle(const {}, 'dual-ring').fontSize,
       closeTo(.17, 1e-9),
@@ -878,8 +853,6 @@ void main() {
     const bounds = Rect.fromLTWH(0, 0, 200, 200);
     final geometry = DeckColorGeometry(bounds);
 
-    // The brightness bar has its own region, so dragging along it changes
-    // only brightness and leaves the chosen hue alone.
     expect(geometry.regionAt(geometry.bar.center), 2);
     expect(geometry.regionAt(const Offset(100, 20)), 1);
     expect(geometry.regionAt(const Offset(-5, -5)), 0);
@@ -894,15 +867,11 @@ void main() {
     expect(brighter.hue, start.hue);
     expect(brighter.saturation, start.saturation);
 
-    // On the palette, across is hue and up is saturation — and brightness
-    // survives, which is what a single axis could never do.
     final picked = geometry.select(start, const Offset(100, 50), 1);
     expect(picked.hue, closeTo(180, 1e-9));
     expect(picked.saturation, closeTo(.75, 1e-9));
     expect(picked.value, start.value);
 
-    // A dark saturated colour is reachable at all, which it was not when
-    // saturation and brightness both came off the vertical axis.
     final dark = geometry.select(
       geometry.select(start, const Offset(0, 0), 1),
       Offset(

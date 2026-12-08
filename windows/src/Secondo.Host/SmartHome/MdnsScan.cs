@@ -5,24 +5,11 @@ using System.Text;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// One multicast question that most of the smart home answers by name.
-/// </summary>
-/// <remarks>
-/// Brand protocols find the devices they know about. mDNS finds the rest:
-/// anything speaking HomeKit, Matter, Cast, Sonos, Hue or an open firmware
-/// publishes a service record carrying the name its owner typed into an app.
-/// That is the difference between a scan that lists six things and a scan that
-/// accounts for everything on the network.
-/// </remarks>
 internal static class MdnsScan
 {
     private const int Port = 5353;
     private static readonly IPAddress Group = IPAddress.Parse("224.0.0.251");
 
-    /// <summary>
-    /// The service types worth asking for by name, and what they mean.
-    /// </summary>
     private static readonly (string Service, string Brand)[] Services =
     [
         ("_googlecast._tcp.local", "Google Cast"),
@@ -52,12 +39,6 @@ internal static class MdnsScan
             SocketType.Dgram,
             ProtocolType.Udp);
 
-        // An ephemeral port, never 5353. Windows already runs a resolver there,
-        // and SO_REUSEADDR lets a second socket bind it while delivering the
-        // packets to only one of them — so binding 5353 appears to work and then
-        // receives nothing at all. Every question below sets the
-        // unicast-response bit instead, which makes responders answer straight
-        // back to whatever port asked.
         try
         {
             socket.Bind(new IPEndPoint(IPAddress.Any, 0));
@@ -78,18 +59,8 @@ internal static class MdnsScan
             questions.Add(Query(service));
         }
 
-        // The meta-query: every responder lists the service types it offers, so
-        // a brand nobody thought to ask for still turns up.
         questions.Add(Query("_services._dns-sd._udp.local"));
 
-        // Once per interface, with the outgoing one named. Leaving the choice to
-        // Windows sends every query down a virtual adapter and finds nothing,
-        // which is exactly how this probe first came back empty on a machine
-        // with the real network on Wi-Fi.
-        // Two rounds, which is what mDNS expects of a querier anyway. One round
-        // is enough on a quiet network and loses answers on a busy one: the other
-        // brand probes are sweeping every address at the same time, and a single
-        // datagram that collides with that is simply gone.
         var answers = new List<(IPAddress From, byte[] Data)>();
         for (int round = 0; round < 2; round++)
         {
@@ -131,8 +102,6 @@ internal static class MdnsScan
             catch (Exception error) when (error is ArgumentOutOfRangeException
                 or IndexOutOfRangeException or ArgumentException)
             {
-                // A malformed or truncated response from one responder must not
-                // lose the rest of the scan.
             }
         }
         return Build(records);
@@ -149,14 +118,13 @@ internal static class MdnsScan
         }
     }
 
-    /// <summary>A single PTR question, which is all a discovery needs.</summary>
     private static byte[] Query(string service)
     {
         var frame = new List<byte>(64)
         {
-            0, 0,       // id: multicast DNS ignores it
-            0, 0,       // flags: a standard query
-            0, 1,       // one question
+            0, 0,
+            0, 0,
+            0, 1,
             0, 0, 0, 0, 0, 0,
         };
         foreach (string label in service.Split('.'))
@@ -169,32 +137,26 @@ internal static class MdnsScan
             frame.AddRange(Encoding.ASCII.GetBytes(label));
         }
         frame.Add(0);
-        frame.AddRange([0, 12]);        // PTR
+        frame.AddRange([0, 12]);
 
-        // Class IN with the top bit set: answer me directly, not to the group.
         frame.AddRange([0x80, 1]);
         return [.. frame];
     }
 
     private sealed class Records
     {
-        /// <summary>service type -> instance names.</summary>
         public Dictionary<string, HashSet<string>> Instances { get; } =
             new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>instance -> host name from its SRV record.</summary>
         public Dictionary<string, string> Hosts { get; } =
             new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>instance -> TXT key/value pairs.</summary>
         public Dictionary<string, Dictionary<string, string>> Text { get; } =
             new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>host name -> address.</summary>
         public Dictionary<string, string> Addresses { get; } =
             new(StringComparer.OrdinalIgnoreCase);
 
-        /// <summary>instance -> the address the answer itself came from.</summary>
         public Dictionary<string, string> Senders { get; } =
             new(StringComparer.OrdinalIgnoreCase);
     }
@@ -236,7 +198,7 @@ internal static class MdnsScan
 
             switch (type)
             {
-                case 12:    // PTR
+                case 12:
                 {
                     int cursor = body;
                     string instance = ReadName(data, ref cursor);
@@ -252,7 +214,7 @@ internal static class MdnsScan
                     break;
                 }
 
-                case 33:    // SRV
+                case 33:
                 {
                     int cursor = body + 6;
                     records.Hosts[name] = ReadName(data, ref cursor);
@@ -260,7 +222,7 @@ internal static class MdnsScan
                     break;
                 }
 
-                case 16:    // TXT
+                case 16:
                 {
                     var pairs = new Dictionary<string, string>(
                         StringComparer.OrdinalIgnoreCase);
@@ -285,7 +247,7 @@ internal static class MdnsScan
                     break;
                 }
 
-                case 1:     // A
+                case 1:
                     if (length == 4)
                     {
                         records.Addresses[name] = new IPAddress(
@@ -296,14 +258,6 @@ internal static class MdnsScan
         }
     }
 
-    /// <summary>
-    /// Read a DNS name, following the compression pointers.
-    /// </summary>
-    /// <remarks>
-    /// A response reuses earlier names by 14-bit offset rather than repeating
-    /// them, and a record's own name is almost always a pointer. The hop budget
-    /// stops a malformed packet whose pointers loop.
-    /// </remarks>
     private static string ReadName(byte[] data, ref int offset)
     {
         var labels = new List<string>();
@@ -404,8 +358,6 @@ internal static class MdnsScan
             }
         }
 
-        // Whatever the meta-query turned up that no brand above claims. These
-        // are reported as-is rather than guessed at.
         if (records.Instances.TryGetValue(
                 "_services._dns-sd._udp.local",
                 out HashSet<string>? offered))
@@ -439,7 +391,6 @@ internal static class MdnsScan
         return found;
     }
 
-    /// <summary>mDNS escapes a dot or a space in an instance label.</summary>
     private static string Unescape(string label) => label
         .Replace("\\032", " ", StringComparison.Ordinal)
         .Replace("\\.", ".", StringComparison.Ordinal);

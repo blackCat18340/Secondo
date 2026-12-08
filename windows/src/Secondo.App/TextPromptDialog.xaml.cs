@@ -1,9 +1,5 @@
 namespace Secondo.App;
 
-/// <summary>
-/// Asks for one short string. Used for naming a saved layout, where a full
-/// dialog would be more ceremony than the question deserves.
-/// </summary>
 public partial class TextPromptDialog : Window
 {
     internal TextPromptDialog(string title, string label, string initial)

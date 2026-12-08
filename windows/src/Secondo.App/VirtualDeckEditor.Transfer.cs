@@ -67,7 +67,6 @@ public partial class VirtualDeckEditor
             }
             else
             {
-                // Validate the additive merge before extracting assets or adopting any editor state.
                 _ = VirtualDeckTransfer.AddProfiles(_layout, package.Layout);
                 package = VirtualDeckPackage.Read(dialog.FileName, _storage);
                 var merge = VirtualDeckTransfer.AddProfiles(_layout, package.Layout);

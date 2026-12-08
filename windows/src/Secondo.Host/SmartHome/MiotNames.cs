@@ -1,32 +1,7 @@
 ﻿namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// What a Mi device's controls are called, in the language the app is in.
-/// </summary>
-/// <remarks>
-/// A MIoT spec is published in English and in English only: miot-spec.org
-/// answers with "Switch Status", "Color Temperature" and "Pet Food Out"
-/// whatever is asked of it. Every other brand here names its controls in both
-/// languages, so a Chinese deck read 電源 for a SwitchBot and "Switch Status"
-/// for the bulb beside it.
-///
-/// The translation is keyed on the type rather than on that English text. A
-/// spec property carries a URN —
-///
-///     urn:miot-spec-v2:property:color-temperature:0000000F:yeelink-color5:1
-///
-/// — whose fourth field is from a controlled vocabulary the spec defines, so
-/// matching on it is exact and survives a vendor rewording its description.
-/// Anything outside the vocabulary keeps the spec's own words, which is worse
-/// than a translation and far better than a blank.
-/// </remarks>
 internal static class MiotNames
 {
-    /// <summary>The vocabulary word out of a spec URN, or empty.</summary>
-    /// <remarks>
-    /// "urn:miot-spec-v2:property:on:00000006:…" is five or more fields and the
-    /// word is the fourth. Anything shorter is not a spec URN.
-    /// </remarks>
     private static string Word(string urn)
     {
         string[] parts = urn.Split(':');
@@ -44,26 +19,9 @@ internal static class MiotNames
     internal static string? Action(string urn) =>
         Actions.TryGetValue(Word(urn), out Func<string>? name) ? name() : null;
 
-    /// <summary>
-    /// A named value, which the spec writes as free text rather than a URN.
-    /// </summary>
-    /// <remarks>
-    /// Modes are the one place the spec has no vocabulary to match on, so these
-    /// go by the English word. The list is the handful that appear on almost
-    /// every device; a mode this does not know keeps its own name.
-    /// </remarks>
     internal static string? Option(string description) =>
         Options.TryGetValue(description.Trim(), out Func<string>? name) ? name() : null;
 
-    /// <summary>
-    /// What a value is measured in, as a symbol rather than a spec word.
-    /// </summary>
-    /// <remarks>
-    /// The spec writes units out: "percentage", "kelvin", "celsius". On a key
-    /// face there is room for the symbol and not for the word, and a label
-    /// reading "亮度 (percentage)" is half translated. A unit outside this list
-    /// is kept, since an unrecognised symbol is usually already a symbol.
-    /// </remarks>
     internal static string? Unit(string? unit)
     {
         if (unit == null || unit.Length == 0

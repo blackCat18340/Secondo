@@ -285,8 +285,6 @@ internal static class SecondoSession
                 });
             if (options.Mode == HostMode.Touchpad)
             {
-                // The UI watches stdout for this line to move the touchpad
-                // from "connecting" to "ready".
                 Console.WriteLine(
                     new HostEvent { Event = HostEvent.ReadyEvent }.ToLine());
                 DiagnosticLog.Info(
@@ -361,6 +359,7 @@ internal static class SecondoSession
                 fps = options.Fps,
                 bitrate = captureOptions.BitrateMbps * 1_000_000,
                 annexB = true,
+                lowLatencyMode = options.LowLatencyMode,
             });
             await writer
                 .WriteAsync(
@@ -414,7 +413,8 @@ internal static class SecondoSession
                                 source.SetBitrateMbps(
                                     networkVideoSender
                                         .EncoderBitrateMbps);
-                            });
+                            },
+                            source.SetRatePpm);
                 Task videoTask = SendVideoAsync(
                     writer,
                     networkVideoSender,
@@ -547,12 +547,6 @@ internal static class SecondoSession
         }
     }
 
-    /// <summary>
-    /// Streams each key image as chunks terminated by a commit, reusing the
-    /// media transfer packets: to the transport these are the same "here are
-    /// bytes / that is all of them" pair, and a deck session never carries
-    /// media of its own, so there is nothing to disambiguate.
-    /// </summary>
     private static async Task SendDeckAssetsAsync(
         PacketWriter writer,
         IEnumerable<VirtualDeckAsset> assets,
@@ -590,7 +584,6 @@ internal static class SecondoSession
         }
     }
 
-    /// <summary>Receivers below this version cannot show key images.</summary>
     private const int VirtualDeckProtocolVersion =
         VirtualDeckLayout.CurrentVersion;
 
@@ -611,9 +604,6 @@ internal static class SecondoSession
         }
     }
 
-    /// <summary>
-    /// Receivers below this version only understand a single media file.
-    /// </summary>
     private const int MediaLayerProtocolVersion = 2;
     private const int MediaWidgetProtocolVersion = 5;
 
@@ -824,11 +814,7 @@ internal static class SecondoSession
         JsonElement capabilities,
         CancellationToken cancellationToken)
     {
-        // The receiver reports the hashes it already holds, so a layout that
-        // reuses a sticker across panels only ever transfers it once.
         HashSet<string> cachedHashes = ReadCachedHashes(capabilities);
-        // Only a receiver that says it can register fonts is sent any; to an
-        // older one the extra files would be media it never asked for.
         IReadOnlyList<MediaFontDescriptor> fonts =
             capabilities.TryGetProperty("mediaFonts", out JsonElement fontSupport)
                 && fontSupport.TryGetInt32(out int fontVersion) && fontVersion >= 1
@@ -838,6 +824,7 @@ internal static class SecondoSession
         {
             name = MediaPanelName(options),
             orientation = layout.Orientation,
+            designAspect = layout.DesignAspect,
             backgroundColor = layout.BackgroundColor,
             layers = layout.Layers.Select(layer => new
             {
@@ -870,9 +857,6 @@ internal static class SecondoSession
                 cancellationToken)
             .ConfigureAwait(false);
 
-        // Assets follow in declared order, layers then fonts, each
-        // terminated by its own commit. Cached ones are skipped entirely, so
-        // the receiver counts commits against the uncached ones in the same order.
         const int chunkSize = 512 * 1024;
         byte[] buffer = new byte[chunkSize];
         foreach ((string path, string sha256) in layout.Layers.Select(layer => (layer.Path, layer.Sha256))
@@ -968,11 +952,6 @@ internal static class SecondoSession
         }
     }
 
-    /// <summary>
-    /// Mirrors real system state onto the keys that represent it. Only
-    /// changes are sent, so an idle deck costs nothing, and a machine with no
-    /// playback device simply never produces an update.
-    /// </summary>
     private static async Task PushVirtualDeckStateAsync(
         PacketWriter writer,
         VirtualDeckStateFlow stateFlow,
@@ -1244,8 +1223,6 @@ internal static class SecondoSession
         VirtualDeckStateFlow.Read? read = null)
     {
         state.ButtonId = buttonId;
-        // Whole percent: a bar that only moves when the song changes is not
-        // a progress bar.
         int progress = state.Progress < 0
             ? -1
             : (int)Math.Round(Math.Clamp(state.Progress, 0, 1) * 100);
@@ -1360,9 +1337,6 @@ internal static class SecondoSession
         JsonElement capabilities,
         CancellationToken cancellationToken)
     {
-        // Only images a button actually references are worth sending, and the
-        // receiver already reports what it holds, so a key image reused across
-        // pages - or shared with a media panel - transfers once.
         SmartHome.SmartHomeDeckControls.Normalize(layout);
         SmartHome.SmartHomeText.UseEnglish = !string.Equals(layout.DisplayLanguage, "zh-TW", StringComparison.OrdinalIgnoreCase);
         VirtualDeckProfile[] profiles = VirtualDeckProfiles(layout);
@@ -1408,7 +1382,6 @@ internal static class SecondoSession
                 length = asset.Length,
                 sha256 = asset.Sha256,
                 cached = cachedHashes.Contains(asset.Sha256),
-                // A photo fills the key; an app icon or a logo stands on it.
                 art = asset.Art,
             }).ToArray(),
             version = VirtualDeckLayout.CurrentVersion,
@@ -1431,8 +1404,6 @@ internal static class SecondoSession
                 application = profile.Application,
                 pages = profile.Pages.Select(page => DeckPagePayload(page)).ToArray(),
             }).ToArray(),
-            // Kept in v2 for receivers that can render v2 key images but do
-            // not yet expose smart profiles.
             pages = defaultProfile.Pages.Select(page => DeckPagePayload(page)).ToArray(),
         });
         await writer.WriteAsync(
@@ -1442,8 +1413,6 @@ internal static class SecondoSession
                 cancellationToken)
             .ConfigureAwait(false);
 
-        // Same shape as the media panel transfer: declared order, each image
-        // terminated by its own commit, cached ones skipped entirely.
         await TransferDeckAssetsAsync(writer, reader,
             assets.Where(asset => !cachedHashes.Contains(asset.Sha256)), cancellationToken)
             .ConfigureAwait(false);
@@ -1749,11 +1718,7 @@ internal static class SecondoSession
                     ?? button.Value,
                 actions = button.Actions,
                 toggle = VirtualDeckButtonSemantics.HasToggleState(button),
-                // A playlist key lights when it is the one playing and is an
-                // ordinary key otherwise; it has no off state to draw.
                 litWhenActive = VirtualDeckButtonSemantics.LightsWhenActive(button),
-                // A knob or a fader is dragged, not pressed, so the receiver
-                // has to know before it can draw or handle one.
                 control = button.Control,
                 trackFontSize = VirtualDeckTrackListOptions.FontSize(button),
                 trackCoverSize = VirtualDeckTrackListOptions.CoverSize(button),
@@ -1761,8 +1726,6 @@ internal static class SecondoSession
                 colorMode = VirtualDeckColor.Mode(button),
                 minimum = VirtualDeckColor.TemperatureRange(button).Minimum,
                 maximum = VirtualDeckColor.TemperatureRange(button).Maximum,
-                // The receiver only delays a tap when the key actually has a
-                // double press to wait for; every other key stays instant.
                 hasDouble = button.Actions.Any(action => string.Equals(
                     action.Press,
                     VirtualDeckAction.DoublePress,
@@ -1835,12 +1798,6 @@ internal static class SecondoSession
                 widget.Style.CenterMetric,
             });
 
-        // Sensors are the one part of a media panel that can be refused: the
-        // elevation prompt may be declined, the agent may be missing from a
-        // partial install, or a machine may simply expose nothing readable.
-        // None of that is a reason to close a panel the user asked for - the
-        // widgets already render an em dash when a value is absent, so the
-        // layout keeps running and only the numbers go blank.
         HardwareMetricsSession? collector = null;
         try
         {
@@ -1857,9 +1814,6 @@ internal static class SecondoSession
                 or UnauthorizedAccessException
                 or PlatformNotSupportedException
                 or InvalidDataException
-                // OpenAsync gives the agent thirty seconds to connect; that
-                // deadline is its own token, so a hung agent surfaces here as
-                // a cancellation the session must not be ended by.
                 or OperationCanceledException)
         {
             DiagnosticLog.Warning(
@@ -1892,13 +1846,8 @@ internal static class SecondoSession
                         error is IOException
                             or ObjectDisposedException
                             or InvalidDataException
-                            // Same story as above: ReadAsync carries its own
-                            // ten-second deadline.
                             or OperationCanceledException)
                     {
-                        // The agent died or went incoherent. Drop it and keep
-                        // the panel alive on blank readings rather than
-                        // reporting whatever it said last.
                         DiagnosticLog.Warning(
                             "MonitoringStopped",
                             "Hardware monitoring stopped mid-session: "
@@ -2238,8 +2187,6 @@ internal static class SecondoSession
             };
             sample = networkMetrics?.Describe(sample) ?? sample;
             Console.WriteLine(sample.ToLine());
-            // Log the payload, not the stdout framing: the "@sb " prefix is
-            // transport, and it only made the message harder to read.
             DiagnosticLog.Debug("StreamMetrics", sample.ToSummary());
             frames = 0;
             bytes = 0;

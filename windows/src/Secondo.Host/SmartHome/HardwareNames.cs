@@ -3,25 +3,8 @@ using System.Net.Sockets;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// Put a name and a maker on the addresses no protocol claimed.
-/// </summary>
-/// <remarks>
-/// A scan that ends at "192.168.31.218, unknown" leaves the owner to work out
-/// what that is. Two free lookups usually answer it: the first three bytes of a
-/// MAC name the manufacturer, and many devices publish a host name that says
-/// exactly what they are — the SwitchBot hub on the author's network calls
-/// itself SwitchBot-HubMini-ED1F72 and needed no protocol at all to identify.
-/// </remarks>
 internal static class HardwareNames
 {
-    /// <summary>
-    /// Prefixes worth naming, limited to makers that appear in a smart home.
-    /// </summary>
-    /// <remarks>
-    /// This is deliberately not the full IEEE registry, which is megabytes.
-    /// Anything unlisted is reported by its raw prefix rather than guessed at.
-    /// </remarks>
     private static readonly Dictionary<string, string> Vendors = new(StringComparer.OrdinalIgnoreCase)
     {
         ["90-9A-4A"] = "TP-Link",
@@ -76,15 +59,6 @@ internal static class HardwareNames
         return Vendors.TryGetValue(prefix, out string? vendor) ? vendor : string.Empty;
     }
 
-    /// <summary>
-    /// The brands that name themselves in their host name.
-    /// </summary>
-    /// <remarks>
-    /// This beats the MAC prefix when the two disagree. A SwitchBot hub carries
-    /// an Espressif prefix because that is the chip inside it, so the prefix
-    /// alone files it under the wrong maker while its own host name says
-    /// SwitchBot-HubMini plainly.
-    /// </remarks>
     private static readonly string[] BrandWords =
     [
         "SwitchBot", "Nest", "Chromecast", "Sonos", "Shelly", "Tasmota",
@@ -104,14 +78,6 @@ internal static class HardwareNames
         return string.Empty;
     }
 
-    /// <summary>
-    /// Ask the network what an address calls itself.
-    /// </summary>
-    /// <remarks>
-    /// Reverse DNS and the router's own hostname table cover most consumer
-    /// hardware. Each lookup is given a short leash because an address with no
-    /// name simply never answers.
-    /// </remarks>
     internal static async Task<Dictionary<string, string>> ResolveAsync(
         IEnumerable<string> addresses,
         CancellationToken cancellationToken)
@@ -143,7 +109,6 @@ internal static class HardwareNames
                     .ConfigureAwait(false);
                 string name = entry.HostName;
 
-                // A resolver that simply echoes the address has told us nothing.
                 if (name.Equals(address, StringComparison.OrdinalIgnoreCase))
                 {
                     return (address, string.Empty);

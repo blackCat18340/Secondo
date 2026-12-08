@@ -20,8 +20,6 @@ using namespace Microsoft::WRL;
 
 #pragma region SecondoMonitor
 
-// Stable per-connector identities let Windows remember every Android
-// monitor's scale, position, and preferred mode across reconnects.
 static const GUID SECONDO_MONITOR_CONTAINER_ID_BASE =
 {
     0x4f347a0a,
@@ -137,15 +135,8 @@ static std::array<BYTE, 128> CreateSecondoEdid(
     std::array<BYTE, 128> edid =
         SECONDO_EDID_TEMPLATE;
 
-    // Encoded EISA manufacturer ID "SBR".
     edid[8] = 0x4C;
     edid[9] = 0x52;
-    // Keep the monitor model identity fixed for every connector. Windows
-    // already exposes each IddCx monitor through a distinct connector UID and
-    // MonitorContainerId. Giving every connector a different EDID product or
-    // serial makes third-party display managers treat each newly plugged
-    // connector as a completely unrelated monitor model instead of another
-    // output on the same adapter.
     constexpr USHORT productCode = 0x1001;
     edid[10] = static_cast<BYTE>(productCode & 0xFF);
     edid[11] = static_cast<BYTE>(productCode >> 8);
@@ -158,10 +149,6 @@ static std::array<BYTE, 128> CreateSecondoEdid(
     edid[15] = static_cast<BYTE>(
         serialNumber >> 24 & 0xFF);
 
-    // The public monitor identity remains the same SBR1001 model on every
-    // connector. Keep the private connector index in the EDID manufacture-week
-    // byte so ParseMonitorDescription can select this connector's dynamic
-    // native mode without changing the PnP monitor model or serial number.
     edid[16] = static_cast<BYTE>(monitorIndex + 1);
 
     std::array<BYTE, 13> serialText{
@@ -289,8 +276,6 @@ struct SecondoMonitorMode
     DWORD VSync;
 };
 
-// Keep both lists deliberately compact: four landscape resolutions, their
-// portrait variants, and exactly six user-facing refresh rates.
 #define SB_MODES(W, H) \
     { W, H, 120 }, \
     { W, H, 50 }, \
@@ -302,13 +287,11 @@ struct SecondoMonitorMode
 static constexpr SecondoMonitorMode
     SECONDO_MONITOR_MODES[] =
 {
-    // Preferred mode and compact detailed landscape presets.
     SB_MODES(2560, 1600),
     SB_MODES(2560, 1440),
     SB_MODES(1920, 1200),
     SB_MODES(1920, 1080),
 
-    // Matching portrait presets for phones and vertical tablet mounts.
     SB_MODES(1600, 2560),
     SB_MODES(1440, 2560),
     SB_MODES(1200, 1920),
@@ -363,7 +346,6 @@ static inline void FillSignalInfo(DISPLAYCONFIG_VIDEO_SIGNAL_INFO& Mode, DWORD W
     Mode.totalSize.cx = Mode.activeSize.cx = Width;
     Mode.totalSize.cy = Mode.activeSize.cy = Height;
 
-    // See https://docs.microsoft.com/en-us/windows/win32/api/wingdi/ns-wingdi-displayconfig_video_signal_info
     Mode.AdditionalSignalInfo.vSyncFreqDivider = bMonitorMode ? 0 : 1;
     Mode.AdditionalSignalInfo.videoStandard = 255;
 
@@ -439,7 +421,6 @@ struct IndirectMonitorContextWrapper
     }
 };
 
-// This macro creates the methods for accessing an IndirectDeviceContextWrapper as a context for a WDF object
 WDF_DECLARE_CONTEXT_TYPE(IndirectDeviceContextWrapper);
 
 WDF_DECLARE_CONTEXT_TYPE(IndirectMonitorContextWrapper);
@@ -489,7 +470,6 @@ NTSTATUS SecondoDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT pDeviceInit)
 
     UNREFERENCED_PARAMETER(Driver);
 
-    // Secondo only needs the power-on callback.
     WDF_PNPPOWER_EVENT_CALLBACKS_INIT(&PnpPowerCallbacks);
     PnpPowerCallbacks.EvtDeviceD0Entry = SecondoDeviceD0Entry;
     WdfDeviceInitSetPnpPowerEventCallbacks(pDeviceInit, &PnpPowerCallbacks);
@@ -528,7 +508,6 @@ NTSTATUS SecondoDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT pDeviceInit)
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&Attr, IndirectDeviceContextWrapper);
     Attr.EvtCleanupCallback = [](WDFOBJECT Object)
     {
-        // Automatically cleanup the context when the WDF object is about to be deleted
         auto* pContext = WdfObjectGet_IndirectDeviceContextWrapper(Object);
         if (pContext)
         {
@@ -554,7 +533,6 @@ NTSTATUS SecondoDeviceAdd(WDFDRIVER Driver, PWDFDEVICE_INIT pDeviceInit)
 
     Status = IddCxDeviceInitialize(Device);
 
-    // Create a new device context object and attach it to the WDF device object
     auto* pContext = WdfObjectGet_IndirectDeviceContextWrapper(Device);
     pContext->pContext = new IndirectDeviceContext(Device);
 
@@ -565,8 +543,6 @@ _Use_decl_annotations_
 NTSTATUS SecondoDeviceD0Entry(WDFDEVICE Device, WDF_POWER_DEVICE_STATE PreviousState)
 {
     UNREFERENCED_PARAMETER(PreviousState);
-
-    // This function is called by WDF to start the device in the fully-on power state.
 
     auto* pContext = WdfObjectGet_IndirectDeviceContextWrapper(Device);
     pContext->pContext->InitAdapter();
@@ -600,27 +576,21 @@ Direct3DDevice::Direct3DDevice()
 
 HRESULT Direct3DDevice::Init()
 {
-    // The DXGI factory could be cached, but if a new render adapter appears on the system, a new factory needs to be
-    // created. If caching is desired, check DxgiFactory->IsCurrent() each time and recreate the factory if !IsCurrent.
     HRESULT hr = CreateDXGIFactory2(0, IID_PPV_ARGS(&DxgiFactory));
     if (FAILED(hr))
     {
         return hr;
     }
 
-    // Find the specified render adapter
     hr = DxgiFactory->EnumAdapterByLuid(AdapterLuid, IID_PPV_ARGS(&Adapter));
     if (FAILED(hr))
     {
         return hr;
     }
 
-    // Create a D3D device using the render adapter. BGRA support is required by the WHQL test suite.
     hr = D3D11CreateDevice(Adapter.Get(), D3D_DRIVER_TYPE_UNKNOWN, nullptr, D3D11_CREATE_DEVICE_BGRA_SUPPORT, nullptr, 0, D3D11_SDK_VERSION, &Device, nullptr, &DeviceContext);
     if (FAILED(hr))
     {
-        // If creating the D3D device failed, it's possible the render GPU was lost (e.g. detachable GPU) or else the
-        // system is in a transient state.
         return hr;
     }
 
@@ -645,18 +615,15 @@ SwapChainProcessor::SwapChainProcessor(
 {
     m_hTerminateEvent.Attach(CreateEvent(nullptr, FALSE, FALSE, nullptr));
 
-    // Immediately create and run the swap-chain processing thread, passing 'this' as the thread parameter
     m_hThread.Attach(CreateThread(nullptr, 0, RunThread, this, 0, nullptr));
 }
 
 SwapChainProcessor::~SwapChainProcessor()
 {
-    // Alert the swap-chain processing thread to terminate
     SetEvent(m_hTerminateEvent.Get());
 
     if (m_hThread.Get())
     {
-        // Wait for the thread to terminate
         WaitForSingleObject(m_hThread.Get(), INFINITE);
     }
 }
@@ -669,15 +636,11 @@ DWORD CALLBACK SwapChainProcessor::RunThread(LPVOID Argument)
 
 void SwapChainProcessor::Run()
 {
-    // For improved performance, make use of the Multimedia Class Scheduler Service, which will intelligently
-    // prioritize this thread for improved throughput in high CPU-load scenarios.
     DWORD AvTask = 0;
     HANDLE AvTaskHandle = AvSetMmThreadCharacteristicsW(L"Distribution", &AvTask);
 
     RunCore();
 
-    // Always delete the swap-chain object when swap-chain processing loop terminates in order to kick the system to
-    // provide a new swap-chain if necessary.
     WdfObjectDelete((WDFOBJECT)m_hSwapChain);
     m_hSwapChain = nullptr;
 
@@ -691,7 +654,6 @@ void SwapChainProcessor::RunCore()
     vector<BYTE> cursorShape(
         CursorWidth * CursorHeight * 4);
 
-    // Get the DXGI device interface
     ComPtr<IDXGIDevice> DxgiDevice;
     HRESULT hr = m_Device->Device.As(&DxgiDevice);
     if (FAILED(hr))
@@ -708,19 +670,15 @@ void SwapChainProcessor::RunCore()
         return;
     }
 
-    // Acquire and release buffers in a loop
     for (;;)
     {
         ComPtr<IDXGIResource> AcquiredBuffer;
 
-        // Ask for the next buffer from the producer
         IDARG_OUT_RELEASEANDACQUIREBUFFER Buffer = {};
         hr = IddCxSwapChainReleaseAndAcquireBuffer(m_hSwapChain, &Buffer);
 
-        // AcquireBuffer immediately returns STATUS_PENDING if no buffer is yet available
         if (hr == E_PENDING)
         {
-            // We must wait for a new buffer
             HANDLE WaitHandles[3] = {};
             DWORD waitHandleCount = 0;
             DWORD frameWaitIndex = waitHandleCount;
@@ -744,7 +702,6 @@ void SwapChainProcessor::RunCore()
                 INFINITE);
             if (WaitResult == WAIT_OBJECT_0 + frameWaitIndex)
             {
-                // We have a new buffer, so try the AcquireBuffer again
                 continue;
             }
             else if (cursorWaitIndex != MAXDWORD
@@ -756,21 +713,16 @@ void SwapChainProcessor::RunCore()
             else if (WaitResult
                 == WAIT_OBJECT_0 + terminateWaitIndex)
             {
-                // We need to terminate
                 break;
             }
             else
             {
-                // The wait was cancelled or something unexpected happened
                 hr = HRESULT_FROM_WIN32(WaitResult);
                 break;
             }
         }
         else if (SUCCEEDED(hr))
         {
-            // Secondo captures the committed desktop through DDA.
-            // The driver only drains IddCx surfaces so the compositor can
-            // continue producing frames without an extra GPU copy.
             AcquiredBuffer.Attach(Buffer.MetaData.pSurface);
             AcquiredBuffer.Reset();
 
@@ -782,7 +734,6 @@ void SwapChainProcessor::RunCore()
         }
         else
         {
-            // The swap-chain was likely abandoned (e.g. DXGI_ERROR_ACCESS_LOST), so exit the processing loop
             break;
         }
     }
@@ -807,30 +758,24 @@ IndirectDeviceContext::~IndirectDeviceContext()
 
 void IndirectDeviceContext::InitAdapter()
 {
-    // Endpoint metadata and static capabilities for the Secondo display.
-
     IDDCX_ADAPTER_CAPS AdapterCaps = {};
     AdapterCaps.Size = sizeof(AdapterCaps);
 
-    // Declare basic feature support for the adapter (required)
     AdapterCaps.MaxMonitorsSupported = SECONDO_MAX_MONITORS;
     AdapterCaps.EndPointDiagnostics.Size = sizeof(AdapterCaps.EndPointDiagnostics);
     AdapterCaps.EndPointDiagnostics.GammaSupport = IDDCX_FEATURE_IMPLEMENTATION_NONE;
     AdapterCaps.EndPointDiagnostics.TransmissionType = IDDCX_TRANSMISSION_TYPE_WIRED_OTHER;
 
-    // Declare your device strings for telemetry (required)
     AdapterCaps.EndPointDiagnostics.pEndPointFriendlyName = L"Secondo USB Display";
     AdapterCaps.EndPointDiagnostics.pEndPointManufacturerName = L"Secondo";
     AdapterCaps.EndPointDiagnostics.pEndPointModelName = L"Android USB Display";
 
-    // Declare your hardware and firmware versions (required)
     IDDCX_ENDPOINT_VERSION Version = {};
     Version.Size = sizeof(Version);
     Version.MajorVer = 1;
     AdapterCaps.EndPointDiagnostics.pFirmwareVersion = &Version;
     AdapterCaps.EndPointDiagnostics.pHardwareVersion = &Version;
 
-    // Initialize a WDF context that can store a pointer to the device context object
     WDF_OBJECT_ATTRIBUTES Attr;
     WDF_OBJECT_ATTRIBUTES_INIT_CONTEXT_TYPE(&Attr, IndirectDeviceContextWrapper);
 
@@ -839,16 +784,13 @@ void IndirectDeviceContext::InitAdapter()
     AdapterInit.pCaps = &AdapterCaps;
     AdapterInit.ObjectAttributes = &Attr;
 
-    // Start the initialization of the adapter, which will trigger the AdapterFinishInit callback later
     IDARG_OUT_ADAPTER_INIT AdapterInitOut;
     NTSTATUS Status = IddCxAdapterInitAsync(&AdapterInit, &AdapterInitOut);
 
     if (NT_SUCCESS(Status))
     {
-        // Store a reference to the WDF adapter handle
         m_Adapter = AdapterInitOut.AdapterObject;
 
-        // Store the device context object into the WDF object context
         auto* pContext = WdfObjectGet_IndirectDeviceContextWrapper(AdapterInitOut.AdapterObject);
         pContext->pContext = this;
     }
@@ -980,19 +922,16 @@ NTSTATUS IndirectDeviceContext::CreateMonitorAtIndex(
     MonitorCreate.ObjectAttributes = &Attr;
     MonitorCreate.pMonitorInfo = &MonitorInfo;
 
-    // Create a monitor object with the specified monitor descriptor
     IDARG_OUT_MONITORCREATE MonitorCreateOut;
     NTSTATUS Status = IddCxMonitorCreate(m_Adapter, &MonitorCreate, &MonitorCreateOut);
     if (NT_SUCCESS(Status))
     {
-        // Create a new monitor context object and attach it to the Idd monitor object
         auto* pMonitorContextWrapper = WdfObjectGet_IndirectMonitorContextWrapper(MonitorCreateOut.MonitorObject);
         pMonitorContextWrapper->pContext = new IndirectMonitorContext(
             MonitorCreateOut.MonitorObject,
             NativeWidth,
             NativeHeight);
 
-        // Tell the OS that the monitor has been plugged in
         IDARG_OUT_MONITORARRIVAL ArrivalOut;
         Status = IddCxMonitorArrival(MonitorCreateOut.MonitorObject, &ArrivalOut);
         if (NT_SUCCESS(Status))
@@ -1002,8 +941,6 @@ NTSTATUS IndirectDeviceContext::CreateMonitorAtIndex(
         }
         else
         {
-            // A monitor that never arrived is not owned by IddCx departure
-            // handling, so release it (and its context) explicitly.
             WdfObjectDelete(MonitorCreateOut.MonitorObject);
         }
     }
@@ -1032,7 +969,6 @@ NTSTATUS IndirectDeviceContext::RemoveMonitor(
     NTSTATUS Status = IddCxMonitorDeparture(monitor);
     if (NT_SUCCESS(Status))
     {
-        // IddCxMonitorDeparture destroys the monitor object.
         m_Monitors[MonitorIndex] = nullptr;
         m_MonitorOwners[MonitorIndex] = nullptr;
     }
@@ -1123,10 +1059,6 @@ NTSTATUS IndirectDeviceContext::ReplaceMonitor(
 void IndirectDeviceContext::CleanupMonitorOwner(
     WDFFILEOBJECT MonitorOwner)
 {
-    // Unplug from the highest connector down. Removing lower-numbered
-    // connectors first makes Windows rebuild Connectivity entries for the
-    // surviving subset and can change how display managers bind wallpapers
-    // and saved layouts.
     for (ULONG remaining = SECONDO_MAX_MONITORS;
          remaining > 0;
          --remaining)
@@ -1240,15 +1172,12 @@ void IndirectMonitorContext::AssignSwapChain(IDDCX_SWAPCHAIN SwapChain, LUID Ren
     auto Device = make_shared<Direct3DDevice>(RenderAdapter);
     if (FAILED(Device->Init()))
     {
-        // It's important to delete the swap-chain if D3D initialization fails, so that the OS knows to generate a new
-        // swap-chain and try again.
         WdfObjectDelete(SwapChain);
     }
     else
     {
         (void)SetupHardwareCursor();
 
-        // Create a new swap-chain processing thread
         m_ProcessingThread.reset(
             new SwapChainProcessor(
                 SwapChain,
@@ -1261,7 +1190,6 @@ void IndirectMonitorContext::AssignSwapChain(IDDCX_SWAPCHAIN SwapChain, LUID Ren
 
 void IndirectMonitorContext::UnassignSwapChain()
 {
-    // Stop processing the last swap-chain
     m_ProcessingThread.reset();
     if (m_hCursorEvent != nullptr)
     {
@@ -1394,9 +1322,6 @@ void SecondoDeviceIoControl(
 _Use_decl_annotations_
 NTSTATUS SecondoAdapterInitFinished(IDDCX_ADAPTER AdapterObject, const IDARG_IN_ADAPTER_INIT_FINISHED* pInArgs)
 {
-    // This is called when the OS has finished setting up the adapter for use by the IddCx driver. It's now possible
-    // to report attached monitors.
-
     auto* pDeviceContextWrapper = WdfObjectGet_IndirectDeviceContextWrapper(AdapterObject);
     if (NT_SUCCESS(pInArgs->AdapterInitStatus))
     {
@@ -1411,10 +1336,6 @@ NTSTATUS SecondoAdapterCommitModes(IDDCX_ADAPTER AdapterObject, const IDARG_IN_C
 {
     UNREFERENCED_PARAMETER(AdapterObject);
 
-    // A mode commit enables software cursor composition by default. Re-assert
-    // hardware-cursor support for every active path so a change from the
-    // initial mode to the Android device's native mode does not silently lose
-    // cursor acceleration.
     for (UINT index = 0; index < pInArgs->PathCount; ++index)
     {
         const IDDCX_PATH& path = pInArgs->pPaths[index];
@@ -1433,8 +1354,6 @@ NTSTATUS SecondoAdapterCommitModes(IDDCX_ADAPTER AdapterObject, const IDARG_IN_C
         }
     }
 
-    // There is no physical scan-out engine to reconfigure. IddCx owns the
-    // swap chain and the host observes the committed desktop through DDA.
     return STATUS_SUCCESS;
 }
 

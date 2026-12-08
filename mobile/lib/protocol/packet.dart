@@ -6,6 +6,8 @@ import 'dart:typed_data';
 
 import 'package:pointycastle/export.dart';
 
+import 'control_crypto.dart';
+
 abstract final class PacketType {
   static const hello = 1, capabilities = 2, videoConfig = 3, videoFrame = 4;
   static const pairingRequired = 5, pairingConfirm = 6, pairingResult = 7;
@@ -73,7 +75,6 @@ abstract final class PacketCodec {
   }
 }
 
-/// An ordered, bounded SBG1 connection. Encryption switches at Capabilities.
 final class PacketConnection {
   PacketConnection(this.socket) : _input = StreamIterator(socket) {
     socket.setOption(SocketOption.tcpNoDelay, true);
@@ -83,8 +84,30 @@ final class PacketConnection {
   Uint8List _chunk = Uint8List(0);
   int _offset = 0, _receiveSequence = 0, _sendSequence = 0;
   Uint8List? receiveKey, sendKey;
+  ControlCryptoBackend? cryptoBackend;
   Future<void> _writes = Future.value();
   bool _closed = false;
+
+  Future<void> setCryptoBackend(ControlCryptoBackend? backend) async {
+    final prev = cryptoBackend;
+    cryptoBackend = backend;
+    if (prev != null && !identical(prev, backend)) {
+      await prev.close();
+    }
+  }
+
+  Future<Uint8List> _cryptPacket(
+    bool encrypt,
+    Uint8List key,
+    Uint8List header,
+    Uint8List payload,
+  ) {
+    final backend = cryptoBackend;
+    if (backend == null) {
+      return Future.value(PacketCodec.crypt(encrypt, key, header, payload));
+    }
+    return backend.crypt(encrypt, key, header, payload);
+  }
 
   Future<Uint8List> _read(int length) async {
     final result = Uint8List(length);
@@ -106,6 +129,8 @@ final class PacketConnection {
     return result;
   }
 
+  Future<Uint8List> readBytes(int length) => _read(length);
+
   Future<WirePacket> read() async {
     final header = await _read(PacketCodec.headerSize);
     final fields = ByteData.sublistView(header);
@@ -119,7 +144,7 @@ final class PacketConnection {
     }
     var payload = await _read(length);
     if (receiveKey case final key?) {
-      payload = PacketCodec.crypt(false, key, header, payload);
+      payload = await _cryptPacket(false, key, header, payload);
     }
     _receiveSequence++;
     return WirePacket(
@@ -147,7 +172,7 @@ final class PacketConnection {
       );
       final payload = key == null
           ? data
-          : PacketCodec.crypt(true, key, header, data);
+          : await _cryptPacket(true, key, header, data);
       socket.add(header);
       socket.add(payload);
       await socket.flush();
@@ -161,6 +186,11 @@ final class PacketConnection {
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
+    final backend = cryptoBackend;
+    cryptoBackend = null;
+    if (backend != null) {
+      unawaited(backend.close());
+    }
     socket.destroy();
     await _input.cancel();
   }

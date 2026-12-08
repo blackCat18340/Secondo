@@ -4,20 +4,10 @@ using Secondo.Protocol;
 
 namespace Secondo.Host.Input;
 
-/// <summary>
-/// Reads the default playback device's mute flag and volume through Core
-/// Audio. A deck key that toggles mute is worth nothing if it cannot show
-/// whether the machine is actually muted - muting from the keyboard has to
-/// move the key too.
-/// </summary>
 internal static class SystemAudioState
 {
     internal readonly record struct Reading(bool Muted, int VolumePercent);
 
-    /// <summary>
-    /// Null when no playback device is available, which is normal on a
-    /// machine with audio disabled and must not be reported as an error.
-    /// </summary>
     internal static Reading? TryRead()
     {
         return OperatingSystem.IsWindows() ? ReadCore(DataFlow.Render) : null;
@@ -28,13 +18,6 @@ internal static class SystemAudioState
         return OperatingSystem.IsWindows() ? ReadCore(DataFlow.Capture) : null;
     }
 
-    /// <summary>
-    /// What a volume or microphone key shows from a reading: whether the
-    /// machine (or the microphone) is muted, the volume as a key's title,
-    /// or where a knob or slider sits. Null for a key that is neither or a
-    /// device that could not be read. The phone's session and the desktop
-    /// deck both use it, so the two show the same.
-    /// </summary>
     internal static VirtualDeckState? StateFor(VirtualDeckButton key, Reading? playback, Reading? capture)
     {
         VirtualDeckAction? action = key.EffectiveActions().FirstOrDefault(item =>
@@ -44,8 +27,6 @@ internal static class SystemAudioState
         bool microphone = action.Type.Equals("microphone", StringComparison.OrdinalIgnoreCase);
         if ((microphone ? capture : playback) is not Reading reading) return null;
         bool mute = microphone || action.Value.Trim().Equals("mute", StringComparison.OrdinalIgnoreCase);
-        // A knob or slider shows the volume as where it is set, and keeps
-        // its own name; a key shows it as its title.
         bool continuous = !microphone
             && key.Control is VirtualDeckButton.FaderControl or VirtualDeckButton.DialControl;
         return new VirtualDeckState

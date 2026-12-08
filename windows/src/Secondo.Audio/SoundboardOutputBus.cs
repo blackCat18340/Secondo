@@ -25,7 +25,7 @@ internal sealed class SoundboardOutputBus : ISoundboardOutputBus
             ReadFully = true,
         };
         _mixer.MixerInputEnded += MixerInputEnded;
-        _ = SoundboardDeviceStore.CachedMasterGain; // Initialize the watcher off the audio thread.
+        _ = SoundboardDeviceStore.CachedMasterGain;
         var master = new SoundboardMasterVolumeSampleProvider(_mixer, () => SoundboardDeviceStore.CachedMasterGain);
         _output = CreatePlayer(_device, new PeakLimiterSampleProvider(master).ToWaveProvider());
         _output.PlaybackStopped += PlaybackStopped;
@@ -40,9 +40,6 @@ internal sealed class SoundboardOutputBus : ISoundboardOutputBus
             .WithEventSync()
             .WithLatency(20)
             .WithLowLatency(false);
-        // Only our local playback stream requests RAW. The microphone and
-        // other applications retain their processing. This avoids the THX
-        // playback APO crash observed during real-device monitoring.
         IWavePlayer player = Builder().WithRawMode().Build();
         try { player.Init(source); return player; }
         catch (Exception error) when (error is InvalidOperationException or NotSupportedException

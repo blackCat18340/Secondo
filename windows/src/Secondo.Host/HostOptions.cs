@@ -48,7 +48,8 @@ internal sealed record HostOptions(
     bool TapDrag,
     bool ThreeFingerDrag,
     bool Haptics,
-    bool MultiFingerGestures)
+    bool MultiFingerGestures,
+    bool LowLatencyMode = false)
 {
     public static HostOptions Parse(string[] args)
     {
@@ -131,6 +132,10 @@ internal sealed record HostOptions(
                 "--touch" => options with
                 {
                     TouchEnabled = true,
+                },
+                "--low-latency" => options with
+                {
+                    LowLatencyMode = true,
                 },
                 "--pointer-speed" => options with
                 {

@@ -64,8 +64,6 @@ internal static partial class Program
                     Seen.Count(path => path.Contains("/items?", StringComparison.Ordinal)) == 1
                     && !Seen.Contains("GET /v1/me/player/queue"));
 
-                // A failed switch retains the last displayed content as stale,
-                // but must not let an old row restart the previous playlist.
                 _trackPageFailure = 503; _queueReadFailure = 0;
                 _trackPlaybackContext = OtherTrackPlaylist;
                 var pending = await SpotifyClient.ReadTrackListAsync(key, default);
@@ -91,11 +89,6 @@ internal static partial class Program
                     empty.StateKnown && empty.TrackList is { Rows.Count: 0, Message: "empty" });
                 _trackPageBody = null;
 
-                // Cold denied playlist: nothing stands in for it. The
-                // playback queue used to, and a queue is twenty songs from
-                // wherever playback is rather than the playlist, so it put
-                // the playlist's own songs on screen in an order that was
-                // not the playlist's.
                 await SpotifyClient.SaveUserConnectionAsync(SpotifyStore.Load(), default);
                 _trackPlaybackContext = TrackPlaylist; _trackCurrentId = "track2";
                 _trackPageFailure = deniedStatus; _selectionQueue = ["track3", "track4"];

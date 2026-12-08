@@ -3,8 +3,6 @@ using System.Text.Json.Serialization;
 
 namespace Secondo.Protocol;
 
-// One parser for installation and execution. Older Stream Deck packages identify
-// themselves by their .sdPlugin directory rather than a root UUID property.
 public sealed class VirtualDeckPluginManifest
 {
     public string Id { get; set; } = "";

@@ -6,17 +6,6 @@ using System.Text.Json;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// TP-Link's Kasa line, which answers anyone on the network.
-/// </summary>
-/// <remarks>
-/// The wire format wraps JSON in an autokey XOR seeded with 171. It is
-/// obfuscation, not encryption: there is no pairing, no token and no
-/// authentication of any kind, so a strip reports its outlet names and switches
-/// them for whoever asks. Discovery is UDP 9999; commands go over TCP 9999
-/// behind a four-byte big-endian length, which the strips acknowledge reliably
-/// where a datagram can be dropped.
-/// </remarks>
 internal static class KasaProtocol
 {
     private const int Port = 9999;
@@ -73,14 +62,6 @@ internal static class KasaProtocol
         return found;
     }
 
-    /// <summary>
-    /// Turn one sysinfo reply into one device per outlet.
-    /// </summary>
-    /// <remarks>
-    /// A strip is not one device to its owner. A KP303 reports three children,
-    /// each separately named and separately switched, and a deck key wants the
-    /// outlet called "落地燈", not outlet two of a power strip.
-    /// </remarks>
     internal static List<SmartHomeDevice> Parse(string address, string json)
     {
         var found = new List<SmartHomeDevice>();
@@ -139,8 +120,6 @@ internal static class KasaProtocol
         string? lightMode = null;
         if (info.TryGetProperty("light_state", out JsonElement light))
         {
-            // A Kasa bulb keeps its power in light_state and, while off, parks
-            // the last colour under dft_on_state.
             capabilities.Add(SmartHomeCapabilities.Brightness());
             on = Number(light, "on_off") == 1;
             JsonElement source = light;
@@ -188,7 +167,6 @@ internal static class KasaProtocol
         return found;
     }
 
-    /// <summary>Switch, dim, or read one device back.</summary>
     internal static async Task<string?> SendAsync(
         string address,
         string payload,
@@ -272,24 +250,11 @@ internal static class KasaProtocol
         return true;
     }
 
-    /// <summary>
-    /// Restore an outlet's full identifier.
-    /// </summary>
-    /// <remarks>
-    /// The two transports disagree. Asked over TCP a strip returns each child's
-    /// complete 42-character id; asked over UDP — which is how discovery asks —
-    /// it abbreviates the same child to "00". A command carrying the short form
-    /// is accepted, answered without an error, and then quietly ignored, so this
-    /// looked exactly like a working switch that never moved.
-    /// </remarks>
     internal static string FullChildId(string childId, string deviceId) =>
         childId.Length <= 2 && deviceId.Length > 0
             ? deviceId + childId
             : childId;
 
-    /// <summary>
-    /// Wrap a command for one outlet of a multi-outlet strip.
-    /// </summary>
     internal static string ForChild(string? childId, string inner) =>
         string.IsNullOrEmpty(childId)
             ? "{" + inner + "}"
@@ -326,14 +291,6 @@ internal static class KasaProtocol
             + "{\"transition_light_state\":{" + string.Join(",", parts) + "}}}";
     }
 
-    /// <summary>
-    /// Set a bulb's white point, in kelvin.
-    /// </summary>
-    /// <remarks>
-    /// Colour temperature and hue are the same field to a Kasa bulb: setting one
-    /// clears the other. Saturation has to be sent as zero alongside, or a bulb
-    /// currently showing red stays red at the new temperature.
-    /// </remarks>
     internal static string SetColourTemperature(int kelvin) =>
         "{\"smartlife.iot.smartbulb.lightingservice\":"
             + "{\"transition_light_state\":{\"ignore_default\":1,\"on_off\":1,"
@@ -341,7 +298,6 @@ internal static class KasaProtocol
                 .ToString(CultureInfo.InvariantCulture)
             + ",\"hue\":0,\"saturation\":0}}}";
 
-    /// <summary>Set a bulb's colour, which means clearing its temperature.</summary>
     internal static string SetColour((double Hue, double Saturation, double Value) colour) =>
         "{\"smartlife.iot.smartbulb.lightingservice\":"
             + "{\"transition_light_state\":{\"ignore_default\":1,\"on_off\":1,"

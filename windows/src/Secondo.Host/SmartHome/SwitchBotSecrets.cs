@@ -2,15 +2,6 @@ using System.Reflection;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// SwitchBot's own application credentials, as this build received them.
-/// </summary>
-/// <remarks>
-/// Supplied by SwitchBotSecrets.targets from a file outside the repository
-/// and carried as assembly metadata, so nothing here is written down in
-/// version control. Empty on a build that was not given them, which is the
-/// signal <see cref="SwitchBotAccount.CanSignIn"/> reads.
-/// </remarks>
 internal static class SwitchBotSecrets
 {
     internal static string ClientId { get; } = Read("SwitchBot.ClientId");

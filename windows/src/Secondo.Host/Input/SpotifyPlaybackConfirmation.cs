@@ -29,8 +29,6 @@ internal static partial class SpotifyClient
             Interlocked.CompareExchange(ref _seekConfirmation, null, pending);
             return snapshot with { Quality = "stale" };
         }
-        // Keep the provider's actual position. Only the view draws the requested
-        // position; accepting PUT does not confirm that the player sought.
         return snapshot with { Quality = "pending" };
     }
 
@@ -55,8 +53,6 @@ internal static partial class SpotifyClient
             Interlocked.CompareExchange(ref _repeatConfirmation, null, pending);
             return actual;
         }
-        // Retain the requested mode while reconciliation is pending. This is
-        // command intent, not a confirmed reading; the snapshot marks it so.
         return pending.Mode;
     }
 }

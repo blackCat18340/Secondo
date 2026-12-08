@@ -15,9 +15,6 @@ internal static partial class Program
 {
     private static SpotifyAppDialog CreateSpotifyAppPreview(string scenario)
     {
-        // The pairing card reads a credential this machine may or may not
-        // have, so both faces of it are rendered against a credential of
-        // this preview's own rather than against whoever is logged in.
         if (scenario is "spotify-app-unpaired" or "spotify-app-paired" or "spotify-app-pairing")
         {
             SpotifyClient.ProtocolCredential = "Secondo/Preview/" + Guid.NewGuid().ToString("N");
@@ -34,7 +31,6 @@ internal static partial class Program
             ? "0123456789abcdef0123456789abcdef" : string.Empty);
         if (scenario == "spotify-app-paired")
             dialog.Closed += (_, _) => SpotifyClient.ForgetProtocolPairing();
-        // The waiting face: the code to type, and no settled dot yet.
         if (scenario == "spotify-app-pairing")
         {
             typeof(SpotifyAppDialog).GetMethod("ShowPairStatus",

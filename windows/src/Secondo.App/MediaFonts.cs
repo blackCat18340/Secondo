@@ -2,12 +2,6 @@ using System.Security.Cryptography;
 
 namespace Secondo.App;
 
-/// <summary>
-/// Every face a media panel widget can name besides the four built-in ones:
-/// the fonts installed with Secondo, listed in fonts/catalog.json, and any the
-/// user imported. A widget keeps only the key; the file itself travels to the
-/// receiver with the media.
-/// </summary>
 internal static class MediaFonts
 {
     internal sealed record Font(string Key, string Name, string Category, string Path, FontFamily Face);
@@ -25,7 +19,6 @@ internal static class MediaFonts
     internal static Font? Find(string? key) =>
         MediaWidgetStyle.IsFileFont(key) ? All.FirstOrDefault(font => font.Key == key) : null;
 
-    /// <summary>The catalog's category names in the interface language, keyed by id.</summary>
     internal static IReadOnlyDictionary<string, string> Categories
     {
         get
@@ -35,10 +28,6 @@ internal static class MediaFonts
         }
     }
 
-    /// <summary>
-    /// Copies a font file into the imported folder under its hash, so the
-    /// same file imported twice stays one font, and returns its key.
-    /// </summary>
     internal static string Import(string source)
     {
         string extension = System.IO.Path.GetExtension(source).ToLowerInvariant();
@@ -84,8 +73,6 @@ internal static class MediaFonts
             string path = System.IO.Path.Combine(InstalledFolder, entry.Id, entry.File);
             if (MediaWidgetStyle.IsFileFont(entry.Id) && File.Exists(path))
             {
-                // The name WPF itself reads from the file: for some variable
-                // fonts it differs from the one the catalog records.
                 fonts.Add(new Font(entry.Id, LocalizationManager.Text(entry.NameZh, entry.Name),
                     entry.Category, path, FaceAt(path, Read(path) ?? entry.Family)));
             }
@@ -105,7 +92,6 @@ internal static class MediaFonts
         return fonts;
     }
 
-    /// <summary>The family name WPF knows the file by, or null when it is not a font.</summary>
     private static string? Read(string path)
     {
         try
@@ -115,8 +101,6 @@ internal static class MediaFonts
                 ? name
                 : typeface.FamilyNames.Values.FirstOrDefault();
         }
-        // WPF's font cache throws a NullReferenceException on some fonts it
-        // cannot lay out; those are as unusable as a file that is not a font.
         catch (Exception error) when (error is IOException or FileFormatException or UriFormatException
             or UnauthorizedAccessException or NotSupportedException or NullReferenceException)
         {

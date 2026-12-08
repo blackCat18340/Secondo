@@ -81,8 +81,6 @@ internal static partial class Program
         var playKey = new VirtualDeckButton { Id = "playlist", Actions = [Action("play", "spotify:playlist:abc")] };
         var pauseKey = new VirtualDeckButton { Id = "pause", Actions = [Action("playpause", null)] };
         Check("unobserved playlist context is not OFF", !SpotifyClient.StateForButton(playKey, snapshot, false).StateKnown);
-        // A playlist key is not a switch: it lights for its own playlist and
-        // is an ordinary key for anybody else's.
         Check("a playlist key has no OFF state to draw", VirtualDeckButtonSemantics.LightsWhenActive(playKey)
             && !VirtualDeckButtonSemantics.LightsWhenActive(pauseKey));
         Check("a playlist key lights for its own playlist only",

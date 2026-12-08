@@ -58,7 +58,6 @@ public partial class SettingsDialog : Window
     {
         _ = sender;
         _ = eventArgs;
-        // Settings apply as they change; there is no Save to wait for.
         ApplyLanguage(
             LocalizationManager.Normalize(
                 LanguageComboBox.SelectedValue as string));
@@ -118,7 +117,6 @@ public partial class SettingsDialog : Window
         ApplyStartWithWindows();
     }
 
-    // Closing keeps what was changed: every setting applied as it was made.
     private void CloseButton_Click(
         object sender,
         RoutedEventArgs eventArgs)

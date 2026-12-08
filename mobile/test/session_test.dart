@@ -123,9 +123,6 @@ void main() {
         ),
       });
       final caps = (await host.read()).json;
-      // The host reads this as hexadecimal text (GetString plus
-      // AllowHexSpecifier). Sending the number itself threw on its side
-      // before the receiver had drawn anything.
       expect(caps['videoSession'], matches(RegExp(r'^[0-9a-f]{1,16}$')));
       expect(caps['videoDatagramSize'], 1200);
       expect(caps['networkFec'], 'reed-solomon');
@@ -300,8 +297,6 @@ void main() {
     final root = await Directory.systemTemp.createTemp('sb-cache');
     final assets = ReceiverAssets();
     await assets.initialize(directory: root);
-    // Three assets worth more than the budget between them, written oldest
-    // first so the eviction order is known.
     final hashes = <String>[];
     for (var index = 0; index < 3; index++) {
       final hash = (index + 1).toString().padLeft(64, '0');
@@ -316,8 +311,6 @@ void main() {
     }
     expect(root.listSync().length, 3);
 
-    // Nothing is thrown away while the active layout still needs it, even
-    // though it is the oldest thing in the cache.
     await assets.prune([hashes.first]);
     final left = root
         .listSync()
@@ -335,8 +328,6 @@ void main() {
       'rows': 2,
       'pages': <Map<String, dynamic>>[],
     };
-    // What the receiver advertises is what it accepts, both read from the
-    // same place.
     expect(
       () => ReceiverSession.checkLayout(deck(ReceiverSession.deckProtocol), true),
       returnsNormally,
@@ -356,7 +347,6 @@ void main() {
     );
     expect(() => ReceiverSession.checkLayout(deck(0), true), throwsFormatException);
 
-    // A media layout may go further than a deck one, and does.
     expect(ReceiverSession.mediaProtocol, greaterThan(ReceiverSession.deckProtocol));
     expect(
       () => ReceiverSession.checkLayout({
@@ -366,7 +356,6 @@ void main() {
       returnsNormally,
     );
 
-    // Two widgets sharing an identity would share history and state.
     expect(
       () => ReceiverSession.checkLayout({
         'version': 1,
@@ -452,8 +441,6 @@ void main() {
       );
       host.sendKey = keys.incoming;
       host.receiveKey = keys.outgoing;
-      // An update session shows nothing on screen, so it must not be
-      // reported as a stream the user is looking at.
       expect(events.mode, ReceiverMode.waiting);
 
       await host.send(PacketType.updatePackage, [80, 75, 3, 4, 9]);
@@ -462,8 +449,6 @@ void main() {
       expect(result['reason'], '');
       expect(installed, [80, 75, 3, 4]);
 
-      // One package per authorization: a second cannot slip in behind the
-      // first while the platform installer is already open.
       await host.send(PacketType.updatePackage, [80, 75, 3, 4]);
       expect(await events.closedSignal.future, isA<FormatException>());
       expect(installed, hasLength(4));
@@ -482,14 +467,11 @@ void main() {
       'code': '',
       'reason': '',
     });
-    // Being on this build already is not a failure to report as one; the
-    // host tells it apart by the code, not by the prose.
     expect(ReceiverSession.updateResult(ReceiverSession.alreadyCurrent), {
       'accepted': false,
       'code': 'up-to-date',
       'reason': 'This device already has this build.',
     });
-    // iOS answers here rather than Android losing the feature.
     expect(
       ReceiverSession.updateResult('Update this receiver through the App Store.'),
       {
@@ -517,7 +499,6 @@ void main() {
           switch (call.method) {
             case 'startVideo':
               peer = (call.arguments as Map)['peer'] as String;
-              // getSessionId() is unsigned hexadecimal, as the host parses it.
               return {'port': 45321, 'session': '7f3a9c21b4e05d16'};
             case 'videoFeedback':
               return {'completedFrames': 118, 'requestKeyFrame': false};
@@ -552,8 +533,6 @@ void main() {
         ),
       });
       final caps = (await host.read()).json;
-      // The port and session come from the platform receiver, not from a Dart
-      // socket, and reach the host unchanged.
       expect(calls, contains('startVideo'));
       expect(peer, InternetAddress.loopbackIPv4.address);
       expect(caps['videoPort'], 45321);
@@ -574,8 +553,6 @@ void main() {
       host.sendKey = keys.incoming;
       host.receiveKey = keys.outgoing;
 
-      // Its counters still reach the host on the control connection, merged
-      // with the decoder's own latencies.
       final feedback = (await host.read().timeout(
         const Duration(seconds: 5),
       )).json;
@@ -605,7 +582,6 @@ void main() {
         nonce = BridgeSecurity.randomBytes(32);
     await identity.remember('link-host', base64Encode(token), false);
 
-    // Stands in for the computer's own short-lived download server.
     final apk = Uint8List.fromList([
       0x50, 0x4b, 0x03, 0x04,
       ...BridgeSecurity.randomBytes(4096),
@@ -613,8 +589,6 @@ void main() {
     final digest = BridgeSecurity.hash(apk)
         .map((b) => b.toRadixString(16).padLeft(2, '0'))
         .join();
-    // The test binding answers every HttpClient request with 400 unless the
-    // override is lifted, and this path is the download itself.
     final overrides = HttpOverrides.current;
     HttpOverrides.global = null;
     final downloads = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -633,7 +607,6 @@ void main() {
         .setMockMethodCallHandler(ReceiverNative.channel, (call) async {
           if (call.method == 'installUpdateFile') {
             installed = (call.arguments as Map)['path'] as String;
-            // The installer sees the whole build on disk, not in a packet.
             expect(File(installed!).readAsBytesSync(), apk);
             return '';
           }
@@ -693,7 +666,6 @@ void main() {
       expect(result['accepted'], true);
       expect(installed, isNotNull);
       expect(served, 1);
-      // The downloaded copy is not left behind on the device.
       expect(File(installed!).existsSync(), false);
       await host.send(PacketType.sessionEnd, []);
       await running;
@@ -769,7 +741,6 @@ void main() {
       );
       host.sendKey = keys.incoming;
       host.receiveKey = keys.outgoing;
-      // Served bytes that are not the ones the computer described.
       final result = (await (() async {
         await host.json(PacketType.updatePackage, {
           'url':

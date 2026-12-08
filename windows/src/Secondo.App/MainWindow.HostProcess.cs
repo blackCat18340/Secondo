@@ -2,9 +2,6 @@
 
 namespace Secondo.App;
 
-/// <summary>
-/// Launching, watching, and stopping Secondo Host processes, plus parsing what they report on stdout.
-/// </summary>
 public partial class MainWindow
 {
     private static async Task StopHostProcessAsync(Process process)
@@ -207,7 +204,6 @@ public partial class MainWindow
                 new Action(() =>
                 {
                     UpdateTouchpadCard();
-                    // The open panel said Connecting until it was reopened.
                     if (_settingsMode == SettingsPanelMode.Touchpad)
                     {
                         SetStreamStatus(
@@ -283,15 +279,11 @@ public partial class MainWindow
                 CreateLogContext(state));
             return;
         }
-        // The host already logs each sample, and the numbers are on screen.
-        // A second copy here buried every other event under metrics spam.
         StreamMetrics? metrics = ToStreamMetrics(hostEvent);
         if (metrics == null)
         {
             return;
         }
-        // A display session sends no ready line: its first sample is the
-        // moment frames reach the device, so the tile stops saying Connecting.
         bool firstSample = !state.IsReady;
         state.IsReady = true;
         _ = Dispatcher.BeginInvoke(
@@ -470,10 +462,6 @@ public partial class MainWindow
                 SetDeviceStreamingState(
                     state.DeviceAssignmentKey,
                     false);
-                // A session still registered here was not switched off:
-                // stopping on purpose removes it first. A reported failure
-                // has a cause the user can see and act on, so only a link
-                // that went away by itself is worth chasing.
                 if (state.FailureStatus == null)
                 {
                     ScheduleResume(state.DisplayDeviceName);
@@ -494,23 +482,22 @@ public partial class MainWindow
                 {
                     UpdateVirtualDeckCard();
                 }
+                void ShowStopped(string startText, string stoppedText)
+                {
+                    StreamButton.Content = startText;
+                    SetStreamStatus(
+                        state.FailureStatus == null ? StreamStatusKind.Idle : StreamStatusKind.Error,
+                        state.FailureStatus ?? stoppedText,
+                        state.FailureDetail ?? string.Empty);
+                }
                 if (string.Equals(
                         _settingsDisplayDeviceName,
                         state.DisplayDeviceName,
                         StringComparison.OrdinalIgnoreCase))
                 {
-                    StreamButton.Content = LocalizationManager.Text(
-                        "開始串流",
-                        "Start streaming");
-                    SetStreamStatus(
-                        state.FailureStatus == null
-                            ? StreamStatusKind.Idle
-                            : StreamStatusKind.Error,
-                        state.FailureStatus
-                            ?? LocalizationManager.Text(
-                                "串流已停止",
-                                "Streaming stopped"),
-                        state.FailureDetail ?? string.Empty);
+                    ShowStopped(
+                        LocalizationManager.Text("開始串流", "Start streaming"),
+                        LocalizationManager.Text("串流已停止", "Streaming stopped"));
                 }
                 if (_settingsMode == SettingsPanelMode.MediaPanel
                     && string.Equals(
@@ -518,35 +505,18 @@ public partial class MainWindow
                         state.DisplayDeviceName,
                         StringComparison.OrdinalIgnoreCase))
                 {
-                    StreamButton.Content = LocalizationManager.Text(
-                        "啟動媒體面板",
-                        "Start media panel");
-                    SetStreamStatus(
-                        state.FailureStatus == null
-                            ? StreamStatusKind.Idle
-                            : StreamStatusKind.Error,
-                        state.FailureStatus
-                            ?? LocalizationManager.Text(
-                                "媒體面板已停止",
-                                "Media panel stopped"),
-                        state.FailureDetail ?? string.Empty);
+                    ShowStopped(
+                        LocalizationManager.Text("啟動媒體面板", "Start media panel"),
+                        LocalizationManager.Text("媒體面板已停止", "Media panel stopped"));
                 }
                 if (_settingsMode == SettingsPanelMode.VirtualDeck
                     && state.DisplayDeviceName.Equals(
                         VirtualDeckSessionKey,
                         StringComparison.OrdinalIgnoreCase))
                 {
-                    StreamButton.Content =
-                        (string)FindResource("VirtualDeck.Start");
-                    SetStreamStatus(
-                        state.FailureStatus == null
-                            ? StreamStatusKind.Idle
-                            : StreamStatusKind.Error,
-                        state.FailureStatus
-                            ?? LocalizationManager.Text(
-                                "虛擬控制台已停止",
-                                "Virtual Deck stopped"),
-                        state.FailureDetail ?? string.Empty);
+                    ShowStopped(
+                        (string)FindResource("VirtualDeck.Start"),
+                        LocalizationManager.Text("虛擬控制台已停止", "Virtual Deck stopped"));
                 }
                 state.Process.Dispose();
                 RenderDisplayTopology();
@@ -554,10 +524,6 @@ public partial class MainWindow
             }));
     }
 
-    /// <summary>
-    /// Null when the host reported a metrics event without the throughput
-    /// fields, which an older host can still do.
-    /// </summary>
     private static StreamMetrics? ToStreamMetrics(HostEvent sample)
     {
         if (sample.ActualFps == null
@@ -671,10 +637,6 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// Builds the host start info shared by every session mode. The caller
-    /// appends the verb and its own arguments.
-    /// </summary>
     private static ProcessStartInfo CreateHostStartInfo(out string sessionId)
     {
         string host = ToolLocator.FindHost();
@@ -724,11 +686,6 @@ public partial class MainWindow
             device.NetworkPort.ToString(CultureInfo.InvariantCulture));
     }
 
-    /// <summary>
-    /// Starts the host, adopts it into the job object so it cannot outlive
-    /// the app, and registers the session. Everything mode-specific belongs
-    /// to the caller, before and after.
-    /// </summary>
     private StreamProcessState StartHostSession(
         ProcessStartInfo startInfo,
         string sessionKey,

@@ -2,11 +2,30 @@ using System.Text.RegularExpressions;
 
 namespace Secondo.App;
 
-/// <summary>
-/// Discovering Android devices over USB and Wi-Fi, reading their display characteristics, and tracking which device is assigned where.
-/// </summary>
 public partial class MainWindow
 {
+    private AdbDeviceInfo? FindAdbDevice(string serial) =>
+        _adbDevices.FirstOrDefault(device => device.Serial.Equals(serial, StringComparison.OrdinalIgnoreCase));
+
+    private async Task<AdbDeviceInfo> RequireSelectedDeviceAsync(string serial)
+    {
+        if (string.IsNullOrWhiteSpace(serial))
+        {
+            throw new InvalidOperationException(LocalizationManager.Text(
+                "請先選擇 Android 裝置。",
+                "Select an Android device first."));
+        }
+        AdbDeviceInfo? device = FindAdbDevice(serial);
+        if (device == null)
+        {
+            await RefreshConnectedDevicesAsync();
+            device = FindAdbDevice(serial);
+        }
+        return device ?? throw new InvalidOperationException(LocalizationManager.Text(
+            "選擇的 Android 裝置已中斷連線。",
+            "The selected Android device is no longer connected."));
+    }
+
     private async Task RefreshConnectedDevicesAsync()
     {
         if (_refreshingDevices || _closing)
@@ -220,9 +239,6 @@ public partial class MainWindow
             {
                 RenderDisplayTopology();
             }
-            // Whichever panel is open is the one looking at the list, so it
-            // is the one that has to be rebuilt. The deck was; the touchpad
-            // was not, so its refresh button changed nothing on screen.
             if (changed && _settingsMode == SettingsPanelMode.VirtualDeck)
             {
                 PopulateVirtualDeckSettingsPanel();
@@ -251,8 +267,6 @@ public partial class MainWindow
             _refreshingDevices = false;
         }
 
-        // Auto-start has to run off the device sweep; otherwise it only ever
-        // fires right after Apply and never when the panel device appears.
         await TryAutoStartMediaPanelsAsync();
     }
 
@@ -406,10 +420,6 @@ public partial class MainWindow
         };
     }
 
-    /// <summary>
-    /// Forgets what discovery last said about a device, so the next sweep
-    /// reads its real state instead of a stale record.
-    /// </summary>
     private void InvalidateNetworkDevice(AdbDeviceInfo device)
     {
         _networkDeviceCache.Remove(NetworkDeviceIdOf(device));
@@ -546,10 +556,6 @@ public partial class MainWindow
     private AdbDeviceInfo CreateNetworkDevice(
         NetworkDeviceInfo device)
     {
-        // A device that refused an update because it already has this build
-        // knows its own version better than its broadcast does. Older builds
-        // advertise nothing useful here, so without this the prompt returns
-        // every sweep no matter how many times it is answered.
         int versionCode = _devicesKnownCurrent.Contains(device.DeviceId)
             ? Math.Max(
                 device.AppVersionCode,
@@ -574,10 +580,6 @@ public partial class MainWindow
             device.IsStreaming) { Platform = device.Platform };
     }
 
-    /// <summary>
-    /// Records that a device told us it already runs this build, so the
-    /// update prompt stops coming back for it.
-    /// </summary>
     private void MarkDeviceCurrent(AdbDeviceInfo device)
     {
         _devicesKnownCurrent.Add(NetworkDeviceIdOf(device));
@@ -1133,10 +1135,7 @@ public partial class MainWindow
         {
             return string.Empty;
         }
-        AdbDeviceInfo? device = _adbDevices.FirstOrDefault(candidate =>
-            candidate.Serial.Equals(
-                deviceSerial,
-                StringComparison.OrdinalIgnoreCase));
+        AdbDeviceInfo? device = FindAdbDevice(deviceSerial);
         if (device != null)
         {
             return GetDeviceAssignmentKey(device);
@@ -1206,21 +1205,6 @@ public partial class MainWindow
             "所有 Secondo USB 串流埠都在使用中。");
     }
 
-    /// <summary>
-    /// The phones one feature may pick from, on the transport it is set to.
-    /// </summary>
-    /// <remarks>
-    /// The display section has always worked this way: one transport at a
-    /// time, the row naming the model and where it is reachable, and a phone
-    /// already busy elsewhere left visible but not choosable. The touchpad
-    /// and the deck listed USB and Wi-Fi together instead, so the same phone
-    /// appeared twice, told apart only by a suffix, and a row that could not
-    /// be used was merely faint -- it still took the click.
-    ///
-    /// Initialization follows the saved device and falls back to an available
-    /// transport. Refreshing an explicitly selected transport keeps it, even
-    /// when its device list is empty.
-    /// </remarks>
     private AdbDeviceInfo[] BuildDeviceChoices(
         string sessionKey,
         string preferredSerial,
@@ -1281,10 +1265,6 @@ public partial class MainWindow
             .ToArray();
     }
 
-    /// <summary>
-    /// Lists the devices a USB/Wi-Fi switch just chose and selects the first
-    /// usable one, without the selection counting as a settings change.
-    /// </summary>
     private void ShowDeviceChoices(ComboBox combo, AdbDeviceInfo[] devices)
     {
         _updatingSettings = true;

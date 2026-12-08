@@ -54,11 +54,7 @@ internal static partial class Program
             if (keys["rgb"].Opacity != (mode == "rgb" ? 1 : .38)) throw new InvalidOperationException("Palette does not dim in white mode.");
             if (!keys["mode"].IsEnabled) throw new InvalidOperationException("Mode switch is not usable in white mode.");
             var badges = ((Grid)keys["mode"].Content).Children.OfType<TextBlock>().Where(text => text.Tag as string == "statebadge").ToArray();
-            // The mode key is its art and its title, like every key; the MODE
-            // caption it once carried was dropped with the Stream Deck look.
             if (badges.Length != 0) throw new InvalidOperationException("Mode key still carries a state badge.");
-            // The lamp is on and the colour key in use is lit; the colour key
-            // the mode turns off keeps a dark LED; the mode key has none.
             string live = mode == "rgb" ? "rgb" : "warmth", idle = mode == "rgb" ? "warmth" : "rgb";
             if (keys["power"].GetValue(VirtualDeckStyle.LedGlowProperty) == null
                 || keys[live].GetValue(VirtualDeckStyle.LedGlowProperty) == null

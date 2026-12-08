@@ -49,8 +49,6 @@ internal static partial class Program
                 PlaybackWrites = 1, VerificationReads = 1, ExtraObserverRequests = Seen.Count - beforeObservers,
                 Consumers = 24, ElapsedMs = elapsed.Elapsed.TotalMilliseconds, RealAccount = false };
 
-            // This was previously a user-visible latency regression: a forced
-            // preflight joined an older slow background request before PUT.
             SpotifyClient.NotifyPlaybackChanged();
             Seen.Clear(); _readDelay = TimeSpan.FromMilliseconds(700);
             Task background = SpotifyClient.ReadSnapshotAsync(default, false, true);
@@ -65,8 +63,6 @@ internal static partial class Program
             IntegrationMeasurements["SlowBackgroundSelection"] = new { BackgroundDelayMs = 700,
                 SelectionElapsedMs = elapsed.Elapsed.TotalMilliseconds, RealAccount = false };
 
-            // The native session can become available while an earlier cloud
-            // read is in flight. Its old answer must not undo a local command.
             await SpotifyClient.SaveUserConnectionAsync(SpotifyStore.Load(), default);
             local.Reading = null;
             await SpotifyClient.ReadSnapshotAsync(default, false);
@@ -84,8 +80,6 @@ internal static partial class Program
             _readDelay = TimeSpan.Zero; _captureDelayedPlayerResponse = false;
             _paused = false; local.Reading = local.Reading with { Playing = true };
 
-            // A new local identity must still force one context read, even
-            // with a long cache lifetime. Saving calls must not freeze Tracks.
             _trackPlaybackContext = OtherTrackPlaylist; _trackCurrentId = "track2"; _trackTitle = "External playlist song";
             local.Reading = local.Reading with { Title = _trackTitle, ArtworkKey = "local:external-efficient" };
             Seen.Clear();
@@ -105,7 +99,6 @@ internal static partial class Program
             Seen.Clear();
             await SpotifyClient.ExecuteAsync(Action("play", OtherTrackPlaylist), default);
             await SpotifyClient.ReadTrackListAsync(workloadKey, default);
-            // The second playlist switch is outside SB and sends no command.
             _trackPlaybackContext = TrackPlaylist; _trackCurrentId = "track2"; _trackTitle = "External selection";
             local.Reading = local.Reading with { Title = _trackTitle, ArtworkKey = "local:workload-external" };
             var workloadList = await SpotifyClient.ReadTrackListAsync(workloadKey, default);
@@ -126,9 +119,6 @@ internal static partial class Program
                 PlaylistPageReads = Seen.Count(path => path.Contains("/items?", StringComparison.Ordinal)), RealAccount = false };
             _syncNativeFixture = false;
 
-            // A cloud-controlled mode must be verified once and then reused.
-            // Previously its pending flag could keep the API on a 1s cadence
-            // forever when GSMTC did not expose RepeatMode.
             _repeatMode = "off"; _repeatLagReads = 0;
             local.Reading = local.Reading with { RepeatMode = null, CanRepeat = false };
             await SpotifyClient.ReadSnapshotAsync(default, false, true);

@@ -6,19 +6,6 @@ using Secondo.Protocol;
 
 namespace Secondo.SpotifyCheck;
 
-/// <summary>
-/// What Spotify is actually telling us about volume right now.
-/// </summary>
-/// <remarks>
-/// Volume is the one reading that comes from a device rather than from a
-/// track, so when it is missing the question is which device is playing and
-/// what it says about itself. This prints that, rather than guessing.
-///
-/// It reads twice, in the order the deck observer reads: first the plain
-/// snapshot it sends every poll, then the metadata snapshot it only fetches
-/// when a volume control is on screen. A fader shows whatever the first one
-/// carries, so the two readings disagreeing is the whole defect.
-/// </remarks>
 internal static class LiveVolumeProbe
 {
     internal static async Task RunAsync()
@@ -29,10 +16,6 @@ internal static class LiveVolumeProbe
         Console.WriteLine("Spotify 桌面程式執行中：" + SpotifyClient.DesktopApp.IsRunning);
         Console.WriteLine("這台電腦的名字：" + SpotifyClient.DesktopApp.DeviceName);
 
-        // The deck does not read Spotify itself: it asks the one process
-        // that owns the API over a pipe, and that reply is JSON. Anything
-        // the round trip drops is a reading the deck never sees, however
-        // correctly this process read it.
         Console.WriteLine();
         Console.WriteLine("── 先驗證 pipe 上的 JSON 來回有沒有漏欄位 ──");
         var sample = new SpotifyClient.SpotifySnapshot(
@@ -80,11 +63,6 @@ internal static class LiveVolumeProbe
         Describe(key, plain);
         Describe(key, full);
 
-        // Reading correctly is not the same as publishing. The deck does not
-        // call the reads above -- it runs the observer, which decides per
-        // poll which keys get a state at all, and the volume key's state is
-        // published inside a gate the track list's is not. So run the real
-        // observer and watch what it actually sends.
         Console.WriteLine();
         Console.WriteLine("── 跑真正的控制台觀察器，印出它實際送出的每個狀態 ──");
         using var watching = new CancellationTokenSource(TimeSpan.FromSeconds(25));

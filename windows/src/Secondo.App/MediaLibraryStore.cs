@@ -13,7 +13,6 @@ internal sealed class MediaLibraryStore
         ".jpg", ".jpeg", ".png", ".gif", ".webp", ".mp4", ".webm",
     };
 
-    // The host rejects anything larger, so stop before copying it.
     private const long MaximumLength = 512L * 1024 * 1024;
 
     internal static bool IsSupported(string path)
@@ -23,10 +22,6 @@ internal sealed class MediaLibraryStore
             StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// The single supported file from a drop, or null when the payload is
-    /// not one media file this app can show.
-    /// </summary>
     internal static string? GetDroppedFile(DragEventArgs eventArgs)
     {
         if (!eventArgs.Data.GetDataPresent(DataFormats.FileDrop)
@@ -154,17 +149,6 @@ internal sealed class MediaLibraryStore
         }
     }
 
-    /// <summary>
-    /// The name this file had when it was brought in.
-    /// </summary>
-    /// <remarks>
-    /// Files are stored under the hash of their contents, which is what makes
-    /// importing the same picture twice free. It also means the only name the
-    /// library has for a file is sixty-four hex digits, and that is what the
-    /// layer list was showing people. The original name is kept beside the
-    /// library so there is something to read; losing the index costs nothing
-    /// but the readable name.
-    /// </remarks>
     internal static string DisplayName(string storedPath)
     {
         string stored = Path.GetFileName(storedPath);
@@ -212,8 +196,6 @@ internal sealed class MediaLibraryStore
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                // A readable name is a convenience; failing to record one is
-                // never a reason to refuse the import.
             }
         }
     }

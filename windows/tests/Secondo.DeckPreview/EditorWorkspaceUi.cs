@@ -51,8 +51,6 @@ internal static partial class Program
                 Check("rapid reversal finishes open with no held animation clock", Near(rail.Width, 292)
                     && Near(offset.X, 292) && !rail.HasAnimatedProperties && !offset.HasAnimatedProperties);
 
-                // Design D: the library opens only the category the selected
-                // key's action comes from.
                 ToggleButton[] headers = [.. new[] { "General", "Media", "System", "Navigation", "Monitoring", "Obs", "Spotify", "SmartHome", "Automation" }
                     .Select(name => ((StackPanel)editor.FindName(name + "LibraryGroup")).Children.OfType<ToggleButton>().Single())];
                 var chosen = (VirtualDeckButton?)typeof(VirtualDeckEditor).GetField("_selected", flags)!.GetValue(editor);
@@ -76,9 +74,6 @@ internal static partial class Program
                 var columns = (TextBox)editor.FindName("ColumnCountTextBox");
                 var rows = (TextBox)editor.FindName("RowCountTextBox");
                 var frame = (Border)editor.FindName("DevicePreviewFrame");
-                // Against the panel the keys sit on, which is what they
-                // count. They used to be checked against the device, and
-                // with the phone frame on that is a much bigger box.
                 var deck = (Canvas)editor.FindName("DeckCanvas");
                 Border keyPanel = deck.Children.OfType<Border>().First(b => !b.IsHitTestVisible);
                 Rect panelBounds = Bounds(keyPanel, workspace), columnBounds = Bounds(columns, workspace), rowBounds = Bounds(rows, workspace);
@@ -92,45 +87,22 @@ internal static partial class Program
                 typeof(VirtualDeckEditor).GetMethod("ApplyTypedGridDimensions", flags)!.Invoke(editor, null);
                 Check("invalid ruler values restore the last valid layout", columns.Text == "6");
 
-                // The rules count rows and columns, so they have to bracket
-                // the panel the keys sit on. The device around it is a
-                // different size -- with the phone frame on, a very
-                // different one -- and bracketing that labelled bare screen.
                 var rulerHost = (Grid)editor.FindName("DeviceRulerHost");
                 var deckCanvas = (Canvas)editor.FindName("DeckCanvas");
                 foreach (bool framed in new[] { true, false })
                 {
                     ((CheckBox)editor.FindName("PhoneFrameCheckBox")).IsChecked = framed; Pump();
-                    // The panel is the one Border RenderDeck draws behind the
-                    // keys; every key view is hit-testable, it is not.
                     Border panel = deckCanvas.Children.OfType<Border>().First(b => !b.IsHitTestVisible);
-                    // The panel is laid out at its fixed cell size and the
-                    // drawing is scaled, so the rules match it times that
-                    // scale, not the raw layout number.
                     double drawn = ((TransformGroup)frame.RenderTransform)
                         .Children.OfType<ScaleTransform>().First().ScaleX;
                     Check($"the rules bracket the key panel, not the device ({(framed ? "framed" : "bare")})",
                         Math.Abs(rulerHost.Width - panel.Width * drawn) < 1
                         && Math.Abs(rulerHost.Height - panel.Height * drawn) < 1);
-                    // Sized to the panel, but standing clear of the phone:
-                    // drawn on it, a count lies across the very thing it is
-                    // counting. Only the phone is a thing to stand clear of
-                    // -- without it the frame is transparent and borderless,
-                    // and its inset is just margin.
-                    // With the phone off this is the deck itself, so the
-                    // counts have to clear it either way: the fields used to
-                    // overrun their own outset and sit on the panel.
-                    // Where the deck is actually drawn: Bounds reports the
-                    // size it was laid out at, and the deck is scaled.
                     Rect device = frame.TransformToVisual(workspace)
                         .TransformBounds(new Rect(frame.RenderSize));
                     string at = framed ? "phone frame" : "bare deck";
                     Check($"the column count clears the {at}",
                         Bounds(columns, workspace).Bottom <= device.Top);
-                    // A hundred per cent is the deck fitted to the bench, so
-                    // whatever its grid, it is on the bench with the counts
-                    // beside it. The keys are still a fixed ninety-six in
-                    // the layout; only the drawing is scaled.
                     Rect bench = Bounds(canvas, workspace);
                     Check($"a hundred per cent puts the whole deck on the bench ({at})",
                         device.Left >= bench.Left - 1 && device.Right <= bench.Right + 1
@@ -148,9 +120,6 @@ internal static partial class Program
                 }
                 ((CheckBox)editor.FindName("PhoneFrameCheckBox")).IsChecked = true; Pump();
 
-                // Wheeling back to 100% is the same view as never having
-                // zoomed, so the counts and Deck settings have to come back
-                // with it -- the pan used to survive and keep them hidden.
                 var rulers = (Grid)editor.FindName("DeviceRulerHost");
                 var zoom = typeof(VirtualDeckEditor).GetMethod("ApplyZoom", flags)!;
                 var pan = typeof(VirtualDeckEditor).GetMethod("PanBy", flags)!;
@@ -169,9 +138,6 @@ internal static partial class Program
                     ((Button)editor.FindName("ZoomResetButton")).Visibility != Visibility.Visible);
 
                 var strip = (Border)editor.FindName("KeyStrip");
-                // Taken from the canvas, not from the layout: the strip only
-                // appears for a key the canvas has actually drawn, and a key
-                // object the canvas does not hold leaves it collapsed.
                 Border? keyView = deck.Children.OfType<Border>().FirstOrDefault(b => b.Tag is VirtualDeckButton);
                 if (keyView != null)
                 {
@@ -179,23 +145,13 @@ internal static partial class Program
                     typeof(VirtualDeckEditor).GetMethod("PositionKeyStrip", flags)!.Invoke(editor, null); Pump();
                     Check("the selected key's strip is actually on screen to be measured",
                         strip.IsVisible && strip.ActualWidth > 0);
-                    // Its first placement runs on a DesiredSize taken before
-                    // the strip was ever arranged, so let the real one land
-                    // before this becomes the baseline.
                     Settle(80);
                     Rect docked = Bounds(strip, editor);
-                    // Alternating directions: the first drag leaves the deck
-                    // clamped against one edge, and dragging the same way
-                    // again would not move it, which the precondition below
-                    // would then report as a broken probe.
                     foreach ((double factor, double drag) in new[] { (2.5, 600.0), (4.0, -600.0) })
                     {
                         Rect deckBefore = Bounds(frame, editor);
                         zoom.Invoke(editor, [factor, centre]);
                         pan.Invoke(editor, [new Vector(drag, drag)]); Pump();
-                        // Without this the rest proves nothing: if the deck
-                        // never moved, a strip that follows it would sit
-                        // still too and the check would pass either way.
                         Check($"the probe really moves the deck at {factor:P0}",
                             Math.Abs(Bounds(frame, editor).Left - deckBefore.Left) > 20);
                         Rect now = Bounds(strip, editor);
@@ -210,13 +166,8 @@ internal static partial class Program
                     typeof(VirtualDeckEditor).GetMethod("PositionKeyStrip", flags)!.Invoke(editor, null); Pump();
                 }
 
-                // Import and Export act on the library, so they ride
-                // with it rather than with whatever the list is scrolled to.
                 var libraryActions = (StackPanel)editor.FindName("LibraryActionsBar");
                 var libraryScroll = AuditChildren(rail).OfType<ScrollViewer>().First();
-                // Open every category so the list is genuinely taller than
-                // its viewport; against a list that fits, ScrollToEnd moves
-                // nothing and the comparison below proves nothing.
                 foreach (var heading in AuditChildren((StackPanel)editor.FindName("ActionLibraryPanel")).OfType<ToggleButton>())
                     heading.IsChecked = true;
                 Pump(); libraryScroll.UpdateLayout(); Pump();
@@ -225,8 +176,6 @@ internal static partial class Program
                 Rect actionsAt = Bounds(libraryActions, editor);
                 Check("the library's own actions sit in the library",
                     rail.IsAncestorOf(libraryActions));
-                // The structural half of the same claim: inside the scroller
-                // it would ride with the list however fixed it looks today.
                 Check("the library's actions are not part of its scrolling content",
                     !libraryScroll.IsAncestorOf(libraryActions));
                 libraryScroll.ScrollToEnd(); Pump();
@@ -260,7 +209,6 @@ internal static partial class Program
             }
             finally { editor.Close(); }
 
-            // Both editors may already be open when the other writes its preference.
             var firstStore = new VirtualDeckComponentStore(storage);
             HashSet<string> stale = firstStore.LoadCollapsedCategories();
             firstStore.SaveCollapsedCategories(["media.widgets"], mediaCategories: true);

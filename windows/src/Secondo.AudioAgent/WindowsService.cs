@@ -29,7 +29,7 @@ internal static class WindowsService
         try
         {
             Task task = _run!(Stop.Token);
-            Report(4, 1 | 4); // running; accept stop and shutdown
+            Report(4, 1 | 4);
             task.GetAwaiter().GetResult();
         }
         catch (OperationCanceledException) { }

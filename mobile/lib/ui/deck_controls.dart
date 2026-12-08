@@ -1,6 +1,5 @@
 part of 'deck.dart';
 
-/// Faders use the same proportions and drag direction as the native receiver.
 class DeckLevelControl extends StatefulWidget {
   const DeckLevelControl({
     super.key,
@@ -27,7 +26,6 @@ class DeckLevelControl extends StatefulWidget {
   State<DeckLevelControl> createState() => _DeckLevelControlState();
 }
 
-/// Where a knob's centre sits in its key, shared by the drawing and the drag.
 Offset knobCentre(Size size, bool named) {
   final u = math.min(size.width, size.height);
   final top = (size.height - u) / 2;
@@ -48,11 +46,8 @@ class _DeckLevelControlState extends State<DeckLevelControl> {
       void update(Offset at) {
         final double next;
         if (widget.dial) {
-          // A knob turns: the angle swept round its centre moves it, the
-          // drawn 270 degrees being the whole range, clockwise up.
           final now = angle(at), previous = turnedFrom;
           turnedFrom = now;
-          // Close to the centre the angle swings under a finger that barely moves.
           if ((at - centre).distance < box.biggest.shortestSide * .08) return;
           var swept = now - previous;
           if (swept > math.pi) swept -= 2 * math.pi;
@@ -145,7 +140,6 @@ class DeckLevelPainter extends CustomPainter {
       _knob(canvas, size);
       return;
     } else if (temperature) {
-      // The whole LCD is the colour range; a line marks where it is set.
       canvas.drawRect(
         bounds,
         paint
@@ -164,7 +158,6 @@ class DeckLevelPainter extends CustomPainter {
         _deckText(
           canvas,
           '${(minimum + (maximum - minimum) * level.clamp(0.0, 1.0)).round()}K',
-          // Above the title when there is one, not on top of it.
           Offset(
             bounds.center.dx,
             bounds.bottom - cell * (title.isEmpty ? .14 : .3),
@@ -175,8 +168,6 @@ class DeckLevelPainter extends CustomPainter {
         );
       }
     } else {
-      // The LCD fills from the bottom (or the left) to the level, the way a
-      // Stream Deck+ strip shows one: the reading on top, the mark below.
       if (level >= 0) {
         final f = level.clamp(0.0, 1.0);
         final fill = vertical
@@ -229,15 +220,9 @@ class DeckLevelPainter extends CustomPainter {
     }
   }
 
-  /// A knob drawn straight on the panel: a ring of 21 LEDs lit up to the
-  /// value, the knob with a white pointer at it, the reading clear below the
-  /// knob and the name at the foot. Everything is a fraction of the square
-  /// it sits in, so a 2x2 knob is the 1x1 one grown.
   void _knob(Canvas canvas, Size size) {
     final u = math.min(size.width, size.height);
     final top = (size.height - u) / 2;
-    // Nearly as much of its square as a key's cap, a little less when a
-    // name has to fit under it.
     final named = title.isNotEmpty;
     final c = knobCentre(size, named);
     final body = u * (named ? .27 : .29), ring = u * (named ? .37 : .40);
@@ -290,7 +275,6 @@ class DeckLevelPainter extends CustomPainter {
           ..strokeCap = StrokeCap.round,
       );
     }
-    // The reading: the number, its % small off its right edge.
     final figure = u * .15;
     TextPainter piece(String value, double fontSize, Color color) =>
         TextPainter(
@@ -330,8 +314,6 @@ class DeckLevelPainter extends CustomPainter {
     }
   }
 
-  /// The line along the edge of a fill: across a vertical strip, down a
-  /// horizontal one.
   void _fillEdge(Canvas canvas, Rect bounds, double f, Color color) {
     final pen = Paint()..color = color;
     if (vertical) {
@@ -398,8 +380,6 @@ class DeckPlaybackFace extends StatelessWidget {
   final Color color;
   final ValueChanged<double> onChanged, onEnd;
 
-  /// With a cover the art is the LCD, edge to edge, and the song sits over
-  /// its darkened foot; with only a glyph the old side-by-side layout stays.
   @override
   Widget build(BuildContext context) => cover ? _bleed() : _beside();
 
@@ -615,7 +595,6 @@ class _DeckSeekPainter extends CustomPainter {
       old.cell != cell || old.value != value || old.color != color;
 }
 
-/// Long key labels remain readable without expanding the fixed key geometry.
 class DeckMarquee extends StatefulWidget {
   const DeckMarquee(
     this.text, {

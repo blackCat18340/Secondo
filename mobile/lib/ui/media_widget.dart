@@ -9,9 +9,6 @@ import 'package:flutter/scheduler.dart';
 import '../receiver/models.dart';
 import 'deck.dart';
 
-/// Everything a monitor widget's look is made of, read the way
-/// MediaWidgetStyle reads it so a panel drawn here matches the one the
-/// editor previews.
 class MediaWidgetStyle {
   MediaWidgetStyle(Map<String, dynamic> value, String kind)
       : look = _choice(value['look'], 'instrument', looks),
@@ -47,9 +44,6 @@ class MediaWidgetStyle {
         caption = text(value['caption']),
         innerMaximum = _positive(value['innerMaximum'], 100);
 
-  /// instrument: 270° gauge with ticks. matrix: dot-matrix LED.
-  /// minimal: full thin rings. analog: needle dial. segment: seven-segment
-  /// VFD. terminal: framed monospace panels.
   static const looks = [
     'instrument', 'matrix', 'minimal', 'analog', 'segment', 'terminal',
   ];
@@ -64,8 +58,6 @@ class MediaWidgetStyle {
   final bool hasCenterColor;
   final List<MapEntry<double, Color>> innerThresholds, centerThresholds;
 
-  /// Each shape carries a different amount of text, so each starts from a
-  /// different share of its own box.
   static double _defaultFontSize(String kind) => switch (kind) {
         'ring' => .20,
         'dual-ring' => .17,
@@ -102,8 +94,6 @@ class MediaWidgetStyle {
       ]..sort((a, b) => a.key.compareTo(b.key));
 }
 
-/// One reading as a widget shows it: the number, its unit, the share of the
-/// range it fills, and the colour it is drawn in.
 class _Reading {
   _Reading(this.number, this.unit, this.fraction, this.color);
   final String number, unit;
@@ -112,8 +102,6 @@ class _Reading {
   String get text => number + unit;
 }
 
-/// The shape, numbers and text of one monitor widget. MediaWidgetPreview in
-/// the Windows editor draws the same geometry; change both together.
 class MediaWidgetPainter extends CustomPainter {
   MediaWidgetPainter({
     required this.spec,
@@ -132,12 +120,8 @@ class MediaWidgetPainter extends CustomPainter {
 
   String get kind => text(spec['kind'], 'value');
 
-  /// How tall figures stand against the font size in the faces a panel uses.
   static const _figureHeight = .71;
 
-  /// The line-thickness settings against the defaults a new widget starts
-  /// with: at the default a look draws exactly as designed, and the editor's
-  /// sliders thicken or thin its main line from there, as the editor does.
   double get _thick {
     final standard = switch (kind) {
       'dual-ring' || 'arc' => .04,
@@ -174,7 +158,6 @@ class MediaWidgetPainter extends CustomPainter {
     return result;
   }
 
-  /// The same reading, written the same way on every surface.
   static String format(String metric, double value) {
     if (!value.isFinite) return '—';
     final unit = metric.endsWith('temperature')
@@ -202,7 +185,6 @@ class MediaWidgetPainter extends CustomPainter {
     return match == null ? (formatted, '') : (match[1]!, match[2]!);
   }
 
-  // ------------------------------------------------------------ shared state
   late Color _ink, _muted, _track;
   late double _scale;
   late String _label;
@@ -215,8 +197,6 @@ class MediaWidgetPainter extends CustomPainter {
     return _Reading(n, u, share(value), resolve(value, base, mode, thresholds));
   }
 
-  /// A track drawn in the old teal-grey defaults reads as a stain on a
-  /// photo; those and an unset track become a faint white.
   static Color _trackColor(Object? value) {
     final raw = text(value).toLowerCase();
     return raw.isEmpty || const ['#334147', '#2a2a2d', '#2b393f'].contains(raw)
@@ -224,25 +204,17 @@ class MediaWidgetPainter extends CustomPainter {
         : deckColor(raw);
   }
 
-  /// Repainted when a glow finishes, so the widget shows it.
   static final _glowReady = ValueNotifier(0);
 
-  /// A reading lands on every widget at once. Reading back all their
-  /// drawings in one frame dropped it, and blurring them all at once starved
-  /// the screen of CPU, so one widget starts per frame and the blurs queue.
   static Duration? _glowFrame;
   static Future<void> _glowQueue = Future.value();
 
-  /// Glows still being worked out. The panel shows the last reading until
-  /// none are left, so every widget turns to the new one in the same frame.
   static var _pending = 0;
 
   ui.Image? _glow;
   Size? _glowSize;
   bool _retired = false;
 
-  /// The painter whose reading is still on screen while this one's glow is
-  /// worked out: the number and its glow change together, never apart.
   MediaWidgetPainter? _before;
 
   @override
@@ -287,9 +259,6 @@ class MediaWidgetPainter extends CustomPainter {
     shown._draw(canvas, size);
   }
 
-  /// The glow from [glowAlpha], the editor's own steps: the drawing's
-  /// coverage on the glow grid, blurred off the UI thread, then laid under
-  /// the drawing in the reading's colour.
   void _startGlow(Size size, double cell, double reach) {
     _glowSize = size;
     _glow?.dispose();
@@ -332,8 +301,6 @@ class MediaWidgetPainter extends CustomPainter {
     _glowQueue = job.then<void>((_) {}, onError: (_) {});
     final alpha = await job;
     if (alpha == null) return;
-    // Alpha in every channel reads the same premultiplied or not; the
-    // colour comes from the paint.
     final rgba = Uint8List(alpha.length * 4);
     for (var i = 0; i < alpha.length; i++) {
       rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = rgba[i * 4 + 3] = alpha[i];
@@ -413,8 +380,6 @@ class MediaWidgetPainter extends CustomPainter {
     }
   }
 
-  /// The square a round gauge sits in, or the box an arc sits in, after the
-  /// size and offset controls.
   Rect _box(Size size) {
     if (round) {
       final s = math.min(size.width, size.height) * style.graphicSize;
@@ -432,7 +397,6 @@ class MediaWidgetPainter extends CustomPainter {
           ? frame.right
           : frame.left;
 
-  // ------------------------------------------------------------------ gauges
   void _round(Canvas canvas, Rect box, bool dual) {
     final s = box.width, c = box.center;
     final k = _scale;
@@ -500,7 +464,6 @@ class MediaWidgetPainter extends CustomPainter {
             weight: 500, family: 'monospace', max: s * .84, hang: true);
         final left = box.left + s * .08, right = box.right - s * .08;
         if (dual) {
-          // btop rows: name, a meter to the value, the value.
           for (final (row, outer) in [(.66, true), (.82, false)]) {
             final reading = outer ? _main : _inner;
             final y = box.top + s * row, size = s * .06;
@@ -517,7 +480,7 @@ class MediaWidgetPainter extends CustomPainter {
           _scaleEnds(canvas, Offset(left, box.top + s * .86), right - left, s * .05,
               family: 'monospace');
         }
-      default: // instrument
+      default:
         final st = s * (dual ? .045 : .055) * _thick;
         final r = s / 2 - st / 2 - s * .02;
         _stroke(canvas, c, r, 135, 270, st, _track);
@@ -561,8 +524,6 @@ class MediaWidgetPainter extends CustomPainter {
         _labelAt(canvas, _label, cx, c.dy - r * .52, w * .045 * k);
         _matrix(canvas, _main, cx, c.dy - r * .18, w * .022 * k, 'center', r * 1.2);
       case 'analog':
-        // A VU meter: the needle sweeps the upper band, the reading sits
-        // under the pivot and the name in the corner, clear of the needle.
         final r = math.min(w * .42, box.height * .66);
         final c = Offset(cx, box.top + box.height * .74);
         _dial(canvas, c, r, 200, 140, 5, 4, w);
@@ -585,7 +546,7 @@ class MediaWidgetPainter extends CustomPainter {
             'center', weight: 500, family: 'monospace', max: w * .84, hang: true);
         _meter(canvas, box.left + w * .06, box.right - w * .06,
             box.top + box.height * .84, w * .06 * _thick, _main.fraction, _main.color);
-      default: // instrument
+      default:
         final st = w * .045 * _thick;
         final r = math.min(w * .4, box.height * .82);
         final c = Offset(cx, box.top + box.height * .9);
@@ -600,10 +561,6 @@ class MediaWidgetPainter extends CustomPainter {
     }
   }
 
-  // -------------------------------------------------------------- flat kinds
-  /// A single reading. The figure, its label and any frame or ruler hug the
-  /// widest reading the range allows, set against the alignment, whatever
-  /// box the layout gives it; the editor fits the box to the same width.
   void _value(Canvas canvas, Rect frame) {
     final h = frame.height, k = _scale;
     final align = style.alignment, labelled = _label.isNotEmpty;
@@ -616,8 +573,6 @@ class MediaWidgetPainter extends CustomPainter {
                 : frame.left,
         frame.top, w, h);
     final x = _alignX(box);
-    // Centred, the figure sits on the centre and the unit hangs off it, as
-    // on a ring, so a value under a ring lines up with its figure.
     final hang = align == 'center';
     switch (style.look) {
       case 'minimal':
@@ -644,16 +599,13 @@ class MediaWidgetPainter extends CustomPainter {
         _reading(canvas, _main, x, h * .66, h * .44 * k, align,
             weight: 400, max: w, hang: hang);
         _ruler(canvas, box, h * .84, _main.fraction, h);
-      default: // instrument
+      default:
         if (labelled) _labelAt(canvas, _label, x, h * .22, h * .17 * k, align: align);
         _reading(canvas, _main, x, h * (labelled ? .95 : .82),
             h * (labelled ? .66 : .82) * k, align, max: w, hang: hang);
     }
   }
 
-  /// How wide a value widget's content is at height [h]: the widest of its
-  /// range's two ends and its label, at the sizes [_value] draws them.
-  /// MediaWidgetPreview.ValueContentWidth in the editor is the same sum.
   double _valueWidth(double h) {
     final k = _scale, labelled = _label.isNotEmpty;
     _Reading end(double v) {
@@ -662,8 +614,6 @@ class MediaWidgetPainter extends CustomPainter {
     }
     final ends = [end(number(spec['maximum'], 100)), end(number(spec['minimum']))];
     double widest(double Function(_Reading) f) => ends.map(f).reduce(math.max);
-    // A centred reading hangs its unit off a centred figure, so it needs the
-    // unit's room on both sides.
     double reading(_Reading r, double size, int weight, [String? family]) =>
         _tp(r.number, size, _ink, weight: weight, family: family).width +
         (r.unit.isEmpty
@@ -703,8 +653,6 @@ class MediaWidgetPainter extends CustomPainter {
     return rest.isEmpty ? width : width + pitch + _tp(rest, pitch * 3, _muted, weight: 500).width;
   }
 
-  /// The look's own range meter across [r]: what a bar widget draws, and
-  /// what fills the far side of a value widget.
   void _strip(Canvas canvas, Rect r, double f, Color color) {
     switch (style.look) {
       case 'minimal':
@@ -745,7 +693,7 @@ class MediaWidgetPainter extends CustomPainter {
         canvas.drawRect(Rect.fromLTWH(r.left, r.bottom - 3, r.width * f, 3),
             Paint()..color = color);
         _pointer(canvas, Offset(r.left + r.width * f, r.bottom - 5), r.height * .32, up: false);
-      default: // instrument
+      default:
         final gap = math.max(2.0, r.height * .14);
         final n = math.max(6, ((r.width + gap) / (r.height * .55 + gap)).round());
         final sw = (r.width - gap * (n - 1)) / n;
@@ -845,7 +793,7 @@ class MediaWidgetPainter extends CustomPainter {
               _ink.withAlpha(i.isEven ? 31 : 13));
         }
         _curve(canvas, points, plot, share, _main.color, 1.6 * _thick, smooth: false);
-      default: // instrument
+      default:
         _labelAt(canvas, _label, frame.left, h * .14, w * .05 * k, align: 'left');
         _reading(canvas, _main, frame.right, h * .24, w * .1 * k, 'right',
             max: w * .5);
@@ -882,7 +830,6 @@ class MediaWidgetPainter extends CustomPainter {
     painter.paint(canvas, Offset(0, (size.height - painter.height) / 2));
   }
 
-  // ---------------------------------------------------------------- pieces
   static double _rad(double degrees) => degrees * math.pi / 180;
 
   static Offset _at(Offset c, double r, double degrees) =>
@@ -928,7 +875,6 @@ class MediaWidgetPainter extends CustomPainter {
     return n == n.roundToDouble() ? n.toStringAsFixed(0) : n.toStringAsFixed(1);
   }
 
-  /// The range's two ends, at [start] and [width] further right.
   void _scaleEnds(Canvas canvas, Offset start, double width, double size,
       {String family = 'monospace'}) {
     _put(canvas, _tp(_end(spec['minimum']), size, _muted, family: family),
@@ -1073,8 +1019,6 @@ class MediaWidgetPainter extends CustomPainter {
   void _monoLabel(Canvas canvas, String value, double x, double baseline, double size) =>
       _put(canvas, _tp(value, size, _muted, family: 'monospace'), x, baseline, 'left');
 
-  /// A block meter filling [left]..[right]: square-ish cells, as many as
-  /// fit at the given height, lit up to the reading.
   void _meter(Canvas canvas, double left, double right, double baseline,
       double height, double f, Color color) {
     final gap = math.max(1.0, height * .18);
@@ -1088,8 +1032,6 @@ class MediaWidgetPainter extends CustomPainter {
   }
 
   void _dashed(Canvas canvas, double y, double w) {
-    // The editor's grid is 15/255 white, which an OLED's near-black swallows;
-    // the phone lifts it so the dots read as they do on the PC.
     final paint = Paint()
       ..strokeWidth = 1
       ..color = Colors.white.withAlpha(40);
@@ -1194,8 +1136,6 @@ class MediaWidgetPainter extends CustomPainter {
     }
   }
 
-  // -------------------------------------------------------------- lettering
-  /// A font file the panel received, rather than one of the built-in faces.
   bool get _fileFont =>
       !const ['system', 'sans', 'mono', 'serif'].contains(style.fontFamily);
 
@@ -1213,8 +1153,6 @@ class MediaWidgetPainter extends CustomPainter {
         style: TextStyle(
           color: color,
           fontSize: math.max(1, size),
-          // A chosen font file wins over a look's own monospace, as in the
-          // editor; a variable one is set to the weight on its axis.
           fontFamily: _fileFont ? style.fontFamily : family ?? _family,
           fontWeight: FontWeight.values[(weight ~/ 100).clamp(1, 9) - 1],
           fontVariations: _fileFont
@@ -1227,7 +1165,6 @@ class MediaWidgetPainter extends CustomPainter {
     )..layout();
   }
 
-  /// Paints a laid-out run with its baseline on [baseline].
   void _put(Canvas canvas, TextPainter p, double x, double baseline, String align) {
     final left = align == 'center'
         ? x - p.width / 2
@@ -1244,12 +1181,6 @@ class MediaWidgetPainter extends CustomPainter {
     _put(canvas, _tp(value, size, _muted, weight: 500), x, baseline, align);
   }
 
-  /// A number with its unit set small and raised beside it, shrunk to fit
-  /// [max] rather than clipped.
-  /// [hang] centres the number itself and hangs the unit off it, as a gauge
-  /// does, so its figure sits in the middle of the ring. [middle] takes
-  /// [baseline] as where the figure's middle goes instead, so it stays there
-  /// at any font size.
   void _reading(Canvas canvas, _Reading reading, double x, double baseline,
       double size, String align,
       {int weight = 300,
@@ -1269,9 +1200,6 @@ class MediaWidgetPainter extends CustomPainter {
     if (w > max) s *= max / w;
     final n = number(s), u = unit(s);
     final total = hang ? n.width : n.width + (u == null ? 0 : s * .04 + u.width);
-    // Placements are made for the default font size. At any other size, or
-    // shrunk to fit, the figure keeps its middle where it was meant to be
-    // instead of growing up off its baseline.
     baseline += _figureHeight / 2 * (middle ? s : s - size / _scale);
     final left = align == 'center' ? x - total / 2 : align == 'right' ? x - total : x;
     _put(canvas, n, left, baseline, 'left');
@@ -1297,8 +1225,6 @@ class MediaWidgetPainter extends CustomPainter {
     '—': '00000 00000 00000 11111 00000 00000 00000',
   };
 
-  /// Dot-matrix digits, with the unlit dots faintly showing like an LED
-  /// panel. Units the matrix has no glyphs for follow in small type.
   void _matrix(Canvas canvas, _Reading reading, double x, double centerY,
       double pitch, String align, double max, {bool ghost = true}) {
     var lit = '';
@@ -1353,7 +1279,6 @@ class MediaWidgetPainter extends CustomPainter {
     '-': 'g', '—': 'g',
   };
 
-  /// Seven-segment digits, leaning slightly like a VFD, unlit segments faint.
   void _seven(Canvas canvas, String value, double x, double centerY, double h,
       Color color, String align, double max) {
     final chars = value.replaceAll(' ', '').split('');
@@ -1400,9 +1325,6 @@ class MediaWidgetPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant MediaWidgetPainter oldDelegate) {
-    // The reading on screen moves over: the old painter's if its glow is
-    // done, else the one it was still showing. The framework may ask twice,
-    // so a painter already handed over hands over nothing more.
     if (oldDelegate != this) {
       oldDelegate._retired = true;
       final showing =
@@ -1421,24 +1343,12 @@ class MediaWidgetPainter extends CustomPainter {
 Uint8List _glowJob((Uint8List, int, int, double) job) =>
     glowAlpha(job.$1, job.$2, job.$3, job.$4);
 
-/// Glow grid cells across the panel's short edge.
 const glowCells = 400.0;
 
-/// How far past a widget its glow can reach, as a share of the short edge.
 const glowReach = .2;
 
-/// Glow blur sigmas as shares of the short edge.
 const glowTight = .00667, glowWide = .02667;
 
-/// A media widget's glow coverage, one byte a cell, from the drawing's
-/// coverage on the glow grid; [strength] is the widget's glow, 0 to 1.
-///
-/// The editor computes it with the same steps (MediaGlow.Alpha in
-/// windows/src/Secondo.App/MediaGlow.cs), so a panel glows the same on both:
-/// the phone's blur filter and WPF's shadow effect never quite agreed. A
-/// tight glow on the strokes, then a wide one cast by the drawing wearing it,
-/// then a wide one cast by all of that, stacked under the drawing. A change
-/// here needs the same change there, and the shared check in both suites.
 Uint8List glowAlpha(Uint8List mask, int width, int height, double strength,
     {double tight = glowTight * glowCells, double wide = glowWide * glowCells}) {
   final drawing = Float64List(mask.length);
@@ -1453,7 +1363,6 @@ Uint8List glowAlpha(Uint8List mask, int width, int height, double strength,
     return result;
   }
 
-  // Source-over of coverages: top laid on bottom.
   Float64List over(Float64List top, Float64List bottom) {
     final result = Float64List(top.length);
     for (var i = 0; i < top.length; i++) {
@@ -1462,7 +1371,6 @@ Uint8List glowAlpha(Uint8List mask, int width, int height, double strength,
     return result;
   }
 
-  // The mean over 2r + 1 cells along one row or column, as a running sum.
   void box(Float64List source, Float64List result, int start, int step,
       int count, int r) {
     var sum = 0.0;
@@ -1476,9 +1384,6 @@ Uint8List glowAlpha(Uint8List mask, int width, int height, double strength,
     }
   }
 
-  // A Gaussian of sigma made of three box blurs, across then down each time,
-  // nothing past the edges. Running sums keep the cost the same however wide
-  // the glow, which a phone needs.
   Float64List blur(Float64List source, double sigma) {
     final ideal = math.sqrt(12 * sigma * sigma / 3 + 1);
     var lower = ideal.floor();

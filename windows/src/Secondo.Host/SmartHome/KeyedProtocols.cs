@@ -6,37 +6,10 @@ using System.Text.Json;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// The brands that announce who they are but will not take an order without a
-/// key issued by their own cloud.
-/// </summary>
-/// <remarks>
-/// These are worth scanning anyway. A bulb that reports its device id and then
-/// refuses to act is still the answer to "what is that on my network", and the
-/// scan tells the owner exactly which one credential would unlock it.
-/// </remarks>
 internal static class KeyedProtocols
 {
-    // ------------------------------------------------------------ Xiaomi miIO
-
     private const int MiioPort = 54321;
 
-    /// <summary>
-    /// Xiaomi and Mi Home devices answer a fixed handshake on 54321.
-    /// </summary>
-    /// <remarks>
-    /// The reply carries the device id and a 16-byte token slot. Old firmware
-    /// put the real token there, which was the whole reason local control was
-    /// ever easy; current firmware blanks it to 0xff, so the token has to come
-    /// from the Mi account once and is then good forever.
-    /// </remarks>
-    /// <summary>
-    /// Where one miIO device answers its hello now, or null.
-    /// </summary>
-    /// <remarks>
-    /// Only the hello: who answers and from where. MiioAsync also reads
-    /// every device it finds, which finding one moved device does not need.
-    /// </remarks>
     internal static async Task<string?> MiioLocateAsync(
         SmartHomeLan lan,
         string deviceId,
@@ -110,8 +83,6 @@ internal static class KeyedProtocols
                 ? (tokens.TryGetValue(deviceId, out string? stored) ? stored : null)
                 : Convert.ToHexString(slot).ToLowerInvariant();
 
-            // The sign-in stored the owner's own name for this device. Without
-            // it there is nothing on the network to call it but its id.
             settings.MiioNames.TryGetValue(deviceId, out string? name);
             settings.MiioModels.TryGetValue(deviceId, out string? model);
 
@@ -155,19 +126,6 @@ internal static class KeyedProtocols
         return found;
     }
 
-    // -------------------------------------------------------------------- Tuya
-
-    /// <summary>
-    /// Tuya devices shout their own presence; nothing has to ask.
-    /// </summary>
-    /// <remarks>
-    /// Every few seconds a device broadcasts its gwId and product key to UDP
-    /// 6666 in the clear and 6667 under AES-ECB. The 6667 key is
-    /// md5("yGAdlopoPVldABfn"), which is compiled into every Tuya app and is
-    /// obfuscation rather than a secret. Probing is useless here — the only way
-    /// to find these is to sit and listen, which is what an earlier sweep of
-    /// this network got wrong and why it reported nothing.
-    /// </remarks>
     internal static async Task<List<SmartHomeDevice>> TuyaAsync(
         IReadOnlyDictionary<string, string> localKeys,
         CancellationToken cancellationToken)
@@ -194,8 +152,6 @@ internal static class KeyedProtocols
                 }
                 catch (SocketException)
                 {
-                    // Another program already holds the port; the other one
-                    // usually still carries the same announcement.
                 }
             }
 
@@ -249,8 +205,6 @@ internal static class KeyedProtocols
     {
         var answers = new List<(IPAddress From, byte[] Data)>();
 
-        // A device repeats itself roughly every five seconds, so the window has
-        // to be long enough to catch a full cycle from every one of them.
         await SmartHomeLan.CollectAsync(
                 socket,
                 answers,
@@ -268,7 +222,6 @@ internal static class KeyedProtocols
         }
     }
 
-    /// <summary>Strip the Tuya frame and, on 6667, undo the fixed-key AES.</summary>
     private static string? TuyaPayload(byte[] data)
     {
         if (data.Length < 32)
@@ -282,8 +235,6 @@ internal static class KeyedProtocols
             return plain;
         }
 
-        // Protocol 3.3 prefixes the ciphertext with its version and a 12-byte
-        // header; 3.1 does not.
         if (body.Length > 15 && body[0] == (byte)'3')
         {
             body = body[15..];
@@ -332,17 +283,6 @@ internal static class KeyedProtocols
         }
     }
 
-    // -------------------------------------------------------------------- Tapo
-
-    /// <summary>
-    /// The newer TP-Link line, which kept the brand and dropped the open door.
-    /// </summary>
-    /// <remarks>
-    /// Tapo answers an unauthenticated probe on 20002 with its model, MAC and,
-    /// on most firmware, the owner's nickname in base64 — enough to name it in a
-    /// scan. Commands need the KLAP handshake against the TP-Link account, so
-    /// control waits on credentials.
-    /// </remarks>
     internal static async Task<List<SmartHomeDevice>> TapoAsync(
         SmartHomeLan lan,
         CancellationToken cancellationToken)
@@ -387,7 +327,6 @@ internal static class KeyedProtocols
                 }
                 catch (FormatException)
                 {
-                    // Some firmware sends it in the clear.
                 }
             }
 

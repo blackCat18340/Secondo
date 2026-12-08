@@ -115,10 +115,6 @@ internal static class StreamDeckProfileImporter
             .Select(button => button.Row + button.RowSpan)
             .DefaultIfEmpty(3)
             .Max();
-        // A profile only lists the keys that are used, so the occupied area
-        // is a floor, not the deck it came from. Round up to the smallest
-        // Stream Deck that holds it rather than importing a sparse profile
-        // as a sliver: Mini, Plus and Neo, the standard, then the XL.
         foreach ((int wide, int tall) in new[]
             { (3, 2), (4, 2), (5, 3), (8, 4) })
         {

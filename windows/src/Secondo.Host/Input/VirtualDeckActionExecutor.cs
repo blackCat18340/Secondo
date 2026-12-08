@@ -15,11 +15,6 @@ internal static class VirtualDeckActionExecutor
     private const uint Scancode = 0x0008;
     private const uint ExtendedKey = 0x0001;
 
-    /// <summary>
-    /// Keys that live on the grey island or the right of the keyboard. They
-    /// share a scan code with the numeric keypad, and without this flag an
-    /// application reads Up as Numpad 8.
-    /// </summary>
     private static readonly ushort[] Extended =
     [
         0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E,
@@ -150,11 +145,6 @@ internal static class VirtualDeckActionExecutor
             cancellationToken);
     }
 
-    /// <summary>
-    /// A knob or a fader was dragged to a value. It runs the same actions a
-    /// key does, with that value handed to whichever of them takes one, so
-    /// nothing needed a separate kind of action.
-    /// </summary>
     internal static async Task<VirtualDeckState?> ExecuteLevelAsync(
         VirtualDeckButton button,
         int level,
@@ -211,11 +201,6 @@ internal static class VirtualDeckActionExecutor
         return state ?? throw new InvalidDataException("The colour picker has no RGB action.");
     }
 
-    /// <summary>
-    /// The same key with the dragged value written into the settings each
-    /// action reads it from, and the operation switched to the one that
-    /// takes an absolute value.
-    /// </summary>
     private static VirtualDeckButton CloneForLevel(
         VirtualDeckButton button,
         int level)
@@ -247,10 +232,6 @@ internal static class VirtualDeckActionExecutor
             }
             action.Settings["level"] = text;
             action.Settings["value"] = text;
-            // What a drag means depends on what is being dragged. On a
-            // Spotify key it was always the volume, which is right for a
-            // volume fader and wrong for the now-playing key, where the thing
-            // under the finger is the progress bar.
             bool nowPlaying = source.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)
                 && (source.Settings.TryGetValue("operation", out string? spotifyOperation)
                     ? spotifyOperation
@@ -267,13 +248,10 @@ internal static class VirtualDeckActionExecutor
             };
             if (source.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase))
             {
-                // The operation setting outranks the value, so the copied one
-                // has to move too or the drag would still be a volume change.
                 action.Settings["operation"] = action.Value;
             }
             if (source.Type.Equals("midi", StringComparison.OrdinalIgnoreCase))
             {
-                // A control change carries the value as its second byte.
                 action.Settings["velocity"] = ((int)Math.Round(level * 127 / 100.0))
                     .ToString(CultureInfo.InvariantCulture);
             }
@@ -306,9 +284,6 @@ internal static class VirtualDeckActionExecutor
                 StringComparison.OrdinalIgnoreCase)
             && actions.Count > 1)
         {
-            // Everything starts together. A delay is still honoured, but as
-            // this action's own offset from the press rather than a pause the
-            // rest of the key has to sit through.
             VirtualDeckState?[] results = await Task.WhenAll(actions.Select(
                     action => RunAfterDelayAsync(action, pluginContext, cancellationToken)))
                 .ConfigureAwait(false);
@@ -344,11 +319,6 @@ internal static class VirtualDeckActionExecutor
             .ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// The actions a press should run. A key with nothing assigned to double
-    /// or long press still does its normal thing rather than going dead,
-    /// because a key that ignores a press reads as broken.
-    /// </summary>
     private static IReadOnlyList<VirtualDeckAction> SelectPress(
         VirtualDeckButton button,
         string press)
@@ -388,8 +358,6 @@ internal static class VirtualDeckActionExecutor
                 SendChord(value);
                 break;
             case "keydown":
-                // Press and hold, for push to talk or a game key that has to
-                // stay down while something else happens.
                 HoldChord(value, down: true);
                 break;
             case "keyup":
@@ -579,8 +547,6 @@ internal static class VirtualDeckActionExecutor
             return Task.CompletedTask;
         }
 
-        // One key that starts the sound and stops it again, which is what a
-        // play button on anything else does.
         if (operation == "toggle" && SoundboardAudio.IsPlaying(file))
         {
             SoundboardAudio.Stop(file);
@@ -672,10 +638,6 @@ internal static class VirtualDeckActionExecutor
         }
     }
 
-    /// <summary>
-    /// One application's volume, so the game goes quiet without the call
-    /// going quiet with it.
-    /// </summary>
     private static VirtualDeckState AppVolumeAction(
         VirtualDeckAction definition,
         string value)
@@ -762,8 +724,6 @@ internal static class VirtualDeckActionExecutor
             case "duplicate":
             case "internal":
             case "external":
-                // Windows ships the display switcher; driving it is both
-                // shorter and safer than rewriting the display topology.
                 DisplaySwitch(value.Trim().ToLowerInvariant());
                 break;
             default:
@@ -816,8 +776,6 @@ internal static class VirtualDeckActionExecutor
 
     private static ushort[] ChordKeys(string chord)
     {
-        // "CTRL++" means control and the plus key: the separator eats one
-        // of them, so an empty piece is the plus itself.
         string[] pieces = chord.Split('+', StringSplitOptions.TrimEntries);
         var written = new List<string>();
         for (int index = 0; index < pieces.Length; index++)
@@ -841,10 +799,6 @@ internal static class VirtualDeckActionExecutor
         return keys;
     }
 
-    /// <summary>
-    /// Presses a chord without releasing it, or releases one that is held.
-    /// Modifiers go down first and come up last, as they would by hand.
-    /// </summary>
     private static void HoldChord(string chord, bool down)
     {
         ushort[] keys = ChordKeys(chord);
@@ -871,8 +825,6 @@ internal static class VirtualDeckActionExecutor
             {
                 return character;
             }
-            // The punctuation keys, written as themselves. Naming them was
-            // the only way before, and nobody writes SEMICOLON.
             ushort punctuation = character switch
             {
                 ';' or ':' => 0xBA,
@@ -914,7 +866,6 @@ internal static class VirtualDeckActionExecutor
             $"Unsupported shortcut key '{value}'.");
     }
 
-    /// <summary>The Win+P choices, by the names Windows uses for them.</summary>
     private static void DisplaySwitch(string mode)
     {
         using var process = Process.Start(new ProcessStartInfo
@@ -978,10 +929,6 @@ internal static class VirtualDeckActionExecutor
 
     private static NativeInput KeyboardInput(ushort key, uint flags)
     {
-        // The scan code matters: a game reading the keyboard through
-        // DirectInput or raw input never sees a virtual key on its own, so
-        // without this a shortcut works everywhere except where it is most
-        // wanted.
         ushort scan = (ushort)MapVirtualKey(key, MapVirtualKeyToScanEx);
         if (Extended.Contains(key))
         {

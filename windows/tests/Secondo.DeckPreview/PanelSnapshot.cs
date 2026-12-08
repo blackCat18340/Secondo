@@ -13,11 +13,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// The user's media panel drawn the editor's way, glow and all, on the
-    /// A71's grid: 411x914 dp at 2.625, so it lines up
-    /// pixel for pixel with an adb screencap of the phone. Reads the settings only.
-    /// </summary>
     private static void RenderPanelSnapshot(string output)
     {
         MediaLayout layout = new MediaPanelSettingsStore().LoadAll()[0].Layout;
@@ -41,7 +36,6 @@ internal static partial class Program
             Canvas.SetTop(image, layer.Cover ? 0 : layer.CenterY * h - height / 2);
             canvas.Children.Add(image);
         }
-        // What the phone showed when it was captured.
         var metrics = new Dictionary<string, double>
         {
             ["cpu.usage"] = 23, ["cpu.temperature"] = 51, ["gpu.usage"] = 6, ["gpu.temperature"] = 38,

@@ -28,8 +28,6 @@ public partial class VirtualDeckEditor
         if (TrackListSettingsPanel == null) return;
         bool list = _selected?.Control == VirtualDeckButton.TrackListControl;
         TrackListSettingsPanel.Visibility = list ? Visibility.Visible : Visibility.Collapsed;
-        // The add rows live inside the list now, so hiding the list hides
-        // them with it.
         ActionListRow.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
         BehaviourInspectorExpander.Visibility = list ? Visibility.Collapsed : Visibility.Visible;
         if (!list || _selected == null) return;
@@ -72,18 +70,6 @@ public partial class VirtualDeckEditor
         finally { _trackListPreviewPending.Remove(key.Id); }
     }
 
-    /// <summary>
-    /// Show a freshly read track list on the key that asked for it.
-    /// </summary>
-    /// <remarks>
-    /// This used to call <c>RenderDeck</c>, which clears the canvas and
-    /// builds every key again. A background preview read finishing is not a
-    /// layout change, and rebuilding the canvas threw away the very element
-    /// the pointer was holding: a list landing mid-drag ended the drag, and
-    /// a cover arriving onto a key whose container had just been replaced
-    /// landed on an element no longer in the tree. The face updates itself
-    /// in place, which is what the desktop deck already does with it.
-    /// </remarks>
     private void UpdateTrackListFace(VirtualDeckButton key)
     {
         foreach (Border view in DeckCanvas.Children.OfType<Border>())

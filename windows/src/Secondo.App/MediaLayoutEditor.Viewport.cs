@@ -78,14 +78,6 @@ public partial class MediaLayoutEditor
         }
     }
 
-    /// <summary>
-    /// Puts the media library away, and brings it back.
-    /// </summary>
-    /// <remarks>
-    /// The same handle, the same 240 ms, the same curve as the deck editor:
-    /// the two editors are one tool, so putting a panel away works the same
-    /// way in both.
-    /// </remarks>
     private bool _libraryShut;
     private EditorLibraryMotion? _libraryMotion;
 

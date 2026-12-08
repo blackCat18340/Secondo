@@ -1,19 +1,8 @@
 ﻿namespace Secondo.App;
 
-/// <summary>
-/// Named layouts the user can reuse across panels.
-/// </summary>
-/// <remarks>
-/// Loading a layout copies it into the panel rather than linking to it, so
-/// editing one panel never changes another, and editing a saved layout never
-/// changes a panel that is already running. Saving is always explicit.
-/// </remarks>
 internal sealed class MediaLayoutStore
 {
     private const int CurrentFormatVersion = 2;
-    /// <summary>Where saved layouts live. The UI render harness points this
-    /// at a throwaway file so a screenshot run cannot write into the user's
-    /// own layouts, which is exactly what it did once.</summary>
     internal static string? TargetPath { get; set; }
 
     private static string StorePath => TargetPath ?? JsonStore.PathFor("media-layouts.json");
@@ -26,7 +15,6 @@ internal sealed class MediaLayoutStore
     {
     }
 
-    /// <summary>Layouts kept in another file: the presets the app ships read this way.</summary>
     internal MediaLayoutStore(string path)
     {
         _path = path;
@@ -48,10 +36,6 @@ internal sealed class MediaLayoutStore
             StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>
-    /// Adds a layout, or replaces the one with the same id. Returns the
-    /// stored copy, which carries the id the caller should keep.
-    /// </summary>
     internal SavedMediaLayout Save(
         string? id,
         string name,
@@ -88,10 +72,6 @@ internal sealed class MediaLayoutStore
         }
     }
 
-    /// <summary>
-    /// A name that is not already taken, so "Save as" never silently
-    /// produces two entries the user cannot tell apart.
-    /// </summary>
     internal string SuggestName(string preferred)
     {
         string baseName = NormalizeName(preferred);
@@ -147,6 +127,7 @@ internal sealed class MediaLayoutStore
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
         public string Orientation { get; set; } = "portrait";
+        public double DesignAspect { get; set; }
         public string BackgroundColor { get; set; } = "#000000";
         public List<MediaLayerData>? Layers { get; set; }
         public List<MediaWidgetData>? Widgets { get; set; }
@@ -158,6 +139,7 @@ internal sealed class MediaLayoutStore
                 Id = saved.Id,
                 Name = saved.Name,
                 Orientation = saved.Layout.Orientation,
+                DesignAspect = saved.Layout.DesignAspect,
                 BackgroundColor = saved.Layout.BackgroundColor,
                 Layers = saved.Layout.Layers
                     .Select(MediaLayerData.From)
@@ -178,6 +160,7 @@ internal sealed class MediaLayoutStore
                 new MediaLayout
                 {
                     Orientation = Orientation,
+                    DesignAspect = DesignAspect,
                     BackgroundColor = BackgroundColor,
                     Layers = (Layers ?? [])
                         .Select(layer => layer.ToLayer())
@@ -190,9 +173,6 @@ internal sealed class MediaLayoutStore
     }
 }
 
-/// <summary>The picker's "nothing saved" row. The shared header selector
-/// reads a name off whatever is selected, so the placeholder carries one
-/// rather than being a bare string.</summary>
 internal sealed record UnsavedMediaLayout(string Name)
 {
     public override string ToString()
@@ -206,7 +186,6 @@ internal sealed record SavedMediaLayout(
     string Name,
     MediaLayout Layout)
 {
-    /// <summary>Shown in the editor's layout picker.</summary>
     public override string ToString()
     {
         return Name;

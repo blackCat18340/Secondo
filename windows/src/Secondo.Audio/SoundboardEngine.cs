@@ -35,8 +35,6 @@ public sealed class SoundboardEngine : IDisposable
         CachedAudioClip clip = await GetClipAsync(path, cancellationToken).ConfigureAwait(false);
         await _injection.SetMasterVolumeAsync(Math.Clamp(_masterVolume(), 0, 100), cancellationToken).ConfigureAwait(false);
         await _injection.PlayAsync(clip, request.Volume, cancellationToken).ConfigureAwait(false);
-        // The microphone stays in Windows. Only effect PCM reaches this local
-        // playback bus, resolved afresh to follow the system default output.
         string monitorId = _defaultPlaybackDeviceId();
         if (!string.IsNullOrWhiteSpace(monitorId)) GetBus(monitorId).AddClip(clip, request.Volume, path);
     }
@@ -59,15 +57,6 @@ public sealed class SoundboardEngine : IDisposable
         lock (_gate) return _buses.Values.Any(bus => bus.IsPlaying(path));
     }
 
-    /// <summary>Stops one sound.</summary>
-    /// <remarks>
-    /// The local monitor bus mixes a clip per sound, so one of them can be
-    /// taken out on its own. The microphone side cannot: the APO is handed a
-    /// whole buffer per sound and its only stop command clears the lot. So
-    /// the injection is stopped only when nothing else is left playing;
-    /// while other sounds are still going, this sound plays out on the
-    /// microphone even though it has stopped locally.
-    /// </remarks>
     public void Stop(string filePath)
     {
         if (string.IsNullOrWhiteSpace(filePath)) { StopAll(); return; }

@@ -78,7 +78,7 @@ void main() {
         ),
         encrypted,
       );
-      frame(3, 0); // Frame 2 was entirely lost; decoding frame 3 would use a broken reference.
+      frame(3, 0);
       frame(4, 1);
       await recovered.future.timeout(
         const Duration(seconds: 5),
@@ -95,7 +95,6 @@ void main() {
       final healthy = await recoveredInterval.future.timeout(
         const Duration(seconds: 5),
       );
-      // The old loss must not make the host request another IDR forever.
       expect(healthy['droppedFrames'], 0);
       expect(healthy['queueDrops'], 0);
       expect(healthy['completedFrames'], 0);

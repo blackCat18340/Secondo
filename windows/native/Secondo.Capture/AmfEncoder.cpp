@@ -14,8 +14,6 @@ using Microsoft::WRL::ComPtr;
 
 namespace
 {
-/// The runtime ships with the AMD display driver, so a machine without one
-/// simply fails to load it and the caller falls back to the next encoder.
 class AmfRuntime
 {
 public:
@@ -49,8 +47,6 @@ public:
 
     ~AmfRuntime()
     {
-        // The factory belongs to the module; dropping the module last is the
-        // only ordering the runtime accepts.
         _factory = nullptr;
         if (_module != nullptr)
         {
@@ -162,10 +158,6 @@ public:
                         : AMF_VIDEO_ENCODER_PICTURE_TYPE_IDR));
         }
 
-        // The surface wraps the texture the capture loop just wrote, so it
-        // must be submitted and drained before that texture is reused. The
-        // encoder is configured for one frame in flight, which makes the
-        // wait short and bounded rather than a queue of frames deep.
         for (;;)
         {
             AMF_RESULT submitted = _encoder->SubmitInput(surface);
@@ -214,8 +206,6 @@ private:
         _bitrate = static_cast<amf_int64>(
             bitrateMbps == 0 ? 1 : bitrateMbps) * 1'000'000;
 
-        // Usage first: it rewrites every other rate-control property, so a
-        // value set before it is silently replaced.
         if (_hevc)
         {
             Set(AMF_VIDEO_ENCODER_HEVC_USAGE,
@@ -236,8 +226,6 @@ private:
             Set(AMF_VIDEO_ENCODER_HEVC_PEAK_BITRATE, _bitrate);
             Set(AMF_VIDEO_ENCODER_HEVC_VBV_BUFFER_SIZE, VbvBits(_bitrate));
             Set(AMF_VIDEO_ENCODER_HEVC_INITIAL_VBV_BUFFER_FULLNESS, 64);
-            // One GOP per IDR, and the capture loop decides when a GOP
-            // starts, so the only key frames are the ones it asks for.
             Set(AMF_VIDEO_ENCODER_HEVC_GOP_SIZE,
                 static_cast<amf_int64>(_fps) * 2);
             _encoder->SetProperty(
@@ -275,8 +263,6 @@ private:
         Set(AMF_VIDEO_ENCODER_VBV_BUFFER_SIZE, VbvBits(_bitrate));
         Set(AMF_VIDEO_ENCODER_INITIAL_VBV_BUFFER_FULLNESS, 64);
         Set(AMF_VIDEO_ENCODER_IDR_PERIOD, static_cast<amf_int64>(_fps) * 2);
-        // No B-frames: every frame referencing only the one before it is
-        // what lets the receiver show a frame the moment it decodes.
         Set(AMF_VIDEO_ENCODER_B_PIC_PATTERN, 0);
         _encoder->SetProperty(AMF_VIDEO_ENCODER_LOWLATENCY_MODE, true);
         _encoder->SetProperty(AMF_VIDEO_ENCODER_FILLER_DATA_ENABLE, false);
@@ -285,9 +271,6 @@ private:
             AMF_VIDEO_ENCODER_PREENCODE_DISABLED);
     }
 
-    /// One frame of buffer. A deeper buffer lets the rate control smooth
-    /// bursts across frames, which is exactly the delay this stream cannot
-    /// afford.
     amf_int64 VbvBits(amf_int64 bitsPerSecond) const noexcept
     {
         return bitsPerSecond / static_cast<amf_int64>(_fps);
@@ -295,8 +278,6 @@ private:
 
     void Set(const wchar_t* name, amf_int64 value)
     {
-        // A property the installed runtime does not know is not fatal: it
-        // keeps its default, which is what an older driver would have used.
         _encoder->SetProperty(name, value);
     }
 
@@ -326,9 +307,6 @@ private:
                 {
                     return packet;
                 }
-                // Ultra-low-latency keeps one frame in flight, so the output
-                // follows the input within a frame; this spins rather than
-                // sleeps because the wait is measured in microseconds.
                 Sleep(0);
                 continue;
             }

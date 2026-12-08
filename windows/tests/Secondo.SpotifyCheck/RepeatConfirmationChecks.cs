@@ -17,9 +17,6 @@ internal static partial class Program
         var key = new VirtualDeckButton { Action = "spotify", Value = "repeat", Actions = [action] };
         var context = await SpotifyClient.ExecuteAsync(action, CancellationToken.None);
         Check("first repeat press enables context repeat", context is { Active: true, Icon: "spotifyrepeat" });
-        // Set lag after the initial read of context and before the track PUT
-        // by the fixture's command handler, so its read endpoint reports OFF
-        // briefly even though the write has succeeded.
         _lagAfterRepeatWrite = true;
         try
         {

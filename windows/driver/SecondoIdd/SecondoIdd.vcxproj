@@ -77,8 +77,8 @@
   </PropertyGroup>
   <ItemDefinitionGroup>
     <Inf>
-      <DateStamp>07/26/2026</DateStamp>
-      <TimeStamp>103.0.0.0</TimeStamp>
+      <DateStamp>12/05/2026</DateStamp>
+      <TimeStamp>106.0.0.0</TimeStamp>
     </Inf>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">

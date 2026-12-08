@@ -1,14 +1,5 @@
 namespace Secondo.App;
 
-/// <summary>
-/// The glass over a key's LCD, drawn above its art: the recess shading the
-/// top inside edge, a black rim, a diagonal sheen and, in the pixel look, a
-/// faint pixel grid. The receiver's paintDeckGlass draws the same.
-/// </summary>
-/// <remarks>
-/// Laid as the last child of the key's content, which is already clipped to
-/// the LCD's rounded rectangle, so it never reaches the cap.
-/// </remarks>
 internal sealed class VirtualDeckLcdGlass : FrameworkElement
 {
     private static readonly Brush Sheen = Frozen(new LinearGradientBrush(
@@ -25,7 +16,6 @@ internal sealed class VirtualDeckLcdGlass : FrameworkElement
 
     private static readonly Pen Rim = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromArgb(0xF2, 0, 0, 0))), 1));
 
-    /// <summary>One dark pixel line each way every three pixels, tiled.</summary>
     private static readonly Brush PixelGrid = Frozen(new DrawingBrush(new GeometryDrawing(
         Frozen(new SolidColorBrush(Color.FromArgb(0x30, 0, 0, 0))), null,
         new GeometryGroup

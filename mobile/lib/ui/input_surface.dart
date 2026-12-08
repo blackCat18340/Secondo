@@ -158,21 +158,9 @@ class _InputSurfaceState extends State<InputSurface> {
   );
 }
 
-/// MediaCodec renders into a SurfaceView, which must stay in Android's view
-/// hierarchy. Redirecting it into AndroidView's virtual display can decode
-/// successfully while Flutter continues to composite a black texture.
 class AndroidVideoSurface extends StatelessWidget {
   const AndroidVideoSurface({super.key, required this.hybrid});
 
-  /// Whether this device composites platform views through SurfaceControl:
-  /// Hybrid Composition++, which wants API 34 and Vulkan. Where it does, the
-  /// decoder's SurfaceView becomes a layer of its own that SurfaceFlinger
-  /// composites, and no Flutter pass ever touches a video frame. The older
-  /// path draws Flutter's interface into an overlay above the video, which
-  /// costs a read back for every frame Flutter produces.
-  ///
-  /// Probed once at startup rather than here, so the answer is known before
-  /// the first frame instead of a frame later.
   final bool hybrid;
 
   @override

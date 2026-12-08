@@ -4,15 +4,6 @@ using System.Text.Json;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// The open-firmware families that expose themselves over plain HTTP.
-/// </summary>
-/// <remarks>
-/// Shelly, Tasmota and ESPHome all ship with the web interface open and no
-/// password, so one GET returns the name its owner gave it and the relay state.
-/// Only addresses already known to have port 80 open are asked, which keeps this
-/// to a handful of requests instead of 254.
-/// </remarks>
 internal static class HttpDeviceProtocols
 {
     internal static async Task<List<SmartHomeDevice>> DiscoverAsync(
@@ -38,16 +29,12 @@ internal static class HttpDeviceProtocols
         return found;
     }
 
-    /// <summary>Which addresses are listening on port 80 at all.</summary>
     private static async Task<IReadOnlyList<IPAddress>> WithOpenWebPortAsync(
         SmartHomeLan lan,
         CancellationToken cancellationToken)
     {
         var open = new List<IPAddress>();
 
-        // Throttled rather than all at once. Opening 254 sockets in one breath
-        // floods the adapter's send queue and costs other probes their replies —
-        // the mDNS answers went missing exactly this way.
         using var slots = new SemaphoreSlim(32);
         var pending = new List<Task<IPAddress?>>();
         foreach (IPAddress host in lan.Hosts)
@@ -129,7 +116,6 @@ internal static class HttpDeviceProtocols
         return blank >= 0 ? answer[(blank + 4)..] : answer;
     }
 
-    /// <summary>Shelly, both the gen1 REST form and the gen2 RPC form.</summary>
     private static async Task<SmartHomeDevice?> ShellyAsync(
         IPAddress address,
         CancellationToken cancellationToken)
@@ -159,8 +145,6 @@ internal static class HttpDeviceProtocols
             return null;
         }
 
-        // Gen2 keeps the name and the switch state behind an RPC call; gen1 puts
-        // them in /settings and /status.
         bool secondGeneration = root.TryGetProperty("gen", out JsonElement gen)
             && gen.TryGetInt32(out int generation)
             && generation >= 2;
@@ -205,7 +189,6 @@ internal static class HttpDeviceProtocols
         };
     }
 
-    /// <summary>Tasmota and the ESPHome builds that answer the same command.</summary>
     private static async Task<SmartHomeDevice?> TasmotaAsync(
         IPAddress address,
         CancellationToken cancellationToken)
@@ -249,13 +232,6 @@ internal static class HttpDeviceProtocols
         return start >= 0 && end > start ? text[start..(end + 1)] : "{}";
     }
 
-    /// <summary>
-    /// Pull one named value out of a reply without modelling the whole shape.
-    /// </summary>
-    /// <remarks>
-    /// These firmwares nest the same field at different depths between versions
-    /// and between a switch and a bulb, so a search beats a fixed path.
-    /// </remarks>
     private static string? FindString(string? json, string name)
     {
         if (json == null)

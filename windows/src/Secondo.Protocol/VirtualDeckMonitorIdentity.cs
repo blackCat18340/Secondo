@@ -2,7 +2,6 @@
 
 namespace Secondo.Protocol;
 
-/// <summary>Sensor identity is independent of the key's size and sampled value.</summary>
 public static class VirtualDeckMonitorIdentity
 {
     private static readonly HashSet<string> DefaultLabels = new(new[]
@@ -19,13 +18,11 @@ public static class VirtualDeckMonitorIdentity
     {
         string label = action.GetSetting("label", fallback);
         string mode = action.GetSetting("labelMode");
-        // Repair legacy automatic captions, never explicitly customized names.
         if (mode != "custom" && !action.Value.StartsWith("sensor:", StringComparison.Ordinal)
             && (mode == "auto" || IsDefaultLabel(label))) return Label(action.Value, chinese);
         return label;
     }
 
-    /// <summary>The hardware sensor a "sensor:" metric names, or null.</summary>
     public static string? SensorSource(string metric)
     {
         if (!metric.StartsWith("sensor:", StringComparison.Ordinal)) return null;
@@ -38,11 +35,6 @@ public static class VirtualDeckMonitorIdentity
         catch (FormatException) { return null; }
     }
 
-    /// <summary>
-    /// A battery's charge level read through LibreHardwareMonitor, which
-    /// stops updating once Windows retags the battery. battery.level reads
-    /// the same figure from Windows directly.
-    /// </summary>
     public static bool IsBatteryCharge(string metric) =>
         SensorSource(metric) is string source
             && source.StartsWith("/battery/", StringComparison.Ordinal)
@@ -88,15 +80,6 @@ public static class VirtualDeckMonitorIdentity
             .Select(part => part.Length <= 3 ? part.ToUpperInvariant() : char.ToUpperInvariant(part[0]) + part[1..])),
     };
 
-    /// <summary>
-    /// The deck icon a reading wears, from the shared drawings.
-    /// </summary>
-    /// <remarks>
-    /// A monitoring key used to draw one picture before a reading arrived --
-    /// the key's own icon -- and a different one after, from the outlines
-    /// below, in a different style. Same key, same sensor, two drawings. The
-    /// shared set has all of these now, so both faces name the same file.
-    /// </remarks>
     public static string DeckIcon(string metric) => Icon(metric) switch
     {
         "cpu" => "chip",

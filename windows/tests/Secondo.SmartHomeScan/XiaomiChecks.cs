@@ -20,7 +20,6 @@ internal static class XiaomiChecks
 
     internal static async Task RunAsync()
     {
-        // RFC 6229, 40-bit key, offset 1024.
         Require(Convert.ToHexString(XiaomiCloudClient.Rc4Drop([1, 2, 3, 4, 5], new byte[16]))
             == "30ABBCC7C20B01609F23EE2D5F6BB7DF", "RC4-drop1024 vector");
         string nonce = XiaomiCloudClient.CreateNonce(DateTimeOffset.UnixEpoch.AddMinutes(1), [0,1,2,3,4,5,6,7]);
@@ -122,10 +121,6 @@ internal static class XiaomiChecks
             try { await client.BeginLoginAsync(true, cancellation.Token); throw new Exception("Cancellation ignored"); }
             catch (OperationCanceledException) { }
         }
-        // A bulb on a switched socket comes back with a restarted clock, so
-        // the remembered reading fails and the handshake has to be said
-        // again. A refresh cut off before that retry finishes reports a
-        // working bulb as offline, every poll, for ever.
         TimeSpan worstCase = MiioLocal.RememberedWait + MiioLocal.GreetingWait + MiioLocal.AnswerWait;
         if (MiioLocal.RefreshBudget <= worstCase)
         {

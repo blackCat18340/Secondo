@@ -144,7 +144,6 @@ internal sealed class SecondoDialog : Window
             action.Click += (_, _) => CloseWith(selected);
             actions.Children.Add(action);
         }
-        // No footer band: the buttons sit under the message they answer.
         var footer = new Border
         {
             Margin = new Thickness(0, 24, 0, 0),
@@ -282,8 +281,6 @@ internal sealed class SecondoDialog : Window
             affirmativeLabel,
             negativeLabel);
 
-    // Operational failures must not disable a topmost Desktop Deck. Keep
-    // errors visible in front of their owner without starting a modal loop.
     internal static void ShowNotice(Window owner, string message, string caption, MessageBoxImage image)
     {
         if (!owner.IsLoaded) return;

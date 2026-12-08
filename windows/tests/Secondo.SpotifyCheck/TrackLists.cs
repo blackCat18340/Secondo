@@ -16,10 +16,6 @@ internal static partial class Program
     private static string _trackCurrentKind = "track";
     private static string _trackTitle = "Around the World";
 
-    /// <summary>
-    /// Spotify answers with a null item, not a missing one, when the active
-    /// device has nothing loaded on it.
-    /// </summary>
     private static bool _playerItemNull;
 
     private static string Track(string id, bool playable = true, bool owned = true) => JsonSerializer.Serialize(new
@@ -27,7 +23,6 @@ internal static partial class Program
         is_playable = playable, album = new { uri = owned ? "spotify:album:" + id + "-album" : null,
             images = new[] { new { url = "https://i.scdn.co/image/test", width = 64 } } } });
 
-    /// <summary>A simplified album track: no wrapper, no album, no cover.</summary>
     private static string Bare(string id) => JsonSerializer.Serialize(new
     { uri = "spotify:track:" + id, name = "Song " + id, artists = new[] { new { name = "Artist" } } });
 
@@ -54,8 +49,6 @@ internal static partial class Program
                 : (200, "{\"currently_playing\":" + Track("track1") + ",\"queue\":["
                     + Track("track2") + "," + Track("track2") + "," + Track("track3", owned: false) + "]}");
         }
-        // An album's songs come back as the entries themselves, with no
-        // wrapper and no album on them, so no cover either.
         if (path.StartsWith("/v1/albums/1kCHru7uhxBUdzkm4gzRQc/tracks?", StringComparison.Ordinal))
         {
             if (path.Contains("limit=1&", StringComparison.Ordinal))
@@ -88,9 +81,6 @@ internal static partial class Program
         Check("duplicate songs have distinct row IDs", list.TrackList.Rows[1].Id != list.TrackList.Rows[2].Id);
         Check("cover address is supplied without an artwork network request", list.TrackList.Rows[0].ImageUrl == "https://i.scdn.co/image/test"
             && !Seen.Any(path => path.EndsWith("/image/test", StringComparison.Ordinal)));
-        // A phone on USB alone cannot fetch the cover itself and asks the PC
-        // for it, row by row: the answer carries it on every row that shares
-        // it, for one download at most and no Web API call.
         Seen.Clear();
         VirtualDeckState covered = await SpotifyClient.SelectTrackAsync(key, "cover:" + list.TrackList.Rows[0].Id, default);
         Check("a cover a phone asks for comes back on every row that shares it",

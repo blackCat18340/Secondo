@@ -90,13 +90,8 @@ internal sealed class DesktopDeckPlacementHistory
             item => SameMonitor(item.MonitorId, monitor.Id));
         Rect work = monitor.WorkArea;
         DesktopDeckGridSize? grid = GridSize(monitor.Id, columns, rows, keyScale);
-        // Older records contain one size for every grid. Keep their position
-        // and monitor preference, but derive a fresh size for a new grid.
         double savedWidth = columns > 0 ? grid?.Width ?? defaultSize.Width : saved?.Width ?? defaultSize.Width;
         double savedHeight = rows > 0 ? grid?.Height ?? defaultSize.Height : saved?.Height ?? defaultSize.Height;
-        // The deck used to carry an 8-DIP transparent margin on every side.
-        // A size saved as that old default is today's default, not 16 DIPs
-        // of empty frame.
         if (Math.Abs(savedWidth - defaultSize.Width - 16) < 1 && Math.Abs(savedHeight - defaultSize.Height - 16) < 1)
             (savedWidth, savedHeight) = (defaultSize.Width, defaultSize.Height);
         double width = Math.Min(work.Width, Math.Max(
@@ -138,7 +133,6 @@ internal sealed class DesktopDeckPlacementHistory
         {
             _monitors.RemoveAt(index);
         }
-        // A missing preferred monitor stays ahead of automatic fallback monitors.
         _monitors.Insert(preferMonitor ? 0 : index >= 0 ? index : _monitors.Count, saved);
         if (columns > 0 && rows > 0)
         {

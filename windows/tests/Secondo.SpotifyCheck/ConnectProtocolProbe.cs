@@ -12,11 +12,6 @@ internal static partial class Program
     private sealed record ConnectProbeCheck(string Name, string Status, string Detail,
         int? HttpStatus = null, double? ElapsedMs = null, string? Error = null, int? NativeError = null);
 
-    // Opt-in diagnostic only. The default command performs no registration;
-    // the explicit state command temporarily registers a non-player observer.
-    // Neither sends playback commands, refreshes/writes credentials, adopts a
-    // private client identity, or makes public Web API requests.
-    // A successful Dealer handshake alone does not verify queue selection.
     private static async Task<int> RunConnectProtocolProbeAsync(string output, bool inspectState = false)
     {
         var checks = new List<ConnectProbeCheck>();
@@ -75,8 +70,6 @@ internal static partial class Program
             socket.Options.CollectHttpResponseDetails = true;
             socket.Options.SetRequestHeader("User-Agent", "Secondo-Connect-Probe/0.8.1");
             var socketTimer = Stopwatch.StartNew();
-            // Never log this URI, an exception message, response headers, or a
-            // raw Dealer payload: all may contain authorization or account IDs.
             var authenticatedEndpoint = new UriBuilder(endpoint!)
             {
                 Query = "access_token=" + Uri.EscapeDataString(settings.AccessToken),
@@ -123,7 +116,6 @@ internal static partial class Program
             }
             catch (OperationCanceledException) when (receiveTimeout.IsCancellationRequested)
             {
-                // No reconnect loop and no inferred authentication failure.
             }
             checks.Add(new("dealer-connection-notice", connectionObserved ? "Pass" : "Blocked",
                 connectionObserved ? "A connection notice arrived; its account-specific contents were not recorded."
@@ -173,7 +165,7 @@ internal static partial class Program
             string json = JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true });
             File.WriteAllText(path, json);
             Console.WriteLine(json);
-            return 2; // Not an acceptance pass, even if authorization succeeded.
+            return 2;
         }
     }
 

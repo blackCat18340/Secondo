@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [ValidatePattern('^\d+\.\d+\.\d+(?:\.\d+)?$')]
-    [string]$Version = '1.0.0',
+    [string]$Version = '1.1.0',
     [string]$Configuration = "Release",
     [string]$OutputDirectory = ""
 )
@@ -104,11 +104,32 @@ if ($LASTEXITCODE -ne 0) {
     throw "Native capture build failed."
 }
 
+# The drivers are test-signed with a certificate of Secondo's own. Left to
+# itself the WDK makes one named after the Windows account that builds them,
+# and every user who installs Secondo then trusts that name.
+$driverSigningSubject = 'CN=Secondo Driver Test Signing'
+$driverSigning = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
+    Where-Object { $_.Subject -eq $driverSigningSubject -and $_.NotAfter -gt (Get-Date).AddYears(1) } |
+    Sort-Object NotAfter -Descending |
+    Select-Object -First 1
+if ($null -eq $driverSigning) {
+    $driverSigning = New-SelfSignedCertificate `
+        -Type CodeSigningCert `
+        -Subject $driverSigningSubject `
+        -KeyAlgorithm RSA `
+        -KeyLength 3072 `
+        -HashAlgorithm SHA256 `
+        -NotAfter (Get-Date).AddYears(10) `
+        -CertStoreLocation Cert:\CurrentUser\My
+}
+
 & $nativeMsbuild `
     (Join-Path $projectRoot "windows\driver\SecondoIdd.sln") `
     "/p:Configuration=$Configuration" `
     "/p:Platform=x64" `
     "/p:Inf2CatUseLocalTime=true" `
+    "/p:SignMode=TestSign" `
+    "/p:TestCertificate=$($driverSigning.Subject) | $($driverSigning.Thumbprint)" `
     "/m:1" `
     "/nr:false"
 if ($LASTEXITCODE -ne 0) {

@@ -4,8 +4,6 @@ namespace Secondo.App;
 
 internal sealed record VirtualDeckImport(string Kind, VirtualDeckLayout Layout, string RootButtonId = "");
 
-/// <summary>Validates complete transfers before extraction; exports are
-/// committed only after their replacement archive has been fully written.</summary>
 internal static class VirtualDeckPackage
 {
     internal const string ProfileKind = "profile", ComponentKind = "component", LegacyKind = "deck";
@@ -91,7 +89,6 @@ internal static class VirtualDeckPackage
             using Stream input = assetEntry.Open(); using var bytes = new MemoryStream(); input.CopyTo(bytes);
             byte[] content = bytes.ToArray(); Verify(asset, content); verified.Add((asset, content));
         }
-        // No files, directories or editor state are changed above this point.
         if (extract)
             foreach ((VirtualDeckAsset asset, byte[] bytes) in verified)
             {

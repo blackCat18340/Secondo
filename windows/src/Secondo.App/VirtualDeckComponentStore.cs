@@ -64,11 +64,11 @@ internal sealed class VirtualDeckComponentStore(VirtualDeckStorage storage)
                 ImageSource? preview = null;
                 try { preview = Preview(path, package.Layout, button.Icon); }
                 catch (Exception error) when (error is IOException or NotSupportedException or System.Runtime.InteropServices.COMException or ArgumentException)
-                { /* Keep the reusable control even when its optional preview cannot be decoded. */ }
+                {  }
                 result.Add(new(System.IO.Path.GetFileNameWithoutExtension(path), path, package.Layout.Name, button, preview));
             }
             catch (Exception error) when (error is IOException or InvalidDataException or System.Text.Json.JsonException or NotSupportedException)
-            { /* An invalid library file cannot become an executable control. */ }
+            {  }
         }
         return result.OrderBy(entry => entry.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }

@@ -1,31 +1,16 @@
 ﻿namespace Secondo.Host.SmartHome;
 
-/// <summary>How a brand is brought in.</summary>
 internal enum SmartHomeSetup
 {
-    /// <summary>Nothing to do. Scan and it works.</summary>
     None,
 
-    /// <summary>Sign in on the maker's own page.</summary>
     SignIn,
 
-    /// <summary>A key copied out of the maker's own app.</summary>
     AppToken,
 
-    /// <summary>Found and named, with no control path here yet.</summary>
     ReadOnly,
 }
 
-/// <summary>
-/// A brand, in one line.
-/// </summary>
-/// <remarks>
-/// There used to be a paragraph per maker here, which was wrong twice over:
-/// nobody reads an essay in a device list, and the one thing anybody needs from
-/// it — is there anything I have to do — was buried inside. The summary answers
-/// that, and a note appears only where there is an actual step or an actual
-/// limit.
-/// </remarks>
 internal sealed record SmartHomeBrand(
     string Id,
     string Name,
@@ -36,7 +21,6 @@ internal sealed record SmartHomeBrand(
 
     public required string SummaryEn { get; init; }
 
-    /// <summary>Only where something must be done, or something will not work.</summary>
     public string? NoteZh { get; init; }
 
     public string? NoteEn { get; init; }

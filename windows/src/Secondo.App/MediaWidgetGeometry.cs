@@ -48,12 +48,6 @@ internal static class MediaWidgetGeometry
             bounds.Top + bounds.Height * (south ? 1 - inset : inset));
     }
 
-    /// <summary>
-    /// A value widget's box hugs its widest reading: its width follows its
-    /// height, look, font and label. With <paramref name="anchor"/>, the edge
-    /// the text is aligned to stays put; <paramref name="edgeOverWidth"/> is
-    /// the canvas short edge over its width, the unit change from Width to CenterX.
-    /// </summary>
     internal static MediaWidget FitValue(MediaWidget widget, double edgeOverWidth, bool anchor = true)
     {
         if (widget.Kind != "value") return widget;
@@ -90,7 +84,6 @@ internal static class MediaWidgetGeometry
         }
         else if (widget.Kind == "value")
         {
-            // The width follows the reading, so a corner drag sets the height.
             resized = FitValue(widget with
             {
                 Height = Math.Clamp(widget.Height + (south ? delta.Y : -delta.Y) / edge, 0.04, 2),

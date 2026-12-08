@@ -58,10 +58,6 @@ internal static partial class Program
                 Check("selecting a key reveals the contextual strip", strip.IsVisible);
                 Rect stripRect = Bounds(strip, viewport), keyRect = Bounds(view, viewport);
                 Check("the strip is below the actual selected key", stripRect.Top >= keyRect.Bottom);
-                // The strip belongs to the workbench, not to the deck. It
-                // used to be centred on how wide the deck was drawn, so
-                // every zoom and drag slid it along; now it is centred on
-                // the bench and the deck can move underneath it.
                 var frame = Find<Border>(editor, "DevicePreviewFrame");
                 Invoke(editor, "PositionKeyStrip"); Pump(); editor.UpdateLayout(); Pump();
                 Rect bench = Bounds(strip, viewport);
@@ -85,9 +81,6 @@ internal static partial class Program
                 Check("actions open in a dedicated sheet", Find<Grid>(editor, "KeyActionsOverlay").IsVisible && Find<ScrollViewer>(editor, "KeyInspectorScroll").IsVisible);
                 Rect sheetBounds = Bounds(Find<Grid>(editor, "KeyActionsOverlay").Children.OfType<Border>().Single(), Find<Grid>(editor, "EditorWorkspace"));
                 Check("action sheet fits inside the real window at minimum and normal sizes", sheetBounds.Top >= 0 && sheetBounds.Bottom <= Find<Grid>(editor, "EditorWorkspace").ActualHeight + 1);
-                // The sheet is one key and one of its presses (design D): the
-                // key's name with the press under it, three press marks
-                // beside them, and that press's steps as a row of small keys.
                 var list = Find<ListBox>(editor, "ActionsListBox");
                 object[] Rows() => [.. list.Items.Cast<object>()];
                 VirtualDeckAction ActionOf(object row) => (VirtualDeckAction)row.GetType().GetProperty("Action", flags)!.GetValue(row)!;
@@ -104,17 +97,14 @@ internal static partial class Program
                     && Rows().Length == 2 && Rows()[1].GetType().Name == "ActionAddRow");
                 Check("every key shows how its steps run, one step or many", Find<ComboBox>(editor, "ActionModeComboBox").IsVisible);
                 Check("which press runs a step is its press mark, not a field", !Find<ComboBox>(editor, "ActionPressComboBox").IsVisible);
-                // A press mark shows that press's steps and edits its first.
                 Marks()[2].RaiseEvent(Event()); Pump();
                 Check("a press mark shows that press's steps",
                     Shown() == "long" && Steps().Length == 1
                     && ReferenceEquals(Invoke(editor, "SelectedAction"), key.Actions[2])
                     && Find<TextBlock>(editor, "ActionSheetSubtitleText").Text == LocalizationManager.Text("長按時", "On long press"));
-                // The add slot sits in the row but is not a step to select.
                 var editing = Invoke(editor, "SelectedAction");
                 list.SelectedIndex = Rows().Length - 1; Pump();
                 Check($"the add slot cannot be selected (width {width})", ReferenceEquals(Invoke(editor, "SelectedAction"), editing));
-                // Dropping a step on another press mark moves it to that press.
                 Marks()[0].RaiseEvent(Event()); Pump();
                 VirtualDeckAction travelling = key.Actions.First(action => string.IsNullOrEmpty(action.Press) || action.Press == "single");
                 Button longMark = Marks()[2];
@@ -123,13 +113,10 @@ internal static partial class Program
                 longMark.RaiseEvent(cross); Pump();
                 Check("dropping a step on another press mark moves it there",
                     travelling.Press == "long" && cross.Handled && Shown() == "long" && Steps().Length == 2);
-                // Among several steps the wait before each is out beside them,
-                // not shut in Advanced.
                 var wait = Find<FrameworkElement>(editor, "ActionDelayRow");
                 Check("several steps show their wait in the open",
                     wait.IsVisible && wait.Parent != Find<Panel>(editor, "AdvancedDelayHome"));
                 Save("actions-steps", editor);
-                // Dropping a step on another inside one press reorders that press.
                 Pump(); list.UpdateLayout();
                 object[] longs = Steps();
                 VirtualDeckAction first = ActionOf(longs[0]), second = ActionOf(longs[1]);
@@ -144,8 +131,6 @@ internal static partial class Program
                 Invoke(editor, "UpdateInspector"); Pump();
                 Check("a background inspector refresh preserves the step being edited",
                     ReferenceEquals(Invoke(editor, "SelectedAction"), actionBeforeRefresh) && Shown() == "long");
-                // A press with nothing on it says how to start, and its add
-                // slot adds there.
                 Marks()[0].RaiseEvent(Event()); Pump();
                 Check("an empty press stays on show and says how to start",
                     Shown() == "single" && Steps().Length == 0 && Invoke(editor, "SelectedAction") == null
@@ -157,9 +142,6 @@ internal static partial class Program
                 add.RaiseEvent(Event()); Pump();
                 Check("the add slot opens a menu of what can be added",
                     add.ContextMenu is { IsOpen: true } && add.ContextMenu.Items.Count > 0);
-                // A category only earns its place if its contents can be
-                // reached: the template has to give a nested item somewhere
-                // to put its children.
                 var category = add.ContextMenu!.Items.OfType<MenuItem>().First(entry => entry.HasItems);
                 category.IsSubmenuOpen = true; Pump();
                 Settle(() => category.Template.FindName("PART_Popup", category) is Popup { IsOpen: true, Child: not null });
@@ -286,9 +268,6 @@ internal static partial class Program
                 key.Actions[0].Settings["volume"] = "NaN";
                 Invoke(editor, "UpdateInspector");
                 Check("a non-finite sound volume restores the default", soundVolume.Value == 100);
-                // A step added to a key that already does something keeps the
-                // key's own look: picking a sound for a second step used to
-                // rename the key after the sound and swap its icon.
                 var soundSteps = key.Actions;
                 (string keptTitle, string keptIcon) = (key.Title, key.Icon);
                 key.Title = "YT"; key.Icon = "youtube";
@@ -363,9 +342,6 @@ internal static partial class Program
                 playlists.SelectedIndex = 0; Pump();
                 Check("choosing a playlist stores its URI and name and closes the inline list", key.Actions[0].Settings["uri"] == "spotify:playlist:morning" && key.Actions[0].Settings["targetName"] == "Morning" && !Find<Border>(editor, "SpotifyInlinePicker").IsVisible);
                 Check("editing does not mutate the caller's saved layout", JsonSerializer.Serialize(source) == original);
-                // The family is a fallback list (Segoe UI for Latin, then the
-                // bundled Noto Sans TC); Chinese is drawn by the first family
-                // that has the glyph, so that one must be the bundled font.
                 Uri? cjkFont = editor.FontFamily.Source.Split(',')
                     .Select(name => new Typeface(new FontFamily(editor.FontFamily.BaseUri ?? new Uri("pack://application:,,,/"), name.Trim()),
                         FontStyles.Normal, FontWeights.Normal, FontStretches.Normal))
@@ -399,9 +375,6 @@ internal static partial class Program
             Check("Media Panel has no right column and no destructive advanced mode", Find<Grid>(media, "EditorWorkspace").ColumnDefinitions.Count == 2 && media.FindName("AdvancedButton") == null && typeof(MediaLayoutEditor).GetField("_advanced", flags) == null);
             var widgets = Field<List<MediaWidget>>(media, "_widgets");
             Invoke(media, "SelectOnlyWidget", widgets[0]); Invoke(media, "Render");
-            // The strip carries the selection's own settings the way the deck's
-            // key strip does: the fields you always reach for are on it, the
-            // rest are named links beside them, and nothing opens first.
             Settle(() => Find<StackPanel>(media, "WidgetStripFields").Children.Count > 0);
             var stripFields = Find<StackPanel>(media, "WidgetStripFields");
             var stripLinks = Find<StackPanel>(media, "WidgetStripLinks");
@@ -410,8 +383,6 @@ internal static partial class Program
                 && Find<Border>(media, "LayerTools").IsVisible
                 && stripFields.Children.Count > 0 && stripLinks.Children.Count > 0
                 && !Find<Popup>(media, "WidgetSectionPopup").IsOpen);
-            // One line, like the deck's: the strip is never taller than the
-            // row of controls standing in it.
             Check("the strip stays a single line", Find<Border>(media, "LayerTools").ActualHeight < 64);
             var appearance = stripLinks.Children.OfType<Button>().First(button =>
                 (string)button.Content == LocalizationManager.Text("外觀", "Appearance"));
@@ -422,9 +393,6 @@ internal static partial class Program
                 && Find<ContentControl>(media, "WidgetSectionBody").Content is StackPanel body && body.Children.Count > 0);
             SavePopup("media-display", Find<Popup>(media, "WidgetSectionPopup"));
             Find<Popup>(media, "WidgetSectionPopup").IsOpen = false; Pump();
-            // Settings and the selection strip take turns in the same place
-            // under the device, and a click on the bench puts the selection
-            // down so settings comes back.
             Check("the strip stands where panel settings does, one at a time",
                 Find<Border>(media, "LayerTools").IsVisible
                 && !Find<Button>(media, "PanelSettingsButton").IsVisible);
@@ -435,9 +403,6 @@ internal static partial class Program
                 Field<string?>(media, "_selectedWidgetId") == null
                 && !Find<Border>(media, "LayerTools").IsVisible
                 && Find<Button>(media, "PanelSettingsButton").IsVisible);
-            // With a wallpaper the bench puts it down too, all the way: it used
-            // to leave the wallpaper being edited, so the next click on a
-            // widget dragged the wallpaper and the next picture replaced it.
             string wallpaperPath = Path.Combine(output, "wallpaper.png");
             SaveAuditBitmap(wallpaperPath, new WriteableBitmap(8, 8, 96, 96, PixelFormats.Pbgra32, null));
             var wallpaper = new EditorLayer(new MediaLibraryItem(wallpaperPath), new MediaLayer { Path = wallpaperPath, Cover = true, Fit = "crop" });
@@ -456,8 +421,6 @@ internal static partial class Program
                 !Field<bool>(media, "_editingBackground") && Field<string?>(media, "_selectedWidgetId") == widgets[0].Id);
             layers.Remove(wallpaper);
             Invoke(media, "SelectOnlyWidget", widgets[0]); Invoke(media, "Render"); Pump();
-            // The canvas carries no zoom readout at rest; Ctrl+wheel zooms and
-            // the one quiet link puts it back, exactly as the deck does.
             Check("the canvas has no permanent zoom pill",
                 media.FindName("CanvasInfo") == null && media.FindName("ZoomValueButton") == null
                 && !Find<Button>(media, "ZoomResetButton").IsVisible);
@@ -469,17 +432,10 @@ internal static partial class Program
             Check("the reset link puts the view back and stands down",
                 !Find<Button>(media, "ZoomResetButton").IsVisible);
             Save("media-portrait", media);
-            // The Background/Elements pair is gone: it only decided whether
-            // the fit controls appeared in the middle of the bottom bar, and
-            // with no background layer that made it look like a dead switch.
-            // Selecting a cover layer does the same job on its own.
             Check("the background and element mode buttons are gone",
                 media.FindName("BackgroundModeButton") == null && media.FindName("ForegroundModeButton") == null);
             Click(media, "PanelSettingsButton");
             Check("opening panel settings never discards widgets", widgets.Count == 1 && widgets[0].Id == "ring");
-            // What is in the layout is not a setting of the panel: the stack
-            // lives in the rail, where it stays readable while you work, and
-            // the card keeps only the shape and the colour.
             Check("panel settings hold the panel's own shape and colour",
                 Find<Grid>(media, "PanelSettingsOverlay").IsVisible
                 && Find<Button>(media, "PortraitButton").IsVisible
@@ -497,28 +453,20 @@ internal static partial class Program
             Check("orientation changes do not alter widget contents or lose the background", ((MediaLayout)Invoke(media, "Current")!).Orientation == "landscape" && widgets[0].Id == "ring" && ((MediaLayout)Invoke(media, "Current")!).BackgroundColor == "#26304A");
             Save("media-settings", media);
             Invoke(media, "ClosePanelSettings_Click", media, Event());
-            // A real PNG fixture is read directly; this does not import into the user's library.
             string image = Path.Combine(output, "sample.png");
             SaveAuditBitmap(image, CaptureAuditElement(new Border { Width = 100, Height = 100, Background = Brushes.DarkOrange }, 100, 100));
             var asset = new MediaLibraryItem(image);
             Field<Dictionary<string, MediaLibraryItem>>(media, "_assets")[image] = asset;
             Invoke(media, "AddLayer", asset, .5, .5); Pump();
-            // A picture arrives as an ordinary layer and is promoted from the
-            // strip. That used to need the Background mode button first, which
-            // is now gone: one way in is enough.
             Settle(() => Find<Button>(media, "CoverButton").IsVisible);
             Click(media, "CoverButton"); Pump();
             Check("adding a background preserves existing widgets", widgets.Count == 1 && ((IList)Field<object>(media, "_layers")).Count == 1 && ((MediaLayout)Invoke(media, "Current")!).Layers[0].Cover);
             Invoke(media, "AddLayer", asset, .5, .5); Pump();
             Check("replacing the explicit background does not stack backgrounds or remove widgets", widgets.Count == 1 && ((MediaLayout)Invoke(media, "Current")!).Layers.Count == 1);
-            // Dropping onto a selected background replaces it; let go of it
-            // first and the same drop becomes a layer of its own.
             Invoke(media, "SelectOnly", new object?[] { null }); Pump();
             Invoke(media, "AddLayer", asset, .3, .4); Pump();
             current = (MediaLayout)Invoke(media, "Current")!;
             Check("adding a media element creates a movable independent layer", current.Layers.Count == 2 && !current.Layers[1].Cover && current.Widgets.Count == 1);
-            // Clearing acts on the background you have hold of, which the
-            // Background button used to select on the way past.
             object cover = ((IList)Field<object>(media, "_layers")).Cast<object>()
                 .First(layer => (bool)layer.GetType()
                     .GetProperty("Cover", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
@@ -554,9 +502,6 @@ internal static partial class Program
         static object? Invoke(object owner, string method, params object?[] args) => owner.GetType().GetMethods(flags).Single(m => m.Name == method && m.GetParameters().Length == args.Length).Invoke(owner, args);
         static RoutedEventArgs Event() => new(Button.ClickEvent);
         static void Click(Window window, string name) { Find<Button>(window, name).RaiseEvent(Event()); Pump(); }
-        // A transparent popup is its own window: its child is laid out on a
-        // later pass than the click that opened it, and how much later moved
-        // when this process stopped using the GPU.
         static void Settle(Func<bool> ready)
         {
             for (int attempt = 0; attempt < 40 && !ready(); attempt++) Pump();

@@ -31,49 +31,24 @@ public sealed class SpotifySettings
     public string CacheNamespace { get; set; } = string.Empty;
 }
 
-/// <summary>
-/// Spotify Web API access owned by the per-user local broker. PKCE avoids
-/// shipping a client secret; Spotify's quota and allowlist rules still apply.
-/// </summary>
 internal static partial class SpotifyClient
 {
-    /// <summary>
-    /// Where the Web API lives. Only a test points this anywhere else, and
-    /// it is how every key below gets exercised without a real account.
-    /// </summary>
     internal static string ApiBase { get; set; } =
         "https://api.spotify.com/v1/";
 
-    /// <summary>Where tokens are minted; same reason.</summary>
     internal static string TokenEndpoint { get; set; } =
         "https://accounts.spotify.com/api/token";
 
     private const string Redirect = "http://127.0.0.1:28187/spotify/";
 
-    /// <summary>
-    /// The address Spotify sends the browser back to, which has to be
-    /// allowlisted in whichever Spotify application is being used. Shown to
-    /// anyone registering their own, because it is the one thing they cannot
-    /// guess and the one thing that silently breaks the consent if it is
-    /// wrong. Loopback over plain http is what Spotify's own example uses.
-    /// </summary>
     internal static string RedirectUri => Redirect;
 
-    /// <summary>Where to register an application, for the same reason.</summary>
     internal const string DashboardUrl = "https://developer.spotify.com/dashboard/create";
     private const string Scopes =
         "user-read-playback-state user-modify-playback-state "
         + "user-read-currently-playing user-library-modify "
         + "user-library-read playlist-read-private "
-        // Reading the account tells free from Premium, which is the
-        // difference between "this is broken" and "Spotify does not allow
-        // apps to control playback on a free account".
         + "playlist-read-collaborative user-read-private "
-        // Spotify's queue is "now and next": it carries no history, so for
-        // a playlist it will not let us list, the songs already played have
-        // to come from somewhere. They come from here, with the context
-        // they were played from attached, which is what makes them
-        // placeable above the current song instead of guessed at.
         + "user-read-recently-played";
 
     internal static HttpClient Http { get; set; } = new()
@@ -93,20 +68,8 @@ internal static partial class SpotifyClient
     internal static TimeSpan BackgroundReadMaxAge { get; set; } = TimeSpan.FromSeconds(30);
     internal static TimeSpan TransientReadRetryDelay { get; set; } = TimeSpan.FromSeconds(2);
 
-    /// <summary>
-    /// How long the playlist context, device volume and library state may be
-    /// reused while Windows is supplying the playback itself.
-    /// </summary>
-    // Track changes and commands invalidate this shared player cache immediately.
-    // The timer only corrects changes that Windows media events cannot identify.
     internal static TimeSpan MetadataReadMaxAge { get; set; } = TimeSpan.FromMinutes(2);
 
-    /// <summary>
-    /// The track the playlist context, volume and library state were last
-    /// read for.
-    /// </summary>
-    // Track identity comes from Windows events. Context-only changes are not
-    // exposed by GSMTC and still require cloud correction.
     private static string _metadataTrack = "";
     internal static TimeSpan PollInterval => TimeSpan.FromSeconds(1);
     internal static async Task<TimeSpan> ContinuousControlIntervalAsync(VirtualDeckButton key, CancellationToken ct)
@@ -152,11 +115,6 @@ internal static partial class SpotifyClient
         }
     }
 
-    /// <summary>
-    /// True when the account was connected before Secondo needed one of
-    /// the permissions it now uses. Spotify answers 403 for anything the old
-    /// token does not cover, and only a new consent fixes it.
-    /// </summary>
     internal static bool NeedsReconnect
     {
         get
@@ -178,10 +136,6 @@ internal static partial class SpotifyClient
         }
     }
 
-    /// <summary>
-    /// Runs the browser consent once and keeps the refresh token. The code
-    /// verifier never leaves this process, so nothing secret is shipped.
-    /// </summary>
     internal static async Task<SpotifySettings> ConnectAsync(
         string clientId,
         CancellationToken cancellationToken)
@@ -265,8 +219,6 @@ internal static partial class SpotifyClient
         {
             if (await TryExecuteLocalAsync(action, cancellationToken).ConfigureAwait(false) is { } local)
             {
-                // Local controls do not change playlist contents or cloud-only
-                // facts. A different song invalidates those through ObserveLocalTrack.
                 return local;
             }
             CheckApiAvailability();
@@ -305,8 +257,6 @@ internal static partial class SpotifyClient
                     cancellationToken).ConfigureAwait(false);
                 break;
             case "previous":
-                // Past the first few seconds, "previous" means "start this
-                // one again" — which is what Spotify's own button does.
                 JsonElement? current = await CommandPlayerAsync(token, cancellationToken).ConfigureAwait(false);
                 if (current is JsonElement now
                     && now.TryGetProperty("progress_ms", out JsonElement into)
@@ -355,8 +305,6 @@ internal static partial class SpotifyClient
                     .ConfigureAwait(false);
                 break;
             case "nowplaying":
-                // Every other deck plugin makes the display key a play/pause
-                // as well; a key that does nothing when pressed feels broken.
                 commanded = await PlayPauseAsync(token, cancellationToken)
                     .ConfigureAwait(false);
                 break;
@@ -401,11 +349,6 @@ internal static partial class SpotifyClient
         return state;
     }
 
-    /// <summary>
-    /// What one read of the player tells every Spotify key: the display key
-    /// wants art and progress, shuffle and repeat want their own switch, and
-    /// the like key wants to know whether this track is saved.
-    /// </summary>
     internal sealed record SpotifySnapshot(
         bool Playing,
         string Title,
@@ -444,11 +387,6 @@ internal static partial class SpotifyClient
         using var usage = SpotifyUsage.Observe(requireApiMetadata ? "read:metadata" : "read:snapshot");
         if (await ReadLocalSnapshotAsync(cancellationToken).ConfigureAwait(false) is { } local)
         {
-            // GSMTC supplies playback and artwork, not playlist context,
-            // library IDs or Spotify's device volume. Fetch those only when
-            // the deck actually contains controls that need them.
-            // A source/track can change in Spotify even while it is paused.
-            // Its identity invalidates the shared cache on the next local read.
             if ((requireApiMetadata || requireVolume || CloudConfirmationPending) && IsConnected
                 && (!requireVolume || VolumeReadReady))
             {
@@ -480,11 +418,8 @@ internal static partial class SpotifyClient
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested && IsTransientReadFailure(error))
         {
-            // A failed read says nothing about playback. Keep the last confirmed state.
             return _last is { } previous ? ReconcileVolume(previous) with { Quality = "stale" } : null;
         }
-        // A command or native event may have overtaken this HTTP read. Do
-        // not let its response overwrite the newer shared playback state.
         if (cloudRevision != PlaybackRevision) return _last;
         if (player is not JsonElement state
             || !state.TryGetProperty("item", out JsonElement item)
@@ -496,13 +431,9 @@ internal static partial class SpotifyClient
                     : ReconcileVolume(_last) with { Playing = false, Progress = -1, ContextKnown = false,
                         ShuffleKnown = false, RepeatKnown = false };
             if (ReconcileSelectedPlayback(null) is { } selected) return selected;
-            // During a confirmed repeat transition the read endpoint can
-            // briefly return 204. That is not evidence that repeat is OFF.
             if (_last != null && Volatile.Read(ref _repeatConfirmation) is { } pending
                 && System.Diagnostics.Stopwatch.GetTimestamp() < pending.Expires)
                 return _last with { Repeat = pending.Mode != "off", RepeatMode = pending.Mode, Quality = "pending" };
-            // A missing player is not a confirmed pause/repeat/shuffle change.
-            // Retain the last observation, but receivers must not present it as truth.
             return _last == null
                 ? ReconcileVolume(new SpotifySnapshot(
                     false, string.Empty, string.Empty, string.Empty, -1,
@@ -554,10 +485,6 @@ internal static partial class SpotifyClient
             ObservedAt: _webPlayerObservedAt));
     }
 
-    /// <summary>
-    /// A row in the picker. Everything here comes back with the listing, so
-    /// showing a cover and a second line costs no extra call.
-    /// </summary>
     internal sealed record SpotifyPlaylist(
         string Name,
         string Uri,
@@ -566,20 +493,12 @@ internal static partial class SpotifyClient
         int Count,
         string Owner);
 
-    /// <summary>
-    /// What this account can play from, so a key is chosen from a list
-    /// rather than by pasting a link. Saved playlists first, then albums.
-    /// </summary>
     internal static async Task<IReadOnlyList<SpotifyPlaylist>> LibraryAsync(
         CancellationToken cancellationToken)
     {
         if (SpotifyBroker.UseRemote)
             return await SpotifyBroker.CallAsync<List<SpotifyPlaylist>>("library", null, cancellationToken).ConfigureAwait(false);
         using var usage = SpotifyUsage.Observe("read:playlists");
-        // The client protocol knows the account's own playlists, so the
-        // picker costs no Web API call at all when the pairing is there --
-        // this listing used to be read on every start of the app and every
-        // open of the editor, and was empty whenever the quota was spent.
         if (await ReadProtocolLibraryAsync(cancellationToken).ConfigureAwait(false)
             is { Count: > 0 } paired)
         {
@@ -642,10 +561,6 @@ internal static partial class SpotifyClient
                 address,
                 Smallest(item),
                 kind,
-                // A playlist's song count moved from "tracks" to "items" in
-                // Spotify's February 2026 change, so every playlist in the
-                // picker had been reporting nought songs. The old name is
-                // still read for a token issued before the change.
                 (item.TryGetProperty("items", out JsonElement tracks)
                     || item.TryGetProperty("tracks", out tracks))
                     && tracks.ValueKind == JsonValueKind.Object
@@ -657,7 +572,6 @@ internal static partial class SpotifyClient
         }
     }
 
-    /// <summary>The smallest cover offered: these are shown at 44 px.</summary>
     private static string Smallest(JsonElement item)
     {
         if (!item.TryGetProperty("images", out JsonElement images)
@@ -714,10 +628,6 @@ internal static partial class SpotifyClient
                 : string.Empty;
     }
 
-    /// <summary>
-    /// The cover of whatever a playlist key points at, so the key shows the
-    /// playlist rather than a generic list glyph. Fetched once per link.
-    /// </summary>
     internal static async Task<string> CoverAsync(
         string uri,
         CancellationToken cancellationToken)
@@ -737,7 +647,6 @@ internal static partial class SpotifyClient
         catch (Exception error) when (error is HttpRequestException
             || error is TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
-            // A transient download failure is not a known-missing cover.
             return string.Empty;
         }
     }
@@ -761,12 +670,6 @@ internal static partial class SpotifyClient
         {
             return string.Empty;
         }
-        // Spotify publishes the cover of anything playable in its public
-        // oEmbed answer: 794 bytes, about a quarter of a second, no token
-        // and -- what matters on a deck full of playlist keys -- no API
-        // quota. The read below needs one API request per key every time a
-        // cover expires, and answers 403 for a playlist belonging to
-        // somebody else, which was then cached as "no cover" for an hour.
         if (await ReadEmbedCoverAsync(context, cancellationToken).ConfigureAwait(false) is { Length: > 0 } published)
         {
             string art = await DownloadArtworkAsync(published, cancellationToken).ConfigureAwait(false);
@@ -785,8 +688,6 @@ internal static partial class SpotifyClient
             .ConfigureAwait(false); }
         catch (HttpRequestException error) when (error.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.NotFound)
         {
-            // Permission-denied/missing covers are not transient failures.
-            // Cache the empty result instead of asking again every second.
             return string.Empty;
         }
         if (item is not JsonElement found)
@@ -814,7 +715,6 @@ internal static partial class SpotifyClient
         return data;
     }
 
-    /// <summary>Is this track in the library? For the like key's heart.</summary>
     internal static async Task<bool> IsSavedAsync(
         string trackId,
         CancellationToken cancellationToken)
@@ -873,10 +773,6 @@ internal static partial class SpotifyClient
         return string.Join(", ", names);
     }
 
-    /// <summary>
-    /// The album cover, as the key image. Downloaded once per track: the
-    /// display key is read every few seconds and the art rarely changes.
-    /// </summary>
     private static async Task<string> ArtAsync(
         JsonElement item,
         CancellationToken cancellationToken)
@@ -906,7 +802,6 @@ internal static partial class SpotifyClient
                 && size.ValueKind == JsonValueKind.Number
                     ? size.GetInt32()
                     : 0;
-            // The smallest cover that still fills a key.
             if (url.Length == 0 || (width >= 160 && width < best))
             {
                 url = candidate;
@@ -952,7 +847,6 @@ internal static partial class SpotifyClient
             return data;
         }, cancellationToken);
 
-    /// <summary>The current track, for a key that shows what is playing.</summary>
     internal static async Task<VirtualDeckState?> NowPlayingAsync(
         string token,
         CancellationToken cancellationToken)
@@ -966,10 +860,6 @@ internal static partial class SpotifyClient
             || !state.TryGetProperty("item", out JsonElement item)
             || item.ValueKind != JsonValueKind.Object)
         {
-            // Spotify answers 204 when it is closed or idle. Keep the last
-            // track on the key rather than blanking it; an empty title is
-            // only for the case where nothing has played at all, and is the
-            // caller's cue to word that itself.
             return new VirtualDeckState
             {
                 Enabled = false,
@@ -992,25 +882,6 @@ internal static partial class SpotifyClient
         };
     }
 
-    /// <summary>Returns whether it is playing after the press.</summary>
-    /// <summary>
-    /// Start or stop, whichever the player is not already doing.
-    /// </summary>
-    /// <remarks>
-    /// Asking "is_playing" and sending the opposite looks right and produces
-    /// "Player command failed: Restriction violated" often enough to be
-    /// noticed: the field lags a moment behind the player, so a key pressed
-    /// just after a track starts sends play to something already playing, and
-    /// Spotify refuses.
-    ///
-    /// The same answer carries actions.disallows, which says outright what
-    /// cannot be done right now — resuming is disallowed while it plays,
-    /// pausing while it does not. That is a statement about the command rather
-    /// than a guess from a state, so it is believed first. If it is absent the
-    /// old reading stands, and a refusal is taken to mean the player was the
-    /// other way round, so the other command is sent rather than an error put
-    /// in front of someone who only wanted the music to stop.
-    /// </remarks>
     private static async Task<bool> PlayPauseAsync(
         string token,
         CancellationToken cancellationToken)
@@ -1073,7 +944,6 @@ internal static partial class SpotifyClient
             && shuffle.ValueKind == JsonValueKind.True;
     }
 
-    /// <summary>Repeat cycles the way the Spotify client does.</summary>
     private static async Task<string> RepeatAsync(
         string token,
         CancellationToken cancellationToken)
@@ -1127,18 +997,6 @@ internal static partial class SpotifyClient
         ConfirmSeekCommand(state, target);
     }
 
-    /// <summary>
-    /// Jump to a place in the track, as a share of its length.
-    /// </summary>
-    /// <remarks>
-    /// What a dragged progress bar asks for. The existing seek moves by a
-    /// fixed number of seconds from wherever the track happens to be, which
-    /// cannot express "two thirds of the way in"; this takes the position
-    /// straight from the drag.
-    ///
-    /// The length has to be asked for, because a share means nothing without
-    /// it, and the same call says whether anything is playing at all.
-    /// </remarks>
     private static async Task SeekToAsync(
         VirtualDeckAction action,
         string token,
@@ -1168,8 +1026,6 @@ internal static partial class SpotifyClient
         int target = (int)Math.Round(
             duration * (Math.Clamp(percent, 0, 100) / 100d));
 
-        // Landing exactly on the end stops playback on some clients, so the
-        // last moment of the track is left alone.
         target = Math.Clamp(target, 0, Math.Max(0, duration - 1000));
         await SendAsync(
                 HttpMethod.Put,
@@ -1181,7 +1037,6 @@ internal static partial class SpotifyClient
         ConfirmSeekCommand(state, target);
     }
 
-    /// <summary>The current track for a display key, polled by the session.</summary>
     internal static async Task<VirtualDeckState?> ReadStateAsync(
         CancellationToken cancellationToken)
     {
@@ -1266,7 +1121,6 @@ internal static partial class SpotifyClient
             StateKnown = false, Quality = "pending", Source = "spotify-web-api-command" };
     }
 
-    /// <summary>Returns whether it is playing after the press.</summary>
     private static async Task<(bool Playing, string Context)> PlayContextAsync(
         string uri,
         string token,
@@ -1280,12 +1134,6 @@ internal static partial class SpotifyClient
         string context = await NormaliseAsync(uri, cancellationToken)
             .ConfigureAwait(false);
 
-        // Pressing the key for what is already playing should not throw the
-        // listener back to the first track: pause it, and resume where they
-        // were next time.
-        // A confirmed different context is an explicit switch. Otherwise
-        // preserve the current-playlist pause/resume behavior, but do not
-        // join an unrelated, stalled background volume/metadata request.
         bool switchContext = _last is { ContextKnown: true, Quality: "confirmed" } observed
             && !string.Equals(observed.Context, context, StringComparison.OrdinalIgnoreCase)
             && _webPlayerObservedAt is { } received
@@ -1312,8 +1160,6 @@ internal static partial class SpotifyClient
                 .ConfigureAwait(false);
             return (!running, context);
         }
-        // A track or an episode is one item; everything else is a context to
-        // play from.
         bool single = context.Contains(":track:", StringComparison.Ordinal)
             || context.Contains(":episode:", StringComparison.Ordinal);
         string body = single
@@ -1329,19 +1175,9 @@ internal static partial class SpotifyClient
         return (true, context);
     }
 
-    /// <summary>
-    /// Accepts what someone actually copies out of Spotify — a share link —
-    /// as well as the spotify:… uri the API wants.
-    /// </summary>
-    /// <summary>What Spotify will play from: a context, or a single item.</summary>
     private static readonly string[] PlayableKinds =
         ["playlist", "album", "artist", "show", "track", "episode"];
 
-    /// <summary>
-    /// Accepts what someone actually copies: a share link, a localised share
-    /// link, a spotify.link from the phone, or the spotify:... uri. Anything
-    /// else is refused with a reason rather than sent to the API to fail.
-    /// </summary>
     private static async Task<string> NormaliseAsync(
         string uri,
         CancellationToken cancellationToken)
@@ -1355,8 +1191,6 @@ internal static partial class SpotifyClient
             && (parsed.Scheme == Uri.UriSchemeHttp
                 || parsed.Scheme == Uri.UriSchemeHttps))
         {
-            // The phone's share sheet hands out spotify.link shorteners,
-            // which say nothing until they are followed.
             try
             {
                 using var request = new HttpRequestMessage(
@@ -1377,7 +1211,6 @@ internal static partial class SpotifyClient
             catch (Exception error) when (
                 error is HttpRequestException or TaskCanceledException)
             {
-                // Fall through to the same complaint as anything else.
             }
         }
         throw new InvalidOperationException(
@@ -1385,11 +1218,6 @@ internal static partial class SpotifyClient
             + "and paste it into this key.");
     }
 
-    /// <summary>
-    /// The spotify:... uri a key's link points at, or null when it is not a
-    /// link Spotify can play. Used to light the key that started what is
-    /// playing.
-    /// </summary>
     internal static string? PlayableUri(string value)
     {
         return Parse(value.Trim());
@@ -1494,8 +1322,6 @@ internal static partial class SpotifyClient
             AccessToken = root.TryGetProperty("access_token", out JsonElement a)
                 ? a.GetString() ?? string.Empty
                 : string.Empty,
-            // A refresh response may omit the refresh token, which means the
-            // existing one stays valid.
             RefreshToken = root.TryGetProperty("refresh_token", out JsonElement r)
                 ? r.GetString() ?? fallbackRefresh
                 : fallbackRefresh,
@@ -1520,8 +1346,6 @@ internal static partial class SpotifyClient
         string cacheKey = ApiCacheKey(path, context);
         if (path == "me/player" && PlayerStarting && maxAge > StalePlayerRetry)
             maxAge = StalePlayerRetry;
-        // Only bounded seek/repeat confirmation windows use this cadence.
-        // Native seek keeps its event-based path and sends no Web API reads.
         if (path == "me/player" && CloudConfirmationPending
             && maxAge > TimeSpan.FromSeconds(1)) maxAge = TimeSpan.FromSeconds(1);
         JsonElement? value = await ApiReads.ReadAsync(cacheKey, maxAge,
@@ -1530,9 +1354,6 @@ internal static partial class SpotifyClient
         if (path != "me/player") return value;
         lock (LocalTrackGate)
         {
-            // Cache generations already reject retired HTTP flights. Apply
-            // the same ordering to shared metadata and Tracks: a late reply
-            // must not erase a newer confirmed context or mark it remote.
             if (revision != Interlocked.Read(ref _playbackCommandRevision) || localTrack != _metadataTrack
                 || !ApiReads.TryReadCurrent(cacheKey, out value, out DateTimeOffset observedAt))
                 return _playerObservedElsewhere ? null : _webPlayer;
@@ -1656,10 +1477,6 @@ internal static partial class SpotifyClient
             or HttpStatusCode.Created;
     }
 
-    /// <summary>
-    /// Spotify explains its refusals in the body. Repeating "403" at someone
-    /// tells them nothing; "Premium required" tells them everything.
-    /// </summary>
     private static string Explain(HttpStatusCode status, string body)
     {
         string said = string.Empty;
@@ -1726,8 +1543,6 @@ internal static partial class SpotifyClient
             new AuthenticationHeaderValue("Bearer", token);
         if (body != null)
         {
-            // Built here rather than passed in: an HttpContent can only be
-            // sent once, so the retry against a named device needs its own.
             request.Content = new StringContent(
                 body,
                 Encoding.UTF8,
@@ -1813,27 +1628,13 @@ internal static partial class SpotifyClient
     }
 }
 
-/// <summary>
-/// Stores Spotify tokens in Windows Credential Manager.
-/// </summary>
 internal static class SpotifyStore
 {
-    /// <summary>
-    /// Overridden by integration tests to keep the user's account untouched.
-    /// </summary>
     internal static string TargetName { get; set; } =
         "Secondo/VirtualDeck/Spotify";
 
     internal static SpotifySettings Load() => LoadAt<SpotifySettings>(TargetName) ?? new SpotifySettings();
 
-    /// <summary>
-    /// Another login's tokens, in a credential of their own.
-    /// </summary>
-    /// <remarks>
-    /// The account connection and the client-protocol pairing are two
-    /// different logins with two different lifetimes: reconnecting one must
-    /// not throw the other away, which sharing a single blob would do.
-    /// </remarks>
     internal static T? LoadAt<T>(string target) where T : class
     {
         byte[]? data = CredentialVault.Read(target);
@@ -1847,7 +1648,6 @@ internal static class SpotifyStore
     internal static void SaveAt<T>(string target, T value) =>
         CredentialVault.Write(target, JsonSerializer.SerializeToUtf8Bytes(value));
 
-    /// <summary>Forget the account, so nothing half-valid is left behind.</summary>
     internal static void Clear() => ClearAt(TargetName);
 
     internal static void ClearAt(string target) => CredentialVault.Delete(target);

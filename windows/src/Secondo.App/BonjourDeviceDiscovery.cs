@@ -1,7 +1,5 @@
 namespace Secondo.App;
 
-// DNS-SD works with Apple's local-network permission, without the multicast
-// entitlement needed for an app-specific broadcast discovery protocol on iOS.
 internal static class BonjourDeviceDiscovery
 {
     private const string Service = "_secondo._tcp.local";

@@ -2,7 +2,7 @@
 
 **English** | [繁體中文](BUILDING.zh-TW.md)
 
-Windows and mobile source version: **1.0.0**. Flutter receiver build: **74**.
+Windows and mobile source version: **1.1.0**. Flutter receiver build: **86**.
 Run the commands below from the repository root on Windows 11 x64.
 
 ## Prerequisites
@@ -43,7 +43,7 @@ same signing key for subsequent APK updates.
 ## Build the Windows installer
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 1.0.0
+.\scripts\build-installer.ps1 -Version 1.1.0
 ```
 
 This builds the Windows applications and agents, native capture and
@@ -55,9 +55,9 @@ themselves; nothing depends on a .NET install on the user's machine.
 Output:
 
 ```text
-artifacts\installer\Secondo-1.0.0-win-x64-setup.exe
-artifacts\installer\Secondo-1.0.0-win-x64-setup.exe.json
-artifacts\installer\Secondo-1.0.0-win-x64-setup.exe.manifest.json
+artifacts\installer\Secondo-1.1.0-win-x64-setup.exe
+artifacts\installer\Secondo-1.1.0-win-x64-setup.exe.json
+artifacts\installer\Secondo-1.1.0-win-x64-setup.exe.manifest.json
 ```
 
 The JSON files record the installer hash and packaged file hashes. Keep them
@@ -92,7 +92,7 @@ signing.
 Create the application package under `artifacts/Secondo`:
 
 ```powershell
-.\scripts\build-package.ps1 -Version 1.0.0 -Configuration Release
+.\scripts\build-package.ps1 -Version 1.1.0 -Configuration Release
 ```
 
 The package contains `app/`, `android/`, `driver/`, `scripts/`, `licenses/`,
@@ -135,11 +135,60 @@ Run acceptance checks separately after installation:
 
 ```powershell
 .\scripts\verify-acceptance.ps1 `
-  -Installer artifacts\installer\Secondo-1.0.0-win-x64-setup.exe `
+  -Installer artifacts\installer\Secondo-1.1.0-win-x64-setup.exe `
   -Installed 'C:\Program Files\Secondo'
 ```
 
 
+
+## Working notes
+
+- Run `build-installer.ps1` and `build-package.ps1` without redirecting
+  stderr (`2>&1`, `*>`). Under Windows PowerShell 5.1 cargo's ordinary stderr
+  output then becomes a terminating error, and the build fails although cargo
+  succeeded.
+- `build-installer.ps1` cleans `windows\src\Secondo.App\obj`. The next
+  incremental build of `windows\tests\Secondo.DeckPreview` fails with BG1002
+  (missing `.baml`); build it with `-t:Rebuild`, and delete that `obj` folder
+  first if Rebuild still fails. Rebuild empties the harness's `bin`, so copy
+  `Secondo.Native.dll` back from `C:\Program Files\Secondo\app\host\`
+  afterwards. Search build output for errors instead of reading only its last
+  lines.
+- Deploy through the installer. The five programs share one private .NET in
+  `app\dotnet` through app-relative launcher paths; plain `bin\Release` output
+  starts on the machine's .NET instead, and mixing the two breaks start-up.
+  The package also carries `android\`, `driver\`, `licenses\` and
+  `scripts\`; the APK phones receive is `android\Secondo-Android.apk`. Copy
+  those subfolders one by one, never `/MIR` the install root (that deletes
+  `unins000.exe`). To see which runtime a launcher picked, set
+  `COREHOST_TRACE=1` and `COREHOST_TRACEFILE` and look for "Using
+  app-relative location".
+- Writing under `C:\Program Files\Secondo` needs elevation. Without it,
+  robocopy prints "Access is denied" and still exits 0, so check file times,
+  not the exit code.
+- The drivers are test-signed with a "Secondo Driver Test Signing"
+  certificate, which `build-package.ps1` finds, or creates, in the builder's
+  personal certificate store.
+
+### Android receiver
+
+- Use the repository's Flutter SDK in `.tools\flutter` (pub cache
+  `.tools\pub-cache`).
+- To look at the phone deck before shipping, run
+  `SB_CAPTURE_UI=1 flutter test test/ui_test.dart` in `mobile`; it renders the
+  deck to `artifacts\flutter-ui`. `scripts\build-android.ps1` builds the APK.
+- If Gradle fails with "Could not close incremental caches", build with
+  `--android-project-arg=kotlin.incremental=false`.
+- Several Android devices may be attached; check `adb devices -l` before
+  installing. To put the installed build's receiver on a phone at once:
+  `adb install -r "C:\Program Files\Secondo\android\Secondo-Android.apk"`.
+- `flutter test` renders with Skia, while phones use Impeller, whose blurs and
+  per-frame costs differ. Judge rendering changes on a device: the
+  DeckPreview scenario `panel-snapshot` draws the owner's live media panel the
+  editor's way for comparison with `adb exec-out screencap`, and
+  `dumpsys SurfaceFlinger --latency` on the receiver's `SurfaceView` layer
+  gives the phone's frame times. Reinstalling the receiver ends a running
+  media panel; the owner restarts it.
 
 ## Updating the version
 
@@ -158,3 +207,7 @@ Keep these values aligned before building a release:
 
 Update the README and release notes to match. Product and protocol versions
 are managed independently.
+
+A changed receiver needs a new build code in `mobile/pubspec.yaml` and
+`PackagedVersionCode` even when the version name stays the same: the desktop
+sends the receiver only to phones with a lower version code.

@@ -39,8 +39,6 @@ namespace
 
     GlobalSystemMediaTransportControlsSession Session()
     {
-        // WinRT objects must be released before this call's COM apartment
-        // ends, not from DLL static destructors under the loader lock.
         auto manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().get();
         auto current = manager.GetCurrentSession();
         if (current && IsSpotify(current.SourceAppUserModelId())) return current;
@@ -54,10 +52,6 @@ namespace
         wcsncpy_s(into, value.c_str(), _TRUNCATE);
     }
 
-    // 0 means "no change reporting", which tells the caller to keep reading
-    // the session itself. It becomes 1 once the handlers are attached and
-    // climbs from there, so a caller that sees the same number twice knows
-    // the track, the play state and the controls have not moved.
     std::atomic<unsigned long long> revision{0};
     std::atomic<HRESULT> watchStatus{E_PENDING};
     std::mutex changeGate;
@@ -84,10 +78,6 @@ namespace
 
         void Bump() { ReportChange(); }
 
-        // Spotify's session comes and goes with the app, so the handlers are
-        // re-attached whenever the manager says the set of sessions changed.
-        // Timeline events include seeks made outside Secondo. Between
-        // events the caller still advances progress using its local clock.
         void Follow()
         {
             std::lock_guard<std::mutex> lock(watchGate);
@@ -119,9 +109,6 @@ namespace
 
     void StartWatch()
     {
-        // Owned by a thread that is never joined and never freed. A WinRT
-        // handler must not be revoked from a DLL static destructor under the
-        // loader lock, and the host process outlives the watch either way.
         std::thread([]
         {
             Apartment apartment;
@@ -147,8 +134,6 @@ namespace
                 changed.notify_all();
                 return;
             }
-            // MTA callbacks arrive on pool threads, so there is nothing to
-            // pump. The thread only has to stay alive to hold the apartment.
             SleepEx(INFINITE, FALSE);
         }).detach();
     }
@@ -160,7 +145,7 @@ struct SecondoSpotifyReading
     int ShuffleKnown;
     int Shuffle;
     int RepeatKnown;
-    int RepeatMode; // 0 off, 1 context, 2 track (not WinRT enum values)
+    int RepeatMode;
     int CanSeek;
     int CanNext;
     int CanPrevious;
@@ -275,10 +260,6 @@ extern "C" __declspec(dllexport) HRESULT WINAPI SecondoSpotifyExecute(int operat
     catch (...) { return winrt::to_hresult(); }
 }
 
-// How many times the Windows media session has reported a change. Reading
-// the session costs two WinRT round trips and a COM apartment; this costs an
-// atomic load, so a caller can poll it every second and only do the real read
-// when the answer moves. 0 means the watch could not be set up.
 extern "C" __declspec(dllexport) HRESULT WINAPI SecondoSpotifyRevision(unsigned long long* value)
 {
     if (!value) return E_POINTER;
@@ -288,8 +269,6 @@ extern "C" __declspec(dllexport) HRESULT WINAPI SecondoSpotifyRevision(unsigned 
     return status == E_PENDING ? S_FALSE : status;
 }
 
-// A bounded event wait, not a Spotify/network poll. Each waiter sees the
-// revision, so a burst is coalesced and no change is lost between waits.
 extern "C" __declspec(dllexport) HRESULT WINAPI SecondoSpotifyWaitForChange(
     unsigned long long previous, unsigned long long* value)
 {

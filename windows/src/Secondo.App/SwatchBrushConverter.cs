@@ -2,14 +2,6 @@ using System.Windows.Data;
 
 namespace Secondo.App;
 
-/// <summary>
-/// Turns a hex colour into a brush for a swatch, so a table of colour codes
-/// shows the colours rather than only naming them.
-/// </summary>
-/// <remarks>
-/// The text is being typed, so it is half-written most of the time. A value
-/// that is not yet a colour leaves the swatch empty instead of throwing.
-/// </remarks>
 internal sealed class SwatchBrushConverter : IValueConverter
 {
     public object Convert(

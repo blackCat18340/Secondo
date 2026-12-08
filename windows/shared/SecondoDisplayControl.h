@@ -2,7 +2,6 @@
 
 #include <winioctl.h>
 
-// {6D5E0D8C-744E-4CF8-9E5F-2A0C6B543911}
 static const GUID GUID_DEVINTERFACE_SECONDO_DISPLAY =
 {
     0x6d5e0d8c,

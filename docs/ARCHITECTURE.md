@@ -418,6 +418,16 @@ An assigned panel can start when its USB device appears. Startup is retried a
 bounded number of times, while stopping a panel manually suppresses automatic
 restart for the current application run.
 
+Monitoring widgets glow the same on the PC and on the phone. The editor
+(`MediaGlow.cs`) and the receiver (`glowAlpha` in
+`mobile/lib/ui/media_widget.dart`) compute the glow with one CPU algorithm
+instead of the WPF and Flutter blur effects, which handle colour and blur
+width differently. A test vector shared by `MediaPanelChecks.cs` and
+`mobile/test/media_glow_test.dart` keeps the two identical; change both or
+neither. On the phone the glow is worked out off the UI thread one widget at a
+time, and the previous glow stays until the new one is ready, so a reading
+never stalls an animated layer.
+
 ## Virtual Deck Mode
 
 Virtual Deck is a separate accessory mode and does not create a Windows
@@ -473,6 +483,13 @@ empty, requests can refresh after 500 ms instead of retaining the usual
 limits. A confirmed local player ends the window immediately; the track list
 shows its existing loading state while context is being fetched.
 
+Since February 2026 Spotify's Web API returns a playlist's tracks only to its
+owner or a collaborator. Secondo reads other playlists over Spotify's client
+protocol with `secondo-spotify.exe` (built on librespot), which receives the
+access token on stdin. The public embed page is used only for covers: as a
+playlist source it stopped at 100 songs and could return a different order
+than the listener sees (`SpotifyEmbedPlaylist.cs`).
+
 ## Soundboard audio
 
 `Secondo.Audio` decodes sound assets and sends effect samples both to the
@@ -515,6 +532,20 @@ The current recommendation-queue selector remains unavailable because the
 documented player API does not select an existing queue entry directly.
 See [Spotify playback requests](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback)
 and [queue retrieval](https://developer.spotify.com/documentation/web-api/reference/get-queue).
+
+## Smart Home
+
+Secondo is its own smart-home layer: `windows/src/Secondo.Host/SmartHome/`
+controls each brand's devices over their local network protocols. A vendor
+account is used only where a device's local key has to be fetched from it
+(Xiaomi) or where no local route exists (SwitchBot, whose Bot is Bluetooth
+behind a Wi-Fi hub and whose official API is free). Nothing depends on a paid
+tier or a subscription.
+
+A scan sweeps every supported brand at once and reports each device with its
+own name and state, in three tiers: controllable now, found but needing a key,
+and identified only. A new brand is one probe returning
+`List<SmartHomeDevice>`, registered in `SmartHome.ScanAsync`.
 
 ## Diagnostics
 

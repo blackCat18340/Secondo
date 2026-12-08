@@ -31,8 +31,9 @@
     <sys:String x:Key="Main.RefreshRate">更新頻率</sys:String>
     <sys:String x:Key="Main.Performance">效能</sys:String>
     <sys:String x:Key="Main.Bitrate">位元率 (Mbps)</sys:String>
+    <sys:String x:Key="Main.LowLatency">低延遲模式</sys:String>
+    <sys:String x:Key="Main.LowLatencyHint">縮減顯示緩衝以加快畫面反應；Wi-Fi 干擾較高時可能略增掉幀</sys:String>
     <sys:String x:Key="Main.Detecting">偵測中…</sys:String>
-    <sys:String x:Key="Main.Device">裝置</sys:String>
     <sys:String x:Key="Main.RefreshDevices">重新偵測裝置</sys:String>
     <sys:String x:Key="Main.AndroidDevice">接收裝置</sys:String>
     <sys:String x:Key="Main.DeviceStreaming">（串流中）</sys:String>
@@ -115,7 +116,6 @@
     <sys:String x:Key="AddMode.TouchpadHint">將整個 Android 畫面當成 USB 或 Wi-Fi 觸控板</sys:String>
 
     <sys:String x:Key="Touchpad.Title">觸控板設定</sys:String>
-    <sys:String x:Key="Touchpad.Connection">連線</sys:String>
     <sys:String x:Key="Touchpad.Pointing">指標與手勢</sys:String>
     <sys:String x:Key="Touchpad.PointerSpeed">指標速度</sys:String>
     <sys:String x:Key="Touchpad.NaturalScroll">自然捲動</sys:String>

@@ -3,10 +3,6 @@ using System.Text.Json.Serialization;
 
 namespace Secondo.Audio;
 
-/// <summary>
-/// Computer-local microphone and effect volume settings, not exported in decks.
-/// Effects are injected by the original microphone's APO; local playback follows Windows.
-/// </summary>
 public sealed class SoundboardDeviceSettings
 {
     [JsonPropertyName("microphone")]
@@ -87,8 +83,6 @@ public static class SoundboardDeviceStore
             Save(settings);
         }
     }
-    // App and Host share the user's file. Watch outside the audio thread;
-    // active playback reads only this atomic cached gain.
     private sealed class MasterVolumeCache
     {
         private int _percent = 100;

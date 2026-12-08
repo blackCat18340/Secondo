@@ -3,18 +3,12 @@ using System.Runtime.InteropServices;
 
 namespace Secondo.Host.Input;
 
-/// <summary>
-/// Sends MIDI to a port on this machine, for the lighting desks, mixers and
-/// music software that listen for it. Windows has had this in winmm since
-/// forever; no package needed.
-/// </summary>
 internal static class MidiOutput
 {
     private static readonly Lock Gate = new();
     private static nint _handle;
     private static int _openPort = -1;
 
-    /// <summary>The ports this machine can send to, in the order winmm lists them.</summary>
     internal static IReadOnlyList<string> Ports()
     {
         var names = new List<string>();
@@ -33,11 +27,6 @@ internal static class MidiOutput
         return names;
     }
 
-    /// <summary>
-    /// Sends one message. <paramref name="kind"/> is note, cc or program;
-    /// the numbers are the channel and the two data bytes, written as a
-    /// deck key would carry them.
-    /// </summary>
     internal static string Send(
         string port,
         string kind,
@@ -73,7 +62,6 @@ internal static class MidiOutput
                     $"The MIDI port would not take the message (error {result}).");
             }
         }
-        // A note that is never released hangs; the deck's key is a tap.
         if (status == 0x90)
         {
             byte release = (byte)(0x80 | (byte)Math.Clamp(channel - 1, 0, 15));
@@ -95,7 +83,6 @@ internal static class MidiOutput
                     }
                     catch (Exception)
                     {
-                        // The port went away; nothing to release.
                     }
                 },
                 System.Threading.Tasks.TaskScheduler.Default);

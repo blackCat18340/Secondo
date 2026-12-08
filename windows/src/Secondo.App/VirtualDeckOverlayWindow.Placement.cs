@@ -60,8 +60,6 @@ public partial class VirtualDeckOverlayWindow
             Rect current = ReadWindowBounds(handle);
             if (!target.WorkArea.Contains(current))
             {
-                // Move the HWND first, then ask Windows for its effective DPI.
-                // WPF Left/Top and native screen coordinates are not interchangeable.
                 MoveWindow(handle, new Rect(target.WorkArea.Left, target.WorkArea.Top,
                     Math.Min(current.Width, target.WorkArea.Width),
                     Math.Min(current.Height, target.WorkArea.Height)));
@@ -151,12 +149,12 @@ public partial class VirtualDeckOverlayWindow
 
     private nint PlacementWindowHook(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
-        if (message == 0x0231) // WM_ENTERSIZEMOVE
+        if (message == 0x0231)
         {
             _movingPlacement = true;
             _placementTimer?.Stop();
         }
-        else if (message == 0x0232) // WM_EXITSIZEMOVE
+        else if (message == 0x0232)
         {
             _movingPlacement = false;
             RememberDesktopPlacement();
@@ -165,8 +163,8 @@ public partial class VirtualDeckOverlayWindow
                 SchedulePlacementCheck();
             }
         }
-        else if (message == 0x007E // WM_DISPLAYCHANGE
-            || (message == 0x001A && wParam == 0x002F)) // SPI_SETWORKAREA
+        else if (message == 0x007E
+            || (message == 0x001A && wParam == 0x002F))
         {
             _topologyChangePending = true;
             if (!_movingPlacement)
@@ -174,7 +172,7 @@ public partial class VirtualDeckOverlayWindow
                 SchedulePlacementCheck();
             }
         }
-        else if (message == 0x02E0 && !_movingPlacement && !_restoringPlacement) // WM_DPICHANGED
+        else if (message == 0x02E0 && !_movingPlacement && !_restoringPlacement)
         {
             _dpiChangePending = true;
             SchedulePlacementCheck();
@@ -237,7 +235,7 @@ public partial class VirtualDeckOverlayWindow
     private static void MoveWindow(nint handle, Rect bounds)
     {
         if (!SetWindowPos(handle, 0, (int)Math.Round(bounds.X), (int)Math.Round(bounds.Y),
-            (int)Math.Round(bounds.Width), (int)Math.Round(bounds.Height), 0x0014)) // NOACTIVATE | NOZORDER
+            (int)Math.Round(bounds.Width), (int)Math.Round(bounds.Height), 0x0014))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }

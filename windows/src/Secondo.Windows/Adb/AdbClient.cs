@@ -28,10 +28,6 @@ public sealed record AdbCommandResult(
         }
     }
 
-    /// <summary>
-    /// True when "am start" reported a failure. It exits 0 even when the
-    /// activity never came up, so the text is the only signal.
-    /// </summary>
     public bool ActivityFailed
     {
         get
@@ -53,11 +49,6 @@ public sealed record AdbCommandResult(
     }
 }
 
-/// <summary>
-/// Owns the single formal ADB command path used by the Windows UI and Host.
-/// It waits through USB re-enumeration and can rebuild an unresponsive ADB
-/// daemon only when the caller confirms that no active stream would be cut.
-/// </summary>
 public sealed class AdbClient
 {
     private static readonly SemaphoreSlim CommandGate = new(1, 1);
@@ -490,9 +481,6 @@ public sealed class AdbClient
         {
             if (!process.HasExited)
             {
-                // ADB may launch its long-lived daemon as a child while this
-                // short-lived client waits. Killing the whole tree here would
-                // repeatedly terminate a healthy daemon during USB startup.
                 process.Kill();
             }
             throw new TimeoutException(

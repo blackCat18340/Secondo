@@ -3,11 +3,6 @@ using Secondo.Host.Input;
 
 namespace Secondo.App;
 
-/// <summary>
-/// Picks one of the account's playlists for a key. Spotify already knows
-/// what someone has, and sends the cover and the size with the listing, so
-/// the rows look like the rows in Spotify rather than a list of words.
-/// </summary>
 public partial class VirtualDeckPlaylistWindow : Window
 {
     private readonly Row[] _all;
@@ -29,11 +24,6 @@ public partial class VirtualDeckPlaylistWindow : Window
         UpdateState();
     }
 
-    /// <summary>
-    /// The same list, for anything else worth choosing from: a Home
-    /// Assistant entity, a Hue light. Typing an id from memory is the same
-    /// mistake as pasting a link.
-    /// </summary>
     internal VirtualDeckPlaylistWindow(
         string title,
         IReadOnlyList<(string Name, string Detail, string Glyph, string Value)> rows,
@@ -58,15 +48,6 @@ public partial class VirtualDeckPlaylistWindow : Window
         UpdateState();
     }
 
-    /// <summary>
-    /// Opens on what the key is already set to, and on nothing when it is
-    /// set to nothing.
-    /// </summary>
-    /// <remarks>
-    /// This used to tick the first row whatever the key held, so a dialog
-    /// opened to change one playlist reported a different one as the choice,
-    /// and pressing Enter or OK quietly replaced it.
-    /// </remarks>
     private void Select(string? current)
     {
         string wanted = current?.Trim() ?? string.Empty;
@@ -104,20 +85,8 @@ public partial class VirtualDeckPlaylistWindow : Window
 
     internal SpotifyClient.SpotifyPlaylist? Chosen { get; private set; }
 
-    /// <summary>What was picked, when the list was not of playlists.</summary>
     internal string? ChosenValue { get; private set; }
 
-    /// <summary>
-    /// One row. Its cover is fetched the first time the row is drawn, so a
-    /// list of seventy playlists costs the covers of the eight on screen.
-    /// </summary>
-    /// <remarks>
-    /// The account's playlists are read over the client protocol now, and
-    /// that listing carries no artwork, so every row showed the same grey
-    /// list glyph. The cover comes from the published oEmbed answer the deck
-    /// keys already use: no token, no Web API quota, and kept on disk, so the
-    /// second time this dialog opens the covers are there at once.
-    /// </remarks>
     internal sealed class Row : INotifyPropertyChanged
     {
         private BitmapImage? _cover;
@@ -199,7 +168,6 @@ public partial class VirtualDeckPlaylistWindow : Window
                 item);
         }
 
-        /// <summary>A picture already on disk, shown at row size.</summary>
         internal static BitmapImage? Picture(string path)
         {
             try
@@ -230,7 +198,6 @@ public partial class VirtualDeckPlaylistWindow : Window
             }
             try
             {
-                // WPF fetches and caches this itself, off the UI thread.
                 var image = new BitmapImage();
                 image.BeginInit();
                 image.CacheOption = BitmapCacheOption.OnDemand;

@@ -27,8 +27,6 @@ internal static partial class Program
             { Width = 1120, Height = 840, Left = -4000, Top = -4000, ShowInTaskbar = false };
         try
         {
-            // Synthetic media, imports, components and plugin installs all
-            // use the workspace; no existing account/cache is required.
             string cache = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Secondo");
             string[] cacheBefore = CacheInventory();
             editor.Show(); Pump();
@@ -114,8 +112,6 @@ internal static partial class Program
                 && ((CheckBox)editor.FindName("HideEmptyKeysCheckBox")).IsChecked == true
                 && ((TextBox)editor.FindName("DeckFrameColorTextBox")).Text == "#123456");
             Check("Import", "sound library refreshes to the imported assets", ((ItemsControl)editor.FindName("SoundLibraryItems")).Items.OfType<SoundTile>().Any(sound => sound.Name == "Imported sound"));
-            // The device's own rulers carry the grid now; the caption above
-            // the canvas that used to repeat them is gone.
             Check("Import", "the rulers refresh to the imported dimensions",
                 ((TextBox)editor.FindName("ColumnCountTextBox")).Text == "7"
                 && ((TextBox)editor.FindName("RowCountTextBox")).Text == "4");
@@ -138,8 +134,6 @@ internal static partial class Program
                 && JsonSerializer.Serialize(editor.Layout) == beforeComponent);
             Check("Component", "custom library displays the actual image and configured name", customItems.Items[0] is LibraryActionDefinition custom
                 && custom.PreviewImage != null && custom.TileName == sourceButton.Title);
-            // Categories start shut except the selected key's: open this one
-            // the way a person would before reaching into it.
             ((StackPanel)editor.FindName("CustomLibraryGroup")).Children.OfType<System.Windows.Controls.Primitives.ToggleButton>().Single().IsChecked = true;
             Pump();
             SaveAuditBitmap(Path.Combine(output, "custom-library.png"), CaptureAuditElement(editor, 1120, 840));
@@ -243,9 +237,6 @@ internal static partial class Program
                         var list = (ListBox)manager.FindName("PluginList");
                         Check("Plugins", "the manager reads the installed plugin inventory", list.Items.Count == VirtualDeckPluginStore.LoadAll(storage.Plugins).Count);
                         SaveAuditBitmap(Path.Combine(output, "plugins-open.png"), CaptureAuditElement(manager, (int)manager.ActualWidth, (int)manager.ActualHeight));
-                        // Installing is offered twice: in the footer, and under
-                        // the sentence shown when nothing is installed. Only one
-                        // of the two is ever on screen.
                         string installText = (string)editor.FindResource("VirtualDeck.PluginInstall");
                         Button Install() => AuditChildren(manager).OfType<Button>()
                             .Single(button => button.Content as string == installText && button.IsVisible);
@@ -258,8 +249,6 @@ internal static partial class Program
                         typeof(VirtualDeckEditor).GetMethod("RefreshPluginChoices", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(editor, [""]);
                         Check("Plugins", "installed actions are available in the editor's action chooser", ((ComboBox)editor.FindName("PluginActionComboBox")).Items.Count == 1);
                         Pump(); list.UpdateLayout(); Pump();
-                        // Removal lives on the plugin's own row now, so it is
-                        // found by the row it belongs to, not by the window.
                         string removeText = (string)editor.FindResource("VirtualDeck.PluginRemove");
                         var remove = AuditChildren(list).OfType<Button>()
                             .Single(button => button.Content as string == removeText);
@@ -314,8 +303,6 @@ internal static partial class Program
     private sealed record FooterCheck(string Feature, string Name, string Status, string Detail);
     private sealed record FooterDialogResult(bool Opened, bool MessageBoxObserved);
 
-    /// <summary>Automates only the test thread's owned native file dialogs.
-    /// No pointer clicks, external application windows, or user data writes.</summary>
     private sealed class FooterNativeDialog(nint owner, string? path, bool expectError) : IDisposable
     {
         private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(100) };
@@ -339,9 +326,6 @@ internal static partial class Program
             EnumThreadWindows(GetCurrentThreadId(), (window, _) =>
             {
                 var name = new StringBuilder(128); GetClassName(window, name, name.Capacity);
-                // MessageBox can use WPF's hidden owner rather than the
-                // editor HWND. All candidates still belong to this exact
-                // fixture UI thread; prefer the supplied owner when present.
                 if (name.ToString() == "#32770" && IsWindowVisible(window)
                     && (dialog == 0 || GetWindow(window, 4) == owner)) dialog = window;
                 return true;

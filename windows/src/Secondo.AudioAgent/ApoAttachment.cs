@@ -8,7 +8,6 @@ using System.Text.RegularExpressions;
 
 namespace Secondo.AudioAgent;
 
-/// <summary>Repairs only our CLSID membership; never replaces a driver or a device.</summary>
 internal sealed class ApoAttachment
 {
     internal const string Clsid = "{974E8C7F-1B61-4352-AE25-0B2940BC6BE4}";
@@ -64,8 +63,6 @@ internal sealed class ApoAttachment
             throw new InvalidDataException("Invalid original microphone endpoint.");
         lock (_gate)
         {
-            // Validate before detaching the working microphone. An unplug
-            // between opening a picker and applying it must not discard it.
             using (var enumerator = new MMDeviceEnumerator())
             using (MMDevice requested = endpointId.Length == 0
                 ? enumerator.GetDefaultAudioEndpoint(DataFlow.Capture, Role.Console)
@@ -127,9 +124,6 @@ internal sealed class ApoAttachment
         }
         if (_state.MediaIdentity.Length == 0 && target.Media.Length != 0) { _state.MediaIdentity = target.Media; Save(); }
         if (_state.Entries.Any(value => value.EndpointId != target.Id)) DetachEntries();
-        // Complete the old journal's rollback before recording an EFX apply.
-        // A service interruption between these steps can leave pass-through,
-        // but cannot lose the SFX rollback or enable both injection stages.
         if (_state.Entries.Any(entry => Owns(entry.Applied, Slots[0]))) DetachEntries();
         string guidPart = target.Id[EndpointPrefix.Length..];
         using RegistryKey fx = OpenFx(guidPart)
@@ -155,7 +149,7 @@ internal sealed class ApoAttachment
             if (!Equal(current[key], entry.Applied[key])) changed = true;
         if (changed)
         {
-            Save(); // Recovery information reaches disk before any registry mutation.
+            Save();
             foreach (string key in Keys) if (!Equal(current[key], entry.Applied[key])) Write(fx, key, entry.Applied[key]);
         }
         if (changed) _repairs++;
@@ -221,15 +215,10 @@ internal sealed class ApoAttachment
     {
         foreach (string[] slot in Slots)
         {
-            // Older journals contain only SFX keys. Snapshot the EFX store
-            // before migrating, and adopt a fresh baseline after driver reset.
             bool reset = !Owns(current, slot) && (Owns(entry.Applied, slot) || slot == Slots[0]);
             foreach (string key in slot)
                 if (reset || !entry.Original.ContainsKey(key)) entry.Original[key] = current[key];
         }
-        // RAW clients skip SFX. Inject once at EFX, before Windows fans out
-        // capture to default, communications and RAW clients. Retire our old
-        // SFX membership while preserving the manufacturer's effects.
         Dictionary<string, RegValue> desired = PlanDetachment(entry, current, [Slots[0]]);
         var classes = current[Composite].Data.Where(value => !value.Equals(Clsid, StringComparison.OrdinalIgnoreCase)).ToList();
         if (classes.Count == 0 && current[Single].Data.FirstOrDefault() is { Length: > 0 } single

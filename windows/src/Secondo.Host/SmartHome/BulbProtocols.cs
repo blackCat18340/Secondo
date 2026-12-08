@@ -6,22 +6,8 @@ using System.Text.Json;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// The bulb brands that answer without a key, and say what they are called and
-/// whether they are lit.
-/// </summary>
 internal static class BulbProtocols
 {
-    // ---------------------------------------------------------------- Yeelight
-
-    /// <summary>
-    /// Yeelight speaks its own dialect of SSDP on 1982 and packs the whole
-    /// state into the reply headers.
-    /// </summary>
-    /// <remarks>
-    /// LAN control has to be switched on once in the app; before that the bulb
-    /// stays silent here, which is why a bulb known to be lit can be missing.
-    /// </remarks>
     internal static async Task<List<SmartHomeDevice>> YeelightAsync(
         SmartHomeLan lan,
         CancellationToken cancellationToken)
@@ -60,8 +46,6 @@ internal static class BulbProtocols
             headers.TryGetValue("model", out string? model);
             headers.TryGetValue("support", out string? support);
 
-            // The bulb lists the methods it accepts, so the controls follow
-            // what it says rather than what its model name suggests.
             var capabilities = new List<SmartHomeCapability>
             {
                 SmartHomeCapabilities.Power(),
@@ -121,15 +105,6 @@ internal static class BulbProtocols
     private static string Tail(string value) =>
         value.Length > 4 ? value[^4..] : value;
 
-    // -------------------------------------------------------------------- WiZ
-
-    /// <summary>
-    /// WiZ answers a plain JSON datagram on 38899 with its full pilot state.
-    /// </summary>
-    /// <remarks>
-    /// There is no name in the local protocol — the room label lives only in
-    /// the app's cloud — so the module name and the tail of the MAC stand in.
-    /// </remarks>
     internal static async Task<List<SmartHomeDevice>> WizAsync(
         SmartHomeLan lan,
         CancellationToken cancellationToken)
@@ -221,23 +196,16 @@ internal static class BulbProtocols
         }
         if (brightness.HasValue)
         {
-            // The firmware rejects anything under 10 and simply stays put.
             parts.Add("\"dimming\":" + Math.Clamp(brightness.Value, 10, 100)
                 .ToString(CultureInfo.InvariantCulture));
         }
         return "{\"method\":\"setPilot\",\"params\":{" + string.Join(",", parts) + "}}";
     }
 
-    // ------------------------------------------------------------------- LIFX
-
     private const int LifxPort = 56700;
     private const ushort LifxGetColor = 101;
     private const ushort LifxLightState = 107;
 
-    /// <summary>
-    /// LIFX is binary, unauthenticated, and answers GetColor with the label and
-    /// the power in the same packet.
-    /// </summary>
     internal static async Task<List<SmartHomeDevice>> LifxAsync(
         SmartHomeLan lan,
         CancellationToken cancellationToken)
@@ -296,16 +264,6 @@ internal static class BulbProtocols
         return found;
     }
 
-    /// <summary>
-    /// A SetColor packet, leaving untouched whatever was not asked for.
-    /// </summary>
-    /// <remarks>
-    /// LIFX has no way to set one component: SetColor carries hue, saturation,
-    /// brightness and kelvin together, so anything not being changed has to be
-    /// sent back at its current value. The caller passes null for those and the
-    /// last values read in the scan are reused, which is why a brightness change
-    /// does not silently wash the colour out.
-    /// </remarks>
     internal static byte[] LifxSetColour(
         double? hue,
         double? saturation,
@@ -314,7 +272,6 @@ internal static class BulbProtocols
     {
         byte[] payload = new byte[13];
 
-        // Byte 0 is reserved; the fields start at 1.
         Write(payload, 1, hue ?? _lastHue);
         Write(payload, 3, saturation ?? _lastSaturation);
         Write(payload, 5, brightness ?? _lastBrightness);
@@ -322,7 +279,6 @@ internal static class BulbProtocols
             payload.AsSpan(7, 2),
             (ushort)Math.Clamp(kelvin ?? _lastKelvin, 1500, 9000));
 
-        // Transition in a quarter second, as milliseconds.
         BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(9, 4), 250);
 
         _lastHue = hue ?? _lastHue;
@@ -342,21 +298,17 @@ internal static class BulbProtocols
             target.AsSpan(at, 2),
             (ushort)Math.Round(Math.Clamp(unit, 0, 1) * 65535));
 
-    /// <summary>Build a 36-byte LIFX header addressed to every bulb.</summary>
     internal static byte[] LifxFrame(ushort type, byte[]? payload = null)
     {
         payload ??= [];
         byte[] frame = new byte[36 + payload.Length];
         BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(0, 2), (ushort)frame.Length);
 
-        // 1024 is the protocol number; the addressable and tagged bits mark this
-        // as a broadcast to every device rather than to one serial.
         BinaryPrimitives.WriteUInt16LittleEndian(
             frame.AsSpan(2, 2),
             1024 | (1 << 12) | (1 << 13));
         BinaryPrimitives.WriteUInt32LittleEndian(frame.AsSpan(4, 4), 0x5342_4E44);
 
-        // Byte 22 carries res_required in its low bit; byte 23 is the sequence.
         frame[22] = 1;
         frame[23] = 1;
         BinaryPrimitives.WriteUInt16LittleEndian(frame.AsSpan(32, 2), type);

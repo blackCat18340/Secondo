@@ -2,10 +2,6 @@ using Secondo.Windows;
 
 namespace Secondo.App;
 
-/// <summary>
-/// Carries what ScreenBridge (the name before 0.9.0's rename) saved over to the
-/// Secondo names, once, before anything opens them.
-/// </summary>
 internal static class LegacyDataMigration
 {
     private static readonly (string Legacy, string Current)[] Credentials =
@@ -15,7 +11,6 @@ internal static class LegacyDataMigration
         ("ScreenBridge.SmartHome", "Secondo.SmartHome"),
     ];
 
-    /// <returns>What was moved, for the log; empty when there was nothing to do.</returns>
     internal static string Run()
     {
         var done = new List<string>();
@@ -33,8 +28,6 @@ internal static class LegacyDataMigration
                 }
                 else
                 {
-                    // Something made the new folder first (a tool, a test run);
-                    // bring over what it does not have instead of skipping it all.
                     foreach (string entry in Directory.EnumerateFileSystemEntries(legacy))
                     {
                         string target = Path.Combine(current, Path.GetFileName(entry));
@@ -62,13 +55,8 @@ internal static class LegacyDataMigration
         return string.Join("; ", done);
     }
 
-    /// <summary>
-    /// Layouts keep full paths to the pictures, sounds and icons copied into
-    /// the data folder, so after the move they have to name the new one.
-    /// </summary>
     private static void RepointSavedPaths(string legacy, string current, List<string> done)
     {
-        // The files are JSON, which writes every backslash twice.
         string from = legacy.Replace(@"\", @"\\") + @"\\";
         string to = current.Replace(@"\", @"\\") + @"\\";
         foreach (string file in Directory.EnumerateFiles(current, "*.json"))

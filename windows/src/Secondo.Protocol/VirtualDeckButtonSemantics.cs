@@ -10,23 +10,12 @@ public static class VirtualDeckButtonSemantics
             || title == "Spotify 播放清單");
     }
 
-    /// <summary>A key that starts one playlist, album or track.</summary>
     public static bool IsPlaylistKey(VirtualDeckButton button) => button.Actions.Count > 0
         ? button.Actions.Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)
             && action.GetSetting("operation", action.Value).Equals("play", StringComparison.OrdinalIgnoreCase))
         : button.Action.Equals("spotify", StringComparison.OrdinalIgnoreCase)
             && button.Value.Equals("play", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>
-    /// A key that lights when it is the one playing, and is otherwise just a
-    /// key: it has no off state to report.
-    /// </summary>
-    /// <remarks>
-    /// A playlist key was drawn as a switch, so whenever anything else was
-    /// playing it lit red -- the colour this deck uses for "off" -- and it
-    /// flicked between red and green as Spotify's context was confirmed, went
-    /// unknown and was confirmed again. Nothing is being switched off here.
-    /// </remarks>
     public static bool LightsWhenActive(VirtualDeckButton button) => IsPlaylistKey(button);
 
     public static bool IsLightMode(VirtualDeckButton button) => button.Actions.Any(action =>

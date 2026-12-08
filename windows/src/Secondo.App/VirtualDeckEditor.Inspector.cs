@@ -14,15 +14,6 @@ public partial class VirtualDeckEditor
         return VirtualDeckGlyphs.For(device != null && capability != null ? IconFor(device, capability) : "smarthome");
     }
 
-    /// <summary>
-    /// Puts the component library away, and brings it back.
-    /// </summary>
-    /// <remarks>
-    /// The deck is what is being edited, so the panels around it are
-    /// temporary. The panel's width and the handle's position animate on
-    /// the same curve, which is what makes the handle read as part of the
-    /// panel's edge instead of a button that teleports.
-    /// </remarks>
     private bool _libraryShut;
     private EditorLibraryMotion? _libraryMotion;
 
@@ -54,8 +45,6 @@ public partial class VirtualDeckEditor
         if (int.TryParse(ColumnCountTextBox.Text, out int columns) && int.TryParse(RowCountTextBox.Text, out int rows)
             && columns is >= 1 and <= VirtualDeckLayout.MaximumColumns && rows is >= 1 and <= VirtualDeckLayout.MaximumRows)
         { ApplyGrid(columns, rows); return; }
-        // Anything that is not a grid this deck can have goes back to the
-        // grid it has, rather than silently becoming something else.
         ShowGridDimensions();
     }
 
@@ -196,11 +185,7 @@ public partial class VirtualDeckEditor
         if (continuous && action.Type is "appvolume" or "brightness" or "spotify" or "midi")
             ActionValueLabel.Visibility = ActionChoiceComboBox.Visibility = ActionValueTextBox.Visibility = Visibility.Collapsed;
 
-        // The sheet's own look for a field, label or picker.
         Style SheetStyle(string key) => (Style)StructuredActionPanel.FindResource(key);
-        // A row of the sheet: the field's name in the gutter beside it, and
-        // what it accepts -- the bracketed end of the name -- under it, as
-        // the gutter has room for a word or two.
         void AddRow(string zh, string en, FrameworkElement field)
         {
             string text = LocalizationManager.Text(zh, en);

@@ -20,8 +20,6 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- A filled dot means the level is shown, a hollow one means it is
-             hidden, so "all on" and "all off" never look the same. -->
         <Style x:Key="LevelFilter" TargetType="CheckBox">
             <Setter Property="Margin" Value="0,0,14,0"/>
             <Setter Property="Cursor" Value="Hand"/>

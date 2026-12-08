@@ -7,10 +7,6 @@ namespace Secondo.App;
 
 public partial class VirtualDeckEditor : Window
 {
-    /// <summary>
-    /// Derived from the cell rather than fixed, so spacing scales with the
-    /// keys exactly as it does on the receiver and the desktop overlay.
-    /// </summary>
     private double _gap = 12;
     private const double DragThreshold = 5;
     private VirtualDeckLayout _layout;
@@ -107,10 +103,6 @@ public partial class VirtualDeckEditor : Window
             RenderKeyIcons();
             RenderDeck();
             _ = LoadMonitorSensorsAsync();
-            // The device list on disk is whatever was true the last time
-            // somebody scanned. Re-reading the ones already known is a round
-            // trip each, and it is the difference between a bulb that is on
-            // and a bulb the editor still believes is unplugged.
             _ = RefreshKnownSmartHomeAsync();
         };
         Closed += (_, _) => _spotifyTargetLifetime.Cancel();
@@ -152,7 +144,6 @@ public partial class VirtualDeckEditor : Window
         _ = eventArgs;
         if (ProfileComboBox.SelectedItem is ComboBoxItem { Tag: NewProfileTag })
         {
-            // Not a profile: restore the one that was showing, then add.
             VirtualDeckProfile? previous = _profile;
             Dispatcher.BeginInvoke(() =>
             {
@@ -165,15 +156,6 @@ public partial class VirtualDeckEditor : Window
         RefreshPages(_profile?.Pages.FirstOrDefault());
     }
 
-    /// <summary>
-    /// One row of the profile list, in whichever state it is in.
-    /// </summary>
-    /// <remarks>
-    /// A row shows a name and three glyphs, and the row being edited shows
-    /// its name in a box with the application that switches to it underneath.
-    /// The parts come from the template that made the row, so each row knows
-    /// only about its own profile and there is no second window anywhere.
-    /// </remarks>
     private void ProfileRow_Loaded(object sender, RoutedEventArgs eventArgs)
     {
         _ = eventArgs;
@@ -212,7 +194,6 @@ public partial class VirtualDeckEditor : Window
         }
     }
 
-    /// <summary>A named part of the row that raised this event.</summary>
     private static T? RowPart<T>(object part, string name)
         where T : FrameworkElement
     {
@@ -255,10 +236,6 @@ public partial class VirtualDeckEditor : Window
         _ = sender;
     }
 
-    /// <summary>
-    /// A field inside a list row takes the click, instead of the row taking
-    /// it as a choice and shutting the list.
-    /// </summary>
     private void ProfileRowField_MouseDown(object sender, MouseButtonEventArgs eventArgs)
     {
         if (sender is not TextBox box || box.IsKeyboardFocusWithin) return;
@@ -291,7 +268,6 @@ public partial class VirtualDeckEditor : Window
         _ = eventArgs;
         if (sender is FrameworkElement remove)
         {
-            // Nothing to fall back to: a deck always has one profile.
             remove.Visibility = _layout.Profiles.Count > 1
                 ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -347,15 +323,6 @@ public partial class VirtualDeckEditor : Window
         }
     }
 
-    /// <summary>
-    /// A new profile, named straight away.
-    /// </summary>
-    /// <remarks>
-    /// Adding one is a row at the bottom of the list that chooses them, so
-    /// the list is both where a profile is picked and where another one
-    /// comes from. Its settings open on the name, which is the only thing
-    /// anybody wants to do with a profile called "Profile 3".
-    /// </remarks>
     private void AddProfile()
     {
         if (_layout.Profiles.Count >= 32)
@@ -373,8 +340,6 @@ public partial class VirtualDeckEditor : Window
         ProfileComboBox.IsDropDownOpen = true;
     }
 
-    /// <summary>The profiles, followed by the row that makes another one.</summary>
-    /// <summary>The profile whose row is open for editing, if any.</summary>
     private VirtualDeckProfile? _editingProfile;
 
     private void RefreshProfiles(VirtualDeckProfile? selected)
@@ -383,12 +348,12 @@ public partial class VirtualDeckEditor : Window
         ProfileComboBox.ItemsSource = new System.Windows.Data.CompositeCollection
         {
             new System.Windows.Data.CollectionContainer { Collection = _layout.Profiles },
-            NewProfileRow(),
+            AddRow(NewProfileTag, "VirtualDeck.AddProfile"),
         };
         ProfileComboBox.SelectedItem = selected;
     }
 
-    private ComboBoxItem NewProfileRow()
+    private ComboBoxItem AddRow(string tag, string textKey)
     {
         var plus = new TextBlock
         {
@@ -398,10 +363,10 @@ public partial class VirtualDeckEditor : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        label.SetResourceReference(TextBlock.TextProperty, "VirtualDeck.AddProfile");
+        label.SetResourceReference(TextBlock.TextProperty, textKey);
         var row = new ComboBoxItem
         {
-            Tag = NewProfileTag,
+            Tag = tag,
             Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { plus, label } },
         };
         row.SetResourceReference(ForegroundProperty, "MutedTextBrush");
@@ -636,7 +601,6 @@ public partial class VirtualDeckEditor : Window
         RenderDeck();
     }
 
-    /// <summary>The page whose row is open for renaming, if any.</summary>
     private VirtualDeckPage? _editingPage;
 
     private void PageRow_Loaded(object sender, RoutedEventArgs eventArgs)
@@ -690,7 +654,6 @@ public partial class VirtualDeckEditor : Window
 
     private void PageRowGrip_MouseDown(object sender, MouseButtonEventArgs eventArgs)
     {
-        // The press starts a drag, not a pick of the page.
         eventArgs.Handled = true;
         if (sender is FrameworkElement { Tag: VirtualDeckPage page } grip)
             DragDrop.DoDragDrop(grip, new DataObject(typeof(VirtualDeckPage), page), DragDropEffects.Move);
@@ -712,12 +675,6 @@ public partial class VirtualDeckEditor : Window
             MovePage(page, target);
     }
 
-    /// <summary>
-    /// Puts a page where another one is, the way a dragged row takes the
-    /// place of the row it is dropped on. Order is what the deck pages
-    /// through, and the first page is home; page keys find their page by id,
-    /// so they still land on the same one.
-    /// </summary>
     private void MovePage(VirtualDeckPage page, VirtualDeckPage target)
     {
         if (_profile == null || ReferenceEquals(page, target)) return;
@@ -732,7 +689,6 @@ public partial class VirtualDeckEditor : Window
         _ = eventArgs;
         if (sender is FrameworkElement remove)
         {
-            // A profile always keeps one page to put keys on.
             remove.Visibility = _profile?.Pages.Count > 1
                 ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -767,18 +723,8 @@ public partial class VirtualDeckEditor : Window
         UpdateDevicePreview();
     }
 
-    /// <summary>
-    /// One key, off the phone, is this many pixels at one hundred per cent.
-    /// </summary>
     private const double FixedDeckCell = VirtualDeckStyle.DesktopCell;
 
-    /// <summary>
-    /// Keep the deck centred and its resting rulers within reach.
-    /// </summary>
-    /// <remarks>
-    /// Only the rulers reserve gutters. The frame itself lives in an
-    /// unconstrained Canvas so its keys survive zooming and panning intact.
-    /// </remarks>
     private void ApplyDeckGutters()
     {
         if (DevicePreviewFrame == null || CanvasViewport == null || DeviceRulerHost == null) return;
@@ -790,33 +736,18 @@ public partial class VirtualDeckEditor : Window
         double resting = (DeckGutterLeft + DeckGutterRight) / 2;
         double left = overruns ? DeckGutterEdge : resting;
         double right = left;
-        // Symmetric, because the deck is centred with no margin of its own.
-        // An uneven gutter moved the rules' centre off the deck's by half
-        // the difference, and they sat ten pixels to its left.
         DeviceRulerHost.Margin = new Thickness(left, 0, right, 0);
         PositionDeckFrame();
     }
 
-    /// <summary>The gutters the deck sits inside while it still fits.</summary>
     private const double DeckGutterLeft = 124;
     private const double DeckGutterRight = 44;
     private const double DeckGutterVertical = 18;
 
-    /// <summary>What is left of them once the deck is larger than the bench.</summary>
     private const double DeckGutterEdge = 12;
 
-    /// <summary>The margin the deck canvas keeps inside the frame.</summary>
     private const double DeckCanvasInset = 18;
 
-    /// <summary>
-    /// The panel the keys sit on, as RenderDeck last drew it.
-    /// </summary>
-    /// <remarks>
-    /// Not the same thing as the device around it. With the phone frame on,
-    /// the frame is the phone's screen fitted to the bench by aspect ratio
-    /// and has nothing to do with rows by columns, so counting off its edges
-    /// put the rules out where they labelled empty screen.
-    /// </remarks>
     private Size _deckPanelSize;
 
     private void UpdateDevicePreview()
@@ -825,9 +756,6 @@ public partial class VirtualDeckEditor : Window
         {
             return;
         }
-        // The workbench keeps a gutter around the device: the library's
-        // handle stands in the left one, and the device reads as an object
-        // sitting on a surface rather than a panel bolted to the window.
         foreach (Border card in KeyActionsOverlay.Children.OfType<Border>().Concat(SoundEntryOverlay.Children.OfType<Border>()))
             card.MaxHeight = Math.Max(160, Math.Min(600, EditorWorkspace.ActualHeight - 56));
         double availableWidth = Math.Max(1,
@@ -845,16 +773,6 @@ public partial class VirtualDeckEditor : Window
         double height;
         if (PhoneFrameCheckBox?.IsChecked == false && _layout.Rows > 0 && _layout.Columns > 0)
         {
-            // Without the phone, this is the deck itself, and a key on a deck
-            // is a fixed size: adding keys makes the deck bigger, it does not
-            // make every key smaller. Three by eight and twenty-five by
-            // twenty-five have the same key; only the panel differs, and
-            // whatever will not fit on the workbench is reached by zooming
-            // out or dragging, which is what those are for. Scaling it to
-            // fit instead shrank the cell, and every floor in the key
-            // painter -- the ten pixel icon, the four pixel bar -- then held
-            // while the cell went on shrinking, so the contents burst their
-            // tiles. A fixed cell is what keeps the arrangement still.
             double cell = FixedDeckCell;
             double gap = cell * VirtualDeckStyle.GapRatio;
             double padding = cell * VirtualDeckStyle.PanelPaddingRatio;
@@ -865,8 +783,6 @@ public partial class VirtualDeckEditor : Window
         }
         else
         {
-            // Inside the phone, the screen is the limit: that is the whole
-            // point of looking at it this way.
             double aspect = (double)previewWidth / previewHeight;
             width = Math.Min(availableWidth, availableHeight * aspect);
             height = width / aspect;
@@ -878,13 +794,8 @@ public partial class VirtualDeckEditor : Window
         }
         DevicePreviewFrame.Width = width;
         DevicePreviewFrame.Height = height;
-        // A new deck size is a new hundred per cent.
         MeasureFit();
         DeckSettingsCard.MaxHeight = Math.Max(160, CanvasViewport.ActualHeight - 48);
-        // One place decides what the device looks like. This used to run
-        // after the phone-frame switch had set the background, the border
-        // and the margin, and overwrote all three with the framed values --
-        // so turning the phone off changed nothing anybody could see.
         bool framed = PhoneFrameCheckBox?.IsChecked != false;
         ApplyDeckGutters();
         if (framed)
@@ -898,8 +809,6 @@ public partial class VirtualDeckEditor : Window
         }
         else
         {
-            // Off the phone there is no screen and no body: what is left is
-            // the panel the keys sit on, which RenderDeck draws itself.
             DevicePreviewFrame.Background = Brushes.Transparent;
             DevicePreviewFrame.BorderThickness = new Thickness(0);
             DevicePreviewFrame.CornerRadius = new CornerRadius(0);
@@ -997,13 +906,6 @@ public partial class VirtualDeckEditor : Window
             new("back", text("VirtualDeck.Back"), "back", "navigation"),
             new("home", text("VirtualDeck.Home"), "home", "navigation"),
 
-            // Styles, not a handful of metrics. There are two dozen things
-            // to watch and this listed five of them, so anything else meant
-            // adding a CPU key and changing what it watched; the icon stayed
-            // whatever that key was born with, which is how a GPU key came
-            // to wear a screen. Pick how it should look -- the same way the
-            // media panel's widget tray works -- and say what to watch in
-            // the inspector, where the icon then follows the metric.
             new("monitor.text", both("監控 · 數值", "Monitor · Value"), "text", "monitoring", "#FF63DFC9"),
             new("monitor.circle", both("監控 · 環形", "Monitor · Ring"), "gauge", "monitoring", "#FF63DFC9"),
             new("monitor.linear-bar", both("監控 · 長條", "Monitor · Bar"), "chart-bar", "monitoring", "#FF63DFC9"),
@@ -1057,8 +959,6 @@ public partial class VirtualDeckEditor : Window
             "smarthome",
             search);
 
-        // This group holds the scan button, so it stays visible when it is empty.
-        // Collapsing it before a first scan hides the only way to run one.
         if (search.Length == 0 && SmartHomeLibraryGroup != null)
         {
             SmartHomeLibraryGroup.Visibility = Visibility.Visible;
@@ -1098,14 +998,6 @@ public partial class VirtualDeckEditor : Window
         ShowLibraryGroupState(group, groupName, items, matches.Length, search.Length > 0);
     }
 
-    /// <summary>
-    /// How many components a category holds, and whether it is open.
-    /// </summary>
-    /// <remarks>
-    /// A search opens every category that still has a match, because hiding
-    /// a result inside a closed category is the same as not finding it.
-    /// Otherwise only the open ones are (ShowLibraryInUse).
-    /// </remarks>
     private void ShowLibraryGroupState(
         FrameworkElement group,
         string groupName,
@@ -1133,12 +1025,6 @@ public partial class VirtualDeckEditor : Window
     private bool _updatingLibraryGroups;
     private string? _libraryInUse;
 
-    /// <summary>
-    /// Design D's library: every category shut but the one the selected
-    /// key's action comes from. It follows the selection only when that
-    /// category changes, so one opened by hand stays open while you work
-    /// in it.
-    /// </summary>
     private void ShowLibraryInUse()
     {
         string? inUse = _selected?.Actions.FirstOrDefault() is { } action ? ActionGroup(action) : null;
@@ -1295,11 +1181,6 @@ public partial class VirtualDeckEditor : Window
             return;
         }
         string action = source.Tag as string ?? "hotkey";
-        // A sound tile inherits this handler from the action tile style —
-        // EventSetters add up rather than replace — so clicking a sound used
-        // to place a key AND select the entry, and the placement then cleared
-        // the selection again, leaving no way to rename it or give it an
-        // image. Clicking a sound only ever selects it; dragging places it.
         if (action.StartsWith(SoundPayloadPrefix, StringComparison.OrdinalIgnoreCase))
         {
             if (SoundById(action[SoundPayloadPrefix.Length..])
@@ -1357,11 +1238,6 @@ public partial class VirtualDeckEditor : Window
         return true;
     }
 
-    /// <summary>
-    /// A component that will not fit used to make a beep and nothing else,
-    /// which on a full page reads as the editor ignoring the click. Say what
-    /// is wrong and what would fix it.
-    /// </summary>
     private void ReportNoRoom(int columnSpan, int rowSpan, bool occupied)
     {
         System.Media.SystemSounds.Beep.Play();
@@ -1430,13 +1306,6 @@ public partial class VirtualDeckEditor : Window
 
         if (id.Equals("page", StringComparison.OrdinalIgnoreCase))
         {
-            // No page chosen, and the component library's own icon and name.
-            // This used to arrive pointing at whichever page happened not to
-            // be the one being edited, wearing a folder and that page's
-            // name -- a key that looks configured and goes somewhere nobody
-            // picked. A deck folder is the component that makes a page; this
-            // one jumps to one that already exists, and which one is the
-            // question it is there to ask.
             VirtualDeckButton pageButton = NewButton(title, "jump", "page", string.Empty);
             pageButton.Actions.Add(new VirtualDeckAction
             {
@@ -1475,8 +1344,6 @@ public partial class VirtualDeckEditor : Window
         string type = dot < 0 ? id : id[..dot];
         string value = dot < 0 ? string.Empty : id[(dot + 1)..];
 
-        // A knob or a fader is not its own kind of action: it drives one of
-        // the actions that take a value, drawn as something to drag.
         string control = VirtualDeckButton.KeyControl;
         if (type.Equals("dial", StringComparison.OrdinalIgnoreCase)
             || type.Equals("fader", StringComparison.OrdinalIgnoreCase))
@@ -1492,10 +1359,6 @@ public partial class VirtualDeckEditor : Window
         }
         if (type.Equals("monitor", StringComparison.OrdinalIgnoreCase))
         {
-            // The library offers the four ways a reading can be drawn, not a
-            // few of the two dozen things there are to read. A key arrives
-            // with nothing chosen to watch -- that is what the inspector is
-            // for -- and takes the icon of whatever sensor is picked there.
             return MonitorVisualizations.Contains(value, StringComparer.OrdinalIgnoreCase)
                 ? NewMonitorStyleButton(value)
                 : NewMonitorButton(title, value);
@@ -1515,7 +1378,6 @@ public partial class VirtualDeckEditor : Window
         };
         VirtualDeckButton button = NewButton(title, icon, type, value);
         button.Control = control;
-        // A key that exists to display something starts out showing it.
         button.ShowTitle = definition is { Columns: > 1 } or { Rows: > 1 };
         if (definition?.Color is { Length: > 0 } color)
         {
@@ -1685,7 +1547,6 @@ public partial class VirtualDeckEditor : Window
         PageComboBox.IsDropDownOpen = true;
     }
 
-    /// <summary>The pages, followed by the row that makes another one.</summary>
     private void RefreshPages(VirtualDeckPage? selected)
     {
         PageComboBox.ItemsSource = null;
@@ -1693,37 +1554,15 @@ public partial class VirtualDeckEditor : Window
         PageComboBox.ItemsSource = new System.Windows.Data.CompositeCollection
         {
             new System.Windows.Data.CollectionContainer { Collection = _profile.Pages },
-            NewPageRow(),
+            AddRow(NewPageTag, "VirtualDeck.AddPage"),
         };
         PageComboBox.SelectedItem = selected;
-    }
-
-    private ComboBoxItem NewPageRow()
-    {
-        var plus = new TextBlock
-        {
-            Text = "+",
-            Margin = new Thickness(0, 0, 8, 0),
-            FontSize = 15,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
-        var label = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        label.SetResourceReference(TextBlock.TextProperty, "VirtualDeck.AddPage");
-        var row = new ComboBoxItem
-        {
-            Tag = NewPageTag,
-            Content = new StackPanel { Orientation = Orientation.Horizontal, Children = { plus, label } },
-        };
-        row.SetResourceReference(ForegroundProperty, "MutedTextBrush");
-        return row;
     }
 
     private const string NewPageTag = "new-page";
 
     private void RefreshHeaderNames()
     {
-        // Profile/page names are plain persisted models, not observable view
-        // models. Inline renaming must also refresh the compact closed label.
         foreach (ComboBox selector in new[] { ProfileComboBox, PageComboBox })
         {
             if (selector.Template?.FindName("SelectedName", selector) is TextBlock name)
@@ -1840,10 +1679,7 @@ public partial class VirtualDeckEditor : Window
             ApplyKeyFace(view, grid.CellSize, button);
             DeckCanvas.Children.Add(view);
         }
-        // The panel just changed size, and the rules are drawn from it.
         SyncRulers();
-        // Anything that redraws the deck has changed the selected key, and
-        // the popover is showing that key.
         if (KeyAppearancePopup?.IsOpen == true) ShowKeyPreview();
     }
 
@@ -1884,8 +1720,6 @@ public partial class VirtualDeckEditor : Window
     private Border CreateButtonView(VirtualDeckButton button)
     {
         Color accent = PreviewControlAccent(button);
-        // The preview in the appearance popover shows the key the way the
-        // phone will draw it, so the editor's own selection glow is off.
         bool selected = !_previewingKey && ReferenceEquals(button, _selected);
         bool monitor = MonitorAction(button) != null;
         FrameworkElement icon = CreateButtonIcon(button, accent);
@@ -1910,8 +1744,6 @@ public partial class VirtualDeckEditor : Window
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Tag = "title",
             });
-            // A title saved before titles were held to their key's width:
-            // the editor marks it rather than cutting it.
             if (!_previewingKey && !VirtualDeckButtonSemantics.IsLightMode(button) && TitleOverflows(button))
             {
                 grid.Children.Add(new System.Windows.Shapes.Ellipse
@@ -1929,8 +1761,6 @@ public partial class VirtualDeckEditor : Window
                 });
             }
         }
-        // The glass over the art, under the editor's own marks; a knob, drawn
-        // on the panel, has none.
         if (button.Control != VirtualDeckButton.DialControl)
         {
             int marks = grid.Children.OfType<FrameworkElement>().Count(mark => mark.Tag as string == "titleover");
@@ -1943,9 +1773,6 @@ public partial class VirtualDeckEditor : Window
             Child = grid,
             Cursor = Cursors.Hand,
         };
-        // Selection is the editor's own affordance, in the accent green, and
-        // sits outside the shared key face, so a selected key still looks
-        // like the key the receiver will draw. Keys themselves never glow.
         result.Effect = selected
             ? new System.Windows.Media.Effects.DropShadowEffect
             {
@@ -1961,11 +1788,6 @@ public partial class VirtualDeckEditor : Window
         return result;
     }
 
-    /// <summary>
-    /// Paints a key using the shared spec, scaled to the cell it occupies.
-    /// The receiver and the desktop overlay run the same numbers, so a key
-    /// looks the same wherever it is shown.
-    /// </summary>
     private void ApplyKeyFace(
         Border view,
         double cellSize,
@@ -1982,7 +1804,6 @@ public partial class VirtualDeckEditor : Window
         double inset = VirtualDeckStyle.LcdInset(cellSize);
         double lcdCorner = VirtualDeckStyle.LcdCorner(cellSize);
         view.CornerRadius = new CornerRadius(corner);
-        // The border band is the cap; the art inside is clipped to the LCD.
         if (view.Child is FrameworkElement face)
         {
             face.Clip = new RectangleGeometry(
@@ -1999,7 +1820,6 @@ public partial class VirtualDeckEditor : Window
         view.BorderThickness = new Thickness(inset);
         if (!empty && button.Control == VirtualDeckButton.DialControl)
         {
-            // A knob is drawn straight on the panel: no LCD, no cap.
             view.Background = Brushes.Transparent;
             view.BorderBrush = Brushes.Transparent;
             view.BorderThickness = new Thickness(0);
@@ -2016,8 +1836,6 @@ public partial class VirtualDeckEditor : Window
         {
             foreach (UIElement child in content.Children)
             {
-                // A photo fills the LCD; an app icon takes the icon box, a
-                // logo the smaller box a built-in mark is drawn in.
                 if (child is Image image && (image.Tag as string) != "keypicture")
                 {
                     image.Width = image.Height = iconBox
@@ -2025,7 +1843,6 @@ public partial class VirtualDeckEditor : Window
                 }
                 else if (child is Image picture)
                 {
-                    // A photo zooms about its centre; the LCD's clip crops it.
                     picture.RenderTransformOrigin = new Point(.5, .5);
                     picture.RenderTransform = new ScaleTransform(button.IconSize, button.IconSize);
                 }
@@ -2047,27 +1864,12 @@ public partial class VirtualDeckEditor : Window
                 }
                 else if (child is System.Windows.Shapes.Path shape)
                 {
-                    // The drawn icon was fixed at one pixel size whatever the
-                    // key, so the same key looked different wherever it was
-                    // drawn at a different scale — on the canvas, and in the
-                    // appearance preview beside it.
                     shape.Width = shape.Height = iconBox * VirtualDeckGlyphs.InkRatio;
                 }
             }
         }
     }
 
-    /// <summary>
-    /// Repaint the keys already on the canvas where they stand.
-    /// </summary>
-    /// <remarks>
-    /// A device reporting its state is not a layout change. This used to
-    /// call <c>RenderDeck</c>, which clears the canvas and builds every key
-    /// again -- and because the refresh is a network round trip per device
-    /// started from Loaded, it lands a second or more later, by which time
-    /// the pointer may be holding a key. Rebuilding the canvas then threw
-    /// away the very element being dragged, so the drag died on its own.
-    /// </remarks>
     private void RepaintKeyFaces()
     {
         if (DeckCanvas == null || _page == null) return;
@@ -2087,8 +1889,6 @@ public partial class VirtualDeckEditor : Window
 
     private static bool? PreviewToggleState(VirtualDeckButton button)
     {
-        // A playlist key is not a switch, and the editor has no way of
-        // knowing what is playing: drawn as one it was red on every deck.
         if (VirtualDeckButtonSemantics.LightsWhenActive(button)) return null;
         VirtualDeckAction? action = button.Actions.FirstOrDefault(action =>
             action.Type.Equals("smarthome", StringComparison.OrdinalIgnoreCase));
@@ -2174,8 +1974,6 @@ public partial class VirtualDeckEditor : Window
                 StringComparison.OrdinalIgnoreCase)
             && File.Exists(asset.Path))
         {
-            // A photo is the key's face, edge to edge; an app icon or a
-            // logo stands on the LCD (see VirtualDeckAsset.Art).
             return asset.Art == "photo"
                 ? new Image
                 {
@@ -2193,9 +1991,6 @@ public partial class VirtualDeckEditor : Window
                     Tag = asset.Art == "logo" ? "keylogo" : "keyimage",
                 };
         }
-        // A shape, sized the way the deck sizes it: the drawing fills what it
-        // is given, where the font it replaced drew about two thirds of its
-        // size in ink.
         return new System.Windows.Shapes.Path
         {
             HorizontalAlignment = HorizontalAlignment.Center,
@@ -2203,11 +1998,6 @@ public partial class VirtualDeckEditor : Window
             Stretch = Stretch.Uniform,
             Width = 38 * VirtualDeckGlyphs.InkRatio,
             Height = 38 * VirtualDeckGlyphs.InkRatio,
-            // The key stores a colour and the component library sets one when
-            // the key is made; painting every glyph the same near-white threw
-            // both away, so a coloured component looked colourless the moment
-            // it landed on the deck.
-            // A switch the editor knows to be off greys its mark, as the deck does.
             Fill = VirtualDeckButtonSemantics.HasToggleState(button) && PreviewToggleState(button) == false
                 ? VirtualDeckStyle.GlyphOffBrush
                 : new SolidColorBrush(ParseColor(button.Color)),
@@ -2215,45 +2005,17 @@ public partial class VirtualDeckEditor : Window
         };
     }
 
-    /// <summary>
-    /// A key that shows what is playing, rather than doing something. The
-    /// editor draws these in full, the way the monitoring keys are drawn,
-    /// so the arrangement can be judged here instead of on the deck.
-    /// </summary>
-    private static bool IsDisplayAction(VirtualDeckButton button)
-    {
-        return button.Actions
-            .Append(new VirtualDeckAction
-            {
-                Type = button.Action,
-                Value = button.Value,
-            })
-            .Any(action => action.Type.Equals(
-                    "spotify",
-                    StringComparison.OrdinalIgnoreCase)
-                && (action.Value.Equals(
-                        "nowPlaying",
-                        StringComparison.OrdinalIgnoreCase)
-                    || action.Value.Equals(
-                        "play",
-                        StringComparison.OrdinalIgnoreCase)));
-    }
+    private static bool IsDisplayAction(VirtualDeckButton button) =>
+        HasSpotifyAction(button, "nowPlaying", "play");
 
-    private static bool IsPlaylistAction(VirtualDeckButton button)
-    {
-        return button.Actions
-            .Append(new VirtualDeckAction
-            {
-                Type = button.Action,
-                Value = button.Value,
-            })
-            .Any(action => action.Type.Equals(
-                    "spotify",
-                    StringComparison.OrdinalIgnoreCase)
-                && action.Value.Equals(
-                    "play",
-                    StringComparison.OrdinalIgnoreCase));
-    }
+    private static bool IsPlaylistAction(VirtualDeckButton button) =>
+        HasSpotifyAction(button, "play");
+
+    private static bool HasSpotifyAction(VirtualDeckButton button, params string[] values) =>
+        button.Actions
+            .Append(new VirtualDeckAction { Type = button.Action, Value = button.Value })
+            .Any(action => action.Type.Equals("spotify", StringComparison.OrdinalIgnoreCase)
+                && values.Any(value => action.Value.Equals(value, StringComparison.OrdinalIgnoreCase)));
 
     private static VirtualDeckState DisplayPreview(bool playlist = false)
     {
@@ -2370,7 +2132,6 @@ public partial class VirtualDeckEditor : Window
         {
             return;
         }
-        // Touching a key takes the inspector column back from the library.
         SelectSound(null);
         _selected = button;
         _dragOrigin = eventArgs.GetPosition(DeckCanvas);
@@ -2465,8 +2226,6 @@ public partial class VirtualDeckEditor : Window
         }
         _selected.Title = title;
         _selected.ShowTitle = ShowTitleCheckBox.IsChecked == true;
-        // A key image wins over the glyph list, so only take the combo box
-        // when the button is not carrying one.
         if (VirtualDeckAsset.ReferencedId(_selected.Icon) == null)
         {
             _selected.Icon = SelectedIconTag(_selected.Icon);
@@ -2519,8 +2278,6 @@ public partial class VirtualDeckEditor : Window
             InspectorPanel.IsEnabled = _selected != null;
             ButtonTitleTextBox.Text = _selected?.Title ?? string.Empty;
             ShowTitleRoom();
-            // A white/colour key always shows its title: the title is the
-            // mode it is in, so the switch shows it on and cannot turn it off.
             bool modeKey = _selected != null && VirtualDeckButtonSemantics.IsLightMode(_selected);
             ShowTitleCheckBox.IsChecked = _selected?.ShowTitle == true || modeKey;
             ShowTitleCheckBox.IsEnabled = !modeKey;
@@ -2566,10 +2323,6 @@ public partial class VirtualDeckEditor : Window
                 _selected == null
                     ? "1,1"
                     : $"{_selected.ColumnSpan},{_selected.RowSpan}");
-            // Device refreshes can arrive while another action is being
-            // edited. Keep that action selected when it still belongs to the key.
-            // With nothing chosen the press on show stays put -- an empty
-            // press has nothing to choose -- and its first step is taken.
             RefreshActions(selectedAction == null ? -1 : _selected?.Actions.IndexOf(selectedAction) ?? -1);
         }
         finally
@@ -2597,7 +2350,6 @@ public partial class VirtualDeckEditor : Window
             {
                 for (int width = 1; width <= _layout.Columns; width++)
                 {
-                    // A knob is offered square sizes only.
                     if (dial && width != height) continue;
                     ButtonSizeComboBox.Items.Add(new ComboBoxItem
                     {
@@ -2633,15 +2385,10 @@ public partial class VirtualDeckEditor : Window
                 Value = _selected.Value,
             });
         }
-        // selectedIndex is an index into the key's own list. A chosen action
-        // brings its press with it; otherwise the press on show stays, and
-        // its first step is the one edited.
         VirtualDeckAction? wanted = selectedIndex >= 0 && selectedIndex < _selected.Actions.Count
             ? _selected.Actions[selectedIndex]
             : null;
         if (wanted != null) _actionPress = PressKey(wanted);
-        // An empty press only stays on show while the sheet is open, where
-        // someone chose it; otherwise the first press that does something.
         if (wanted == null && KeyActionsOverlay.Visibility != Visibility.Visible
             && !_selected.Actions.Any(action => PressKey(action) == _actionPress))
         {
@@ -2656,8 +2403,6 @@ public partial class VirtualDeckEditor : Window
         string press = PressHeading(_actionPress);
         ActionsEmptyText.Text = LocalizationManager.Text($"按 ＋ 加上{press}時要做的事", $"Press + to add what a {press.ToLowerInvariant()} does");
         ActionsEmptyText.Visibility = rows.OfType<ActionListEntry>().Any() ? Visibility.Collapsed : Visibility.Visible;
-        // Every key is laid out the same, one step or many: the run mode
-        // always sits beside the steps.
         ActionModeRow.Visibility = Visibility.Visible;
         ActionsListBox.MinHeight = 0;
         ActiveIconRow.Visibility = _selected.Toggle && _selected.Control == VirtualDeckButton.KeyControl ? Visibility.Visible : Visibility.Collapsed;
@@ -2668,11 +2413,6 @@ public partial class VirtualDeckEditor : Window
         ShowActionSheetTitle();
     }
 
-    /// <summary>
-    /// The actions block keeps a 22px margin plus its own spacing even when
-    /// every control inside it is collapsed, which left a visible hole in a
-    /// narrow inspector. Collapse the wrapper when it has nothing to show.
-    /// </summary>
     private void CollapseEmptyActionsBlock()
     {
         bool anything = ActionsListBox.Visibility == Visibility.Visible
@@ -2689,8 +2429,6 @@ public partial class VirtualDeckEditor : Window
         _ = sender;
         if (ActionsListBox.SelectedItem is not null and not ActionListEntry)
         {
-            // A heading is never a selection, including while the inspector
-            // is refreshing. Restoring the action must not rebuild its editor.
             bool updating = _updatingInspector;
             _updatingInspector = true;
             try
@@ -2717,10 +2455,6 @@ public partial class VirtualDeckEditor : Window
         ShowActionSheetTitle();
     }
 
-    /// <summary>
-    /// Changes which press runs the selected action. The list groups actions
-    /// by press, so the row moves to the group it now belongs to.
-    /// </summary>
     private void ActionPressComboBox_SelectionChanged(
         object sender,
         SelectionChangedEventArgs eventArgs)
@@ -2736,8 +2470,6 @@ public partial class VirtualDeckEditor : Window
         string press = SelectedTag(ActionPressComboBox, VirtualDeckAction.SinglePress);
         if (PressKey(action) == press) return;
         action.Press = press;
-        // Keep it beside the actions it now runs with, instead of leaving it
-        // stranded in the middle of the key's stored order.
         _selected.Actions.Remove(action);
         int landing = LastIndexOfPress(press) + 1;
         _selected.Actions.Insert(Math.Clamp(landing, 0, _selected.Actions.Count), action);
@@ -2798,8 +2530,6 @@ public partial class VirtualDeckEditor : Window
         SelectTag(ActionPressComboBox, action == null
             ? VirtualDeckAction.SinglePress
             : PressKey(action));
-        // Which press runs an action is the press mark it sits under, not a
-        // field of its own.
         ActionPressRow.Visibility = Visibility.Collapsed;
         ActionTypeDisplayText.Text = action == null
             ? string.Empty
@@ -2833,15 +2563,6 @@ public partial class VirtualDeckEditor : Window
         UpdateStructuredActionEditor(action);
     }
 
-    /// <summary>
-    /// Some actions need a second piece of information beside their value:
-    /// which window to aim at, which display to move to, which device to
-    /// alternate with. They share one field, labelled for the action.
-    /// </summary>
-    /// <summary>
-    /// The extra field an action needs beside its value. Some need it only
-    /// for one of their operations, so the value is part of the question.
-    /// </summary>
     private static (string Key, string Zh, string En)? SecondField(
         string type,
         string value)
@@ -2874,10 +2595,6 @@ public partial class VirtualDeckEditor : Window
         };
     }
 
-    /// <summary>
-    /// Spotify needs one browser consent before any of its keys work, and the
-    /// editor is where someone is when they add one.
-    /// </summary>
     private void UpdateSpotifyConnect(string type)
     {
         bool spotify = type.Equals(
@@ -2893,11 +2610,6 @@ public partial class VirtualDeckEditor : Window
         RefreshSpotifyConnectLabels();
     }
 
-    /// <summary>
-    /// Authorising Spotify happens once for the account, so the button also
-    /// sits in the Spotify library group, where someone adding a Spotify key
-    /// will see it, instead of only inside one action's editor.
-    /// </summary>
     private void RefreshSpotifyConnectLabels()
     {
         SetSpotifyConnectionState(SpotifyClient.IsConnected, SpotifyClient.NeedsReconnect);
@@ -2973,9 +2685,6 @@ public partial class VirtualDeckEditor : Window
         }
     }
 
-    /// <summary>
-    /// Show the chosen name, not the URI used to start playback.
-    /// </summary>
     private void RefreshSpotifyLibrary(string type, string value)
     {
         SpotifyTargetPanel.Visibility =
@@ -3192,7 +2901,6 @@ public partial class VirtualDeckEditor : Window
             ActionValueTextBox.AcceptsReturn = type.Equals(
                 "text",
                 StringComparison.OrdinalIgnoreCase);
-            // One line keeps the sheet's field height; text grows.
             if (ActionValueTextBox.AcceptsReturn) ActionValueTextBox.Height = double.NaN;
             else ActionValueTextBox.ClearValue(HeightProperty);
             ActionValueTextBox.ClearValue(FontFamilyProperty);
@@ -3364,9 +3072,6 @@ public partial class VirtualDeckEditor : Window
                         "Milliseconds");
                     break;
                 case "http":
-                    // Every other arm here localises; this one spoke English
-                    // whatever the app was set to. The field takes an address,
-                    // so it says so rather than naming the protocol twice.
                     ActionValueLabel.Text = LocalizationManager.Text(
                         "要呼叫的網址",
                         "Address to call");
@@ -3382,10 +3087,6 @@ public partial class VirtualDeckEditor : Window
                     SoundboardSettingsPanel.Visibility = Visibility.Visible;
                     break;
                 case "smarthome":
-                    // The value here is "toggle" or "set" — the shape of the
-                    // control, not anything anyone would type. It showed in a
-                    // text box before, which is how a device ended up with no
-                    // way to choose what the key does.
                     ActionValueLabel.Visibility = Visibility.Collapsed;
                     ActionValueTextBox.Visibility = Visibility.Collapsed;
                     SmartHomeSettingsPanel.Visibility = Visibility.Visible;
@@ -3464,8 +3165,6 @@ public partial class VirtualDeckEditor : Window
             using var window = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             await Secondo.Host.SmartHome.SmartHome.RefreshKnownAsync(window.Token)
                 .ConfigureAwait(true);
-            // Nothing was discovered or lost, so the library stands; what
-            // changed is what each device says about itself.
             RefreshSmartHomeLabels();
             RepaintKeyFaces();
             UpdateInspector();
@@ -3599,25 +3298,12 @@ public partial class VirtualDeckEditor : Window
             0,
             MonitorMaximum(metric));
 
-    /// <summary>
-    /// The top of a sensor's scale. Memory is the one reading whose ceiling
-    /// is a property of this machine rather than of the kind of sensor.
-    /// </summary>
     private static double MonitorMaximum(string metric) => metric switch
     {
         "memory.used" or "memory.available" => MachineMemory.Gigabytes,
         _ => VirtualDeckMonitorIdentity.Maximum(metric),
     };
 
-    /// <summary>
-    /// The settings a monitoring key needs whatever it ends up watching.
-    /// </summary>
-    /// <remarks>
-    /// This used to put "gpu.usage" into an empty key, which is how a key
-    /// dropped from the library arrived already watching something nobody
-    /// had chosen. An empty sensor is a question for the inspector, not a
-    /// gap to fill in.
-    /// </remarks>
     private static void InitializeMonitorSettings(VirtualDeckAction action)
     {
         SetDefault(action, "visualization", "circle");
@@ -3629,7 +3315,6 @@ public partial class VirtualDeckEditor : Window
         SetDefault(action, "decimals", "0");
         SetDefault(action, "label", VirtualDeckMonitorIdentity.Label(action.Value,
             LocalizationManager.CurrentLanguage != LocalizationManager.English));
-        // No baseColor: below the first threshold the reading takes the key's colour.
         SetDefault(action, "trackColor", "#2B393F");
         SetDefault(action, "threshold1", "70");
         SetDefault(action, "thresholdColor1", "#FFCC66");
@@ -3639,7 +3324,6 @@ public partial class VirtualDeckEditor : Window
         SetDefault(action, "thresholdColor3", "#FF5577");
     }
 
-    /// <summary>"gpu.temperature" -> "GPU Temperature".</summary>
     private static string MetricLabel(string metric)
     {
         return string.Join(' ', metric
@@ -3705,8 +3389,6 @@ public partial class VirtualDeckEditor : Window
 
     private void UpdateObsEditor(VirtualDeckAction? action)
     {
-        // A shut section that says nothing is a section you have to open to
-        // find out whether you need it.
         ObsConnectionSection.Tag = string.IsNullOrWhiteSpace(ObsUrlTextBox.Text)
             ? LocalizationManager.Text("ws://127.0.0.1:4455", "ws://127.0.0.1:4455")
             : ObsUrlTextBox.Text.Trim();
@@ -4114,7 +3796,6 @@ public partial class VirtualDeckEditor : Window
         }
     }
 
-    /// <summary>What this action does when the key is pressed.</summary>
     private static string SoundOperation(VirtualDeckAction action)
     {
         string operation = Setting(action, "operation", action.Value)
@@ -4123,14 +3804,6 @@ public partial class VirtualDeckEditor : Window
         return operation is "stop" or "stopfile" or "toggle" ? operation : "play";
     }
 
-    /// <summary>
-    /// The sound's own name in the box, with the stored path behind it.
-    /// </summary>
-    /// <remarks>
-    /// Sounds are stored under a hash of their contents, so the path reads as
-    /// nonsense; the box is read-only, so its text is free to be the name as
-    /// long as the path travels in the tag.
-    /// </remarks>
     private void ShowSoundFile(VirtualDeckAction action)
     {
         string file = Setting(action, "file");
@@ -4185,7 +3858,6 @@ public partial class VirtualDeckEditor : Window
         RenderDeck();
     }
 
-    /// <summary>How a library tile names its sound as a drag payload.</summary>
     private const string SoundPayloadPrefix = "sound:";
 
     private bool _populatingSoundPickers;
@@ -4213,9 +3885,6 @@ public partial class VirtualDeckEditor : Window
             .Select(BuildSoundTile)
             .ToArray();
         SoundLibraryItems.ItemsSource = tiles;
-        // Stop-everything is a component, not a sound file, so it keeps the
-        // look of a component and drags onto a key the same way. It answers
-        // the search on its own name like any other.
         LibraryActionDefinition[] stop = [.. _libraryActions
             .Where(action => action.Id.Equals("soundboard.stop", StringComparison.OrdinalIgnoreCase))
             .Where(action => search.Length == 0
@@ -4241,10 +3910,6 @@ public partial class VirtualDeckEditor : Window
             image == null ? Visibility.Visible : Visibility.Collapsed);
     }
 
-    /// <summary>
-    /// The bitmap an "asset:" reference names, or null when it names a
-    /// built-in glyph, an SVG, or a file that has gone away.
-    /// </summary>
     private ImageSource? LoadAssetImage(string icon)
     {
         string? id = VirtualDeckAsset.ReferencedId(icon);
@@ -4295,10 +3960,6 @@ public partial class VirtualDeckEditor : Window
             && string.Equals(asset.Id, id, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>
-    /// A key made from a library entry: it takes the sound's title and image,
-    /// which is the whole point of settling those once in the library.
-    /// </summary>
     private VirtualDeckButton NewSoundButton(VirtualDeckAsset sound)
     {
         VirtualDeckButton button = NewButton(
@@ -4319,14 +3980,8 @@ public partial class VirtualDeckEditor : Window
         return button;
     }
 
-    /// <summary>The library entry selected in the Sounds tab, if any.</summary>
     private VirtualDeckAsset? _selectedSound;
 
-    /// <summary>
-    /// The key's sound picker. The asset reference is what the layout stores;
-    /// the "file" setting is a resolved path kept beside it so playback needs
-    /// no lookup, so it is refreshed from the library rather than trusted.
-    /// </summary>
     private void PopulateKeySoundPicker(VirtualDeckAction action)
     {
         VirtualDeckAsset[] sounds = [.. _layout.Assets.Where(IsAudio)];
@@ -4351,11 +4006,6 @@ public partial class VirtualDeckEditor : Window
         SoundboardFileTextBox.Text = Setting(action, "file");
     }
 
-    /// <summary>
-    /// Picking a library entry carries its title and image onto the key, which
-    /// is the point of settling those once in the library. Both stay editable
-    /// per key afterwards: this copies, it does not bind.
-    /// </summary>
     private void SoundboardLibrary_SelectionChanged(
         object sender,
         SelectionChangedEventArgs eventArgs)
@@ -4393,7 +4043,6 @@ public partial class VirtualDeckEditor : Window
         UpdateInspector();
     }
 
-    /// <summary>Jumps from a key to the entry it plays.</summary>
     private void EditSoundInLibrary_Click(
         object sender,
         RoutedEventArgs eventArgs)
@@ -4478,8 +4127,6 @@ public partial class VirtualDeckEditor : Window
                 StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>The entry's picture, as the key in the sheet's header and by
-    /// file name beside its buttons.</summary>
     private void ShowSoundImage(VirtualDeckAsset sound)
     {
         SoundboardImageNameText.Text = SoundImageDescription(sound);
@@ -4575,11 +4222,6 @@ public partial class VirtualDeckEditor : Window
         }
     }
 
-    /// <summary>
-    /// Pushes a library entry's title and image onto every key that plays it.
-    /// The key inspector hides those fields for a sound key and says the
-    /// sound owns them, so they have to actually follow it.
-    /// </summary>
     private void ApplySoundToKeys(VirtualDeckAsset sound)
     {
         string reference = VirtualDeckAsset.ReferenceFor(sound.Id);
@@ -4622,34 +4264,9 @@ public partial class VirtualDeckEditor : Window
     {
         _ = sender;
         _ = eventArgs;
-        if (_selectedSound == null)
+        if (_selectedSound == null
+            || !ChooseImageAsset(reference => _selectedSound!.Icon = reference, catchInvalidData: true))
         {
-            return;
-        }
-        var dialog = new OpenFileDialog
-        {
-            Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg",
-            CheckFileExists = true,
-        };
-        if (dialog.ShowDialog(this) != true)
-        {
-            return;
-        }
-        try
-        {
-            _selectedSound.Icon = VirtualDeckAsset.ReferenceFor(
-                RegisterAsset(dialog.FileName));
-        }
-        catch (Exception error) when (
-            error is IOException or UnauthorizedAccessException
-                or InvalidDataException)
-        {
-            MessageBox.Show(
-                this,
-                error.Message,
-                (string)FindResource("VirtualDeck.ChooseImage"),
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
             return;
         }
         ApplySoundToKeys(_selectedSound);
@@ -4666,8 +4283,6 @@ public partial class VirtualDeckEditor : Window
         {
             return;
         }
-        // Keys follow the entry, so clearing its image puts them back on the
-        // built-in sound glyph rather than leaving a stale picture behind.
         _selectedSound.Icon = string.Empty;
         ApplySoundToKeys(_selectedSound);
         ShowSoundImage(_selectedSound);
@@ -4818,10 +4433,6 @@ public partial class VirtualDeckEditor : Window
         }
     }
 
-    /// <summary>
-    /// Writes the delay and the condition onto the Advanced header, so a
-    /// shut section still reports what it is doing to the key.
-    /// </summary>
     private void ShowAdvancedSummary(VirtualDeckAction? action)
     {
         int delay = action?.DelayMs ?? 0;
@@ -4836,12 +4447,6 @@ public partial class VirtualDeckEditor : Window
             : LocalizationManager.Text($"延遲 {delay} 毫秒 · {says}", $"{delay} ms delay · {says}");
     }
 
-    /// <summary>
-    /// Puts the step's wait where design D has it: among several steps it
-    /// sits in plain sight beside them as "wait", since the pause between
-    /// steps is the point of having several; a key's only step keeps it in
-    /// Advanced as "delay". Returns whether it is out in the open.
-    /// </summary>
     private bool PlaceDelayRow()
     {
         bool open = _selected != null && _selected.Actions.Count(action => PressKey(action) == _actionPress) > 1;
@@ -4871,8 +4476,6 @@ public partial class VirtualDeckEditor : Window
         string metric = MonitorSensorComboBox.SelectedValue as string
             ?? previousMetric;
         bool autoLabel = MonitorUsesAutomaticLabel(action);
-        // Changing several text boxes raises nested TextChanged events. Apply one
-        // complete sensor change before allowing the inspector to write it back.
         _updatingInspector = true;
         try
         {
@@ -4913,7 +4516,6 @@ public partial class VirtualDeckEditor : Window
         {
             _selected.Title = action.Settings["label"];
             ButtonTitleTextBox.Text = _selected.Title;
-            // Custom images remain custom; standard monitor icons follow the sensor.
             if (VirtualDeckAsset.ReferencedId(_selected.Icon) == null)
             {
                 _selected.Icon = MonitorButtonIcon(metric);
@@ -4939,23 +4541,9 @@ public partial class VirtualDeckEditor : Window
             || label == _monitorSensors.FirstOrDefault(item => item.Key == action.Value)?.Caption;
     }
 
-    /// <summary>
-    /// The drawing a monitoring key wears, from what it watches.
-    /// </summary>
-    /// <remarks>
-    /// Everything that was not a processor or memory used to fall through to
-    /// the display icon, so a GPU key, a disk key and a network key all wore
-    /// a screen. The shared icon set has a drawing for each of them now, and
-    /// the key follows the sensor it is pointed at.
-    /// </remarks>
-    /// <summary>The ways a reading can be drawn.</summary>
     private static readonly string[] MonitorVisualizations =
         ["text", "circle", "linear-bar", "sparkline"];
 
-    /// <summary>
-    /// A monitoring key that knows how it should look and not yet what it
-    /// watches.
-    /// </summary>
     private static VirtualDeckButton NewMonitorStyleButton(string visualization)
     {
         VirtualDeckButton button = NewButton(
@@ -4974,17 +4562,6 @@ public partial class VirtualDeckEditor : Window
         VirtualDeckMonitorIdentity.DeckIcon(metric);
 
 
-    /// <summary>
-    /// One thing a monitoring key can watch.
-    /// </summary>
-    /// <remarks>
-    /// There are two kinds and they used to be poured into one flat list:
-    /// the readings Secondo works out itself, which exist on every
-    /// machine, and the sensors this particular machine turns out to have.
-    /// The same reading appeared twice under two names, and which one was
-    /// picked decided whether the key kept working -- so the list says which
-    /// is which now.
-    /// </remarks>
     private sealed record MonitorSensorChoice(
         string Key,
         string DisplayName,
@@ -4999,7 +4576,6 @@ public partial class VirtualDeckEditor : Window
             : VirtualDeckMonitorIdentity.Label(Key,
                 LocalizationManager.CurrentLanguage != LocalizationManager.English);
 
-        /// <summary>The heading this choice sits under.</summary>
         public string GroupName => Discovered
             ? LocalizationManager.Text("這台機器的感測器", "Sensors on this machine")
             : LocalizationManager.Text("通用讀數", "Standard readings");
@@ -5011,15 +4587,12 @@ public partial class VirtualDeckEditor : Window
     {
         internal VirtualDeckAction Action { get; } = action;
 
-        /// <summary>What kind of action this is.</summary>
         public string Name => ActionDisplayName(Action);
 
         public string Icon => ActionIcon(Action);
 
-        /// <summary>The library category its kind is listed under, for the colour of its key.</summary>
         public string Group => owner.ActionGroup(Action);
 
-        /// <summary>Where it runs among its press's steps, from 1.</summary>
         public int Number => owner.StepNumber(Action);
     }
 
@@ -5033,13 +4606,6 @@ public partial class VirtualDeckEditor : Window
             ?? "general";
     }
 
-    /// <summary>
-    /// Whether a step may give the key its look: title, picture, colour,
-    /// kind of control. Only the key's first step does. One added after it
-    /// is something more the key does, and must not repaint a key that was
-    /// already made (a sound added to a YouTube key renamed it after the
-    /// sound and swapped its icon for the sound's).
-    /// </summary>
     private bool StepOwnsKeyLook(VirtualDeckAction action) =>
         _selected != null && ReferenceEquals(_selected.Actions.FirstOrDefault(), action);
 
@@ -5344,11 +4910,6 @@ public partial class VirtualDeckEditor : Window
         Keyboard.Focus(DeckCanvas);
     }
 
-    /// <summary>
-    /// Opens the browse menu under the button. One button, because the row
-    /// is about the field; two entries, because Windows cannot offer a file
-    /// and a folder in the same dialog.
-    /// </summary>
     private void BrowseAction_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = eventArgs;
@@ -5364,9 +4925,7 @@ public partial class VirtualDeckEditor : Window
         {
             "none" => LocalizationManager.Text(
                 "按 + 選擇這個動作。", "Use + to choose this action."),
-            // The Record button beside the field says it.
             "hotkey" => string.Empty,
-            // The two buttons beside the field already say this.
             "launch" => string.Empty,
             "url" => LocalizationManager.Text(
                 "輸入完整網址，例如 https://example.com。",
@@ -5790,8 +5349,6 @@ public partial class VirtualDeckEditor : Window
                 StringComparison.OrdinalIgnoreCase));
         if (comboBox.SelectedIndex < 0 && !string.IsNullOrWhiteSpace(value))
         {
-            // Keep what the key actually has. Falling back to the first entry
-            // meant the next edit wrote that entry onto the key.
             var carried = new ComboBoxItem { Tag = value, Content = value };
             comboBox.Items.Add(carried);
             comboBox.SelectedItem = carried;
@@ -5802,11 +5359,6 @@ public partial class VirtualDeckEditor : Window
             : comboBox.SelectedIndex;
     }
 
-    /// <summary>
-    /// Icons from a Stream Deck icon pack. The packs are plain zips of
-    /// pictures, so the ones already downloaded work here; this imports one
-    /// and lets a key be given any icon from the ones imported.
-    /// </summary>
     private void IconPack_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = sender;
@@ -5905,33 +5457,9 @@ public partial class VirtualDeckEditor : Window
     {
         _ = sender;
         _ = eventArgs;
-        if (_selected == null)
+        if (_selected == null
+            || !ChooseImageAsset(reference => _selected!.Icon = reference))
         {
-            return;
-        }
-        var dialog = new OpenFileDialog
-        {
-            Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg",
-            CheckFileExists = true,
-        };
-        if (dialog.ShowDialog(this) != true)
-        {
-            return;
-        }
-        try
-        {
-            _selected.Icon = VirtualDeckAsset.ReferenceFor(
-                RegisterAsset(dialog.FileName));
-        }
-        catch (Exception error) when (
-            error is IOException or UnauthorizedAccessException)
-        {
-            MessageBox.Show(
-                this,
-                error.Message,
-                (string)FindResource("VirtualDeck.ChooseImage"),
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
             return;
         }
         RenderDeck();
@@ -5944,10 +5472,18 @@ public partial class VirtualDeckEditor : Window
     {
         _ = sender;
         _ = eventArgs;
-        if (_selected == null)
+        if (_selected != null)
         {
-            return;
+            ChooseImageAsset(reference =>
+            {
+                _selected!.ActiveIcon = reference;
+                UpdateInspector();
+            });
         }
+    }
+
+    private bool ChooseImageAsset(Action<string> apply, bool catchInvalidData = false)
+    {
         var dialog = new OpenFileDialog
         {
             Filter = "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg",
@@ -5955,16 +5491,16 @@ public partial class VirtualDeckEditor : Window
         };
         if (dialog.ShowDialog(this) != true)
         {
-            return;
+            return false;
         }
         try
         {
-            _selected.ActiveIcon = VirtualDeckAsset.ReferenceFor(
-                RegisterAsset(dialog.FileName));
-            UpdateInspector();
+            apply(VirtualDeckAsset.ReferenceFor(RegisterAsset(dialog.FileName)));
+            return true;
         }
         catch (Exception error) when (
-            error is IOException or UnauthorizedAccessException)
+            error is IOException or UnauthorizedAccessException
+            || (catchInvalidData && error is InvalidDataException))
         {
             MessageBox.Show(
                 this,
@@ -5972,6 +5508,7 @@ public partial class VirtualDeckEditor : Window
                 (string)FindResource("VirtualDeck.ChooseImage"),
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
+            return false;
         }
     }
 
@@ -6005,11 +5542,6 @@ public partial class VirtualDeckEditor : Window
         UpdateInspector();
     }
 
-    /// <summary>
-    /// Copies the picture into the deck's own folder and records its hash.
-    /// Identical pictures collapse onto one asset, so the same image used on
-    /// several keys is stored - and later transferred - once.
-    /// </summary>
     private string RegisterAsset(string sourcePath)
     {
         const int maximumAssetSize = 16 * 1024 * 1024;
@@ -6060,7 +5592,6 @@ public partial class VirtualDeckEditor : Window
         return asset.Id;
     }
 
-    /// <summary>Drops assets nothing references any more.</summary>
     private void PruneAssets()
     {
         var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -6071,10 +5602,6 @@ public partial class VirtualDeckEditor : Window
             Reference(button.Icon);
             Reference(button.ActiveIcon);
         }
-        // Sound library entries outlive the keys that use them: a library you
-        // must assign to a key before it survives a save is not a library.
-        // Removing one is an explicit action in the editor, and each entry
-        // keeps the key image it owns alive with it.
         foreach (VirtualDeckAsset asset in _layout.Assets.Where(IsAudio))
         {
             referenced.Add(asset.Id);
@@ -6115,9 +5642,6 @@ public partial class VirtualDeckEditor : Window
         return asset.IsAudio;
     }
 
-    /// <summary>The name the sound library shows, from the asset the action
-    /// already points at. Falling back to the stored path only names it after
-    /// its content hash, which is what the list used to show.</summary>
     private string SoundDisplayName(string reference, string file)
     {
         string? id = VirtualDeckAsset.ReferencedId(reference);
@@ -6173,12 +5697,6 @@ public partial class VirtualDeckEditor : Window
         }
     }
 
-    /// <summary>
-    /// What the picker offers: every drawing once, grouped the way the action
-    /// library is. Names that only alias a drawing listed here (Spotify's
-    /// shuffle is the media shuffle) stay out, so no picture shows twice;
-    /// check-deck-icons.ps1 holds the list to that.
-    /// </summary>
     private static readonly (string Zh, string En, (string Icon, string Zh, string En)[] Icons)[] IconGroups =
     [
         ("媒體與音訊", "Media & audio",
@@ -6258,7 +5776,6 @@ public partial class VirtualDeckEditor : Window
         if (IconChoicesListBox.Items.Count > 0) return;
         foreach (var group in IconGroups)
         {
-            // A heading row, not a choice: no tag, so nothing selects it.
             IconChoicesListBox.Items.Add(new ListBoxItem
             {
                 Width = 330, Height = double.NaN, Padding = new Thickness(2, 0, 0, 0), Margin = new Thickness(0, 10, 0, 2),
@@ -6310,11 +5827,6 @@ public partial class VirtualDeckEditor : Window
         DialogResult = true;
     }
 
-    /// <summary>
-    /// Turns each key's icon into a picture the receiver can draw, so both
-    /// ends show the same thing instead of each interpreting a glyph name.
-    /// A launch key picks up the target program's own icon here.
-    /// </summary>
     private void RenderKeyIcons()
     {
         foreach (VirtualDeckButton button in _layout.Profiles
@@ -6333,9 +5845,6 @@ public partial class VirtualDeckEditor : Window
             catch (Exception error) when (
                 error is IOException or UnauthorizedAccessException)
             {
-                // A key that cannot be rendered keeps its glyph name; the
-                // receiver falls back to its own drawing rather than losing
-                // the key altogether.
                 DiagnosticLog.Warning(
                     "VirtualDeckIconFailed",
                     $"Could not render the icon for '{button.Title}': "
@@ -6345,12 +5854,6 @@ public partial class VirtualDeckEditor : Window
         PruneAssets();
     }
 
-    /// <summary>
-    /// Applies a named keypad layout. Elgato's rule is that shrinking never
-    /// deletes keys: they are consumed in order from the upper-left corner,
-    /// so a smaller layout keeps as many as fit and the rest reappear when a
-    /// larger one is chosen.
-    /// </summary>
     private void ApplyGrid(int columns, int rows)
     {
         var placements = new Dictionary<
@@ -6574,8 +6077,6 @@ public partial class VirtualDeckEditor : Window
         _layout.PanelOpacity = opacity;
         DeckKeyScaleValueText.Text = $"{DeckKeyScaleSlider.Value:F0}%";
         DeckOpacityValueText.Text = $"{DeckOpacitySlider.Value:F0}%";
-        // Key Size only changes the summoned desktop deck. Editing it must
-        // not move the editing canvas, phone preview, or appearance preview.
         if (opacityChanged) RenderDeck();
     }
 
@@ -6602,9 +6103,6 @@ public partial class VirtualDeckEditor : Window
         }
         _layout.FrameColor = value.ToUpperInvariant();
         UpdateDevicePreview();
-        // The panel behind the keys is drawn by RenderDeck, which is the only
-        // thing that reads FrameColor. Refreshing the device around it left
-        // the colour stored and never shown.
         RenderDeck();
     }
 
@@ -6654,10 +6152,6 @@ public partial class VirtualDeckEditor : Window
             $"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";
     }
 
-    /// <summary>
-    /// Points the grid selectors at the current layout without letting their
-    /// change handlers re-enter and resize it again.
-    /// </summary>
     private void SyncGridSizeSelectors()
     {
         bool previous = _updatingInspector, previousGrid = _updatingGridSize;
@@ -6697,11 +6191,9 @@ internal sealed record LibraryActionDefinition(
     ImageSource? PreviewImage = null,
     bool? Online = null)
 {
-    // System.Windows.Media.Color: inside this record, Color is the string above.
     private static readonly Brush Live = Frozen(System.Windows.Media.Color.FromRgb(0x4C, 0xC3, 0x8A));
     private static readonly Brush Quiet = Frozen(System.Windows.Media.Color.FromRgb(0x85, 0x85, 0x8B));
 
-    /// <summary>A device's dot: shown only for devices, green while it answers.</summary>
     public Visibility PresenceVisibility => Online == null ? Visibility.Collapsed : Visibility.Visible;
     public Brush PresenceBrush => Online == true ? Live : Quiet;
 
@@ -6712,9 +6204,6 @@ internal sealed record LibraryActionDefinition(
         return brush;
     }
 
-    /// <summary>
-    /// Library tiles and deck keys share the same glyph mapping.
-    /// </summary>
     public string TileGlyph => VirtualDeckGlyphs.For(Icon);
     public Visibility ImageVisibility => PreviewImage == null ? Visibility.Collapsed : Visibility.Visible;
     public Visibility GlyphVisibility => PreviewImage == null ? Visibility.Visible : Visibility.Collapsed;
@@ -6722,7 +6211,6 @@ internal sealed record LibraryActionDefinition(
         ? Name[8..] : Name;
 }
 
-/// <summary>One tile in the sound library.</summary>
 public sealed record SoundTile(
     string Payload,
     string Name,
@@ -6734,5 +6222,4 @@ public sealed record SoundTile(
     Visibility ImageVisibility,
     Visibility GlyphVisibility);
 
-/// <summary>One entry in a sound or device picker.</summary>
 public sealed record SoundChoice(string Id, string Name);

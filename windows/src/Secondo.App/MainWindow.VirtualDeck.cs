@@ -2,9 +2,6 @@
 
 public partial class MainWindow
 {
-    // The desktop Deck has no keyboard shortcut. A system-wide chord is
-    // pressed by accident far more often than on purpose, and the button on
-    // the Deck card opens the same window.
     private VirtualDeckOverlayWindow? _virtualDeckOverlay;
 
     private void OpenVirtualDeckOverlayButton_Click(
@@ -26,7 +23,6 @@ public partial class MainWindow
         _virtualDeckOverlay.ToggleDesktop();
     }
 
-    /// <summary>Closes the desktop deck; the next show builds it afresh.</summary>
     private void ShutdownVirtualDeckOverlay()
     {
         _virtualDeckOverlay?.Shutdown();
@@ -92,20 +88,9 @@ public partial class MainWindow
                     devices.FirstOrDefault(device => device.IsSelectable)
                     ?? devices[0];
             }
-            StreamProcessState? active =
-                GetActiveStream(VirtualDeckSessionKey);
-            SetStreamStatus(
-                active == null
-                    ? StreamStatusKind.Idle
-                    : active.IsReady
-                        ? StreamStatusKind.Live
-                        : StreamStatusKind.Busy,
-                active == null
-                    ? LocalizationManager.Text("尚未連線", "Not connected")
-                    : active.IsReady
-                        ? (string)FindResource("VirtualDeck.Ready")
-                        : LocalizationManager.Text("連線中", "Connecting"),
-                active?.DeviceDisplayName ?? string.Empty);
+            ShowSessionStatus(
+                GetActiveStream(VirtualDeckSessionKey),
+                (string)FindResource("VirtualDeck.Ready"));
         }
         finally
         {
@@ -114,15 +99,6 @@ public partial class MainWindow
         UpdateActionStates();
     }
 
-    /// <summary>
-    /// What the panel holds: which device the deck goes to.
-    /// </summary>
-    /// <remarks>
-    /// There was a name box above it. One deck exists, its profiles and
-    /// pages carry the names that are actually shown, and nothing displayed
-    /// this one -- it reached an export's suggested file name and a plugin's
-    /// context, neither of which is worth a field at the top of the panel.
-    /// </remarks>
     private VirtualDeckPreference ReadVirtualDeckSettingsPanel()
     {
         VirtualDeckLayout layout = _virtualDeckPreference.Layout;
@@ -150,10 +126,7 @@ public partial class MainWindow
             return;
         }
         _virtualDeckPreference = ReadVirtualDeckSettingsPanel();
-        AdbDeviceInfo? previewDevice = _adbDevices.FirstOrDefault(device =>
-            device.Serial.Equals(
-                _virtualDeckPreference.DeviceSerial,
-                StringComparison.OrdinalIgnoreCase));
+        AdbDeviceInfo? previewDevice = FindAdbDevice(_virtualDeckPreference.DeviceSerial);
         var editor = new VirtualDeckEditor(
             _virtualDeckPreference.Layout,
             previewDevice?.DisplayName ?? "Android",
@@ -162,8 +135,6 @@ public partial class MainWindow
         {
             Owner = this,
         };
-        // The desktop deck is always on top, so while its own editor is open
-        // it sits over the inspector and the buttons underneath it.
         bool deckWasVisible = _virtualDeckOverlay?.IsVisible == true;
         if (deckWasVisible)
         {
@@ -212,10 +183,6 @@ public partial class MainWindow
         return listed;
     }
 
-    /// <summary>
-    /// Switches the deck between a USB phone and one on Wi-Fi, the way the
-    /// display section does.
-    /// </summary>
     private void VirtualDeckTransportButton_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = eventArgs;
@@ -235,30 +202,7 @@ public partial class MainWindow
         {
             return;
         }
-        if (string.IsNullOrWhiteSpace(preference.DeviceSerial))
-        {
-            throw new InvalidOperationException(LocalizationManager.Text(
-                "請先選擇 Android 裝置。",
-                "Select an Android device first."));
-        }
-        AdbDeviceInfo? selectedDevice = _adbDevices.FirstOrDefault(device =>
-            device.Serial.Equals(
-                preference.DeviceSerial,
-                StringComparison.OrdinalIgnoreCase));
-        if (selectedDevice == null)
-        {
-            await RefreshConnectedDevicesAsync();
-            selectedDevice = _adbDevices.FirstOrDefault(device =>
-                device.Serial.Equals(
-                    preference.DeviceSerial,
-                    StringComparison.OrdinalIgnoreCase));
-        }
-        if (selectedDevice == null)
-        {
-            throw new InvalidOperationException(LocalizationManager.Text(
-                "選擇的 Android 裝置已中斷連線。",
-                "The selected Android device is no longer connected."));
-        }
+        AdbDeviceInfo selectedDevice = await RequireSelectedDeviceAsync(preference.DeviceSerial);
 
         EnsureDeviceAssignmentAvailable(
             VirtualDeckSessionKey,
@@ -357,8 +301,6 @@ public partial class MainWindow
             ? ConnectedBrush
             : WaitingBrush;
         ShowCardStatus(VirtualDeckCardButton, status);
-        // Every other mode card localises this; the Virtual Deck was left
-        // reading English whatever the app was set to.
         VirtualDeckCardButton.ToolTip = active.IsReady
             ? LocalizationManager.Text(
                 $"{active.DeviceDisplayName} · 已就緒",

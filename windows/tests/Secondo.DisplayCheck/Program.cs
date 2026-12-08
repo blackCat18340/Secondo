@@ -362,10 +362,133 @@ Check("Refresh boost state changes are detected", () =>
     changed.Paths[0].Flags |= 0x10;
     Require(!ConfigurationMatches(before, changed.Paths, changed.Modes), "Refresh boost change ignored.");
 });
+Check("Wallpaper Engine monitor path normalization converts slashes", () =>
+{
+    Require(
+        WallpaperEngineMonitorGuard.NormalizeMonitorDevicePath(
+            @" \\?\DISPLAY#SBR1001#1&385ee31e&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7} ")
+        == "//?/DISPLAY#SBR1001#1&385ee31e&0&UID256#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}",
+        "Device path was not normalized.");
+    Require(WallpaperEngineMonitorGuard.NormalizeMonitorDevicePath("   ") == string.Empty,
+        "Whitespace path should normalize to empty.");
+});
+Check("Wallpaper Engine config parser isolates matching Windows user and managed mode", () =>
+{
+    const string json = """
+    {
+      "WsiAccount": {
+        "general": {
+          "user": {
+            "monitordetection": "managed",
+            "monitormap": {
+              "//?/DISPLAY#AUS2724#0": { "location": 0, "timestamp": 100 }
+            }
+          }
+        }
+      },
+      "bymin": {
+        "general": {
+          "user": {
+            "monitordetection": "managed",
+            "monitormap": {
+              "//?/DISPLAY#SBR1001#1&385ee31e&0&UID256#{guid}": { "location": 2, "timestamp": 2000 },
+            }
+          }
+        }
+      }
+    }
+    """;
+    Require(
+        WallpaperEngineMonitorGuard.TryReadManagedMonitorMap(json, "BYMIN", out var map),
+        "Case-insensitive user lookup failed.");
+    Require(map.Count == 1
+        && map.TryGetValue("//?/display#sbr1001#1&385ee31e&0&uid256#{guid}", out var entry)
+        && entry.Location == 2
+        && entry.Timestamp == 2000,
+        "Expected only the active user's monitormap entry.");
+    Require(
+        !WallpaperEngineMonitorGuard.TryReadManagedMonitorMap(json, "OtherUser", out _),
+        "Unknown user should return false.");
+});
+Check("Wallpaper Engine config parser skips non-managed modes and defaults missing mode to managed", () =>
+{
+    const string layoutJson = """
+    {
+      "bymin": {
+        "general": {
+          "user": {
+            "monitordetection": "layout",
+            "monitormap": {
+              "//?/DISPLAY#SBR1001#UID256": { "location": 2, "timestamp": 2000 }
+            }
+          }
+        }
+      }
+    }
+    """;
+    Require(!WallpaperEngineMonitorGuard.TryReadManagedMonitorMap(layoutJson, "bymin", out _),
+        "Non-managed monitordetection should be skipped.");
+
+    const string defaultJson = """
+    {
+      "bymin": {
+        "general": {
+          "user": {
+          }
+        }
+      }
+    }
+    """;
+    Require(WallpaperEngineMonitorGuard.TryReadManagedMonitorMap(defaultJson, "bymin", out var emptyMap)
+        && emptyMap.Count == 0,
+        "Missing monitordetection should default to managed with an empty map.");
+});
+Check("Wallpaper Engine guard evaluates flush wait, reload trigger, and no-op steady state", () =>
+{
+    const string phys = @"\\?\DISPLAY#AUS2754#0";
+    const string secA = @"\\?\DISPLAY#SBR1001#1&385ee31e&0&UID256#{guid}";
+    const string secB = @"\\?\DISPLAY#SBR1001#1&385ee31e&0&UID257#{guid}";
+    var map = new Dictionary<string, WallpaperEngineMonitorGuard.MonitorMapEntry>(
+        StringComparer.OrdinalIgnoreCase)
+    {
+        ["//?/DISPLAY#AUS2754#0"] = new(0, 500),
+    };
+
+    var noneActive = WallpaperEngineMonitorGuard.EvaluateReloadNeed(
+        map, Array.Empty<string>(), [phys], wpeStartUnixSeconds: 1000, nowUnixSeconds: 2010);
+    Require(noneActive.Kind == WallpaperEngineMonitorGuard.ReloadDecisionKind.NotNeeded,
+        "Should not reload when adding the first Secondo display.");
+
+    var waitFlush = WallpaperEngineMonitorGuard.EvaluateReloadNeed(
+        map, [secA], [phys, secA], wpeStartUnixSeconds: 1000, nowUnixSeconds: 2001);
+    Require(waitFlush.Kind == WallpaperEngineMonitorGuard.ReloadDecisionKind.WaitForConfigFlush,
+        "Missing active Secondo path should wait for config flush.");
+
+    map["//?/DISPLAY#SBR1001#1&385ee31e&0&UID256#{guid}"] = new(2, 2000);
+    var staleMem = WallpaperEngineMonitorGuard.EvaluateReloadNeed(
+        map, [secA], [phys, secA], wpeStartUnixSeconds: 1000, nowUnixSeconds: 2005);
+    Require(staleMem.Kind == WallpaperEngineMonitorGuard.ReloadDecisionKind.ReloadRequired
+        && staleMem.MaxActiveTimestamp == 2000,
+        "Monitor written after WPE startup must trigger reload.");
+
+    var steady = WallpaperEngineMonitorGuard.EvaluateReloadNeed(
+        map, [secA], [phys, secA], wpeStartUnixSeconds: 2006, nowUnixSeconds: 2015);
+    Require(steady.Kind == WallpaperEngineMonitorGuard.ReloadDecisionKind.NotNeeded,
+        "Monitor loaded before WPE startup should be a no-op.");
+
+    map["//?/DISPLAY#SBR1001#1&385ee31e&0&UID257#{guid}"] = new(2, 2000);
+    var dupGrace = WallpaperEngineMonitorGuard.EvaluateReloadNeed(
+        map, [secA, secB], [phys, secA, secB], wpeStartUnixSeconds: 2006, nowUnixSeconds: 2009);
+    Require(dupGrace.Kind == WallpaperEngineMonitorGuard.ReloadDecisionKind.NotNeeded,
+        "Duplicate location check should respect 5s post-start grace period.");
+    var dupReload = WallpaperEngineMonitorGuard.EvaluateReloadNeed(
+        map, [secA, secB], [phys, secA, secB], wpeStartUnixSeconds: 2006, nowUnixSeconds: 2012);
+    Require(dupReload.Kind == WallpaperEngineMonitorGuard.ReloadDecisionKind.ReloadRequired,
+        "Duplicate active locations after grace period must trigger reload.");
+});
 Console.WriteLine($"{passed} display topology checks passed.");
 if (args.Contains("--live-read"))
 {
-    // Read-only native API check: never calls SetDisplayConfig.
     Configuration live = CaptureActiveConfiguration();
     Require(ConfigurationMatches(live, live.Paths, live.Modes), "Live snapshot does not match itself.");
     Console.WriteLine($"Native read-only snapshot: {live.Paths.Length} targets, {live.Modes.Length} modes.");

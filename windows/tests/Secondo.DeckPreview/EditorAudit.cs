@@ -39,7 +39,6 @@ internal static partial class Program
         var editorLayout = (VirtualDeckLayout)typeof(VirtualDeckEditor).GetField("_layout", flags)!.GetValue(editor)!;
         var inspector = typeof(VirtualDeckEditor).GetMethod("UpdateInspector", flags)!;
         var deck = typeof(VirtualDeckEditor).GetMethod("RenderDeck", flags)!;
-        // Components are always visible; there is no workspace tab.
         var scroll = (ScrollViewer)editor.FindName("KeyInspectorScroll");
         var reports = new List<object>();
         var strips = new List<(string Id, BitmapSource Bitmap)>();
@@ -104,10 +103,8 @@ internal static partial class Program
             if (((TextBlock)editor.FindName("ActionsEmptyText")).IsVisible) throw new InvalidOperationException("Empty hint is visible for " + id);
             if (id.StartsWith(VirtualDeckEditor.SmartHomePrefix))
             {
-                // Drawn as the glyph, a smart-home key's colour has to read on the dark LCD.
                 if (button.Color.Equals("#FF1F4E63", StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Smart-home key made in the unreadable dark tint: " + id);
-                // A white/colour key's title is its mode: always shown, and the switch says so.
                 var showTitle = (CheckBox)editor.FindName("ShowTitleCheckBox");
                 bool modeKey = id.EndsWith("#" + SmartHomeCapabilities.LightModeId, StringComparison.Ordinal);
                 if (modeKey != (showTitle.IsChecked == true && !showTitle.IsEnabled))
@@ -161,8 +158,6 @@ internal static partial class Program
             throw new InvalidOperationException("Unconfigured action exposes a useless value field.");
         void ChoosePreset()
         {
-            // Each press has its own add row inside the list; this takes the
-            // single-press one, which is where the audit's key works.
             var list = (ListBox)editor.FindName("ActionsListBox");
             Pump(); list.UpdateLayout();
             object row = list.Items.Cast<object>()
@@ -173,8 +168,6 @@ internal static partial class Program
             var container = (ListBoxItem)list.ItemContainerGenerator.ContainerFromItem(row);
             var add = Descendants(container).OfType<Button>().First();
             add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
-            // The menu asks what to add; how it is pressed is a property of
-            // the row afterwards, so categories are the top level.
             var item = add.ContextMenu.Items.OfType<MenuItem>()
                 .SelectMany(category => category.Items.OfType<MenuItem>())
                 .Single(choice => choice.Tag?.GetType().GetProperty("Preset")?.GetValue(choice.Tag) is { } definition
@@ -186,8 +179,6 @@ internal static partial class Program
         if (switchButton.Actions.Count != 2 || switchButton.Actions[0].Type != "media"
             || switchButton.Actions[0].Condition?.Type != "active")
             throw new InvalidOperationException("Adding a preset must fill the selected switch slot and preserve its condition.");
-        // Index 1 used to be the second action; the list now opens with a
-        // group heading, so the slot is picked by what it is.
         var actionList = (ListBox)editor.FindName("ActionsListBox");
         actionList.SelectedItem = actionList.Items.Cast<object>()
             .Where(entry => entry.GetType().Name == "ActionListEntry").ElementAt(1);
@@ -251,7 +242,6 @@ internal static partial class Program
     private static int CheckLibraryRows(ItemsControl library)
     {
         int checks = 0;
-        // Design D's list: 36 px rows, 2 px apart.
         double previousBottom = -2;
         foreach (Button row in AuditChildren(library).OfType<Button>())
         {

@@ -12,6 +12,10 @@ internal sealed class TouchpadSettingsStore
             JsonStore.Read<TouchpadSettingsData>(StorePath);
         if (data == null || data.FormatVersion != CurrentFormatVersion)
         {
+            if (data != null)
+            {
+                JsonStore.Reject(StorePath, $"format version {data.FormatVersion}");
+            }
             return new TouchpadPreference();
         }
 

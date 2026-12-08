@@ -5,15 +5,6 @@ using Secondo.Windows.Diagnostics;
 
 namespace Secondo.Host;
 
-/// <summary>
-/// The composition the app hands to a media panel session, read from the
-/// JSON file named by <c>--media-layout</c>.
-/// </summary>
-/// <remarks>
-/// A file rather than command-line arguments: a layout holds an arbitrary
-/// number of layers with full paths, which outgrows what argv can carry
-/// safely.
-/// </remarks>
 internal sealed record MediaLayoutFile(
     string Orientation,
     IReadOnlyList<MediaLayerDescriptor> Layers,
@@ -21,7 +12,8 @@ internal sealed record MediaLayoutFile(
 {
     internal string BackgroundColor { get; init; } = "#000000";
 
-    /// <summary>The font files the widgets name, sent along with the media.</summary>
+    internal double DesignAspect { get; init; }
+
     internal IReadOnlyList<MediaFontDescriptor> Fonts { get; init; } = [];
 
     private const long MaximumFontLength = 64L * 1024 * 1024;
@@ -31,8 +23,6 @@ internal sealed record MediaLayoutFile(
     private const int MaximumLayers = 12;
     private const int MaximumWidgets = 24;
 
-    // The app writes camelCase keys; without this the names silently fail to
-    // match and the layout arrives empty.
     private static readonly JsonSerializerOptions ReadOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -99,15 +89,14 @@ internal sealed record MediaLayoutFile(
             widgets)
         {
             BackgroundColor = VirtualDeckColor.TryParse(data.BackgroundColor, out int rgb) ? VirtualDeckColor.Hex(rgb) : throw new ArgumentException("Invalid media panel background color."),
+            DesignAspect = double.IsFinite(data.DesignAspect) && data.DesignAspect is >= 1 and <= 4
+                ? data.DesignAspect
+                : 0,
             Fonts = (data.Fonts ?? []).Select(Describe).OfType<MediaFontDescriptor>()
                 .DistinctBy(font => font.Key, StringComparer.Ordinal).Take(MaximumFonts).ToArray(),
         };
     }
 
-    /// <summary>
-    /// A font whose file has gone is left out rather than failing the panel:
-    /// its text simply falls back to the receiver's own face.
-    /// </summary>
     private static MediaFontDescriptor? Describe(FontData font)
     {
         var file = new FileInfo(font.Path ?? string.Empty);
@@ -223,6 +212,7 @@ internal sealed record MediaLayoutFile(
     private sealed class LayoutData
     {
         public string? Orientation { get; set; }
+        public double DesignAspect { get; set; }
         public string BackgroundColor { get; set; } = "#000000";
         public List<LayerData>? Layers { get; set; }
         public List<WidgetData>? Widgets { get; set; }

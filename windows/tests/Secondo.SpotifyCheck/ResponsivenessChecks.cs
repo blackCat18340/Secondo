@@ -25,8 +25,6 @@ internal static partial class Program
             _playerFailure = 0; _playerItemNull = true;
             SpotifyClient.ApplyApiLimit(null);
             await SpotifyClient.ReadSnapshotAsync(default, false, requireVolume: true);
-            // A native track can exist before the cloud has confirmed its
-            // context. A volume refresh must not become a play preflight.
             _playerItemNull = false;
             SpotifyClient.VolumeReadMaxAge = TimeSpan.Zero;
             SpotifyClient.BackgroundReadMaxAge = TimeSpan.Zero;

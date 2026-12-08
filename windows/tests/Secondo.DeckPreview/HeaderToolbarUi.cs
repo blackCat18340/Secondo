@@ -37,9 +37,6 @@ internal static partial class Program
                 var drag = (Border)editor.FindName("HeaderDragRegion");
                 var profile = (ComboBox)editor.FindName("ProfileComboBox");
                 var page = (ComboBox)editor.FindName("PageComboBox");
-                // The window is the deck editor; naming the application
-                // inside its own content, and summarising the page under it,
-                // both said what the content already shows.
                 Check("the header names the deck and the page, nothing else",
                     editor.FindName("EditorHeaderTitle") == null
                     && editor.FindName("PageSummaryText") == null);
@@ -51,9 +48,6 @@ internal static partial class Program
                 Check("both selectors have visible accessible labels and keyboard search", profile.Focusable && page.Focusable
                     && AutomationProperties.GetLabeledBy(profile) != null && AutomationProperties.GetLabeledBy(page) != null
                     && TextSearch.GetTextPath(profile) == "Name" && TextSearch.GetTextPath(page) == "Name");
-                // The words "Profile" and "Page" in front of the selectors
-                // were labelling what the chevrons already announce; the
-                // names themselves still have to sit on one line.
                 Check("both selector names sit on the same line",
                     Center(ClosedName(profile)) - Center(ClosedName(page)) is > -1.5 and < 1.5);
                 Check("caption space remains draggable while the selectors stay interactive", drag.ActualWidth >= 200
@@ -119,7 +113,6 @@ internal static partial class Program
                 var removePage = AuditChildren(pageItem).OfType<Button>().Single(button => button.ToolTip as string == (string)editor.FindResource("Common.Remove"));
                 removePage.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
                 Check("delete page still works from the menu", currentProfile.Pages.Count == pageCount && !currentProfile.Pages.Contains(addedPage));
-                // Pages reorder by dragging a row's handle onto another row.
                 var before = currentProfile.Pages.ToList();
                 Pump();
                 var firstRow = (ComboBoxItem)page.ItemContainerGenerator.ContainerFromItem(before[0]);
@@ -131,7 +124,6 @@ internal static partial class Program
                 Check("and moves back down the same way", currentProfile.Pages.SequenceEqual(before));
                 page.IsDropDownOpen = false; Pump();
 
-                // Long names stay available without widening the header.
                 currentProfile.Name = new string('W', 80);
                 ((VirtualDeckPage)page.SelectedItem).Name = new string('頁', 80);
                 typeof(VirtualDeckEditor).GetMethod("RenderDeck", flags)!.Invoke(editor, null); Pump();

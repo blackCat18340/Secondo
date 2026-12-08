@@ -127,10 +127,6 @@ void main() {
     tester,
   ) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
-    // Both composition paths put the SurfaceView in Android's own view
-    // hierarchy; what differs is who composites it. A texture or a virtual
-    // display can decode a SurfaceView while showing black, so neither
-    // path may fall back to one.
     for (final hybrid in [false, true]) {
       final channel = hybrid
           ? SystemChannels.platform_views_2
@@ -177,7 +173,6 @@ void main() {
           'event': 'view',
           'active': false,
         });
-        // Old/retiring widgets can still report while the next layout loads.
         link.receiver.event({'buttonId': 'early', 'event': 'press'});
         for (final cached in withImage ? [false, true] : [false]) {
           await link.host.json(PacketType.deckConfig, {
@@ -233,7 +228,6 @@ void main() {
         );
         addTearDown(link.close);
         for (final cached in withImage ? [false, true] : [false]) {
-          // This is the actual RunMediaPanelAsync shape: no version field.
           final shown = link.events.compositionChanges.stream.first;
           await link.host.json(PacketType.mediaConfig, {
             'name': 'Media Panel',
@@ -268,7 +262,6 @@ void main() {
   }
 
   test('a media panel receives and registers the fonts its widgets name', () async {
-    // Orbitron (OFL) stands in for any bundled or imported font.
     final font = File('test/fixtures/fonts/Orbitron.ttf').readAsBytesSync();
     final hash = BridgeSecurity.hash(font)
         .map((b) => b.toRadixString(16).padLeft(2, '0'))
@@ -311,8 +304,6 @@ void main() {
     await shown;
     expect(await link.events.compositions.last.files['font:orbitron']!.readAsBytes(), font);
 
-    // Laid out in the registered family, the text no longer has the width
-    // of the fallback face.
     double width(String? family) => (TextPainter(
           text: TextSpan(text: 'SECONDO', style: TextStyle(fontFamily: family, fontSize: 40)),
           textDirection: TextDirection.ltr,
@@ -336,8 +327,6 @@ void main() {
         configure = Completer<void>(),
         frame = Completer<void>();
     var ready = false;
-    // Configuration and frames are answered on the frames channel, which
-    // Android serves off the UI thread.
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(ReceiverNative.frames, (call) async {
           if (call.method == 'configureVideo') {
@@ -377,5 +366,53 @@ void main() {
     link.receiver.input(PacketType.touch, touch);
     expect((await link.read()).type, PacketType.touch);
     expect(link.events.failure, isNull);
+  });
+
+  test('a loopback connection without the USB bridge key is turned away', () async {
+    final directory = await Directory.systemTemp.createTemp('sb-bridge-');
+    addTearDown(() => directory.delete(recursive: true));
+    final assets = ReceiverAssets();
+    await assets.initialize(directory: directory);
+    final identity = ReceiverIdentity();
+    await identity.initialize(legacyId: 'bridge-device');
+    await identity.remember('bridge-host', 'fixture-token', false);
+    final key = Uint8List.fromList(List.generate(32, (i) => i * 7));
+
+    Future<WirePacket?> connect(List<int> first) async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(server.close);
+      final accepted = server.first;
+      final socket = await Socket.connect(InternetAddress.loopbackIPv4, server.port);
+      final host = PacketConnection(socket);
+      final running = ReceiverSession(
+        PacketConnection(await accepted),
+        identity,
+        assets,
+        ReceiverNative(),
+        StartupEvents(),
+        {'deviceName': 'Bridge receiver'},
+        bridgeKey: key,
+      ).run();
+      socket.add(first);
+      await host.json(PacketType.hello, {
+        'hostId': 'bridge-host',
+        'host': 'Windows',
+        'purpose': 'deck',
+        'pairingToken': 'fixture-token',
+      });
+      WirePacket? reply;
+      try {
+        reply = await host.read().timeout(const Duration(seconds: 5));
+      } on Exception {
+        reply = null;
+      }
+      await host.close();
+      await running;
+      return reply;
+    }
+
+    expect(await connect(List.filled(32, 1)), isNull,
+        reason: 'A wrong key ends the connection before the handshake is read.');
+    expect((await connect(key))?.type, PacketType.capabilities);
   });
 }

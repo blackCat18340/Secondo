@@ -5,7 +5,6 @@ using Secondo.Windows.Diagnostics;
 
 namespace Secondo.Host.Input;
 
-/// <summary>Counts HTTP attempts, not polling ticks, cache hits or local IPC.</summary>
 internal static class SpotifyUsage
 {
     internal sealed record Request(string Id, DateTimeOffset At, string Client, string Kind,

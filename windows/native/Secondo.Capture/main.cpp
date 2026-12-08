@@ -97,9 +97,6 @@ struct Options
     std::wstring KeyFrameEventName;
 };
 
-/// Carries the HRESULT alongside the message so a caller can tell a
-/// recoverable device loss from a genuine failure. Without it every error
-/// looked the same and the only response was to end the session.
 struct HrError : std::runtime_error
 {
     HrError(const char* message, HRESULT result)
@@ -788,12 +785,6 @@ public:
             _codec == VideoCodec::Hevc
                 ? NV_ENC_HEVC_PROFILE_MAIN_GUID
                 : NV_ENC_H264_PROFILE_HIGH_GUID;
-        // No periodic IDR. The receiver asks for one when it needs one, and
-        // an IDR it did not ask for is a frame several times the size of its
-        // neighbours every couple of seconds: a hitch on the wire and a
-        // quality dip, for nothing. This is what the low-latency streaming
-        // stacks do, and the NVENC header documents it as the low-latency
-        // setting.
         _config.gopLength = NVENC_INFINITE_GOPLENGTH;
         _config.frameIntervalP = 1;
         _config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_CBR;
@@ -827,11 +818,6 @@ public:
         _initialize.frameRateNum = options.Fps;
         _initialize.frameRateDen = 1;
         _initialize.enablePTD = 1;
-        // Split each frame across the GPU's encoders. A card with two NVENCs
-        // encodes it in two strips at once; left on automatic the driver
-        // declines below 4K, so a 2560x1600 stream never used the second one.
-        // H.264 has no equivalent, and the driver falls back to one strip
-        // where there is only one encoder.
         if (_codec == VideoCodec::Hevc)
         {
             _initialize.splitEncodeMode = NV_ENC_SPLIT_AUTO_FORCED_MODE;
@@ -2049,14 +2035,26 @@ float4 main(float4 position : SV_Position, float2 texCoord : TEXCOORD0)
     UINT _cursorTextureHeight = 0;
 };
 
+struct CaptureControlState
+{
+    std::atomic<uint32_t> RequestedBitrate;
+    std::atomic<int32_t> RequestedRatePpm;
+
+    explicit CaptureControlState(uint32_t initialBitrate)
+        : RequestedBitrate(initialBitrate),
+          RequestedRatePpm(0)
+    {
+    }
+};
+
 class CapturePipeline
 {
 public:
     CapturePipeline(
         const Options& options,
-        std::shared_ptr<std::atomic<uint32_t>> requestedBitrate)
+        std::shared_ptr<CaptureControlState> control)
         : _options(options),
-          _requestedBitrate(std::move(requestedBitrate)),
+          _control(std::move(control)),
           _monitor(FindMonitor(options.MonitorDevicePath))
     {
         if (!_options.KeyFrameEventName.empty())
@@ -2090,8 +2088,6 @@ public:
 
     int Run()
     {
-        // Match Sunshine's split pipeline: capture runs independently at a
-        // higher priority while this thread converts and encodes.
         SetThreadPriority(
             GetCurrentThread(),
             THREAD_PRIORITY_ABOVE_NORMAL);
@@ -2145,9 +2141,6 @@ public:
                 }
                 catch (const std::exception& error)
                 {
-                    // Drop this encoder for the rest of the session and
-                    // rebuild on the next one. Losing hardware encoding is
-                    // worth far less than losing the display.
                     std::fprintf(
                         stderr,
                         "encoder %s failed, falling back: %s\n",
@@ -2197,11 +2190,6 @@ private:
         return frequency;
     }
 
-    /// How long the encoder itself takes, which nothing else in the
-    /// pipeline measures: the frame timestamp the receiver works from is
-    /// stamped after this, so every latency number downstream excludes it.
-    /// Reported once a second so a run can be compared with the receiver's
-    /// own counters over the same window.
     void ReportEncode(int64_t ticks, bool keyFrame, size_t bytes)
     {
         const double milliseconds = ticks * 1000.0 / TickFrequency();
@@ -2237,14 +2225,15 @@ private:
         std::fprintf(
             stderr,
             "stats encode frames=%zu avg=%.2f p95=%.2f max=%.2f "
-            "idr=%zu idrMax=%.2f kbytes=%zu\n",
+            "idr=%zu idrMax=%.2f kbytes=%zu ratePpm=%d\n",
             sorted.size(),
             sorted.empty() ? 0.0 : total / sorted.size(),
             sorted.empty() ? 0.0 : sorted[index],
             sorted.empty() ? 0.0 : sorted.back(),
             _encodeKeyFrames,
             _encodeKeyFrameMs,
-            _encodeBytes / 1024);
+            _encodeBytes / 1024,
+            _control->RequestedRatePpm.load(std::memory_order_relaxed));
         std::fflush(stderr);
         _encodeSamples.clear();
         _encodeKeyFrames = 0;
@@ -2261,7 +2250,7 @@ private:
     void ApplyRequestedBitrate()
     {
         const uint32_t requested =
-            _requestedBitrate->load(std::memory_order_relaxed);
+            _control->RequestedBitrate.load(std::memory_order_relaxed);
         if (requested == 0 || requested == _options.BitrateMbps)
         {
             return;
@@ -2302,10 +2291,6 @@ private:
         Reinitialize,
     };
 
-    /// True for the failures a capture is expected to ride out by rebuilding
-    /// its device. A game that hangs the GPU long enough to trigger a driver
-    /// reset produces DEVICE_REMOVED, and a busy GPU produces the memory and
-    /// availability errors; none of them mean the session is over.
     static bool IsRecoverableCaptureError(HRESULT result) noexcept
     {
         switch (result)
@@ -2415,9 +2400,6 @@ private:
             }
             else
             {
-                // A captured BGRA image has no prediction dependency. Drop a
-                // stale image before encoding so the queue stays at one frame
-                // and latency cannot grow under load.
                 if (_latestCaptureSurface)
                 {
                     recycle = *_latestCaptureSurface;
@@ -2444,9 +2426,6 @@ private:
                     || _captureFailure
                     || _captureStop;
             });
-        // Recovery and failures take precedence over a queued image so
-        // startup does not encode one stale surface before rebuilding the
-        // duplication resources.
         if (_captureReinitialize
             || _captureFailure
             || _captureStop)
@@ -2482,9 +2461,6 @@ private:
 
     void CaptureWorker() noexcept
     {
-        // THREAD_PRIORITY_TIME_CRITICAL can starve the desktop when several
-        // displays stream at once. HIGHEST keeps Sunshine's capture-first
-        // scheduling without turning this process into a real-time task.
         SetThreadPriority(
             GetCurrentThread(),
             THREAD_PRIORITY_HIGHEST);
@@ -2492,8 +2468,8 @@ private:
         try
         {
             HighPrecisionTimer frameTimer;
-            const auto frameInterval = std::chrono::nanoseconds(
-                1'000'000'000ULL / _options.Fps);
+            const double nominalPeriodNs =
+                1'000'000'000.0 / static_cast<double>(_options.Fps);
             auto nextCaptureTime =
                 std::chrono::steady_clock::now();
             bool pacingStarted = false;
@@ -2548,10 +2524,19 @@ private:
                         pacingStarted = true;
                     }
                     now = std::chrono::steady_clock::now();
-                    nextCaptureTime += frameInterval;
+                    const int32_t ppm = std::clamp<int32_t>(
+                        _control->RequestedRatePpm.load(
+                            std::memory_order_relaxed),
+                        -1'000,
+                        1'000);
+                    const auto effectiveInterval = std::chrono::nanoseconds(
+                        static_cast<int64_t>(std::llround(
+                            nominalPeriodNs
+                            / (1.0 + static_cast<double>(ppm) * 1e-6))));
+                    nextCaptureTime += effectiveInterval;
                     if (nextCaptureTime <= now)
                     {
-                        nextCaptureTime = now + frameInterval;
+                        nextCaptureTime = now + effectiveInterval;
                     }
                 }
                 else
@@ -2567,8 +2552,6 @@ private:
             ReleaseDesktopDuplicationFrame();
             if (IsRecoverableCaptureError(error.Code))
             {
-                // The device went away under us. Rebuild it and carry on;
-                // the session only sees a stutter.
                 std::fprintf(
                     stderr,
                     "capture recovering: %s\n",
@@ -2610,8 +2593,6 @@ private:
         return true;
     }
 
-    /// The vendor's own encoder first, then the rest. Media Foundation is
-    /// always last because it is the one that works everywhere.
     std::vector<EncoderKind> EncoderPreference() const
     {
         if (_captureAdapterVendorId == 0x10de)
@@ -2687,8 +2668,6 @@ private:
         }
     }
 
-    /// Walks the preference list, skipping anything that has already failed
-    /// this session, so a rebuild never retries a known-dead encoder.
     void CreateEncoder()
     {
         _encoder.reset();
@@ -2774,8 +2753,6 @@ private:
         if (SUCCEEDED(device->QueryInterface(
                 IID_PPV_ARGS(&dxgiDevice))))
         {
-            // Keep the D3D queue shallow so capture and encoding do not
-            // build a latency-inducing backlog.
             dxgiDevice->SetMaximumFrameLatency(1);
         }
     }
@@ -3044,9 +3021,6 @@ private:
     {
         ReleaseDesktopDuplicationFrame();
 
-        // A stale factory means the display subsystem changed: an adapter
-        // came or went, the driver restarted, HDR was toggled. Rebuilding
-        // now beats waiting for the next call to fail.
         if (_factory && !_factory->IsCurrent())
         {
             return CaptureAcquireResult::Reinitialize;
@@ -3096,9 +3070,6 @@ private:
                 surface.CaptureMutex->ReleaseSync(
                     frameAvailable ? 1 : 0));
             surfaceLocked = false;
-            // The compositor has copied the DDA surface into an owned GPU
-            // texture. Release the duplication frame before conversion and
-            // encoding so the desktop compositor is never held behind them.
             ReleaseDesktopDuplicationFrame();
         }
         catch (...)
@@ -3146,9 +3117,6 @@ private:
         content.OutputFrameRate.Denominator = 1;
         content.OutputWidth = _options.Width;
         content.OutputHeight = _options.Height;
-        // This processor only converts BGRA to NV12 at the same dimensions.
-        // The speed path avoids expensive quality filters that provide no
-        // visible benefit for this conversion.
         content.Usage = D3D11_VIDEO_USAGE_OPTIMAL_SPEED;
 
         CheckHr(
@@ -3372,11 +3340,9 @@ private:
     }
 
     Options _options;
-    std::shared_ptr<std::atomic<uint32_t>> _requestedBitrate;
+    std::shared_ptr<CaptureControlState> _control;
     HANDLE _keyFrameEvent = nullptr;
     HMONITOR _monitor = nullptr;
-    // Kept so the capture loop can ask whether the display subsystem has
-    // changed under it, rather than waiting to be told by a failure.
     ComPtr<IDXGIFactory1> _factory;
     ComPtr<IDXGIOutput> _output;
     ComPtr<IDXGIOutputDuplication> _duplication;
@@ -3411,36 +3377,53 @@ private:
     std::thread _captureThread;
 };
 
-std::shared_ptr<std::atomic<uint32_t>> StartBitrateControl(
+std::shared_ptr<CaptureControlState> StartControlChannel(
     uint32_t initialBitrate)
 {
-    auto requested =
-        std::make_shared<std::atomic<uint32_t>>(initialBitrate);
+    auto control = std::make_shared<CaptureControlState>(initialBitrate);
     std::thread(
-        [requested]()
+        [control]()
         {
             std::string line;
             while (std::getline(std::cin, line))
             {
                 std::istringstream input(line);
                 std::string command;
-                uint32_t bitrate = 0;
-                std::string trailing;
-                if (!(input >> command >> bitrate)
-                    || command != "bitrate"
-                    || bitrate == 0
-                    || bitrate > 1'000
-                    || input >> trailing)
+                if (!(input >> command))
                 {
                     continue;
                 }
-                requested->store(
-                    bitrate,
-                    std::memory_order_relaxed);
+                if (command == "bitrate")
+                {
+                    uint32_t bitrate = 0;
+                    std::string trailing;
+                    if (!(input >> bitrate)
+                        || bitrate == 0
+                        || bitrate > 1'000
+                        || input >> trailing)
+                    {
+                        continue;
+                    }
+                    control->RequestedBitrate.store(
+                        bitrate,
+                        std::memory_order_relaxed);
+                }
+                else if (command == "rate_ppm")
+                {
+                    int32_t ppm = 0;
+                    std::string trailing;
+                    if (!(input >> ppm) || input >> trailing)
+                    {
+                        continue;
+                    }
+                    control->RequestedRatePpm.store(
+                        std::clamp<int32_t>(ppm, -1'000, 1'000),
+                        std::memory_order_relaxed);
+                }
             }
         })
         .detach();
-    return requested;
+    return control;
 }
 }
 
@@ -3472,7 +3455,7 @@ int wmain(int argc, wchar_t** argv)
         }
         CapturePipeline pipeline(
             options,
-            StartBitrateControl(options.BitrateMbps));
+            StartControlChannel(options.BitrateMbps));
         int result = pipeline.Run();
         if (g_outputHandle != INVALID_HANDLE_VALUE)
         {

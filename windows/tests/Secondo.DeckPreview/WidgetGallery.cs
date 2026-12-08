@@ -12,10 +12,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// The editor's drawing of every widget kind in every look, laid out like
-    /// mobile/test/widget_gallery_test.dart so the two can be compared.
-    /// </summary>
     private static void RenderWidgetGallery(string output)
     {
         Directory.CreateDirectory(output);
@@ -68,8 +64,6 @@ internal static partial class Program
             var panel = new WrapPanel { Margin = new Thickness(72, 72, 0, 72) };
             foreach ((MediaWidget widget, double height) in cells)
             {
-                // A value widget's box is fitted to its reading the way the
-                // editor fits it; the outline shows that box.
                 bool fitted = widget.Kind == "value";
                 double width = fitted ? height * MediaWidgetPreview.ValueWidthRatio(widget) : w;
                 var preview = new MediaWidgetPreview(widget, metrics, history) { Width = width, Height = height };

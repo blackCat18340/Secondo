@@ -7,18 +7,10 @@ using Secondo.Host.SmartHome;
 
 namespace Secondo.SpotifyCheck;
 
-/// <summary>
-/// What a Mi device on the LAN costs us per key press.
-/// </summary>
 internal static class XiaomiLanChecks
 {
     private const int Port = 54321;
 
-    /// <summary>
-    /// A command used to begin with a handshake, so every press of a light
-    /// key paid two round trips before the light heard anything. The clock
-    /// that handshake reads is a second counter, so it carries forward.
-    /// </summary>
     internal static async Task RunAsync(Action<string, bool> check)
     {
         using var device = new Socket(
@@ -29,8 +21,6 @@ internal static class XiaomiLanChecks
         }
         catch (SocketException)
         {
-            // Something else owns the port on this machine; the protocol is
-            // unchanged either way, so say so rather than failing the gate.
             check("a Mi command reuses the device's clock instead of re-reading it (port busy, skipped)", true);
             return;
         }
@@ -96,16 +86,8 @@ internal static class XiaomiLanChecks
             Volatile.Read(ref handshakes) == 1);
     }
 
-    /// <summary>
-    /// A bulb switched on at its socket comes back with its clock at zero,
-    /// while we are still carrying the reading from before the power cut
-    /// forward. A stamp from the future is dropped in silence, so the bulb
-    /// looks like it is ignoring the key.
-    /// </summary>
     internal static async Task RunRebootAsync(Action<string, bool> check)
     {
-        // A different loopback address than the first fake, so neither test
-        // inherits the other's remembered clock.
         var address = IPAddress.Parse("127.0.0.2");
         using var device = new Socket(
             AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
@@ -121,7 +103,6 @@ internal static class XiaomiLanChecks
 
         string token = new string('b', 32);
         byte[] key = Convert.FromHexString(token);
-        // The device was up for an hour, then lost power and came back.
         uint clock = 3600;
         bool rebooted = false;
         int handshakes = 0;
@@ -157,8 +138,6 @@ internal static class XiaomiLanChecks
                     continue;
                 }
 
-                // A real device drops, without a word, anything stamped
-                // ahead of its own clock.
                 uint stamp = ReadStamp(buffer);
                 if (stamp > now + 1)
                 {
@@ -178,7 +157,6 @@ internal static class XiaomiLanChecks
             "127.0.0.2", token, "set_power", "[\"on\"]", CancellationToken.None);
         check("a Mi command works before the power is cut", before != null);
 
-        // The socket is switched off and on: same address, clock restarted.
         rebooted = true;
         string? after = await MiioLocal.CallAsync(
             "127.0.0.2", token, "set_power", "[\"on\"]", CancellationToken.None);

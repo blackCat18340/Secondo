@@ -2,36 +2,15 @@ namespace Secondo.App;
 
 public partial class VirtualDeckEditor
 {
-    /// <summary>
-    /// The biggest the preview key may grow to inside the popover, before
-    /// the cell has to shrink to make a wide key fit.
-    /// </summary>
     private const double KeyPreviewWidth = 232;
     private const double KeyPreviewHeight = 150;
 
-    /// <summary>One cell of the preview, when there is room for it.</summary>
     private const double KeyPreviewCell = 72;
 
-    /// <summary>Set while the popover's copy of the key is being built.</summary>
     private bool _previewingKey;
 
-    /// <summary>
-    /// The popover's cell, while it is drawing. Anything inside the key
-    /// that scales with the cell has to scale with this one instead, or the
-    /// preview stops being a preview.
-    /// </summary>
     private double? _previewCell;
 
-    /// <summary>
-    /// Draws the selected key inside the appearance popover, using the same
-    /// view the canvas uses, at the same proportions.
-    /// </summary>
-    /// <remarks>
-    /// The spans, the colour, the icon and the title all change what this
-    /// key looks like, and all of them are changed from somewhere other
-    /// than the key. Redrawing it here is what turns two numbers into a
-    /// shape you can judge.
-    /// </remarks>
     private void ShowKeyPreview()
     {
         if (KeyPreviewHost == null) return;
@@ -74,7 +53,6 @@ public partial class VirtualDeckEditor
         KeyPreviewHost.Width = width;
         KeyPreviewHost.Height = height;
 
-        // The rulers measure this key, so they are exactly as long as it is.
         KeyColumnRuler.Width = width;
         KeyRowRuler.Height = height;
     }

@@ -6,7 +6,6 @@ internal sealed class MediaLibraryItem : INotifyPropertyChanged
 {
     private const int ThumbnailWidth = 192;
 
-    /// <summary>Wide enough for the long edge of any panel the canvas lays out.</summary>
     private const int PictureWidth = 2560;
 
     private BitmapImage? _picture;
@@ -18,16 +17,12 @@ internal sealed class MediaLibraryItem : INotifyPropertyChanged
         Path = path;
         var file = new FileInfo(path);
         FileName = file.Name;
-        // What the person called it, not the hash the library filed it under.
         DisplayName = MediaLibraryStore.DisplayName(path);
         SizeText = string.Create(
             CultureInfo.CurrentCulture,
             $"{file.Length / 1024d / 1024d:F1} MB");
         IsVideo = MediaLibraryStore.IsVideo(path);
         Thumbnail = IsVideo ? null : Load(path, ThumbnailWidth);
-        // The editor sizes a layer by width and derives its height from this,
-        // so a sticker keeps its shape when the canvas turns. A video has no
-        // thumbnail to measure, so assume the usual 16:9 until it plays.
         AspectRatio = Thumbnail is { PixelHeight: > 0 }
             ? Thumbnail.PixelWidth / (double)Thumbnail.PixelHeight
             : 16d / 9d;
@@ -39,7 +34,6 @@ internal sealed class MediaLibraryItem : INotifyPropertyChanged
 
     public string FileName { get; }
 
-    /// <summary>The name this file was imported under.</summary>
     public string DisplayName { get; }
 
     public string SizeText { get; }
@@ -48,13 +42,8 @@ internal sealed class MediaLibraryItem : INotifyPropertyChanged
 
     public BitmapImage? Thumbnail { get; }
 
-    /// <summary>
-    /// The picture sharp enough to fill the canvas, decoded the first time a
-    /// layer draws it: the library list only ever needs the thumbnail.
-    /// </summary>
     public BitmapImage? Picture => IsVideo ? null : _picture ??= Load(Path, PictureWidth) ?? Thumbnail;
 
-    /// <summary>Source width divided by height.</summary>
     public double AspectRatio { get; }
 
     public bool IsSelected
@@ -77,7 +66,6 @@ internal sealed class MediaLibraryItem : INotifyPropertyChanged
     {
         try
         {
-            // Decoding to a width the file doesn't have would scale it up.
             int width;
             using (FileStream file = File.OpenRead(path))
             {

@@ -20,7 +20,6 @@ internal static partial class Program
 {
     private static void RenderTrackLists(string output)
     {
-        // UI fixtures never read the user's Spotify account or spend its API quota.
         string previousStore = SpotifyStore.TargetName;
         ISpotifyLocalMedia previousLocal = SpotifyClient.LocalMedia;
         SpotifyStore.TargetName = "Secondo/VirtualDeck/TrackListRender/" + Guid.NewGuid().ToString("N");
@@ -79,9 +78,6 @@ internal static partial class Program
         host.Show(); Pump();
         SaveAuditBitmap(Path.Combine(output, "face.png"), CaptureAuditElement(host, 420, 360));
 
-        // The shape a list actually takes after picking a song out of a
-        // context Spotify will not list: the songs that scrolled past are
-        // kept above the one playing, numbered below it.
         VirtualDeckTrackListState spliced = new()
         {
             ContextId = "spliced",
@@ -95,7 +91,6 @@ internal static partial class Program
         Pump();
         SaveAuditBitmap(Path.Combine(output, "face-played-above.png"), CaptureAuditElement(host, 420, 360));
         var splicedRows = AuditChildren(face).OfType<Button>().Where(b => b.Tag is string).ToList();
-        // The list virtualises, so only the rows on screen are realised.
         if (splicedRows.Count == 0)
             throw new InvalidOperationException("The spliced list rendered no rows at all.");
         if (splicedRows.Count(b => b.Background is SolidColorBrush s2 && s2.Color.A != 0) != 1)
@@ -126,8 +121,6 @@ internal static partial class Program
         track.Thumb.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
         track.Thumb.RaiseEvent(new DragDeltaEventArgs(0, track.ActualHeight * .4) { RoutedEvent = Thumb.DragDeltaEvent });
         track.Thumb.RaiseEvent(new DragCompletedEventArgs(0, track.ActualHeight * .4, false) { RoutedEvent = Thumb.DragCompletedEvent }); Pump();
-        // The list scrolls by row, not by pixel, so a drag of two fifths of
-        // the track moves a share of the rows rather than a count of pixels.
         if (scroll.VerticalOffset <= scroll.ScrollableHeight * .2 || clicks != 1)
             throw new InvalidOperationException("Dragging the scroll ball did not scroll or played a song.");
         SaveAuditBitmap(Path.Combine(output, "face-ball-drag.png"), CaptureAuditElement(host, 420, 360));
@@ -220,13 +213,9 @@ internal static partial class Program
         key = page.Buttons[0];
         typeof(VirtualDeckEditor).GetField("_selected", instance)!.SetValue(editor, key);
         ((Dictionary<string, VirtualDeckTrackListState>)typeof(VirtualDeckEditor).GetField("_trackListPreviews", instance)!.GetValue(editor)!)[key.Id] = sample;
-        // Components are always visible; there is no workspace tab.
         typeof(VirtualDeckEditor).GetMethod("RenderDeck", instance)!.Invoke(editor, null);
         typeof(VirtualDeckEditor).GetMethod("UpdateInspector", instance)!.Invoke(editor, null); Pump();
         SaveAuditBitmap(Path.Combine(output, "editor-queue.png"), CaptureAuditElement(editor, 1380, 840));
-        // A track list is configured where every other key is configured:
-        // in the action sheet. It has settings of its own and no action
-        // sequence, so the sequence controls stay out of the way.
         typeof(VirtualDeckEditor).GetMethod("KeyActions_Click", instance)!
             .Invoke(editor, [editor, new RoutedEventArgs(Button.ClickEvent)]); Pump();
         if (!((FrameworkElement)editor.FindName("TrackListSettingsPanel")).IsVisible

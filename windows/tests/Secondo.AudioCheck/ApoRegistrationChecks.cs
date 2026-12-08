@@ -39,7 +39,6 @@ internal static class ApoRegistrationChecks
         };
         var installedOld = new Dictionary<string, RegValue>(original);
         foreach (var pair in old.Applied) installedOld[pair.Key] = pair.Value;
-        // Exercise a persisted SFX-only journal, not just a new object.
         old = JsonSerializer.Deserialize<ApoAttachment.Entry>(JsonSerializer.Serialize(old))!;
         old.Applied = ApoAttachment.PlanAttachment(old, installedOld);
         Check(SameValue(old.Applied[ApoAttachment.StreamSingle], original[ApoAttachment.StreamSingle])

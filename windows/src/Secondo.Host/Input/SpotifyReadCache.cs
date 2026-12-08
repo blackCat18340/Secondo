@@ -3,7 +3,6 @@ using System.Runtime.ExceptionServices;
 
 namespace Secondo.Host.Input;
 
-/// <summary>Coalesces reads, optionally backs off failures, and never caches cancellation.</summary>
 internal sealed class SpotifyReadCache<T>(int capacity = 128, Func<T, bool>? cacheWhen = null,
     Func<T, TimeSpan>? cacheMaxAge = null, Func<Exception, TimeSpan>? failureDelay = null)
 {
@@ -46,9 +45,6 @@ internal sealed class SpotifyReadCache<T>(int capacity = 128, Func<T, bool>? cac
         lock (_sync) return _entries.TryGetValue(key, out Entry? entry) && entry.Updated != 0 ? entry.ObservedAt : null;
     }
 
-    // A completed reader may belong to a retired flight. Its caller must
-    // publish the accepted entry, not the obsolete response it received.
-    // No age check: even a just-read null response is a valid observation.
     internal bool TryReadCurrent(string key, out T value, out DateTimeOffset observedAt)
     {
         lock (_sync)
@@ -67,8 +63,6 @@ internal sealed class SpotifyReadCache<T>(int capacity = 128, Func<T, bool>? cac
         return false;
     }
 
-    // A verified command response is also the next observer's reading. Retire
-    // older flights so they cannot replace it when they eventually complete.
     internal void Store(string key, T value, DateTimeOffset observedAt)
     {
         lock (_sync)
@@ -137,9 +131,6 @@ internal sealed class SpotifyReadCache<T>(int capacity = 128, Func<T, bool>? cac
                 flight = entry.Pending!;
             else
             {
-                // A user command may need a fresh answer without waiting for
-                // a stalled background read. Retire that flight's cache
-                // version; its existing readers still receive their result.
                 if (matchingPending) entry.Version++;
                 entry.Pending = flight = new(generation, entry.Version);
                 start = true;

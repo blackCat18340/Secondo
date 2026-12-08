@@ -11,12 +11,10 @@ internal sealed record VirtualDeckPluginInfo(
     string Format,
     IReadOnlyList<VirtualDeckPluginActionInfo> Actions)
 {
-    /// <summary>"1.4.0 · Stream Deck package", under the plugin's name.</summary>
     public string Origin => Format.Length == 0
         ? Version
         : $"{Version} · {Format}";
 
-    /// <summary>How many actions this plugin put in the library.</summary>
     public string ActionSummary => LocalizationManager.Text(
         $"{Actions.Count} 個動作",
         Actions.Count == 1 ? "1 action" : $"{Actions.Count} actions");

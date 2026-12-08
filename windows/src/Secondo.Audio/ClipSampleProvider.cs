@@ -9,8 +9,6 @@ internal sealed class ClipSampleProvider(
 {
     private int _position;
 
-    /// <summary>Which sound this is, so one of them can be stopped without
-    /// stopping the rest.</summary>
     internal string Path { get; } = path;
 
     internal bool Finished => _position >= clip.Samples.Length;
@@ -40,7 +38,6 @@ internal sealed class ClipSampleProvider(
     }
 }
 
-/// <summary>Scales effect playback only; microphone samples never enter this provider.</summary>
 internal sealed class SoundboardMasterVolumeSampleProvider(ISampleProvider source, Func<float> masterGain) : ISampleProvider
 {
     public WaveFormat WaveFormat => source.WaveFormat;

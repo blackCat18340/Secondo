@@ -6,16 +6,6 @@ using System.Text;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// The addresses a scan has to cover, worked out once and shared by every probe.
-/// </summary>
-/// <remarks>
-/// Broadcast alone is not enough. A Xiaomi router and most consumer access
-/// points drop or fail to forward a subnet broadcast to battery-minded Wi-Fi
-/// clients, so every probe also sweeps each host address directly. That is 254
-/// small datagrams per protocol, which costs nothing and is the difference
-/// between finding a device and not.
-/// </remarks>
 internal sealed class SmartHomeLan
 {
     private readonly Dictionary<string, string> _macs = new(StringComparer.OrdinalIgnoreCase);
@@ -30,20 +20,10 @@ internal sealed class SmartHomeLan
         Locals = locals;
     }
 
-    /// <summary>
-    /// This machine's own addresses, one per live adapter.
-    /// </summary>
-    /// <remarks>
-    /// Multicast needs these. A machine with a virtual adapter — Hyper-V, WSL, a
-    /// VPN — lets Windows pick the outgoing interface, and it picks the wrong
-    /// one, so a multicast query has to be sent once per interface explicitly.
-    /// </remarks>
     public IReadOnlyList<IPAddress> Locals { get; }
 
-    /// <summary>Every unicast address worth probing.</summary>
     public IReadOnlyList<IPAddress> Hosts { get; }
 
-    /// <summary>One broadcast address per interface.</summary>
     public IReadOnlyList<IPAddress> Broadcasts { get; }
 
     public static SmartHomeLan Current()
@@ -82,9 +62,6 @@ internal sealed class SmartHomeLan
         byte[] own = address.GetAddressBytes();
         byte[] bits = mask.GetAddressBytes();
 
-        // A /24 is 254 hosts. Anything wider is swept as the surrounding /24
-        // only: a full /16 is 65k probes per protocol, which turns a scan into
-        // a several-minute event for addresses nobody has a device on.
         if (bits[3] != 255 || bits[2] != 255)
         {
             bits = [255, 255, 255, 0];
@@ -109,14 +86,6 @@ internal sealed class SmartHomeLan
         }
     }
 
-    /// <summary>
-    /// Nudge every address so the neighbour table fills, then read it.
-    /// </summary>
-    /// <remarks>
-    /// A device that ignores ping still has to answer ARP to stay on the
-    /// network, so this finds hardware that no other probe can see. Both Kasa
-    /// power strips on the author's LAN are invisible to ping and turn up here.
-    /// </remarks>
     public async Task ResolveMacsAsync(CancellationToken cancellationToken)
     {
         using var socket = new Socket(
@@ -129,8 +98,6 @@ internal sealed class SmartHomeLan
             cancellationToken.ThrowIfCancellationRequested();
             try
             {
-                // Port 9 is discard: nothing is expected to answer, the point
-                // is only to make Windows resolve the hardware address.
                 _ = socket.SendTo(nudge, new IPEndPoint(host, 9));
             }
             catch (SocketException)
@@ -185,9 +152,6 @@ internal sealed class SmartHomeLan
                 continue;
             }
 
-            // arp -a lists the multicast and broadcast groups the machine itself
-            // joined. They are not devices, and reporting 224.0.0.251 as
-            // hardware on the network is worse than useless.
             byte first = address.GetAddressBytes()[0];
             if (first >= 224 || address.GetAddressBytes()[3] == 255)
             {
@@ -197,13 +161,8 @@ internal sealed class SmartHomeLan
         }
     }
 
-    /// <summary>Every address that answered ARP, with its hardware address.</summary>
     public IEnumerable<KeyValuePair<string, string>> Neighbours => _macs;
 
-    /// <summary>
-    /// Send one payload to every host and to the broadcast address, then
-    /// collect whatever answers within <paramref name="listen"/>.
-    /// </summary>
     public static async Task<List<(IPAddress From, byte[] Data)>> SweepAsync(
         SmartHomeLan lan,
         int port,
@@ -220,8 +179,6 @@ internal sealed class SmartHomeLan
         socket.EnableBroadcast = true;
         socket.Bind(new IPEndPoint(IPAddress.Any, 0));
 
-        // Yeelight and Sonos announce over a multicast group rather than the
-        // subnet broadcast, so a probe can add its own targets.
         foreach (IPAddress target in extraTargets ?? [])
         {
             Send(socket, payload, target, port);
@@ -251,7 +208,6 @@ internal sealed class SmartHomeLan
         }
     }
 
-    /// <summary>Read datagrams until the window closes.</summary>
     internal static async Task CollectAsync(
         Socket socket,
         List<(IPAddress From, byte[] Data)> answers,
@@ -294,8 +250,6 @@ internal sealed class SmartHomeLan
             }
             catch (SocketException)
             {
-                // A host that refuses the port makes the socket report an
-                // error for that send; the rest of the sweep still matters.
             }
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
@@ -304,10 +258,6 @@ internal sealed class SmartHomeLan
         }
     }
 
-    /// <summary>
-    /// Ask one address for one line of text over TCP, for the brands that
-    /// speak plain HTTP or a line protocol.
-    /// </summary>
     internal static async Task<string?> TcpAskAsync(
         IPAddress address,
         int port,

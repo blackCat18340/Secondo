@@ -12,6 +12,10 @@ internal sealed class ApplicationSettingsStore
             JsonStore.Read<ApplicationSettingsData>(StorePath);
         if (data == null || data.FormatVersion != CurrentFormatVersion)
         {
+            if (data != null)
+            {
+                JsonStore.Reject(StorePath, $"format version {data.FormatVersion}");
+            }
             return new ApplicationPreferences();
         }
 

@@ -53,7 +53,6 @@ internal static partial class Program
         try
         {
             editor.Show(); Pump();
-        // Components are always visible; there is no workspace tab.
             var currentPage = (VirtualDeckPage)typeof(VirtualDeckEditor).GetField("_page", flags)!.GetValue(editor)!;
             var canvas = (Canvas)editor.FindName("DeckCanvas");
             Border firstView = View("morning"), secondView = View("focus");
@@ -77,8 +76,6 @@ internal static partial class Program
             typeof(VirtualDeckEditor).GetMethod("UpdateInspector", flags)!.Invoke(editor, null); Pump();
             RenderWindow(Path.Combine(output, "editor-playlist-covers.png"), editor, close: false);
 
-            // Changing a URI should immediately use that URI's cover, not
-            // whichever image happened to belong to this key before.
             var changing = currentPage.Buttons[1];
             changing.Actions[0].Settings["uri"] = evening;
             changing.Actions[0].Settings["targetName"] = "Evening";
@@ -87,7 +84,6 @@ internal static partial class Program
             Check("changing a target URI uses the new cover without retaining the previous image",
                 ReferenceEquals(Art("focus"), Art("evening")));
             changing.ColumnSpan = 2; changing.RowSpan = 2; changing.Column = 2;
-            // Move the former right-hand key out of the resized key's area.
             currentPage.Buttons[2].Column = 1; currentPage.Buttons[2].Row = 1;
             Refresh();
             var enlarged = Art("focus")!;

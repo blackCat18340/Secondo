@@ -8,13 +8,6 @@ import 'package:pointycastle/export.dart';
 
 import '../protocol/security.dart';
 
-/// Downloads a file whose length and SHA-256 the sender stated in advance,
-/// which is how an app build too large for one packet arrives. Returns the
-/// file, or throws a [FormatException] carrying the reason to report.
-///
-/// Nothing is handed to an installer before both match: the link is served
-/// over plain HTTP on the local network, so the hash is what makes it the
-/// computer's own build and not whatever answered.
 Future<File> fetchVerified(
   Uri uri, {
   required int length,
@@ -49,8 +42,6 @@ Future<File> fetchVerified(
         'The update download does not match the copy on the computer.',
       );
     }
-    // On disk before the installer is pointed at it, for the same reason a
-    // cached asset is flushed before it is renamed into place.
     await handle.flush();
   } finally {
     await handle.close();
@@ -134,11 +125,7 @@ final class IncomingAsset {
   };
 }
 
-/// Stages assets and verifies both length and SHA-256 before exposing them.
 final class ReceiverAssets {
-  /// Assets outside the active layout are kept, so switching back to a
-  /// recent layout costs nothing — but only while the cache stays under
-  /// this. The Android receiver holds the same budget.
   static const cacheBudget = 256 * 1024 * 1024;
 
   late Directory root;
@@ -221,9 +208,6 @@ final class ReceiverAssets {
         'The transferred media could not be verified.',
       );
     }
-    // On disk before it is renamed into place: a cached asset that survived
-    // a power cut half-written would pass every later length and hash check
-    // it is given, because those read the same unflushed page cache.
     await _sink!.flush();
     await _sink!.close();
     _sink = null;
@@ -236,9 +220,6 @@ final class ReceiverAssets {
     return result;
   }
 
-  /// Drops assets the active layout does not use, oldest first, until the
-  /// cache fits its budget again. Without this the cache grew for as long as
-  /// the app was ever used.
   Future<void> prune(Iterable<String> keep) async {
     final kept = {for (final hash in keep) hash.toLowerCase()};
     final files = <File>[];
@@ -263,9 +244,7 @@ final class ReceiverAssets {
       try {
         await item.delete();
         total -= size;
-      } on FileSystemException {
-        // A file in use is simply left alone until next time.
-      }
+      } on FileSystemException catch (_) {}
     }
   }
 

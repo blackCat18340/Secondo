@@ -17,28 +17,10 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
     private bool _shared;
     private int _faulted;
 
-    // ── One elevated agent per process ───────────────────────────────────
-    // Reading a CPU temperature needs administrator rights, so the agent
-    // that reads it asks for them. The editor's sensor scan, the desktop
-    // deck, the media panel and the phone's own deck each used to start
-    // their own, which is four prompts for one answer. They are all the
-    // same question, so they share the one agent and it stays alive for the
-    // life of the process: shutting it down only means asking again.
     private static readonly SemaphoreSlim SharedGate = new(1, 1);
     private static HardwareMetricsSession? _sharedAgent;
     private static HashSet<string>? _sharedMetrics;
 
-    /// <summary>
-    /// Whether a remembered agent is still there to answer.
-    /// </summary>
-    /// <remarks>
-    /// A shared session is never disposed -- that is the point of sharing
-    /// it -- so the disposed flag alone said "still running" about an agent
-    /// whose process had gone. Every later caller was handed that dead
-    /// session, read nothing from it, and never asked for rights again,
-    /// because as far as this class knew the rights had already been given.
-    /// Ask the process and the pipe, which are the things that can die.
-    /// </remarks>
     internal bool Alive => !_disposed && Volatile.Read(ref _faulted) == 0
         && (_agent is null || !_agent.HasExited)
         && (_pipe is null || _pipe.IsConnected);
@@ -51,11 +33,6 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
         _requested = requested.ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <param name="mayElevate">
-    /// Whether this caller is allowed to put a consent prompt on screen. A
-    /// preview is not: it reads what it can without rights and leaves the
-    /// rest blank, because nobody asked it for a sensor.
-    /// </param>
     public static async Task<HardwareMetricsSession> OpenAsync(
         IEnumerable<string> metrics,
         CancellationToken cancellationToken,
@@ -72,8 +49,6 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
             && _sharedMetrics != null
             && requested.All(metric => _sharedMetrics.Contains(metric)))
         {
-            // Rights were granted earlier for something else; use them
-            // rather than showing a worse reading than we already have.
             return already;
         }
         if (!needsElevation || !mayElevate)
@@ -84,8 +59,6 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
         {
             throw new PlatformNotSupportedException("Elevated hardware monitoring requires Windows.");
         }
-        // Start the agent knowing every named metric, so the next part of
-        // the app that wants one does not have to ask for rights again.
         string[] everything = requested
             .Concat(HardwareMetricKeys.All)
             .Distinct(StringComparer.Ordinal)
@@ -100,10 +73,6 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
             {
                 return running;
             }
-            // Whatever is remembered cannot answer, so stop remembering it
-            // before asking for a new one: a failure here must leave the
-            // next caller free to ask again rather than inheriting a
-            // session that is already known to be dead.
             if (_sharedAgent is { Alive: false } dead)
             {
                 _sharedAgent = null;
@@ -114,8 +83,6 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
             }
             HardwareMetricsSession started = await StartAgentAsync(everything, cancellationToken)
                 .ConfigureAwait(false);
-            // A custom sensor the running agent was not told about needs a
-            // new one; the old agent has no owner left, so let it go.
             if (_sharedAgent is { } previous)
             {
                 previous._shared = false;
@@ -216,8 +183,6 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
         }
         catch
         {
-            // A cancelled or incomplete exchange can leave half a frame on
-            // the shared pipe. It cannot safely serve another reader.
             if (_pipe != null) InvalidateAgent();
             throw;
         }
@@ -285,8 +250,6 @@ public sealed class HardwareMetricsSession : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        // The shared agent outlives whoever opened it; taking it down would
-        // only mean another prompt the next time anything wants a sensor.
         if (_shared) return;
         if (_disposed) return;
         _disposed = true;

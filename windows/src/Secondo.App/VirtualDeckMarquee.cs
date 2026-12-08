@@ -2,20 +2,6 @@
 
 namespace Secondo.App;
 
-/// <summary>
-/// One line of text that scrolls when it is too long to fit.
-/// </summary>
-/// <remarks>
-/// A track name was trimmed with an ellipsis, which keeps it inside the key
-/// and throws away the end — on a now-playing key the end is usually the part
-/// worth reading, and a list of featured artists is nothing but ends. This
-/// shows the whole line instead: it waits, travels, waits at the far end, and
-/// comes back.
-///
-/// The clip is what keeps the key's bounds whatever the text does. Nothing
-/// animates unless the text actually overflows, so a short title costs no
-/// frames at all.
-/// </remarks>
 internal sealed class VirtualDeckMarquee : Decorator
 {
     private readonly TextBlock _line;
@@ -62,8 +48,6 @@ internal sealed class VirtualDeckMarquee : Decorator
 
         double travel = needed - ActualWidth;
 
-        // A steady reading speed rather than a fixed duration: a long title
-        // should take longer, not move faster.
         var moving = TimeSpan.FromSeconds(Math.Max(1.5, travel / 40));
         var rest = TimeSpan.FromSeconds(1.2);
         var run = new DoubleAnimationUsingKeyFrames

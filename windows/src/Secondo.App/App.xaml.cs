@@ -36,11 +36,6 @@ public partial class App : System.Windows.Application
             $"Secondo is starting on {Environment.OSVersion.VersionString}.");
         LocalizationManager.Apply(preferences.Language);
         Secondo.Host.Input.SpotifyBroker.Enable();
-        // WPF's D3D9 composition thread can crash while tearing down a
-        // hardware render target immediately after Windows changes the
-        // monitor topology.  Keep only this lightweight controller window
-        // on software rendering.  Screen capture and encoding run in the
-        // separate Secondo.Host process and remain GPU accelerated.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
         base.OnStartup(eventArgs);
 

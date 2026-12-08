@@ -3,11 +3,6 @@ using System.Text;
 
 namespace Secondo.Windows.Display;
 
-/// <summary>
-/// Controls monitors exposed by the installed Secondo IddCx adapter.
-/// The adapter is a PnP device; adding and removing a monitor is a lightweight
-/// driver IOCTL and does not rebuild the display-device stack.
-/// </summary>
 public sealed class VirtualDisplayController : IDisposable
 {
     public const int MaximumMonitors = 4;
@@ -292,9 +287,6 @@ public sealed class VirtualDisplayController : IDisposable
         {
             return;
         }
-        // Windows persists multi-monitor Connectivity state as each output is
-        // unplugged. Remove the newest/highest connector first so the
-        // surviving connector identities are not remapped during shutdown.
         foreach (int monitorIndex in _monitorIndices
                      .OrderByDescending(index => index)
                      .ToArray())

@@ -19,7 +19,6 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- Left navigation: one page at a time, the chosen one raised. -->
         <Style x:Key="NavItem" TargetType="RadioButton">
             <Setter Property="GroupName" Value="SettingsPages"/>
             <Setter Property="Foreground" Value="{StaticResource MutedTextBrush}"/>
@@ -125,8 +124,6 @@
                 </DockPanel>
             </Border>
 
-            <!-- Changes apply as they are made, so there is no footer: the
-                 close button, Esc, or clicking away all keep them. -->
             <Button Grid.Column="1"
                     Margin="0,12,12,0"
                     HorizontalAlignment="Right"

@@ -2,7 +2,6 @@ using System.Windows.Controls.Primitives;
 
 namespace Secondo.App;
 
-/// <summary>Shared keyboard focus and dismissal for native editor popovers.</summary>
 internal static class EditorPopover
 {
     private static readonly DependencyProperty OwnerProperty = DependencyProperty.RegisterAttached(

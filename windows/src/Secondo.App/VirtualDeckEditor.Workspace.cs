@@ -17,8 +17,6 @@ public partial class VirtualDeckEditor
         CloseKeyPopovers();
         KeyActionsOverlay.Visibility = SoundEntryOverlay.Visibility = Visibility.Collapsed;
         DeckSettingsOverlay.Visibility = Visibility.Visible;
-        // Recording devices come and go while the editor is open, so the
-        // microphone list is read when the sheet is, not once at startup.
         _ = RefreshDeckAudioAsync();
         DeviceOrientationComboBox.Focus();
     }
@@ -84,10 +82,6 @@ public partial class VirtualDeckEditor
             KeyActionsOverlay.Visibility = Visibility.Collapsed;
             return;
         }
-        // What the strip says has to be in it before it is measured. The
-        // action count and the title are what make it as wide as it is, so
-        // measuring first placed it on the previous key's width and it
-        // stepped sideways the next time anything laid it out again.
         KeyStripSwatch.Background = new SolidColorBrush(ParseColor(_selected!.Color));
         KeyStripImage.Source = LoadAssetImage(_selected.Icon);
         KeyStripImage.Visibility = KeyStripImage.Source == null ? Visibility.Collapsed : Visibility.Visible;
@@ -97,20 +91,12 @@ public partial class VirtualDeckEditor
 
         KeyStrip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         Size size = KeyStrip.DesiredSize;
-        // Along the bottom of the workbench, not under the deck. Taking the
-        // position from the deck meant the strip slid with every zoom and
-        // drag until the clamp jammed it against an edge, leaving the bottom
-        // of the window in two ragged halves.
         double x = (CanvasViewport.ActualWidth - size.Width) / 2;
         double y = CanvasViewport.ActualHeight - size.Height - 10;
         Canvas.SetLeft(KeyStrip, Math.Max(12, x));
         Canvas.SetTop(KeyStrip, Math.Max(8, y));
     }
 
-    /// <summary>
-    /// The sheet is about one key and one of its presses: the key as the
-    /// deck draws it, its name, and the press being edited.
-    /// </summary>
     private void ShowActionSheetTitle()
     {
         if (ActionSheetTitleText == null || _selected == null) return;
@@ -132,7 +118,6 @@ public partial class VirtualDeckEditor
         _sheetReturnFocus = Keyboard.FocusedElement;
         CloseKeyPopovers();
         SelectSound(null);
-        // Open on the first press that does something, single press if none.
         _actionPress = PressOrder.FirstOrDefault(press => _selected.Actions.Any(action => PressKey(action) == press))
             ?? VirtualDeckAction.SinglePress;
         UpdateInspector();
@@ -145,13 +130,6 @@ public partial class VirtualDeckEditor
         args.Handled = true;
     }
 
-    /// <summary>
-    /// Pressing the workbench rather than a key stops editing that key.
-    /// </summary>
-    /// <remarks>
-    /// A key's own handler marks the event handled, so this only ever runs
-    /// for the space around the deck.
-    /// </remarks>
     private void DeckCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs args)
     {
         _ = sender;
@@ -223,7 +201,6 @@ public partial class VirtualDeckEditor
         }
         if (KeyActionsOverlay.Visibility != Visibility.Visible && SoundEntryOverlay.Visibility != Visibility.Visible) return false;
         if (args.Key == Key.Escape && !_capturingHotkey) { CloseEditorSheet_Click(this, args); return true; }
-        // The key capture handler must still see hotkeys. Other sheet shortcuts must not delete canvas keys.
         return !_capturingHotkey;
     }
 
@@ -264,7 +241,6 @@ public partial class VirtualDeckEditor
     {
         if (IconChoicesListBox == null) return;
         string search = IconSearchTextBox.Text.Trim();
-        // A heading shows while anything under it does.
         ListBoxItem? heading = null;
         foreach (ListBoxItem item in IconChoicesListBox.Items)
         {
@@ -322,11 +298,6 @@ public partial class VirtualDeckEditor
         DragDrop.DoDragDrop(ActionsListBox, new DataObject("Secondo.EditorAction", action), DragDropEffects.Move);
     }
 
-    /// <summary>
-    /// Dropping onto another trigger's group moves the action to that
-    /// trigger; dropping onto a row inside the same group reorders it. That
-    /// makes dragging the way an action changes when it runs.
-    /// </summary>
     private void ActionList_Drop(object sender, DragEventArgs args)
     {
         if (_selected == null || args.Data.GetData("Secondo.EditorAction") is not VirtualDeckAction action) return;
@@ -345,7 +316,6 @@ public partial class VirtualDeckEditor
         args.Effects = DragDropEffects.Move; args.Handled = true;
     }
 
-    /// <summary>Where a trigger's own run of actions ends in the key's list.</summary>
     private int LastIndexOfPress(string press)
     {
         int last = -1;
@@ -354,9 +324,6 @@ public partial class VirtualDeckEditor
         return last;
     }
 
-    /// <summary>The same choices as the row's own controls, for anyone who
-    /// reaches for the right button out of habit. Which trigger an action
-    /// belongs to is not here: that is which group it sits in.</summary>
     private void ActionList_ContextMenuOpening(object sender, ContextMenuEventArgs args)
     {
         if (SelectedAction() is not { } action) return;
@@ -373,7 +340,6 @@ public partial class VirtualDeckEditor
         var remove = new MenuItem { Header = FindResource("Common.Remove"), IsEnabled = count > 1 };
         remove.Click += (_, _) => RemoveActionButton_Click(this, new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
         menu.Items.Add(remove);
-        // The same as dropping the step on another press mark.
         menu.Items.Add(new Separator());
         foreach (string press in PressOrder.Where(press => press != PressKey(action)))
         {

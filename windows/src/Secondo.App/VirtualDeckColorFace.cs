@@ -55,8 +55,6 @@ internal sealed class VirtualDeckColorFace : FrameworkElement
         drawing.DrawImage(Palette, palette);
         drawing.DrawRectangle(new SolidColorBrush(Color.FromArgb((byte)Math.Round((1 - _value) * 255), 0, 0, 0)),
             null, palette);
-        // A titled key names itself over the palette; an untitled one shows
-        // only the colour, as the receiver does, not its hex code.
         if (ShowTitle && Title.Length > 0)
         {
             var text = new FormattedText(Title, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,

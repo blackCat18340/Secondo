@@ -166,11 +166,6 @@
                     <TextBlock x:Name="ClientIdHint" Margin="0,8,0,0" Style="{StaticResource FieldHint}"
                                AutomationProperties.LiveSetting="Polite" Text="{DynamicResource SpotifyApp.Step3Hint}"/>
 
-                    <!-- The same shape as a setup step: what it is on the
-                         left, the one thing to press on the right. The button
-                         used to sit on a line of its own under the wording,
-                         with an empty line under that waiting for a status
-                         it only had while pairing. -->
                     <Border Margin="0,24,0,0" Padding="18"
                             Background="{StaticResource EditorRailBrush}"
                             BorderBrush="{StaticResource EditorRuleBrush}" BorderThickness="1"

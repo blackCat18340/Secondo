@@ -55,8 +55,6 @@ internal static partial class Program
             };
         }
     }
-    // Verifies the installed binary's normal read flow and counts the new
-    // backend's mocked HTTP. No credentials, network or real media commands.
     private sealed class BaselineContext(string folder) : AssemblyLoadContext(isCollectible: true)
     {
         protected override Assembly? Load(AssemblyName name)
@@ -107,19 +105,12 @@ internal static partial class Program
 
     private static async Task<int> CompareApiCallsAsync()
     {
-        // The "before" side is a real pre-change binary, read with reflection.
-        // It defaulted to whatever happened to be installed, which makes the
-        // comparison impossible to repeat the moment a new build is deployed
-        // over it -- and that is exactly when someone wants to run it.
-        // SECONDO_API_BASELINE names the binary instead.
         string baseline =
             Environment.GetEnvironmentVariable("SECONDO_API_BASELINE")
                 is { Length: > 0 } chosen
                 ? chosen
                 : @"C:\Program Files\Secondo\app\host\Secondo.Host.dll";
         InspectApiBaseline();
-        // The installed binary's Http field is readonly. Verify its read path
-        // statically instead of patching its field or contacting Spotify.
         var context = new BaselineContext(Path.GetDirectoryName(baseline)!);
         var assembly = context.LoadFromAssemblyPath(baseline);
         var oldClient = assembly.GetType("Secondo.Host.Input.SpotifyClient", true)!;
@@ -143,7 +134,6 @@ internal static partial class Program
         async Task<int> RepeatReads(ApiComparisonClient[] clients, bool queue)
         {
             Seen.Clear();
-            // Twenty reads within a single five-second cache window.
             for (int index = 0; index < 20; index++)
             {
                 var client = clients[index % clients.Length];

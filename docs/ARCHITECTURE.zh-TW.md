@@ -324,6 +324,13 @@ Windows UI 可儲存多個具名稱的媒體面板。每個面板都有自己的
 已指派面板可在 USB 裝置出現時啟動。啟動只會在有界次數內重試；手動停止面板後，
 目前應用程式執行期間不會再自動重新啟動。
 
+監控元件的螢光在電腦與手機上完全相同。編輯器（`MediaGlow.cs`）與接收端
+（`mobile/lib/ui/media_widget.dart` 的 `glowAlpha`）以同一套 CPU 演算法計算
+螢光，不使用 WPF 與 Flutter 各自的模糊效果，因為兩者對顏色與模糊寬度的處理
+不同。`MediaPanelChecks.cs` 與 `mobile/test/media_glow_test.dart` 共用同一組
+測試向量，確保兩邊一致；要改就兩邊一起改。手機在 UI 執行緒以外逐一計算各
+元件的螢光，新螢光算好之前沿用舊的，因此讀數更新不會讓動畫圖層卡頓。
+
 ## 虛擬控制台
 
 虛擬控制台不會建立 Windows 顯示器或影像串流。Windows 編輯器儲存情境設定、分頁、
@@ -350,6 +357,11 @@ Windows 回報新歌曲或恢復播放時，共用播放器快取會進入最長
 播放器回應為空時，請求可在 500 ms 後重新讀取，不會沿用一般的 30 秒快取。
 多個元件仍共用同一個進行中的讀取並遵守速率限制；確認本機播放器後立即結束啟動
 視窗。取得播放來源期間，歌曲清單顯示既有的載入中狀態。
+
+自 2026 年 2 月起，Spotify Web API 只把歌單的曲目回傳給擁有者或協作者。
+其他歌單由 `secondo-spotify.exe`（以 librespot 實作）透過 Spotify 的用戶端
+協定讀取，access token 經 stdin 傳入。公開的嵌入頁面只用來取得封面：拿來讀
+歌單時上限 100 首，順序也可能與聽眾看到的不同（見 `SpotifyEmbedPlaylist.cs`）。
 
 ## 音效混音
 
@@ -382,6 +394,17 @@ Spotify 由每位使用者的 broker 共用播放快取與控制。Windows 本�
 目前推薦佇列的直接選曲仍不可用：公開播放器 API 沒有直接選取既有佇列項目的操作。
 可查閱 [Spotify 播放請求](https://developer.spotify.com/documentation/web-api/reference/start-a-users-playback)
 與 [佇列讀取](https://developer.spotify.com/documentation/web-api/reference/get-queue)。
+
+## 智慧家庭
+
+Secondo 本身就是智慧家庭層：`windows/src/Secondo.Host/SmartHome/` 直接以各
+品牌裝置的區域網路協定控制裝置。只有在必須從廠商帳號取得裝置的本機金鑰
+（小米），或裝置沒有本機控制方式時（SwitchBot：Bot 是透過 Wi-Fi 集線器轉接
+的藍牙裝置，官方 API 免費），才使用廠商帳號。不依賴任何付費方案或訂閱。
+
+掃描會一次掃過所有支援的品牌，並以三個層級回報每台裝置自己的名稱與狀態：
+可立即控制、已找到但需要金鑰、僅能識別。新增品牌只需加入一個回傳
+`List<SmartHomeDevice>` 的探測，並登錄到 `SmartHome.ScanAsync`。
 
 ## 診斷
 

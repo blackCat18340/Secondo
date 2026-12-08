@@ -1,19 +1,5 @@
 namespace Secondo.App;
 
-/// <summary>
-/// A monitor key as key art: the metric's mark and name, the reading as the
-/// largest thing on the LCD, and the history, bar or gauge in the key's
-/// colour.
-/// </summary>
-/// <remarks>
-/// The receiver's DeckMetricPainter draws the same thing from the same
-/// fractions of the LCD's short side, so a key looks alike on the phone, the
-/// desktop deck and in the editor. Four styles were kept in review: history,
-/// bar, plain text and an arc gauge. Ring and dual ring were dropped; a key
-/// saved with either draws as the arc, which reads the same. Wide text and
-/// arc keys stack the mark over the name in a left column; the rest run the
-/// name along the top and keep the foot free for the history or the bar.
-/// </remarks>
 internal sealed class VirtualDeckMonitorView : FrameworkElement
 {
     private readonly VirtualDeckMonitorState _state;
@@ -48,16 +34,10 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         if (w <= 0 || h <= 0) return;
         double u = Math.Min(w, h);
         string kind = Kind(_state.Visualization);
-        // A gauge beside the name takes about twice the key's height across.
-        // On a key narrower than that (a 3x2 key) it ran into the name and off
-        // the edge, so there it sits under the name instead. The receiver's
-        // painter uses the same rule.
         bool wide = w > h * (kind == "arc" ? 2.0 : 1.35);
         bool stacked = wide && kind is "text" or "arc";
         double column = u * 1.08;
         Brush accent = Frozen(new SolidColorBrush(_accent));
-        // The old teal-grey default reads as a stain on the LCD; it and an
-        // unset track draw the neutral one.
         Color neutral = Color.FromRgb(0x2E, 0x2E, 0x33);
         Brush track = Frozen(new SolidColorBrush(_state.TrackColor.Equals("#2B393F", StringComparison.OrdinalIgnoreCase)
             ? neutral : ColorFor(_state.TrackColor, neutral)));
@@ -93,8 +73,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
             pin = wide ? new Point(column + (w - column) / 2 - u * .077, h / 2) : new Point(w / 2, u * .59);
         }
 
-        // The reading, measured before the name: on a wide key they share the
-        // top row, and the name runs up to where the reading starts.
         double size = kind switch
         {
             "arc" => u * (wide ? .31 : .24),
@@ -108,9 +86,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         string unit = (_state.Unit ?? string.Empty).Trim();
         FormattedText? suffix = valid && unit.Length > 0 ? Figure(unit, size * .45) : null;
         double total = digits.WidthIncludingTrailingWhitespace + (suffix?.WidthIncludingTrailingWhitespace ?? 0);
-        // Inside a gauge the reading has the ring's opening and no more: a
-        // long one (a four-digit clock and its MHz) shrinks to fit rather than
-        // running over the ring. The receiver's painter does the same.
         if (opening > 0 && total > opening * .85)
         {
             size *= opening * .85 / total;
@@ -119,7 +94,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
             total = digits.WidthIncludingTrailingWhitespace + (suffix?.WidthIncludingTrailingWhitespace ?? 0);
         }
 
-        // The name and the metric's mark.
         string label = _showLabel ? _state.Label : string.Empty;
         if (stacked)
         {
@@ -150,7 +124,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
             if (name != null) DrawShadowed(drawing, name, new Point(x + g + u * .05, y + g / 2 - name.Height / 2));
         }
 
-        // The reading: the number large, the unit small off its right edge.
         Point at = pin is Point p
             ? new Point(p.X - digits.WidthIncludingTrailingWhitespace / 2, p.Y - digits.Height / 2)
             : wide
@@ -164,7 +137,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         }
     }
 
-    /// <summary>The history as a filled area, edge to edge across the foot.</summary>
     private void DrawHistory(DrawingContext drawing, double w, double h, double rise)
     {
         double[] values = _state.History.Where(double.IsFinite).ToArray();
@@ -188,7 +160,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         drawing.DrawGeometry(Frozen(fill), null, geometry);
     }
 
-    /// <summary>A 240 degree gauge opening at the bottom, swept clockwise.</summary>
     private static void Gauge(DrawingContext drawing, Point center, double radius, double width,
         double sweep, Brush color)
     {
@@ -210,7 +181,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
         }, geometry);
     }
 
-    /// <summary>The sensor's drawing, from the set every other key draws from.</summary>
     private void DrawMark(DrawingContext drawing, Rect bounds, Brush color)
     {
         if (VirtualDeckGlyphs.Shape(VirtualDeckMonitorIdentity.DeckIcon(_state.Metric))
@@ -245,7 +215,6 @@ internal sealed class VirtualDeckMonitorView : FrameworkElement
 
     private static readonly Brush ShadowInk = Frozen(new SolidColorBrush(Color.FromArgb(0xF2, 0, 0, 0)));
 
-    /// <summary>Text over a one-pixel shadow, as every key title is.</summary>
     private static void DrawShadowed(DrawingContext drawing, FormattedText text, Point at, Brush? ink = null)
     {
         text.SetForegroundBrush(ShadowInk);

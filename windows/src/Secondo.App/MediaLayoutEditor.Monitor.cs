@@ -53,7 +53,6 @@ public partial class MediaLayoutEditor
         Choice("battery.level", "電池電量", "Battery Level"),
     ];
 
-    /// <summary>How a widget is drawn, from MediaWidgetStyle.Looks.</summary>
     private static MonitorChoice[] LookChoices =>
     [
         Choice("instrument", "儀表", "Instrument"),
@@ -90,7 +89,6 @@ public partial class MediaLayoutEditor
 
     private Button CreateWidgetLibraryRow(MonitorChoice kind)
     {
-        // A tile: the widget drawn small above its name, three to a row.
         var content = new StackPanel
         {
             VerticalAlignment = VerticalAlignment.Center,
@@ -471,7 +469,6 @@ public partial class MediaLayoutEditor
         return true;
     }
 
-    /// <summary>The canvas short edge over its width: Width's unit in CenterX's.</summary>
     private double EdgeOverWidth => Math.Min(CanvasFrame.Width, CanvasFrame.Height) / Math.Max(1, CanvasFrame.Width);
 
     private MediaWidget ClampWidget(MediaWidget widget)
@@ -645,8 +642,6 @@ public partial class MediaLayoutEditor
         if (key == _widgetPropertiesKey) return;
         _widgetPropertiesKey = key;
         _widgetFieldPanel = null;
-        // Rebuilding the strip pulls the open section out from under whoever
-        // has it, so it closes with the widget it belonged to.
         WidgetSectionPopup.IsOpen = false;
         WidgetSectionBody.Content = null;
         WidgetStripFields.Children.Clear();
@@ -718,7 +713,6 @@ public partial class MediaLayoutEditor
         PairWidgetFields(
             () =>
             {
-                // A value widget's width follows its reading; set its height.
                 if (widget.Kind == "value")
                     AddWidgetReadOnly("寬度（px）", "Width (px)", (widget.Width * _shortEdge).ToString("0", CultureInfo.CurrentCulture));
                 else
@@ -734,8 +728,6 @@ public partial class MediaLayoutEditor
                 else
                     AddWidgetReadOnly("高度（px）", "Height (px)", (widget.Height * _shortEdge).ToString("0", CultureInfo.CurrentCulture));
             });
-        // Shape, colour and border are one question -- what it looks like --
-        // so they are one group rather than three links in a row.
         BeginWidgetSection("外觀", "Appearance");
         AddWidgetSlider("光暈", "Glow", style.Glow, 0, 1,
             value => ChangeWidgetStyle(entry => entry with { Glow = value }));
@@ -852,7 +844,6 @@ public partial class MediaLayoutEditor
             button.Click += (_, _) => clicked();
             WidgetStripLinks.Children.Add(button);
         }
-        // Stacking order is the layer list's job; it shows the stack.
         ActionButton("複製", "Duplicate", () => DuplicateSelection());
     }
 

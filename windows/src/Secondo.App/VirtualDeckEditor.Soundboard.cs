@@ -23,8 +23,6 @@ public partial class VirtualDeckEditor
         {
             choices.AddRange(SoundboardAudio.RecordingDevices()
                 .Select(device => new AudioEndpointChoice(device.Id, device.Name)));
-            // A microphone that is configured but unplugged still has to show,
-            // or the picker silently forgets the choice it is displaying.
             if (settings.MicrophoneDeviceId.Length != 0
                 && !choices.Any(choice => choice.Id == settings.MicrophoneDeviceId))
             {
@@ -46,8 +44,6 @@ public partial class VirtualDeckEditor
 
     private async Task UpdateDeckAudioStatusAsync()
     {
-        // Every answer carries the revision it was asked under, so a slow
-        // reply cannot overwrite the result of a later choice.
         int revision = ++_deckAudioRevision;
         ShowDeckAudioStatus(LocalizationManager.Text("檢查中…", "Checking…"));
         try
@@ -81,8 +77,6 @@ public partial class VirtualDeckEditor
         {
             ApoAudioStatus status = await SoundboardAudio.ConfigureMicrophoneAsync(id);
             if (!status.Available || !status.Attached) throw new InvalidOperationException(status.Error);
-            // Saved only once the effect is actually attached, so a stored
-            // choice always names a microphone the soundboard can reach.
             SoundboardDeviceSettings settings = SoundboardDeviceStore.Load();
             settings.MicrophoneDeviceId = id;
             SoundboardDeviceStore.Save(settings);

@@ -44,8 +44,6 @@ internal static partial class Program
             return;
         }
         _trackPlaybackContext = root.GetProperty("context_uri").GetString()!;
-        // Restarting a context may produce a new recommendation/shuffle queue.
-        // A fake server that always preserves it cannot catch this regression.
         if (_regenerateQueueOnContextPlay) _selectionQueue = ["regenerated1", "regenerated2"];
         _trackCurrentId = offset.TryGetProperty("uri", out JsonElement uri) ? uri.GetString()!.Split(':')[2]
             : _trackPlaybackContext == TrackPlaylist && offset.GetProperty("position").GetInt32() == 2 ? "track3" : "track2";
@@ -77,10 +75,6 @@ internal static partial class Program
             var key = ListKey(); key.Id = "selection-recommendations";
             var list = await SpotifyClient.ReadTrackListAsync(key, default);
             string[] originalRows = list.TrackList!.Rows.Select(row => row.Id).ToArray();
-            // An ad-hoc queue is not a context, so there is nothing to
-            // offset into -- except the song's own album, which it carries
-            // whatever the player is doing. The bare URI list the API offers
-            // instead replaces the queue and stops playback at its end.
             VirtualDeckTrackRow queued = list.TrackList.Rows[1];
             Seen.Clear(); _body = string.Empty;
             string? failed = null;
@@ -95,12 +89,6 @@ internal static partial class Program
                 !_body.Contains("\"uris\"", StringComparison.Ordinal)
                 && !Seen.Any(path => path.Contains("/me/player/next", StringComparison.Ordinal)), _body);
 
-            // A song with no album of its own is the one case left with
-            // nothing to start it inside, and it says so.
-            // The selection above left the player inside an album, which is
-            // a context of its own now, so put it back to an ad-hoc queue.
-            // A different current song so the queue is actually re-read,
-            // and one entry that carries no album of its own.
             _selectionQueue = ["track3-noalbum"]; _trackCurrentId = "track9";
             _selectionQueueCurrentId = "track9"; _trackPlaybackContext = "";
             var orphan = ListKey(); orphan.Id = "selection-no-album";
@@ -203,11 +191,6 @@ internal static partial class Program
                     && Seen.Count(path => path.StartsWith("PUT", StringComparison.Ordinal)) == 1
                     && !Seen.Any(path => path.StartsWith("POST", StringComparison.Ordinal)));
             }
-            // The other way round: the session has the song while Spotify's
-            // player is still thinking. The two are asked at the same time,
-            // so the answer comes from whichever is ready -- here the
-            // session, well before the cloud read returns, and without
-            // spending the second and third read waiting for it.
             _selectionNoOp = false; _readDelay = TimeSpan.Zero;
             _selectionReadDelayAfterWrite = TimeSpan.FromMilliseconds(900);
             fake.Reading = new(true, "Song track3", "Artist", "local:selected", 0,
@@ -216,8 +199,6 @@ internal static partial class Program
             var raced = System.Diagnostics.Stopwatch.StartNew();
             await SpotifyClient.SelectTrackAsync(key, selected, default);
             raced.Stop();
-            // Two reads: the one before the command, which names the context
-            // the row belongs to, and one confirmation. Not three.
             Check("a selection the Windows session confirms does not wait for the cloud read",
                 raced.ElapsedMilliseconds < 600
                 && Seen.Count(path => path == "GET /v1/me/player") <= 2,

@@ -2,10 +2,6 @@
 
 namespace Secondo.App;
 
-/// <summary>
-/// The asset tray and the saved layout bar: everything that brings material
-/// into the canvas or takes a finished composition back out of it.
-/// </summary>
 public partial class MediaLayoutEditor
 {
     private const double TrayTileSpacing = 10;
@@ -58,7 +54,6 @@ public partial class MediaLayoutEditor
         {
             return;
         }
-        // Three thumbnails to a row; the name lives in the tooltip.
         double width = Math.Max(1, Math.Floor(TrayScroll.ViewportWidth / 3) - TrayTileSpacing);
         foreach (Button tile in TrayPanel.Children.OfType<Button>())
         {
@@ -167,7 +162,6 @@ public partial class MediaLayoutEditor
         };
     }
 
-    /// <summary>Private clipboard format for a drag out of the tray.</summary>
     private const string TrayAssetFormat = "Secondo.MediaAsset";
     private const string TrayWidgetFormat = "Secondo.MediaWidgetKind";
 
@@ -226,11 +220,6 @@ public partial class MediaLayoutEditor
         return true;
     }
 
-    /// <summary>
-    /// Drops a new layer where it was placed, sized so the whole asset is
-    /// visible. Layers are never made to cover the canvas on their own; that
-    /// is only ever something the user asks for.
-    /// </summary>
     private void AddLayer(MediaLibraryItem asset, double centerX, double centerY)
     {
         if (TryPlaceBackground(asset))
@@ -263,11 +252,6 @@ public partial class MediaLayoutEditor
         Render();
     }
 
-    /// <summary>
-    /// Sizes a new sticker so the whole thing is visible with a little room
-    /// around it, instead of the fixed fraction that left tall images tiny
-    /// and wide ones cramped.
-    /// </summary>
     private double FittedWidth(MediaLibraryItem asset)
     {
         const double margin = 0.8;
@@ -357,8 +341,6 @@ public partial class MediaLayoutEditor
         Render();
     }
 
-    // ---- drag and drop onto the window --------------------------------
-
     private void Window_DragOver(object sender, DragEventArgs eventArgs)
     {
         _ = sender;
@@ -390,15 +372,11 @@ public partial class MediaLayoutEditor
         }
     }
 
-    // ---- saved layouts -------------------------------------------------
-
     private void RefreshLayoutPicker()
     {
         _updatingPicker = true;
         try
         {
-            // "No saved layout" is a normal state, not a blank box, so the
-            // picker never looks like something failed to load.
             var entries = new List<object>
             {
                 new UnsavedMediaLayout(
@@ -431,7 +409,6 @@ public partial class MediaLayoutEditor
         }
         if (LayoutPicker.SelectedItem is ComboBoxItem { Tag: string action })
         {
-            // Not a layout: put back the one that was showing, then act.
             object? previous = _layoutId == null ? null : _layouts.Find(_layoutId);
             Dispatcher.BeginInvoke(() =>
             {
@@ -455,8 +432,6 @@ public partial class MediaLayoutEditor
         }
         if (LayoutPicker.SelectedItem is not SavedMediaLayout saved)
         {
-            // Detaching keeps what is on the canvas and simply stops
-            // tracking a preset, so nothing is lost by choosing this.
             _layoutId = null;
             RefreshLayoutPicker();
             Render();
@@ -473,11 +448,6 @@ public partial class MediaLayoutEditor
         Render();
     }
 
-    /// <summary>
-    /// Loading a layout or starting a new one replaces what is on the canvas,
-    /// so an arrangement that is not already a saved layout would be gone.
-    /// Asking only when there is something to lose keeps the prompt meaningful.
-    /// </summary>
     private bool ConfirmReplace(string title)
     {
         if ((_layers.Count == 0 && _widgets.Count == 0)
@@ -523,12 +493,6 @@ public partial class MediaLayoutEditor
         Render();
     }
 
-    /// <summary>
-    /// A new layout starts from nothing: no media, no widgets, a black
-    /// background. The panel keeps its orientation, which belongs to how the
-    /// phone sits rather than to any one layout. It stays unnamed until
-    /// saved as a layout, so abandoning it leaves no empty entry behind.
-    /// </summary>
     private void StartBlankLayout()
     {
         if (!ConfirmReplace(LocalizationManager.Text("新版面", "New layout")))
@@ -543,9 +507,6 @@ public partial class MediaLayoutEditor
     private const string NewLayoutTag = "new-layout";
     private const string SaveAsTag = "save-as";
 
-    /// <summary>The rows at the bottom of the picker that start a layout or
-    /// keep the canvas as one, so the list is both where one is chosen and
-    /// where one comes from.</summary>
     private ComboBoxItem ActionRow(string tag, string glyph, string labelKey)
     {
         var icon = new TextBlock
@@ -564,8 +525,6 @@ public partial class MediaLayoutEditor
         return row;
     }
 
-    /// <summary>Only a saved layout can be deleted; the placeholder row
-    /// has nothing behind it.</summary>
     private void LayoutRowRemove_Loaded(object sender, RoutedEventArgs eventArgs)
     {
         _ = eventArgs;
@@ -612,13 +571,6 @@ public partial class MediaLayoutEditor
             : LocalizationManager.Text("新版面", "New layout");
     }
 
-    // ---- closing --------------------------------------------------------
-
-    /// <summary>
-    /// Writes the canvas back into the saved layout it was loaded from. Only
-    /// ever on request: panels hold copies, so a saved layout is a template
-    /// and changing one panel must not quietly rewrite it.
-    /// </summary>
     private void UpdateLayout_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = sender;
@@ -632,10 +584,6 @@ public partial class MediaLayoutEditor
         Render();
     }
 
-    /// <summary>
-    /// The composition goes to the panel, which saves it there and then.
-    /// Saved layouts are left alone; updating one is its own action.
-    /// </summary>
     private void AcceptButton_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = sender;
@@ -644,10 +592,6 @@ public partial class MediaLayoutEditor
         DialogResult = true;
     }
 
-    /// <summary>
-    /// Leaves the panel showing whatever it showed before. Saved layouts are
-    /// untouched either way, because saving one is always explicit.
-    /// </summary>
     private void CancelButton_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = sender;

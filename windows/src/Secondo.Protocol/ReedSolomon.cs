@@ -35,7 +35,6 @@ public static class ReedSolomon
         }
     }
 
-    // ponytail: encode only. The receiver (ReedSolomon.java) owns decoding.
     private static byte[,] GetMatrix(
         int dataShards,
         int parityShards)

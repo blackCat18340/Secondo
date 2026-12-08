@@ -25,7 +25,6 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 
 final class NetworkVideoReceiver implements AutoCloseable {
-    /** A session key is AES-256: pairing and the key exchange happen in Dart. */
     private static final int KEY_SIZE = 32;
 
     interface FrameListener {
@@ -34,6 +33,8 @@ final class NetworkVideoReceiver implements AutoCloseable {
             int length,
             long timestampUs,
             int flags,
+            long sourceFrameId,
+            long clientRxCompleteNs,
             Runnable releaseBuffer
         );
     }
@@ -229,6 +230,8 @@ final class NetworkVideoReceiver implements AutoCloseable {
                     frame.length,
                     frame.timestampUs,
                     frame.flags,
+                    frame.sourceFrameId,
+                    frame.clientRxCompleteNs,
                     () -> releaseFrameBuffer(frame.data)
                 );
                 if (!retained) {
@@ -761,7 +764,9 @@ final class NetworkVideoReceiver implements AutoCloseable {
                     assembly.frameBuffer,
                     assembly.frameLength,
                     assembly.timestampUs,
-                    assembly.flags
+                    assembly.flags,
+                    Integer.toUnsignedLong(assembly.frameId),
+                    System.nanoTime()
                 )
             );
             if (!delivered) {
@@ -1063,17 +1068,23 @@ final class NetworkVideoReceiver implements AutoCloseable {
         final int length;
         final long timestampUs;
         final int flags;
+        final long sourceFrameId;
+        final long clientRxCompleteNs;
 
         CompletedFrame(
             byte[] data,
             int length,
             long timestampUs,
-            int flags
+            int flags,
+            long sourceFrameId,
+            long clientRxCompleteNs
         ) {
             this.data = data;
             this.length = length;
             this.timestampUs = timestampUs;
             this.flags = flags;
+            this.sourceFrameId = sourceFrameId;
+            this.clientRxCompleteNs = clientRxCompleteNs;
         }
     }
 

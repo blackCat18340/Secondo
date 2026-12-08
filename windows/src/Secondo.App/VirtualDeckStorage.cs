@@ -1,7 +1,5 @@
 namespace Secondo.App;
 
-/// <summary>A storage boundary for transfers and reusable components. Tests
-/// use an explicit workspace root instead of the user's application data.</summary>
 internal sealed class VirtualDeckStorage(string? root = null)
 {
     internal string Root { get; } = Path.GetFullPath(root ?? Path.Combine(

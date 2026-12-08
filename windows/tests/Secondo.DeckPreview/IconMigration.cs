@@ -9,8 +9,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    // Keys saved with a drawing that has since been split move to their own,
-    // and a key whose icon was chosen by hand keeps it.
     private static void TestIconMigration()
     {
         VirtualDeckButton Key(string icon, string type, string value) => new()
@@ -40,8 +38,6 @@ internal static partial class Program
         }
         Console.WriteLine($"PASS  {keys.Length} saved keys move to split drawings; hand-picked icons stay");
 
-        // A smart-home key in the old dark tint takes the readable ink; a
-        // colour picked by hand, or a non-smart-home key, keeps its own.
         VirtualDeckButton Tinted(string type, string color)
         {
             VirtualDeckButton key = Key("power", type, "toggle");
@@ -68,8 +64,6 @@ internal static partial class Program
         }
         Console.WriteLine("PASS  smart-home keys in the old dark tint read on the LCD; picked colours stay");
 
-        // A battery charge key bound to LibreHardwareMonitor moves to Windows'
-        // own reading; the battery's other sensors stay where they are.
         string Sensor(string identity) => HardwareMetricKeys.ForSensor(identity);
         string charge = Sensor("/battery/DELL-Battery_7|/battery/DELL-Battery_7/level/0|Level");
         string wear = Sensor("/battery/DELL-Battery_7|/battery/DELL-Battery_7/level/1|Level");

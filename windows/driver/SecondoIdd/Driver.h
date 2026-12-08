@@ -25,7 +25,6 @@ namespace Microsoft
     {
         namespace Wrappers
         {
-            // Adds a wrapper for thread handles to the existing set of WRL handle wrapper classes
             typedef HandleT<HandleTraits::HANDLENullTraits> Thread;
         }
     }
@@ -35,9 +34,6 @@ namespace Microsoft
 {
     namespace IndirectDisp
     {
-        /// <summary>
-        /// Manages the creation and lifetime of a Direct3D render device.
-        /// </summary>
         struct Direct3DDevice
         {
             Direct3DDevice(LUID AdapterLuid);
@@ -51,9 +47,6 @@ namespace Microsoft
             Microsoft::WRL::ComPtr<ID3D11DeviceContext> DeviceContext;
         };
 
-        /// <summary>
-        /// Manages a thread that consumes buffers from an indirect display swap-chain object.
-        /// </summary>
         class SwapChainProcessor
         {
         public:
@@ -83,9 +76,6 @@ namespace Microsoft
             Microsoft::WRL::Wrappers::Event m_hTerminateEvent;
         };
 
-        /// <summary>
-        /// Owns the Secondo adapter and its hot-plug monitors.
-        /// </summary>
         class IndirectDeviceContext
         {
         public:

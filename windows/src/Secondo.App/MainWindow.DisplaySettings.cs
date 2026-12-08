@@ -1,8 +1,5 @@
 namespace Secondo.App;
 
-/// <summary>
-/// The virtual display settings panel: resolution, refresh rate, transport, and applying a changed mode.
-/// </summary>
 public partial class MainWindow
 {
     private void OpenSettingsPanel(string deviceName)
@@ -109,6 +106,8 @@ public partial class MainWindow
                         StringComparison.OrdinalIgnoreCase));
             TouchEnabledCheckBox.IsChecked =
                 preference.TouchEnabled;
+            LowLatencyCheckBox.IsChecked =
+                preference.LowLatencyMode;
             GpuNameText.Text =
                 VirtualDisplayController.GetDisplayGpuName(
                     display.MonitorDevicePath)
@@ -425,10 +424,7 @@ public partial class MainWindow
     private int GetDeviceMaximumRefreshRate(
         string deviceSerial)
     {
-        AdbDeviceInfo? device = _adbDevices.FirstOrDefault(
-            candidate => candidate.Serial.Equals(
-                deviceSerial,
-                StringComparison.OrdinalIgnoreCase));
+        AdbDeviceInfo? device = FindAdbDevice(deviceSerial);
         return device == null
             ? int.MaxValue
             : GetDeviceMaximumRefreshRate(device);
@@ -462,10 +458,7 @@ public partial class MainWindow
         {
             return preference;
         }
-        AdbDeviceInfo? device = _adbDevices.FirstOrDefault(
-            candidate => candidate.Serial.Equals(
-                preference.DeviceSerial,
-                StringComparison.OrdinalIgnoreCase));
+        AdbDeviceInfo? device = FindAdbDevice(preference.DeviceSerial);
         int fps = _displaySettingsStore.FindDeviceRefreshRate(
                 preference.DeviceSerial)
             ?? (device == null
@@ -564,8 +557,6 @@ public partial class MainWindow
                     StringComparison.OrdinalIgnoreCase));
         if (_displayTransportChosen)
         {
-            // Picked by hand: keep it, even with nothing on it yet. Falling
-            // back here snapped the switch straight back, so it never moved.
         }
         else if (assigned != null)
         {
@@ -597,17 +588,6 @@ public partial class MainWindow
         UpdateTransportButtons(UsbTransportButton, NetworkTransportButton,
             _deviceTransport, availableDevices);
 
-    /// <summary>
-    /// Paints one USB/Wi-Fi pair and says how many phones each side has.
-    /// </summary>
-    /// <remarks>
-    /// The display section had this to itself, and the touchpad and the deck
-    /// listed both transports at once -- the same phone twice, named only by
-    /// a suffix, with no way to say which connection to use. They are the
-    /// same choice, so they are the same control; each keeps its own side of
-    /// it, because streaming a screen over Wi-Fi while the touchpad stays on
-    /// USB is an ordinary thing to want.
-    /// </remarks>
     private void UpdateTransportButtons(
         Button usbButton,
         Button networkButton,
@@ -633,9 +613,6 @@ public partial class MainWindow
             $"Wi-Fi: {networkCount} device(s)");
     }
 
-    /// <summary>
-    /// Set once USB or Wi-Fi is clicked, until the panel is opened again.
-    /// </summary>
     private bool _displayTransportChosen;
 
     private void TransportButton_Click(
@@ -781,10 +758,7 @@ public partial class MainWindow
             SavedDisplaySettings? previousSettings,
             bool deviceChanged)
     {
-        AdbDeviceInfo? device = _adbDevices.FirstOrDefault(candidate =>
-            candidate.Serial.Equals(
-                requested.DeviceSerial,
-                StringComparison.OrdinalIgnoreCase));
+        AdbDeviceInfo? device = FindAdbDevice(requested.DeviceSerial);
         if (device == null)
         {
             throw new InvalidOperationException(
@@ -1293,29 +1267,18 @@ public partial class MainWindow
             }
             PopulateSettingsPanel();
         }
-        catch (PairingCancelledException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Error,
-                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
-        }
-        catch (AndroidUpdatePendingException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Busy,
-                LocalizationManager.Text(
-                    "等待 Android App 更新",
-                    "Waiting for the Android app update"));
-        }
         catch (Exception error)
         {
-            RefreshDisplayTopology();
-            MessageBox.Show(
-                this,
-                error.Message,
-                "無法套用顯示設定",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            if (!ShowAndroidSetupStatus(error))
+            {
+                RefreshDisplayTopology();
+                MessageBox.Show(
+                    this,
+                    error.Message,
+                    "無法套用顯示設定",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
         }
         finally
         {
@@ -1350,13 +1313,10 @@ public partial class MainWindow
             serial,
             resolution.IsNative,
             TouchEnabledCheckBox.IsChecked == true,
-            codec.Id);
+            codec.Id,
+            LowLatencyCheckBox.IsChecked == true);
     }
 
-    /// <summary>
-    /// The display the settings panel is editing, after refreshing the
-    /// owned-monitor bindings. Null when it is gone or was never ours.
-    /// </summary>
     private DisplayInfo? GetSettingsDisplay()
     {
         IReadOnlyList<DisplayInfo> displays = CurrentDisplays();

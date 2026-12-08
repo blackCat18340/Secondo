@@ -4,18 +4,6 @@ namespace Secondo.Host.Input;
 
 internal static partial class SpotifyClient
 {
-    /// <summary>
-    /// Whether a deck holds a key whose state only Spotify's servers know.
-    /// </summary>
-    /// <remarks>
-    /// Everything a listener actually watches -- title, artist, cover,
-    /// position, play state, shuffle, repeat -- comes from the Windows media
-    /// session for nothing. Three things do not: which playlist is playing
-    /// (a "play" key lights up when its own playlist is the one running),
-    /// whether the track is in the library (a "like" key), and the track
-    /// list, and Spotify's own device volume. The Windows mixer is a
-    /// separate gain and must never substitute for Spotify volume.
-    /// </remarks>
     internal static bool NeedsApiMetadata(IEnumerable<VirtualDeckButton> keys) => keys.Any(key =>
         key.Control == VirtualDeckButton.TrackListControl || ButtonOperation(key) is "play" or "like"
             || IsVolumeButton(key));

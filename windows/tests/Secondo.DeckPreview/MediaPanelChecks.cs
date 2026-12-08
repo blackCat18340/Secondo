@@ -9,11 +9,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// Adding a media panel and leaving it, and how a panel's layout is told
-    /// apart from the saved layout it was loaded from. Nothing here saves, so
-    /// a run cannot touch the user's panels.
-    /// </summary>
     private static int CheckMediaPanels()
     {
         const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -36,13 +31,44 @@ internal static partial class Program
             layout.SameContent(layout with { LayoutId = "saved" }));
         Check("a turned copy no longer matches",
             !layout.SameContent(layout with { Orientation = "landscape" }));
+
+        var phone = new MediaLayout
+        {
+            DesignAspect = 2400.0 / 1080,
+            Layers = [new MediaLayer { Path = @"C:\media\back.png", Cover = true, CenterX = 0.3 }],
+            Widgets = [new MediaWidget { Kind = "chart", CenterX = 0.25, CenterY = 0.75, Width = 0.5, Height = 0.2 }],
+        };
+        MediaLayout OpenedOnTablet(MediaLayout layout)
+        {
+            var editor = new MediaLayoutEditor(new MediaLibraryStore(), layout, 1840, 2944)
+            {
+                Left = -4000, Top = -4000, ShowInTaskbar = false,
+            };
+            try
+            {
+                editor.Show(); Pump();
+                return (MediaLayout)typeof(MediaLayoutEditor).GetMethod("Current", Hidden)!.Invoke(editor, null)!;
+            }
+            finally
+            {
+                editor.Close(); Pump();
+            }
+        }
+        MediaLayout kept = OpenedOnTablet(phone);
+        Check("a phone layout opened on a tablet keeps its proportion and every position",
+            kept.DesignAspect == phone.DesignAspect
+                && kept.Widgets.Single() is { CenterX: 0.25, CenterY: 0.75, Width: 0.5, Height: 0.2 },
+            $"{kept.DesignAspect} {kept.Widgets.Single().CenterX} {kept.Widgets.Single().Width}");
+        Check("a new layout takes the proportion of the device it is made on",
+            Math.Abs(OpenedOnTablet(new MediaLayout()).DesignAspect - 1.6) < 1e-9);
+        Check("a layout that never recorded its proportion counts as a phone one",
+            new MediaLayout().Normalized().DesignAspect == MediaLayout.DefaultDesignAspect);
         Check("a moved layer no longer matches",
             !layout.SameContent(layout with
             {
                 Layers = [layout.Layers[0] with { CenterX = 0.2 }],
             }));
 
-        // The store is the harness's throwaway file for this run.
         var widgets = new MediaLayout
         {
             Orientation = "landscape",
@@ -58,7 +84,6 @@ internal static partial class Program
         try
         {
             editor.Show(); Pump();
-            // What picking a background colour does, without the mouse.
             var picker = (EditorColorPicker)editor.FindName("PanelBackgroundPicker");
             var differs = (System.Windows.Controls.TextBlock)editor.FindName("DirtyText");
             void Pick(int color)
@@ -77,8 +102,6 @@ internal static partial class Program
                 differs.Text.Length > 0);
             Pick(0x204060);
             Check("changing it back is no change at all", differs.Text.Length == 0, differs.Text);
-            // With nothing changed there is nothing to confirm; a prompt here
-            // would hang the run, so a failure above skips the rest.
             if (differs.Text.Length > 0) return failures + 1;
             typeof(MediaLayoutEditor).GetMethod("StartBlankLayout", Hidden)!.Invoke(editor, null);
             Pump();
@@ -94,8 +117,6 @@ internal static partial class Program
             editor.Close(); Pump();
         }
 
-        // A panel saved after editing a saved layout keeps the layout's id but
-        // not its content. Opening it again must show the panel, not the layout.
         MediaLayout edited = saved.Layout with { LayoutId = saved.Id, BackgroundColor = "#112233" };
         var reopened = new MediaLayoutEditor(new MediaLibraryStore(), edited, 1080, 2400)
         {
@@ -117,7 +138,6 @@ internal static partial class Program
             reopened.Close(); Pump();
         }
 
-        // The live path: a widget picked on the canvas, then the glow slider moved.
         var glowing = new MediaLayoutEditor(new MediaLibraryStore(),
             new MediaLayout { Widgets = [new MediaWidget { Kind = "ring", Metric = "gpu.usage" }] }, 1080, 2400)
         {
@@ -145,8 +165,6 @@ internal static partial class Program
             glowing.Close(); Pump();
         }
 
-        // The line-thickness slider thickens each look's main line, as the
-        // receiver's painter does (mobile/test/media_stroke_test.dart).
         {
             int Inked(string kind, string look, double stroke)
             {
@@ -174,8 +192,6 @@ internal static partial class Program
                 string.Join(", ", thinner));
         }
 
-        // The same coverage and sigmas through the receiver's glowAlpha give
-        // exactly these bytes (mobile/test/media_glow_test.dart).
         {
             var mask = new byte[24 * 24];
             for (int y = 0; y < 24; y++)
@@ -189,7 +205,6 @@ internal static partial class Program
                 $"sum {glow.Sum(b => b)}, samples {string.Join(' ', samples)}");
         }
 
-        // The presets the app ships: all there, each drawing on pictures that ship too.
         IReadOnlyList<SavedMediaLayout> presets = MediaLayoutPresets.All;
         string[] missing = presets.SelectMany(preset => preset.Layout.Layers
                 .Where(layer => !layer.Path.EndsWith(".gif", StringComparison.OrdinalIgnoreCase))
@@ -216,8 +231,6 @@ internal static partial class Program
             picking.Close(); Pump();
         }
 
-        // A landscape value saved before boxes hugged their text is fitted as it
-        // opens, and keeps the edge its text is aligned to: here the right, at 0.9.
         var turned = new MediaLayoutEditor(new MediaLibraryStore(), new MediaLayout
         {
             Orientation = "landscape",
@@ -242,8 +255,6 @@ internal static partial class Program
             turned.Close(); Pump();
         }
 
-        // Every installed font must reach its own file: WPF quietly swaps in
-        // a default face when the family name does not match.
         var fonts = MediaFonts.All.Where(font => font.Category != MediaFonts.ImportedCategory).ToArray();
         string[] unresolved = fonts.Where(font =>
                 !new System.Windows.Media.Typeface(font.Face, System.Windows.FontStyles.Normal,
@@ -293,9 +304,6 @@ internal static partial class Program
                 panels.Select(panel => panel.Id).SequenceEqual(before)
                     && Draft() == null && cards.Count == panels.Count);
 
-            // A plan made while the panel was empty, run after a layer was
-            // saved: it must see the layer (and stop at the missing phone)
-            // rather than the empty layout it was made from.
             var dropped = new MediaPanelPreference { Name = "Resume check" };
             panels.Add(dropped);
             string prefix = (string)typeof(MainWindow)

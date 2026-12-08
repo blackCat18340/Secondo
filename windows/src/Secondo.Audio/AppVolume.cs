@@ -5,18 +5,8 @@ using System.Text;
 
 namespace Secondo.Audio;
 
-/// <summary>
-/// The volume of one application, rather than the whole machine: turn the
-/// game down without turning the call down. Windows keeps these as audio
-/// sessions on the default playback device.
-/// </summary>
 public static class AppVolume
 {
-    /// <summary>
-    /// Sets an application's volume. <paramref name="delta"/> moves it by
-    /// that many points, <paramref name="level"/> puts it at one.
-    /// Returns the level it ended on, 0 to 100.
-    /// </summary>
     public static int Apply(string app, int? level, int delta)
     {
         AudioSessionControl[] sessions = Sessions(app);
@@ -39,12 +29,6 @@ public static class AppVolume
         return (int)Math.Round(target * 100);
     }
 
-    /// <summary>
-    /// An application's current volume, 0 to 100, or -1 when it is not
-    /// making any sound. Unlike <see cref="Apply"/> this answers rather
-    /// than throws, because a key that shows a level is read on a timer
-    /// and an app being quiet is not an error.
-    /// </summary>
     public static int Level(string app)
     {
         AudioSessionControl[] sessions = Sessions(app);
@@ -53,11 +37,6 @@ public static class AppVolume
             : (int)Math.Round(Math.Clamp(sessions[0].SimpleAudioVolume.Volume, 0f, 1f) * 100);
     }
 
-    /// <summary>
-    /// Sets the whole machine's volume, the default playback device's own
-    /// level, and unmutes it the way turning a knob up would. Returns the
-    /// level, 0 to 100.
-    /// </summary>
     public static int SetSystem(int level)
     {
         int wanted = Math.Clamp(level, 0, 100);
@@ -68,7 +47,6 @@ public static class AppVolume
         return wanted;
     }
 
-    /// <summary>Mutes or unmutes an application. Returns the new state.</summary>
     public static bool Mute(string app, bool? mute)
     {
         AudioSessionControl[] sessions = Sessions(app);
@@ -85,7 +63,6 @@ public static class AppVolume
         return state;
     }
 
-    /// <summary>Every application currently making sound, for the editor.</summary>
     public static IReadOnlyList<string> Playing()
     {
         var names = new List<string>();
@@ -139,13 +116,6 @@ public static class AppVolume
         }
     }
 
-    /// <summary>
-    /// What to call a session. The display name is usually empty, so this
-    /// falls back to the process behind it, which is what someone types.
-    /// System Sounds names itself with a resource reference
-    /// ("@%SystemRoot%\System32\AudioSrv.Dll,-202"), read here as the name
-    /// Windows shows for it.
-    /// </summary>
     private static string Name(AudioSessionControl session)
     {
         try

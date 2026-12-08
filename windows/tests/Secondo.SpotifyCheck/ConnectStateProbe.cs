@@ -19,8 +19,6 @@ internal static partial class Program
     private sealed record ConnectQueueEntry(int Index, string Uri, string Uid, string Provider,
         string Title, string Artist, bool TapAllowed);
 
-    // Deliberately excludes account identifiers, connection IDs, session IDs,
-    // device IDs, public IP addresses, tokens, and unfiltered metadata maps.
     private sealed record ConnectStateSnapshot(bool ActiveDevicePresent, string ActiveDeviceName,
         int ActiveDeviceType, bool ActiveNameMatchesThisComputer, bool ContextPresent,
         string ContextUri, bool QueueRevisionPresent, bool Playing, bool Paused,
@@ -46,8 +44,6 @@ internal static partial class Program
             using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if (response.StatusCode != HttpStatusCode.OK)
             {
-                // Authentication/validation rejections cannot have registered
-                // the device. A server failure is ambiguous, so still clean up.
                 registrationMayExist = response.StatusCode is not (HttpStatusCode.Unauthorized
                     or HttpStatusCode.Forbidden or HttpStatusCode.BadRequest);
                 checks.Add(new("observer-registration", response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden

@@ -5,23 +5,6 @@ namespace Secondo.SpotifyCheck;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// What Tracks shows for a context Spotify will not list.
-    /// </summary>
-    /// <remarks>
-    /// Spotify refuses to list its own editorial and algorithmic playlists
-    /// over the Web API, so Tracks follows the playback queue instead. That
-    /// queue is "now and next" and carries no history, and nothing in the
-    /// API returns one: recently-played is a different, capped, lagging
-    /// list, and the clients that do show a history are the player
-    /// themselves, holding the queue locally.
-    ///
-    /// Keeping the songs already displayed and appending the ones still to
-    /// come looked like a way around that, and it listed a looping song
-    /// twice. The list says what the queue says. Played songs stay on
-    /// screen the honest way instead: a playlist or album that Spotify will
-    /// list is listed in full, played songs included.
-    /// </remarks>
     private static async Task QueueHistoryChecksAsync()
     {
         Console.WriteLine("-- what Tracks shows for a context Spotify will not list --");
@@ -39,11 +22,6 @@ internal static partial class Program
             foreach (bool fromButton in new[] { true, false })
             {
                 string origin = fromButton ? "deck button" : "Spotify app";
-                // A playlist Spotify will not enumerate: 403 when it is
-                // someone else's, 404 when it is one of Spotify's own. Both
-                // are read over the client protocol instead, and when that
-                // is not paired there is no list -- the playback queue is
-                // not one, however much it looks like one.
                 _trackPageFailure = fromButton ? 403 : 404;
                 _trackPlaybackContext = fromButton ? TrackPlaylist : OtherTrackPlaylist;
                 _trackCurrentId = "track1"; _selectionQueueCurrentId = "track1";
@@ -59,7 +37,6 @@ internal static partial class Program
                     !Seen.Any(path => path.Contains("/me/player/queue", StringComparison.Ordinal)),
                     string.Join(", ", Seen));
 
-                // The song moving on does not conjure a list either.
                 _trackCurrentId = "track2"; _selectionQueueCurrentId = "track2";
                 _selectionQueue = ["track3"];
                 SpotifyClient.NotifyPlaybackChanged();
@@ -68,11 +45,6 @@ internal static partial class Program
                     advanced.TrackList is { Rows.Count: 0 }, Describe(advanced));
             }
 
-            // Spotify's player lags the media session. The read taken the
-            // moment the session changes still describes the previous
-            // context, and holding that for the whole metadata window left
-            // the list a context behind until something else forced a
-            // correction.
             _trackPageFailure = 0; _selectionQueue = null; _selectionQueueCurrentId = null;
             _trackPlaybackContext = TrackPlaylist; _trackCurrentId = "track1";
             _trackTitle = "Around the World";
@@ -86,15 +58,10 @@ internal static partial class Program
             var lagKey = ListKey(); lagKey.Id = "player-lag";
             var settled = await SpotifyClient.ReadTrackListAsync(lagKey, default);
 
-            // The session has moved on; Spotify has not caught up yet.
             lagMedia.Reading = lagMedia.Reading! with { Title = "A newer song", ArtworkKey = "local:lag2" };
             SpotifyClient.NotifyPlaybackChanged();
             _ = await SpotifyClient.ReadTrackListAsync(lagKey, default);
 
-            // While they disagree the read is provisional, so the next poll
-            // asks again instead of reusing it for the whole window.
-            // Past the short window the disagreement is given, so the next
-            // poll asks again rather than reusing it.
             await Task.Delay(700);
             Seen.Clear();
             _ = await SpotifyClient.ReadTrackListAsync(lagKey, default);
@@ -102,7 +69,6 @@ internal static partial class Program
                 Seen.Count(path => path == "GET /v1/me/player") == 1,
                 string.Join(", ", Seen));
 
-            // Once they agree the shared read is shared again.
             _trackTitle = "A newer song"; _trackCurrentId = "track2";
             _ = await SpotifyClient.ReadTrackListAsync(lagKey, default);
             Seen.Clear();
@@ -114,11 +80,6 @@ internal static partial class Program
             SpotifyClient.LocalMedia = new FakeLocalMedia();
             SpotifyClient.NotifyPlaybackChanged();
 
-            // An album is a context in exactly the way a playlist is, and its
-            // songs are still readable — the 2024 restriction was on
-            // Spotify's own playlists. Treating one as "no context" sent
-            // Tracks to the playback queue, which after picking a single song
-            // is one row that never changes.
             _trackPageFailure = 0; _selectionQueue = null; _selectionQueueCurrentId = null;
             _trackPlaybackContext = TrackAlbum; _trackCurrentId = "track3";
             SpotifyClient.NotifyPlaybackChanged();
@@ -133,8 +94,6 @@ internal static partial class Program
             Check("an album's songs keep their position in the album",
                 album.TrackList!.Rows[1].Position == 1, Describe(album));
 
-            // This is how a song that has already played stays on screen and
-            // stays clickable: a context Spotify will list is listed whole.
             _body = string.Empty;
             string? replayFailed = null;
             try { await SpotifyClient.SelectTrackAsync(albumKey, album.TrackList.Rows[0].Id, default); }
@@ -156,17 +115,6 @@ internal static partial class Program
         EmbedPageChecks();
     }
 
-    /// <summary>
-    /// What a deck key's cover costs.
-    /// </summary>
-    /// <remarks>
-    /// Whole playlists used to be read off Spotify's embed page when the Web
-    /// API refused them. That is gone: the page stops at a hundred songs,
-    /// has no cover for any of them, and hands back a different order than
-    /// the listener sees for a playlist Spotify assembles for them. What is
-    /// left of that route is the one thing it is good at -- a single cover,
-    /// for a key, in a few hundred bytes with no API quota.
-    /// </remarks>
     private static void EmbedPageChecks()
     {
         Console.WriteLine("-- a cover from the published oEmbed answer --");

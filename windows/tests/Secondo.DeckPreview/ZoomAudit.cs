@@ -13,17 +13,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// What the zoom and pan of the workbench actually do.
-    /// </summary>
-    /// <remarks>
-    /// The deck scales through a LayoutTransform and pans through a
-    /// RenderTransform, while the column and row rulers are a separate
-    /// sibling sized to the deck's *unscaled* size. So every question about
-    /// them is a question about whether two boxes still line up, which is
-    /// measurable rather than arguable. This reports the measurements and
-    /// leaves the judgement to the reader.
-    /// </remarks>
     private static void AuditZoom(string output)
     {
         Directory.CreateDirectory(output);
@@ -58,8 +47,6 @@ internal static partial class Program
             return (TranslateTransform)panField.GetValue(editor)!;
         }
         void Say(string line) { findings.Add(line); Console.WriteLine(line); }
-        // The rulers fade rather than vanish, so a reading taken straight
-        // after the change catches the animation half way.
         void Settle()
         {
             DateTime until = DateTime.UtcNow.AddMilliseconds(320);
@@ -67,7 +54,6 @@ internal static partial class Program
         }
         string Num(double value) => value.ToString("0.#", CultureInfo.InvariantCulture);
 
-        // Where a thing really is, in the viewport everything is clipped to.
         Rect Where(FrameworkElement element)
         {
             if (!element.IsVisible || element.ActualWidth <= 0) return Rect.Empty;

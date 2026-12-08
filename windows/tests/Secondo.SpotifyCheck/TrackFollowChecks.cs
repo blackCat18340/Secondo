@@ -49,17 +49,6 @@ internal static partial class Program
             Check("tracks follows an externally changed song even while paused", changed.TrackList!.Rows.Count == 1
                 && changed.TrackList.Rows[0] is { Current: true, Playing: false });
 
-            // Someone else's playlist is refused by the Web API. It is read
-            // over Spotify's client protocol instead -- and when that is not
-            // paired, Tracks shows no list rather than a stand-in.
-            //
-            // There used to be two stand-ins here. The playback queue, which
-            // is twenty songs from wherever playback happens to be, and the
-            // public embed page, which stops at a hundred songs and returns
-            // a different order than the listener sees for a playlist
-            // Spotify assembles for them. Both put the playlist's own songs
-            // on screen in an order that was not the playlist's, which
-            // cannot be told apart from a list that works.
             await SpotifyClient.SaveUserConnectionAsync(SpotifyStore.Load(), default);
             _trackPlaybackContext = TrackPlaylist; _trackTitle = "Restricted playlist song"; _paused = false;
             fake.Reading = fake.Reading with { Title = _trackTitle, Artist = "Daft Punk", Playing = true };

@@ -14,8 +14,9 @@ network. There is no account, and nothing goes through a cloud service.
 ### Display
 
 Adds the Android device as a Windows display, up to four of them. It runs at the
-device's native resolution and up to 165 FPS, depending on the device's screen.
-You can use Windows with touch on the device.
+device's native resolution and up to 165 FPS, depending on the device's screen,
+with an optional Low latency mode when you prefer faster response over a deeper
+smoothing buffer. You can use Windows with touch on the device.
 
 ### Virtual Deck
 

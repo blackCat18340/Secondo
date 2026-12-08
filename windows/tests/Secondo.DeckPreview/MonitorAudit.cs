@@ -102,21 +102,17 @@ internal static partial class Program
             primary.SelectedValue = "gpu.temperature"; Pump(); draw.Invoke(editor, null);
             SaveAuditBitmap(Path.Combine(output, "editor.png"), CaptureAuditElement(editor, 1380, 840));
 
-            // The production elevated agent is used here, not fixed preview readings.
             IReadOnlyList<HardwareSensorDescriptor> catalog = Wait(HardwareMetricsSession.DiscoverAsync(CancellationToken.None));
             Check("production hardware agent returns a real sensor catalog", catalog.Count > 0);
             var discovered = catalog.Where(sensor => sensor.Group.Contains("CPU", StringComparison.OrdinalIgnoreCase)
                 || sensor.Group.Contains("GPU", StringComparison.OrdinalIgnoreCase)
                 || sensor.Group.Contains("Memory", StringComparison.OrdinalIgnoreCase)).Take(8).ToArray();
             typeof(VirtualDeckEditor).GetMethod("MergeMonitorSensors", flags)!.Invoke(editor, [catalog]);
-            // The sensor list lives in the key's action sheet.
             ((Button)editor.FindName("KeyActionsButton")).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)); Pump();
             primary.IsDropDownOpen = true; Pump();
             var popup = (System.Windows.Controls.Primitives.Popup)primary.Template.FindName("PART_Popup", primary);
             ScrollViewer list = Descendants(popup.Child).OfType<ScrollViewer>().First();
             list.ScrollToEnd(); Pump();
-            // Scrolled a group at a time, the extent was the two groups and
-            // the end of the list was the top of the second one.
             Check($"sensor list scrolls through every reading to the last one (extent {list.ExtentHeight:0}, viewport {list.ViewportHeight:0}, offset {list.VerticalOffset:0})", list.ExtentHeight > list.ViewportHeight * 4
                 && list.VerticalOffset > list.ViewportHeight * 2);
             var names = catalog.Where(sensor => sensor.Name.StartsWith("CPU Core #", StringComparison.Ordinal))
@@ -160,8 +156,6 @@ internal static partial class Program
                     Action = "monitor", Value = metric, Actions = [new VirtualDeckAction { Type = "monitor", Value = metric,
                         Settings = new() { ["label"] = AutoLabel(metric), ["unit"] = metric.EndsWith("temperature") ? "°C" : "%",
                             ["visualization"] = new[] { "text", "circle", "linear-bar", "sparkline", "text" }[index] } }] }).ToList();
-            // Include the user's saved monitor keys (only monitoring actions),
-            // including the stale captions reproduced in the reported bug.
             string settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Secondo", "virtual-deck-settings.json");
             if (File.Exists(settingsPath))
@@ -197,8 +191,6 @@ internal static partial class Program
                     && state.Unit == button.Actions[0].Settings["unit"]);
             }
             SaveAuditBitmap(Path.Combine(output, "desktop-live.png"), CaptureAuditElement(deck, 1050, 560));
-            // Also sample the Host's own packet producer, so Android is tested
-            // against transmitted production state, not a constructed preview.
             var hostAssembly = Assembly.Load("Secondo.Host");
             object hostOptions = hostAssembly.GetType("Secondo.Host.HostOptions")!
                 .GetMethod("Defaults", BindingFlags.Static | BindingFlags.NonPublic)!.Invoke(null, null)!;
@@ -251,8 +243,6 @@ internal static partial class Program
                     var view = new VirtualDeckMonitorView(state, "#63DFC9") { Width = size.Item1, Height = size.Item2 };
                     if (kind == "circle")
                     {
-                        // The name is what changes when it is hidden; the ring
-                        // is its track, drawn whole when there is no reading.
                         byte[] Pixels(VirtualDeckMonitorState shown, bool named)
                         {
                             var probe = new VirtualDeckMonitorView(shown, "#63DFC9", named) { Width = size.Item1, Height = size.Item2 };
@@ -287,8 +277,6 @@ internal static partial class Program
                                     ringLeft = Math.Min(ringLeft, x);
                                 }
                             }
-                        // Under the name on most keys; beside it on one at
-                        // least twice as wide as it is tall.
                         double clear = Math.Min(size.Item1, size.Item2) * .045;
                         bool beside = size.Item1 > size.Item2 * 2.0;
                         Check($"Circle {size} rendered name and ring have clear separation", nameBottom >= 0 && ringTop < size.Item2
@@ -303,7 +291,6 @@ internal static partial class Program
             {
                 var state = new VirtualDeckMonitorState { Metric = "cpu.clock", Label = AutoLabel("cpu.clock"),
                     Unit = "MHz", Value = actual["cpu.clock"], Visualization = "circle", Maximum = 6000 };
-                // Without the name, which is white like the reading.
                 var view = new VirtualDeckMonitorView(state, "#63DFC9", false) { Width = size, Height = size };
                 view.Measure(new Size(size, size)); view.Arrange(new Rect(0, 0, size, size)); view.UpdateLayout();
                 var bitmap = CaptureAuditElement(view, size, size);
@@ -314,8 +301,6 @@ internal static partial class Program
                     int p = (y * size + x) * 4;
                     if (pixels[p + 3] < 250 || pixels[p + 2] < 0xF0 || pixels[p + 1] < 0xF0 || pixels[p] < 0xF0) continue;
                     valuePixels++;
-                    // Inside the gauge: centred at .69 of the key, radius .32
-                    // less half its .077 stroke (VirtualDeckMonitorView).
                     double dx = x + .5 - size * .5, dy = y + .5 - size * .69;
                     fits &= dx * dx + dy * dy < Math.Pow(size * (.32 - .077 / 2), 2);
                 }

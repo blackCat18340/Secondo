@@ -1,25 +1,4 @@
-//! Reads a Spotify playlist over the client protocol, for the playlists the
-//! Web API refuses to list.
-//!
-//! Since February 2026 the Web API returns a playlist's items only to its
-//! owner or a collaborator. Everyone else gets 403, and the public embed page
-//! that is left stops at 100 songs and carries no cover for any of them.
-//!
-//! Spotify's own clients do not use the Web API for this. They speak the
-//! client protocol, where `/playlist/v2/playlist/{id}` returns the whole
-//! playlist whoever owns it. That is what librespot implements and what every
-//! open-source Spotify client -- ncspot, psst, spotify-player -- is built on,
-//! so this is a few lines on top of librespot rather than a protocol of our
-//! own.
-//!
-//! Authentication stays in Secondo: it already stores Spotify tokens and
-//! refreshes them, so this takes an access token on the command line and owns
-//! no credentials of its own.
-//!
-//! ponytail: one binary, two subcommands, JSON on stdout. No daemon, no
-//! socket, no config file -- the caller already has all three.
-
-use std::{env, process::exit, sync::Arc};
+use std::{env, io, process::exit, sync::Arc};
 
 use librespot_core::{
     authentication::Credentials, config::SessionConfig, session::Session, spotify_uri::SpotifyUri,
@@ -35,26 +14,29 @@ use protobuf::{EnumOrUnknown, Message};
 use serde_json::json;
 use tokio::sync::Semaphore;
 
-/// Songs per batched request. Reading them one at a time -- which is what
-/// librespot's own example does -- had Spotify refusing 187 of a 497-song
-/// playlist with "rate limited"; the client's own batch endpoint asks for
-/// a hundred at once and is refused none.
 const SONGS_PER_REQUEST: usize = 100;
 
 #[tokio::main(flavor = "multi_thread", worker_threads = 4)]
 async fn main() {
     let args: Vec<String> = env::args().collect();
-    let (command, token, uri) = match args.get(1).map(String::as_str) {
-        Some("playlist") if args.len() == 4 => ("playlist", args[2].clone(), args[3].clone()),
-        Some("library") if args.len() == 3 => ("library", args[2].clone(), String::new()),
+    let (command, uri) = match args.get(1).map(String::as_str) {
+        Some("playlist") if args.len() == 3 => ("playlist", args[2].clone()),
+        Some("library") if args.len() == 2 => ("library", String::new()),
         _ => {
             eprintln!(
-                "usage: secondo-spotify playlist <access-token> <playlist-uri>
-                        secondo-spotify library  <access-token>"
+                "usage: secondo-spotify playlist <playlist-uri>
+                        secondo-spotify library
+       with the access token on the first line of stdin"
             );
             exit(2);
         }
     };
+    let mut token = String::new();
+    if io::stdin().read_line(&mut token).is_err() || token.trim().is_empty() {
+        eprintln!("no access token on stdin");
+        exit(2);
+    }
+    let token = token.trim().to_owned();
 
     if command == "library" {
         let session = connect(&token).await;
@@ -79,10 +61,6 @@ async fn main() {
         }
     };
 
-    // The playlist answers with URIs; each song's name, artists and cover
-    // are a second read. One request per song is what gets rate limited, so
-    // they go a hundred at a time through the endpoint the Spotify client
-    // itself uses for this.
     let ids: Vec<SpotifyUri> = playlist.tracks().cloned().collect();
     let expected = ids.len();
     let mut rows: Vec<(usize, Track)> = Vec::with_capacity(expected);
@@ -100,9 +78,6 @@ async fn main() {
     }
     rows.sort_by_key(|(position, _)| *position);
 
-    // A song that could not be read is left out rather than shown blank, and
-    // the positions stay the playlist's own so a gap does not renumber what
-    // comes after it.
     let items: Vec<_> = rows
         .into_iter()
         .map(|(position, track)| {
@@ -119,7 +94,6 @@ async fn main() {
                     .join(", "),
                 "album": track.album.name,
                 "albumUri": track.album.id.to_uri().unwrap_or_default(),
-                // Largest first is what a deck key wants; the caller picks.
                 "cover": cover_url(&track),
                 "durationMs": track.duration,
             })
@@ -137,10 +111,6 @@ async fn main() {
     );
 }
 
-/// A session on Spotify's access point, with the token the caller supplies.
-///
-/// The token must carry the `streaming` scope: without it the access point
-/// answers "Bad credentials", which looks nothing like a scope problem.
 async fn connect(token: &str) -> Session {
     let session = Session::new(SessionConfig::default(), None);
     if let Err(error) = session.connect(Credentials::with_access_token(token), false).await {
@@ -150,16 +120,6 @@ async fn connect(token: &str) -> Session {
     session
 }
 
-/// The account's own playlists, in the order Spotify keeps them.
-///
-/// `/playlist/v2/user/{me}/rootlist` is where the Spotify client reads this,
-/// so it needs no Web API call and spends no quota -- the account listing was
-/// the last read the deck made on every start.
-///
-/// ponytail: each playlist's name and length is a read of its own, because
-/// the batch endpoint's playlist extension has no public message definition
-/// to parse. Four at a time is enough for a library of tens; if someone has
-/// hundreds, batch PLAYLIST_ATTRIBUTES_V2 once its shape is known.
 async fn library(session: &Session) {
     let listing = match session.spclient().get_rootlist(0, None).await {
         Ok(bytes) => bytes,
@@ -176,7 +136,6 @@ async fn library(session: &Session) {
         }
     };
 
-    // The rootlist carries folder markers as well as playlists.
     let uris: Vec<String> = rootlist
         .contents
         .items
@@ -217,12 +176,6 @@ async fn library(session: &Session) {
     println!("{}", json!({ "items": items }));
 }
 
-/// The songs of one batch, by their offset within it.
-///
-/// `/extended-metadata/v0/extended-metadata` is how the Spotify client reads
-/// a screen full of songs: one POST naming every entity it wants. The reply
-/// carries each song's own protobuf, which is the same message a single-song
-/// read returns, so librespot's own conversion applies unchanged.
 async fn batched_tracks(session: &Session, ids: &[SpotifyUri]) -> Result<Vec<(usize, Track)>, Error> {
     let request = BatchedEntityRequest {
         entity_request: ids
@@ -247,8 +200,6 @@ async fn batched_tracks(session: &Session, ids: &[SpotifyUri]) -> Result<Vec<(us
                 continue;
             };
             let Ok(track) = Track::try_from(&message) else { continue };
-            // The reply is not promised in the order it was asked for, so
-            // each song is placed by the URI it came back under.
             if let Some(at) = ids
                 .iter()
                 .position(|id| id.to_uri().map(|uri| uri == entity.entity_uri).unwrap_or(false))
@@ -260,7 +211,6 @@ async fn batched_tracks(session: &Session, ids: &[SpotifyUri]) -> Result<Vec<(us
     Ok(found)
 }
 
-/// Spotify serves a cover by its file id; the id is what the protocol carries.
 fn cover_url(track: &Track) -> Option<String> {
     let covers = &track.album.covers.0;
     let pick = covers

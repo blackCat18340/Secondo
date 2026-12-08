@@ -3,12 +3,6 @@ using NAudio.CoreAudioApi;
 
 namespace Secondo.Audio;
 
-/// <summary>
-/// Switching the default playback or recording device. Windows exposes no
-/// public API for it — the shell uses this undocumented interface — so the
-/// placeholder members exist only to put SetDefaultEndpoint in the right
-/// vtable slot.
-/// </summary>
 [ComImport]
 [Guid("f8679f50-850a-41cf-9c72-430f290290c8")]
 [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -46,11 +40,6 @@ public static class DefaultAudioDevice
     private static readonly Guid PolicyConfigClient =
         new("870af99c-171d-4f9e-af0d-e63df40c2bc9");
 
-    /// <summary>
-    /// Alternates between two devices, so one key is the whole switch rather
-    /// than one key per device. With no alternate it simply selects the
-    /// first, which is still useful as a "go back to the speakers" key.
-    /// </summary>
     public static string Toggle(string first, string alternate, bool recording)
     {
         if (string.IsNullOrWhiteSpace(alternate))
@@ -70,18 +59,12 @@ public static class DefaultAudioDevice
         {
             current = string.Empty;
         }
-        // Already on the first one, so this press means "the other one".
         bool onFirst = current.Contains(
             first.Trim(),
             StringComparison.OrdinalIgnoreCase);
         return Use(onFirst ? alternate : first, recording);
     }
 
-    /// <summary>
-    /// Makes the endpoint whose name contains <paramref name="match"/> the
-    /// default, and returns its name. Matching on the name rather than the id
-    /// keeps a deck layout working on another machine, where the ids differ.
-    /// </summary>
     public static string Use(string match, bool recording)
     {
         if (string.IsNullOrWhiteSpace(match))
@@ -123,8 +106,6 @@ public static class DefaultAudioDevice
             }
             try
             {
-                // eConsole, eMultimedia and eCommunications: leaving one
-                // behind is how a machine ends up playing to two devices.
                 foreach (int role in new[] { 0, 1, 2 })
                 {
                     int hr = config.SetDefaultEndpoint(chosen.ID, role);

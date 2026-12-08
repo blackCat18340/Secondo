@@ -72,27 +72,6 @@ internal static partial class SpotifyClient
             && string.Equals(type.GetString(), "computer", StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// Makes sure this PC is the device Spotify will act on.
-    /// </summary>
-    /// <param name="willPlay">
-    /// The caller is about to send a play command naming this device, so the
-    /// hand-over below is skipped.
-    /// </param>
-    /// <remarks>
-    /// The hand-over exists for commands that cannot name a device -- it has
-    /// to be sent with play:false, because play:true would start something
-    /// nobody asked for. That leaves the Spotify desktop app registered as
-    /// the active device with nothing loaded on it, and Spotify then answers
-    /// every command with "disallowed": there is nothing to resume, skip or
-    /// hand over. Observed on 2026-10-10: one device, active, item null,
-    /// context null, all five actions disallowed, and playback dead.
-    ///
-    /// A play command does not need it. "device_id" on /me/player/play both
-    /// targets and activates the device, in one request that always has
-    /// something to play -- so for those callers the hand-over is a round
-    /// trip whose only effect is the window where playback is stopped.
-    /// </remarks>
     private static async Task EnsureLocalPlayerAsync(string token, CancellationToken cancellationToken,
         bool reuseKnownDevice = false, bool willPlay = false)
     {
@@ -120,10 +99,6 @@ internal static partial class SpotifyClient
         _localDeviceApiBase = ApiBase;
         if (local.Active || willPlay) return;
 
-        // This is the only thing Secondo does that stops playback on
-        // purpose, and it only runs when Spotify says this PC is not the
-        // active device. If music stops when someone picks a song, this
-        // line having run is the first thing to check.
         DiagnosticLog.Debug("SpotifyTransfer",
             "This PC (" + local.Id + ") was not the active device; taking playback over.");
         string body = JsonSerializer.Serialize(new { device_ids = new[] { local.Id }, play = false });
@@ -132,8 +107,6 @@ internal static partial class SpotifyClient
         if (!Accepted(status))
             throw new InvalidOperationException(Explain(status, said));
 
-        // A paused player can remain inactive until its first play command.
-        // The command itself always includes this PC's device ID.
         await Task.Delay(250, cancellationToken).ConfigureAwait(false);
     }
 }

@@ -3,11 +3,6 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
-/// The colour a key is set to, picked the way VirtualDeckColorPicker picks it:
-/// hue across, saturation up and down, and brightness on its own bar.
-///
-/// Flutter derived all three from the vertical axis alone, so a dark
-/// saturated colour could not be chosen at all.
 class DeckColorGeometry {
   DeckColorGeometry(this.bounds)
       : unit = math.min(bounds.width, bounds.height) {
@@ -27,8 +22,6 @@ class DeckColorGeometry {
   late final double font;
   late final Rect bar;
 
-  /// 2 for the brightness bar, 1 for the palette, 0 for neither. The bar is
-  /// given extra room above and below so a thumb that thin can be grabbed.
   int regionAt(Offset at) {
     final reach = math.max(6.0, bounds.height * .035);
     if (Rect.fromLTRB(bar.left, bar.top - reach, bar.right, bar.bottom + reach)
@@ -38,8 +31,6 @@ class DeckColorGeometry {
     return bounds.contains(at) ? 1 : 0;
   }
 
-  /// Where a touch puts the colour, leaving the parts of it the touch did not
-  /// address alone.
   HSVColor select(HSVColor current, Offset at, int region) {
     if (region == 2) {
       return current.withValue(
@@ -88,8 +79,6 @@ class DeckColorPainter extends CustomPainter {
           const [0, 1 / 6, 2 / 6, 3 / 6, 4 / 6, 5 / 6, 1],
         ),
     );
-    // White towards the bottom lowers saturation; the black wash on top of it
-    // is brightness, which the bar sets on its own.
     canvas.drawRRect(
       round,
       Paint()
@@ -104,8 +93,6 @@ class DeckColorPainter extends CustomPainter {
       Paint()..color = Color.fromARGB(((1 - hsv.value) * 255).round(), 0, 0, 0),
     );
 
-    // A titled key names itself over the palette; an untitled one shows
-    // only the colour, not its hex code.
     if (title.isNotEmpty) {
       final caption = title;
       final painter = _caption(caption, geometry.font);

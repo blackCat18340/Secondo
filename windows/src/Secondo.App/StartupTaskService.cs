@@ -174,8 +174,6 @@ internal static class StartupTaskService
             string errors = process.StandardError.ReadToEnd();
             if (!process.WaitForExit(15_000))
             {
-                // ExitCode would throw here, so say what actually happened
-                // instead of reporting a generic failure.
                 process.Kill(entireProcessTree: true);
                 return new CommandResult(
                     false,

@@ -84,8 +84,6 @@ public static class VirtualDeckColor
         {
             return color;
         }
-        // The settings dictionary is free form, so a key may carry as many
-        // bands as the editor let someone add. Stop at the first gap.
         for (int index = 1; index <= 12; index++)
         {
             double threshold = action.GetNumber($"threshold{index}", double.NaN);

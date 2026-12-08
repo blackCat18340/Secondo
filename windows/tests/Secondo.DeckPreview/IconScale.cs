@@ -7,8 +7,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    // A built-in glyph, a logo and a photo from this machine's saved deck, each
-    // at 50%, 100% and 150% of its default size, on the desktop Deck.
     private static void RenderIconScale(string output)
     {
         VirtualDeckLayout saved = new VirtualDeckSettingsStore().Load().Layout;

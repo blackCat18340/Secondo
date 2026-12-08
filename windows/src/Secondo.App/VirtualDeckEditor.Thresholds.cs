@@ -3,9 +3,6 @@ using System.Runtime.CompilerServices;
 
 namespace Secondo.App;
 
-/// <summary>
-/// One coloured band of a monitor key: above this reading, that colour.
-/// </summary>
 internal sealed class MonitorThresholdRow : INotifyPropertyChanged
 {
     private string _over = string.Empty;
@@ -36,16 +33,11 @@ internal sealed class MonitorThresholdRow : INotifyPropertyChanged
 
 public partial class VirtualDeckEditor
 {
-    /// <summary>
-    /// How many bands one key may carry. The settings dictionary is free
-    /// form, so this is only a sanity limit, not a format restriction.
-    /// </summary>
     internal const int MaxMonitorThresholds = 12;
 
     private readonly ObservableCollection<MonitorThresholdRow> _thresholds = [];
     private bool _loadingThresholds;
 
-    /// <summary>Reads threshold1/thresholdColor1, threshold2/… into the table.</summary>
     private void LoadThresholds(VirtualDeckAction action)
     {
         _loadingThresholds = true;
@@ -75,7 +67,6 @@ public partial class VirtualDeckEditor
         }
     }
 
-    /// <summary>Writes the table back, and clears the keys it no longer uses.</summary>
     private void SaveThresholds(VirtualDeckAction action)
     {
         MonitorThresholdRow[] rows = _thresholds
@@ -109,8 +100,6 @@ public partial class VirtualDeckEditor
         _ = sender;
         _ = eventArgs;
         if (_thresholds.Count >= MaxMonitorThresholds) return;
-        // A new band starts above the highest one already set, which is the
-        // only place a new band is ever wanted.
         double highest = _thresholds
             .Select(row => double.TryParse(row.Over, NumberStyles.Float,
                 CultureInfo.InvariantCulture, out double value) ? value : double.NaN)
@@ -137,7 +126,6 @@ public partial class VirtualDeckEditor
             || element.DataContext is not MonitorThresholdRow row) return;
         row.PropertyChanged -= Threshold_Changed;
         _thresholds.Remove(row);
-        // The table never disappears entirely; an empty row is the invitation.
         if (_thresholds.Count == 0)
         {
             var blank = new MonitorThresholdRow();

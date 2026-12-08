@@ -63,9 +63,6 @@ public partial class SmartHomeSetupWindow : Window
             : LocalizationManager.Text("掃描", "Scan");
         ScanButton.IsEnabled = !_scanning;
 
-        // Name what was found, rather than only counting it. "6 ready" with no
-        // way to see which six is a dead end: the answer belongs where the
-        // question is asked.
         string[] names = [.. _devices
             .Where(device => device.Readiness == SmartHomeReadiness.Ready)
             .Select(device => device.Name)
@@ -89,13 +86,6 @@ public partial class SmartHomeSetupWindow : Window
                 pending);
     }
 
-    /// <summary>
-    /// As many names as fit on one line, then how many more there are.
-    /// </summary>
-    /// <remarks>
-    /// Four is what a single line holds at this width before it wraps and
-    /// pushes the card taller than the one beside it.
-    /// </remarks>
     private static string Listed(IReadOnlyList<string> names)
     {
         const int shown = 4;

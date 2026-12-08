@@ -3,17 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:sys="clr-namespace:System;assembly=System.Runtime">
     <Application.Resources>
-        <!-- One scale, five steps, each unmistakably apart from the next.
 
-             The interface had grown twenty font sizes: 9.5, 10, 10.5, 11,
-             11.5, 12, 12.5, 13, 13.5 and on up. Half a pixel is invisible, so
-             nothing read as larger or smaller than anything else and every
-             screen flattened into one grey texture. Steps of roughly a third
-             are the point: a caption cannot be mistaken for body text, and a
-             title cannot be mistaken for a subhead.
-
-             Sizes are doubles because FontSize is a double; anything that
-             needs a different value needs a reason, not a rounding. -->
         <sys:Double x:Key="TextCaption">12</sys:Double>
         <sys:Double x:Key="TextBody">13</sys:Double>
         <sys:Double x:Key="TextSubhead">16</sys:Double>
@@ -21,56 +11,15 @@
         <sys:Double x:Key="TextDisplay">34</sys:Double>
 
 
-        <!-- Four radii, each clearly apart from the next.
-
-             There were thirteen: 1 2 3 4 5 6 7 8 9 10 11 12 and 22, with
-             thirty-five of them sharing 6, 7 or 8. A pixel of difference is
-             invisible, so the roundness stopped saying anything about what a
-             thing was. Now it does: a control you type in, a card you read, a
-             window that holds them, a pill that is a state. -->
         <CornerRadius x:Key="RadiusControl">4</CornerRadius>
         <CornerRadius x:Key="RadiusField">6</CornerRadius>
         <CornerRadius x:Key="RadiusCard">10</CornerRadius>
         <CornerRadius x:Key="RadiusWindow">12</CornerRadius>
 
-        <!-- Four surfaces, and only four.
-
-             The interface had grown forty distinct dark colours doing the work
-             of these four: ten of them inside seven points of luminance of each
-             other, all within a few steps of #0E1316. Nobody can see the
-             difference, so depth stopped meaning anything and every panel
-             flattened into the same grey. A surface level is information —
-             recessed is where you type and where keys sit, raised is what is
-             under the pointer — and it only carries that information if there
-             is a countable number of levels.
-
-             The blue cast is pulled back too. Every one of those forty sat at
-             about eight points more blue than red, which is the stock cool grey
-             of every dark dashboard; four points still reads as a screen
-             rather than as paper, without arriving at the same place by
-             default. -->
-        <!-- Tabular figures everywhere.
-
-             This is an instrument: a dial counting 49 to 50, a sensor at 67
-             degrees, a device at 2400 by 1080, an address ending 148. With
-             proportional digits a 1 is narrower than a 0, so a value shuffles
-             sideways every time it changes and a column of numbers never lines
-             up. Tabular figures give every digit the same width. Prose pays a
-             hair of extra width for digits, which is a fair trade in an
-             interface this full of live numbers.
-
-             Implicit, so text built in code picks it up too. -->
         <Style TargetType="TextBlock">
             <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
         </Style>
 
-        <!-- Graphite, neutral (redesign 2026-11, .superdesign/design-system.md).
-
-             One ramp for the main window, dialogs and editors: the main window
-             had gone cool and the dialogs warm, so the two read as different
-             apps. Surfaces never take a hue; colour belongs to content and to
-             the green accent, which marks only selection, focus and the
-             connecting state. -->
         <SolidColorBrush x:Key="WellBrush" Color="#0F0F10"/>
         <SolidColorBrush x:Key="PageBrush" Color="#141415"/>
         <SolidColorBrush x:Key="PanelBrush" Color="#19191B"/>
@@ -169,12 +118,6 @@
         <SolidColorBrush x:Key="AccentBrush" Color="#2F9271"/>
         <SolidColorBrush x:Key="OnAccentBrush" Color="#201C1A"/>
 
-        <!-- The accent at two strengths, for a chip that holds an accented
-             icon: a wash behind it and an edge around it.
-
-             Both carry alpha rather than a baked-in blend, so one definition
-             composites correctly over any of the four surfaces instead of
-             needing a variant per background. -->
         <SolidColorBrush x:Key="AccentTintBrush" Color="#1F2F9271"/>
         <SolidColorBrush x:Key="AccentBorderBrush" Color="#732F9271"/>
         <SolidColorBrush x:Key="SegmentSelectedBrush" Color="#232325"/>
@@ -206,12 +149,6 @@
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}"
                                 Padding="{TemplateBinding Padding}">
-                            <!-- Follow what the button asked for. This was pinned to Center,
-                                 so every HorizontalContentAlignment in the app did nothing:
-                                 the component library tiles asked to stretch and were centred
-                                 anyway, which slid each icon sideways by however long its
-                                 label happened to be. Center is still the default for a
-                                 button that says nothing. -->
                             <ContentPresenter
                                 HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                 VerticalAlignment="{TemplateBinding VerticalContentAlignment}"/>
@@ -246,13 +183,11 @@
         <Style x:Key="AccentButton"
                TargetType="Button"
                BasedOn="{StaticResource RoundedButton}">
-            <!-- Primary is off-white, not the accent: the accent is for selection. -->
             <Setter Property="Background" Value="{StaticResource TextBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource TextBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource PageBrush}"/>
         </Style>
 
-        <!-- Resolved by name in UpdateActionStates, not by StaticResource. -->
         <Style x:Key="StreamingButton"
                TargetType="Button"
                BasedOn="{StaticResource RoundedButton}">
@@ -261,20 +196,15 @@
             <Setter Property="Foreground" Value="#FFFFFF"/>
         </Style>
 
-        <!-- What the phone becomes in each mode, drawn on its screen. Canvas
-             24x38; the screen is 3..21 by 4..34. Fill only, even-odd. -->
         <Geometry x:Key="PhoneArtDisplay">F0 M6,10 H18 V22 H6 Z M7.5,13 H16.5 V20.5 H7.5 Z M5,28.5 H19 V30 H5 Z</Geometry>
         <Geometry x:Key="PhoneArtTouchpad">F0 M6.5,20 A5.5,5.5 0 1 0 17.5,20 A5.5,5.5 0 1 0 6.5,20 Z M8,20 A4,4 0 1 0 16,20 A4,4 0 1 0 8,20 Z M10,20 A2,2 0 1 0 14,20 A2,2 0 1 0 10,20 Z</Geometry>
         <Geometry x:Key="PhoneArtMedia">F0 M14.25,11 A1.75,1.75 0 1 0 17.75,11 A1.75,1.75 0 1 0 14.25,11 Z M5,29 L10,20 L13.5,25 L16,22 L19,27 V29 Z</Geometry>
         <Geometry x:Key="PhoneArtDeck">F0 M5,8 H11 V14 H5 Z M13,8 H19 V14 H13 Z M5,16 H11 V22 H5 Z M13,16 H19 V22 H13 Z M5,24 H11 V30 H5 Z M13,24 H19 V30 H13 Z</Geometry>
-        <!-- A phone with one of the PhoneArt* geometries in Tag. Its screen
-             lights up while the button holding it is hovered or focused. -->
         <Style x:Key="PhoneIcon" TargetType="ContentControl">
             <Setter Property="Width" Value="24"/>
             <Setter Property="Height" Value="38"/>
             <Setter Property="Focusable" Value="False"/>
             <Setter Property="IsHitTestVisible" Value="False"/>
-            <!-- Body, screen art, lit screen. -->
             <Setter Property="Foreground" Value="{StaticResource EditorMutedBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource EditorInkBrush}"/>
             <Setter Property="Background" Value="Transparent"/>
@@ -301,8 +231,6 @@
             </Style.Triggers>
         </Style>
 
-        <!-- Quiet icon button for the title bar and panel header: no box
-             until the pointer is on it. -->
         <Style x:Key="BareIconButton" TargetType="Button">
             <Setter Property="Width" Value="32"/>
             <Setter Property="Height" Value="32"/>
@@ -325,8 +253,6 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <!-- The side panel is grouped: a heading, then its rows in one
-             recessed box with hairlines between them. -->
         <Style x:Key="PanelGroupTitle" TargetType="TextBlock">
             <Setter Property="Margin" Value="0,0,0,8"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
@@ -334,8 +260,6 @@
             <Setter Property="FontSize" Value="{StaticResource TextBody}"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
-        <!-- A group is its title and its rows, with hairlines between them;
-             no box around it, so a panel reads as one list, not a stack of cards. -->
         <Style x:Key="PanelGroup" TargetType="Border">
             <Setter Property="Margin" Value="0,0,0,24"/>
         </Style>
@@ -362,8 +286,6 @@
             <Setter Property="Text" Value="&#xE76C;"/>
         </Style>
 
-        <!-- The arrangement surface: a faint 24px dot grid, so the canvas
-             reads as somewhere to place screens. -->
         <DrawingBrush x:Key="CanvasDotBrush" TileMode="Tile" Viewport="0,0,24,24" ViewportUnits="Absolute" Viewbox="0,0,24,24" ViewboxUnits="Absolute">
             <DrawingBrush.Drawing>
                 <DrawingGroup>
@@ -372,7 +294,6 @@
                 </DrawingGroup>
             </DrawingBrush.Drawing>
         </DrawingBrush>
-        <!-- Shared modal appearance, using the Deck editor's palette. -->
         <Style x:Key="DialogSurface" TargetType="Border">
             <Setter Property="Background" Value="{StaticResource EditorCanvasBrush}"/>
             <Setter Property="BorderBrush" Value="{StaticResource EditorRuleBrush}"/>
@@ -669,11 +590,6 @@
                             <Track x:Name="PART_Track"
                                    IsDirectionReversed="True">
                                 <Track.Thumb>
-                                    <!-- The thumb fills the space the track
-                                         gives it, so its length says how much
-                                         is off-screen. A fixed dot threw that
-                                         away and read as a stray artifact
-                                         rather than a control. -->
                                     <Thumb x:Name="PART_Thumb" MinHeight="28">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
@@ -701,9 +617,6 @@
                                 <Setter TargetName="PART_Track"
                                         Property="IsDirectionReversed"
                                         Value="False"/>
-                                <!-- The minimum runs along the other axis when
-                                     the bar is horizontal; leaving it on height
-                                     forces a 28px thumb into a 10px bar. -->
                                 <Setter TargetName="PART_Thumb"
                                         Property="MinHeight"
                                         Value="0"/>
@@ -836,12 +749,6 @@
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
-                    <!-- An item that holds other items needs somewhere to
-                         put them. Without this popup the template drew the
-                         header and nothing else, so every nested menu in the
-                         app stopped at its first level: the row highlighted,
-                         the click did nothing, and whatever was underneath
-                         could not be reached at all. -->
                     <ControlTemplate TargetType="MenuItem">
                         <Grid>
                             <Border x:Name="ItemBorder"
@@ -918,7 +825,6 @@
         </Style>
 
         <Style TargetType="TextBox">
-            <!-- Tabular figures, same as the text style above. -->
             <Setter Property="Typography.NumeralAlignment" Value="Tabular"/>
             <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
             <Setter Property="Background" Value="{StaticResource CardBrush}"/>
@@ -938,7 +844,6 @@
                                 Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}"
                                 BorderThickness="{TemplateBinding BorderThickness}">
-                            <!-- TextBox applies its Padding to the content host. -->
                             <ScrollViewer x:Name="PART_ContentHost"
                                           VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
                                           Focusable="False"
@@ -1022,10 +927,6 @@
             </Setter>
         </Style>
 
-        <!-- One phone list for every feature that picks one. The display
-             section had this to itself: a row names the model, says where it
-             is reachable, and says when it is busy or too old, and a row that
-             cannot be chosen is disabled rather than merely faint. -->
         <Style x:Key="DeviceChoiceItem"
                TargetType="ComboBoxItem"
                BasedOn="{StaticResource DarkComboBoxItem}">
@@ -1071,8 +972,6 @@
         </DataTemplate>
 
 
-        <!-- A drop-down's arrow. A panel can draw its own: the Virtual Deck
-             actions sheet uses a chevron. -->
         <Style x:Key="ComboArrow" TargetType="Path">
             <Setter Property="Width" Value="10"/>
             <Setter Property="Height" Value="6"/>
@@ -1230,11 +1129,6 @@
         <SolidColorBrush x:Key="ToggleThumbOnBrush" Color="#141415"/>
         <SolidColorBrush x:Key="FieldFocusBrush" Color="#2F9271"/>
 
-        <!-- One field grammar for every editor sheet. Each action type used to
-             invent its own: labels above in one panel and beside in the next,
-             fields the full width here and a third of it there, scan buttons
-             floating in a corner away from the field they fill. These styles
-             are the whole vocabulary; a new action type gets no new shapes. -->
         <Style x:Key="EditorFieldLabel" TargetType="TextBlock">
             <Setter Property="Foreground" Value="{StaticResource EditorMutedBrush}"/>
             <Setter Property="FontSize" Value="11.5"/>
@@ -1299,8 +1193,6 @@
                                     </ControlTemplate>
                                 </ToggleButton.Template>
                             </ToggleButton>
-                            <!-- Keep the closed selector compact even while
-                                 a row in the menu is being edited. -->
                             <TextBlock
                                 x:Name="SelectedName"
                                 Margin="{TemplateBinding Padding}"
@@ -1429,9 +1321,6 @@
             </Setter>
         </Style>
 
-        <!-- The button that fills the field beside it: record, browse, scan,
-             test. Outlined rather than filled, because the field is the
-             subject and the button only serves it. -->
         <Style x:Key="EditorGhostButton" TargetType="Button">
             <Setter Property="MinWidth" Value="88"/>
             <Setter Property="MinHeight" Value="38"/>
@@ -1467,11 +1356,8 @@
             </Setter>
         </Style>
 
-        <!-- A section you can shut: title, then what it currently says, so the
-             value is readable without opening it. Tag carries the summary. -->
         <Style x:Key="EditorSection" TargetType="Expander">
             <Setter Property="Margin" Value="0,16,0,0"/>
-            <!-- The rule over the section. -->
             <Setter Property="BorderBrush" Value="{StaticResource EditorRuleBrush}"/>
             <Setter Property="Foreground" Value="{StaticResource EditorInkBrush}"/>
             <Setter Property="Template">
@@ -1548,8 +1434,6 @@
             </Setter>
         </Style>
 
-        <!-- A text link in the editor's chrome: no border, no fill, just
-             the word and what it does. -->
         <Style x:Key="EditorQuietLink" TargetType="Button">
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Foreground" Value="{StaticResource EditorMutedBrush}"/>
@@ -1572,7 +1456,6 @@
             </Setter>
         </Style>
 
-        <!-- The thing this action acts on, when it has a name of its own. -->
         <Style x:Key="EditorChosenRow" TargetType="Border">
             <Setter Property="MinHeight" Value="60"/>
             <Setter Property="Padding" Value="12,9"/>

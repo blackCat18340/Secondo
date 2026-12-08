@@ -62,8 +62,6 @@ internal sealed class StreamDeckPropertyInspectorWindow : Window
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        // The title says which action is being configured and which plugin
-        // it belongs to; "Plugin settings" alone said neither.
         var header = new Grid { Height = 52, Margin = new Thickness(18, 0, 10, 0) };
         var heading = new StackPanel
         {
@@ -98,8 +96,6 @@ internal sealed class StreamDeckPropertyInspectorWindow : Window
             Child = header,
         });
 
-        // The plugin's own page sits inside a boundary, so it is clear
-        // where our window stops and the plugin's drawing starts.
         var surface = new Grid { Background = (Brush)FindResource("EditorWellBrush") };
         surface.Children.Add(_browser);
         surface.Children.Add(_status);

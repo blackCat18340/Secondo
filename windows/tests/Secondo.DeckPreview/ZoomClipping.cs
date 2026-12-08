@@ -12,9 +12,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    // Bounds alone cannot detect a WPF layout clip: they still describe the
-    // complete frame after part of its content has already been cut away.
-    // Probe the keys' actual hit regions after panning them into the viewport.
     private static void CheckZoomClipping(string output)
     {
         Directory.CreateDirectory(output);

@@ -1,7 +1,5 @@
 namespace Secondo.App;
 
-/// <summary>Portable selections and additive imports. All work happens on
-/// clones, including ID/reference remapping, before an editor adopts it.</summary>
 internal static class VirtualDeckTransfer
 {
     internal sealed record ProfileMerge(VirtualDeckLayout Layout, string SelectedProfileId);
@@ -60,8 +58,6 @@ internal static class VirtualDeckTransfer
             profile.Name = UniqueName(profile.Name, target.Profiles.Select(item => item.Name)); target.Profiles.Add(profile);
         }
         target.Assets.AddRange(added.Assets);
-        // Canvas settings currently belong to the Deck. Adopt the imported
-        // canvas without reflowing/deleting any existing profile's controls.
         var existingControls = target.Profiles.SelectMany(profile => profile.Pages).SelectMany(page => page.Buttons).ToArray();
         target.Columns = Math.Max(added.Columns, existingControls.Select(button => button.Column + button.ColumnSpan).DefaultIfEmpty(1).Max());
         target.Rows = Math.Max(added.Rows, existingControls.Select(button => button.Row + button.RowSpan).DefaultIfEmpty(1).Max());

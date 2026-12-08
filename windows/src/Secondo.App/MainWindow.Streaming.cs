@@ -1,8 +1,5 @@
 ﻿namespace Secondo.App;
 
-/// <summary>
-/// Starting and stopping a display stream, including getting the Android device ready over USB or Wi-Fi.
-/// </summary>
 public partial class MainWindow
 {
     private Task RunTouchpadActionAsync(Func<Task> action) => RunModeActionAsync(
@@ -14,11 +11,6 @@ public partial class MainWindow
     private Task RunVirtualDeckActionAsync(Func<Task> action) => RunModeActionAsync(
         action, SettingsPanelMode.VirtualDeck, UpdateVirtualDeckCard, PopulateVirtualDeckSettingsPanel);
 
-    /// <summary>
-    /// Runs a touchpad, media panel or Virtual Deck action with the window
-    /// busy, puts a failure in the status line, and redraws that mode's card
-    /// and, while it is open, its settings panel.
-    /// </summary>
     private async Task RunModeActionAsync(
         Func<Task> action,
         SettingsPanelMode mode,
@@ -31,23 +23,12 @@ public partial class MainWindow
         {
             await action();
         }
-        catch (PairingCancelledException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Error,
-                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
-        }
-        catch (AndroidUpdatePendingException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Busy,
-                LocalizationManager.Text(
-                    "等待 Android App 更新",
-                    "Waiting for the Android app update"));
-        }
         catch (Exception error)
         {
-            SetStreamStatus(StreamStatusKind.Error, error.Message);
+            if (!ShowAndroidSetupStatus(error))
+            {
+                SetStreamStatus(StreamStatusKind.Error, error.Message);
+            }
         }
         finally
         {
@@ -59,6 +40,62 @@ public partial class MainWindow
             }
             UpdateActionStates();
         }
+    }
+
+    private PairingDecision? ConfirmPairingCode(
+        PairingChallenge challenge,
+        string waitingForUser,
+        string waitingForDevice,
+        ref bool rememberOnWindows)
+    {
+        SetStreamStatus(StreamStatusKind.Busy, waitingForUser);
+        var dialog = new PairingDialog(challenge.DeviceName, challenge.Code)
+        {
+            Owner = this,
+        };
+        if (ModalBlur.ShowDialog(dialog, RootLayout) != true)
+        {
+            return null;
+        }
+        rememberOnWindows = dialog.RememberDevice;
+        SetStreamStatus(StreamStatusKind.Busy, waitingForDevice);
+        return new PairingDecision(rememberOnWindows);
+    }
+
+    private void ShowSessionStatus(StreamProcessState? active, string readyText)
+    {
+        if (active == null)
+        {
+            SetStreamStatus(
+                StreamStatusKind.Idle,
+                LocalizationManager.Text("尚未連線", "Not connected"));
+            return;
+        }
+        SetStreamStatus(
+            active.IsReady ? StreamStatusKind.Live : StreamStatusKind.Busy,
+            active.IsReady ? readyText : LocalizationManager.Text("連線中", "Connecting"),
+            active.DeviceDisplayName);
+    }
+
+    private bool ShowAndroidSetupStatus(Exception error)
+    {
+        if (error is PairingCancelledException)
+        {
+            SetStreamStatus(
+                StreamStatusKind.Error,
+                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
+            return true;
+        }
+        if (error is AndroidUpdatePendingException)
+        {
+            SetStreamStatus(
+                StreamStatusKind.Busy,
+                LocalizationManager.Text(
+                    "等待 Android App 更新",
+                    "Waiting for the Android app update"));
+            return true;
+        }
+        return false;
     }
 
     private async void StreamButton_Click(
@@ -196,14 +233,10 @@ public partial class MainWindow
         EnsureDeviceAssignmentAvailable(
             displayDeviceName,
             preference.DeviceSerial);
-        if (!_adbDevices.Any(device => device.Serial.Equals(
-                preference.DeviceSerial,
-                StringComparison.OrdinalIgnoreCase)))
+        if (FindAdbDevice(preference.DeviceSerial) == null)
         {
             await RefreshConnectedDevicesAsync();
-            if (!_adbDevices.Any(device => device.Serial.Equals(
-                    preference.DeviceSerial,
-                    StringComparison.OrdinalIgnoreCase)))
+            if (FindAdbDevice(preference.DeviceSerial) == null)
             {
                 throw new InvalidOperationException(
                     "選取的 Android 裝置已中斷連線。");
@@ -214,21 +247,22 @@ public partial class MainWindow
             device.Serial.Equals(
                 preference.DeviceSerial,
                 StringComparison.OrdinalIgnoreCase));
+        void ThrowIfDeviceInUse(string deviceKey)
+        {
+            StreamProcessState? deviceInUse = _streamProcesses.Values.FirstOrDefault(state =>
+                state.IsRunning
+                && state.DeviceAssignmentKey.Equals(deviceKey, StringComparison.OrdinalIgnoreCase));
+            if (deviceInUse != null)
+            {
+                throw new InvalidOperationException(
+                    $"Android 裝置「{selectedDevice.Model}」目前已由 "
+                    + $"{deviceInUse.DisplayDeviceName} 使用。"
+                    + "每支手機或平板同時只能接收一個螢幕。");
+            }
+        }
         string selectedDeviceKey =
             GetDeviceAssignmentKey(selectedDevice);
-        StreamProcessState? deviceInUse = _streamProcesses.Values
-            .FirstOrDefault(state =>
-                state.IsRunning
-                && state.DeviceAssignmentKey.Equals(
-                    selectedDeviceKey,
-                    StringComparison.OrdinalIgnoreCase));
-        if (deviceInUse != null)
-        {
-            throw new InvalidOperationException(
-                $"Android 裝置「{selectedDevice.Model}」目前已由 "
-                + $"{deviceInUse.DisplayDeviceName} 使用。"
-                + "每支手機或平板同時只能接收一個螢幕。");
-        }
+        ThrowIfDeviceInUse(selectedDeviceKey);
         PairingCredential pairing = await EnsureAndroidReadyAsync(
             selectedDevice,
             preference.Width,
@@ -237,18 +271,7 @@ public partial class MainWindow
         EnsureDeviceAssignmentKeyAvailable(
             displayDeviceName,
             selectedDeviceKey);
-        deviceInUse = _streamProcesses.Values.FirstOrDefault(state =>
-            state.IsRunning
-            && state.DeviceAssignmentKey.Equals(
-                selectedDeviceKey,
-                StringComparison.OrdinalIgnoreCase));
-        if (deviceInUse != null)
-        {
-            throw new InvalidOperationException(
-                $"Android 裝置「{selectedDevice.Model}」目前已由 "
-                + $"{deviceInUse.DisplayDeviceName} 使用。"
-                + "每支手機或平板同時只能接收一個螢幕。");
-        }
+        ThrowIfDeviceInUse(selectedDeviceKey);
 
         string capture = ToolLocator.FindCapture();
         int adbPort = selectedDevice.IsUsb
@@ -284,6 +307,10 @@ public partial class MainWindow
         if (preference.TouchEnabled)
         {
             startInfo.ArgumentList.Add("--touch");
+        }
+        if (preference.LowLatencyMode)
+        {
+            startInfo.ArgumentList.Add("--low-latency");
         }
 
         _ = StartHostSession(
@@ -398,31 +425,11 @@ public partial class MainWindow
             ?? string.Empty;
         bool rememberOnWindows = remembered != null;
 
-        PairingDecision? ShowChallenge(PairingChallenge challenge)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Busy,
-                LocalizationManager.Text(
-                    "等待使用者確認配對碼…",
-                    "Waiting for pairing code confirmation…"));
-            var dialog = new PairingDialog(
-                challenge.DeviceName,
-                challenge.Code)
-            {
-                Owner = this,
-            };
-            if (ModalBlur.ShowDialog(dialog, RootLayout) != true)
-            {
-                return null;
-            }
-            rememberOnWindows = dialog.RememberDevice;
-            SetStreamStatus(
-                StreamStatusKind.Busy,
-                LocalizationManager.Text(
-                    "等待裝置確認配對…",
-                    "Waiting for the device to confirm pairing…"));
-            return new PairingDecision(rememberOnWindows);
-        }
+        PairingDecision? ShowChallenge(PairingChallenge challenge) => ConfirmPairingCode(
+            challenge,
+            LocalizationManager.Text("等待使用者確認配對碼…", "Waiting for pairing code confirmation…"),
+            LocalizationManager.Text("等待裝置確認配對…", "Waiting for the device to confirm pairing…"),
+            ref rememberOnWindows);
 
         SetStreamStatus(
             StreamStatusKind.Busy,
@@ -441,23 +448,30 @@ public partial class MainWindow
             ShowChallenge,
             CancellationToken.None);
 
+        return RememberPairing(device.Serial, credential, rememberOnWindows);
+    }
+
+    private PairingCredential RememberPairing(
+        string serial,
+        PairingCredential credential,
+        bool remember)
+    {
         credential = credential with
         {
-            RememberedDevice = rememberOnWindows,
+            RememberedDevice = remember,
         };
-        if (rememberOnWindows)
+        if (remember)
         {
             _pairingStore.Remember(
-                device.Serial,
+                serial,
                 credential.DeviceId,
                 credential.DeviceName,
                 credential.PairingToken);
         }
         else
         {
-            _pairingStore.Forget(device.Serial);
+            _pairingStore.Forget(serial);
         }
-
         return credential;
     }
 
@@ -516,31 +530,11 @@ public partial class MainWindow
             ?? string.Empty;
         bool rememberOnWindows = remembered != null;
 
-        PairingDecision? ShowChallenge(PairingChallenge challenge)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Busy,
-                LocalizationManager.Text(
-                    "請確認兩端顯示相同的配對碼",
-                    "Confirm the pairing code on both sides"));
-            var dialog = new PairingDialog(
-                challenge.DeviceName,
-                challenge.Code)
-            {
-                Owner = this,
-            };
-            if (ModalBlur.ShowDialog(dialog, RootLayout) != true)
-            {
-                return null;
-            }
-            rememberOnWindows = dialog.RememberDevice;
-            SetStreamStatus(
-                StreamStatusKind.Busy,
-                LocalizationManager.Text(
-                    "等待 Android 裝置確認配對…",
-                    "Waiting for the Android device to confirm pairing…"));
-            return new PairingDecision(rememberOnWindows);
-        }
+        PairingDecision? ShowChallenge(PairingChallenge challenge) => ConfirmPairingCode(
+            challenge,
+            LocalizationManager.Text("請確認兩端顯示相同的配對碼", "Confirm the pairing code on both sides"),
+            LocalizationManager.Text("等待 Android 裝置確認配對…", "Waiting for the Android device to confirm pairing…"),
+            ref rememberOnWindows);
 
         SetStreamStatus(
             StreamStatusKind.Busy,
@@ -559,22 +553,7 @@ public partial class MainWindow
             existingToken,
             ShowChallenge,
             CancellationToken.None);
-        credential = credential with
-        {
-            RememberedDevice = rememberOnWindows,
-        };
-        if (rememberOnWindows)
-        {
-            _pairingStore.Remember(
-                device.Serial,
-                credential.DeviceId,
-                credential.DeviceName,
-                credential.PairingToken);
-        }
-        else
-        {
-            _pairingStore.Forget(device.Serial);
-        }
+        credential = RememberPairing(device.Serial, credential, rememberOnWindows);
 
         if (requiresUpdate && directUpdate)
         {
@@ -646,7 +625,6 @@ public partial class MainWindow
                     or TimeoutException
                     or UnauthorizedAccessException)
             {
-                // A failed update must not cost the display.
                 DiagnosticLog.Warning(
                     "AndroidUpdateSkipped",
                     $"The Wi-Fi update for '{device.Model}' did not apply "

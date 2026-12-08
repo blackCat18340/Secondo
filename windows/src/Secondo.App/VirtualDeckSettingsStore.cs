@@ -13,6 +13,10 @@ internal sealed class VirtualDeckSettingsStore
             JsonStore.Read<VirtualDeckSettingsData>(StorePath);
         if (data == null || data.FormatVersion != CurrentFormatVersion)
         {
+            if (data != null)
+            {
+                JsonStore.Reject(StorePath, $"format version {data.FormatVersion}");
+            }
             return new VirtualDeckPreference();
         }
         return new VirtualDeckPreference
@@ -183,24 +187,10 @@ internal sealed class VirtualDeckSettingsStore
         return value;
     }
 
-    /// <summary>The ink a smart-home key is made with: light enough to read on the LCD.</summary>
     internal const string SmartHomeInk = "#FF70D4E2";
 
-    /// <summary>The dark face tint smart-home keys used to be made with.</summary>
     private const string FormerSmartHomeInk = "#FF1F4E63";
 
-    /// <summary>
-    /// Moves keys still wearing an old default onto the current one.
-    /// </summary>
-    /// <remarks>
-    /// Extend and duplicate displays shared one screen, primary-only and OBS
-    /// studio mode shared the show-desktop screen, and a bulb's key used the
-    /// house that now stands for smart home as a whole. Each has its own
-    /// drawing now; a key still wearing the old default moves to it, and a key
-    /// someone gave another icon keeps theirs. Smart-home keys were made in
-    /// a dark face tint that, drawn as the glyph, all but disappears on the
-    /// LCD; those still in it take the readable ink.
-    /// </remarks>
     private static void AdoptNewDefaults(VirtualDeckLayout value)
     {
         foreach (VirtualDeckButton button in value.Profiles
@@ -209,9 +199,6 @@ internal sealed class VirtualDeckSettingsStore
             .Distinct()
             .SelectMany(page => page.Buttons))
         {
-            // A battery's charge read through LibreHardwareMonitor stopped
-            // moving once Windows retagged the battery; Windows' own figure
-            // does not.
             foreach (VirtualDeckAction monitor in button.Actions.Where(item =>
                 item.Type.Equals("monitor", StringComparison.OrdinalIgnoreCase)
                 && VirtualDeckMonitorIdentity.IsBatteryCharge(item.Value)))
@@ -219,9 +206,6 @@ internal sealed class VirtualDeckSettingsStore
                 if (button.Value == monitor.Value) button.Value = "battery.level";
                 monitor.Value = "battery.level";
             }
-            // New monitor keys used to be given a fixed teal of their own, which
-            // nothing in the editor could change; without it they follow the
-            // key's colour like everything else.
             foreach (VirtualDeckAction monitor in button.Actions.Where(item =>
                 item.Type.Equals("monitor", StringComparison.OrdinalIgnoreCase)
                 && item.GetSetting("baseColor").Equals("#34D6C4", StringComparison.OrdinalIgnoreCase)))
@@ -246,18 +230,6 @@ internal sealed class VirtualDeckSettingsStore
         }
     }
 
-    /// <summary>
-    /// Gives a GPU key the graphics card it never had.
-    /// </summary>
-    /// <remarks>
-    /// The component library had no drawing for a graphics card, so the GPU
-    /// keys were made with the display icon -- a screen, sitting beside the
-    /// CPU's chip and the memory's stick. A key keeps the icon it was made
-    /// with, so changing the library fixed only keys made afterwards.
-    ///
-    /// Only a key still wearing that default is changed: someone who went
-    /// and chose the screen themselves keeps it.
-    /// </remarks>
     private static void AdoptGraphicsCardIcon(VirtualDeckLayout value)
     {
         foreach (VirtualDeckButton button in value.Profiles

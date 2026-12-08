@@ -19,9 +19,6 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- One row per mode: the phone as it will look, the name, the hint
-             and a chevron. The list inset plus the row padding puts the phone
-             on the title's left edge and the chevron on Cancel's right edge. -->
         <Style x:Key="ModeRow" TargetType="Button">
             <Setter Property="Foreground" Value="{StaticResource EditorInkBrush}"/>
             <Setter Property="Padding" Value="11,7"/>
@@ -71,7 +68,6 @@
                     <TextBlock VerticalAlignment="Center"
                                Style="{StaticResource DialogTitle}"
                                Text="{DynamicResource AddMode.Title}"/>
-                    <!-- A picker needs no footer: a row or this closes it, Esc included. -->
                     <Button Width="32"
                             Height="32"
                             Margin="0"

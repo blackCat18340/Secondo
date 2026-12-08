@@ -5,20 +5,11 @@ using System.ComponentModel;
 
 namespace Secondo.Host.Input;
 
-/// <summary>
-/// Acting on another program's window: closing it, bringing it forward so a
-/// shortcut lands in it, and moving it. A deck key is pressed while some
-/// other window has focus, so anything aimed at a named program has to find
-/// and target that window itself.
-/// </summary>
 internal static class WindowActions
 {
     private const uint SwRestore = 9;
     private const uint WmClose = 0x0010;
 
-    /// <summary>
-    /// The visible top-level windows, as the editor's pickers list them.
-    /// </summary>
     internal static IReadOnlyList<(string Process, string Title)> Windows()
     {
         var found = new List<(string, string)>();
@@ -39,11 +30,6 @@ internal static class WindowActions
         return found;
     }
 
-    /// <summary>
-    /// Sends a chord to the window a target names, then hands focus back.
-    /// Programs whose shortcuts only work while focused — a meeting running
-    /// in a browser tab, for one — cannot be driven any other way.
-    /// </summary>
     internal static void SendChordTo(string target, string chord)
     {
         if (string.IsNullOrWhiteSpace(target))
@@ -69,10 +55,6 @@ internal static class WindowActions
         }
     }
 
-    /// <summary>
-    /// Asks the window to close, which lets the program save and prompt, and
-    /// never force-kills: a deck key must not lose someone's work.
-    /// </summary>
     internal static void Close(string target)
     {
         nint window = Find(target)
@@ -81,7 +63,6 @@ internal static class WindowActions
         _ = PostMessage(window, WmClose, 0, 0);
     }
 
-    /// <summary>Positions a window, including onto another display.</summary>
     internal static void Arrange(string target, string placement, int display)
     {
         nint window = Find(target)
@@ -127,11 +108,6 @@ internal static class WindowActions
         }
     }
 
-    /// <summary>
-    /// Puts a window exactly where it is asked for. The four numbers are
-    /// pixels from the top left of the display, or fractions of it when they
-    /// are written with a percent sign, so one key works on any screen.
-    /// </summary>
     internal static void Place(string target, string geometry, int display)
     {
         nint window = Find(target)
@@ -186,10 +162,6 @@ internal static class WindowActions
                     $"'{value}' is not a number of pixels or a percentage.");
     }
 
-    /// <summary>
-    /// The work area of a display, counted from 1 as the editor shows them;
-    /// 0 or an unknown number means the display the window is already on.
-    /// </summary>
     private static Rect WorkArea(int display, Rect window)
     {
         nint monitor = display > 0
@@ -214,10 +186,6 @@ internal static class WindowActions
         return display <= monitors.Count ? monitors[display - 1] : 0;
     }
 
-    /// <summary>
-    /// Matches on the process name first and the title second, so "chrome"
-    /// and "Meet" both find the same window.
-    /// </summary>
     private static nint? Find(string target)
     {
         string wanted = target.Trim();

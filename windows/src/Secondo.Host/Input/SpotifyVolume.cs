@@ -5,9 +5,6 @@ namespace Secondo.Host.Input;
 
 internal static partial class SpotifyClient
 {
-    // GSMTC and the Windows mixer cannot report Spotify's own volume. Only
-    // visible volume controls request this shared player reading (two/minute
-    // at rest, regardless of how many desktop/Android views are connected).
     internal static TimeSpan VolumeReadMaxAge { get; set; } = TimeSpan.FromSeconds(30);
     internal static TimeSpan VolumeCommandQuietTime { get; set; } = TimeSpan.FromMilliseconds(750);
     private sealed record VolumeCommand(int Level, string Device, string Scope, DateTimeOffset SentAt);
@@ -53,18 +50,6 @@ internal static partial class SpotifyClient
 
     private static string _volumeReason = "";
 
-    /// <summary>
-    /// Says why a volume reading is, or is not, there.
-    /// </summary>
-    /// <remarks>
-    /// Volume is the one key that goes blank for four different reasons --
-    /// no player read yet, the player is on another device, the account
-    /// changed, the device refuses volume -- and from the outside they all
-    /// look the same: a fader with nothing in it. Reading correctly in a
-    /// fresh process proves nothing about an app that has been running for
-    /// an hour, so the running app has to be the one that says which.
-    /// Logged only when the answer changes, so a steady state costs nothing.
-    /// </remarks>
     private static void NoteVolume(string reason)
     {
         if (Interlocked.Exchange(ref _volumeReason, reason) == reason) return;
@@ -90,9 +75,6 @@ internal static partial class SpotifyClient
             Interlocked.CompareExchange(ref _volumeCommand, null, pending);
         if (PendingVolume is { } requested)
         {
-            // PUT/204 acknowledges a command, not an observed volume. Keep
-            // its intent across native playback ticks until a newer read
-            // agrees, or the bounded confirmation window expires.
             if (actual == requested.Level && observed >= requested.SentAt)
                 Interlocked.CompareExchange(ref _volumeCommand, null, requested);
             else

@@ -13,17 +13,8 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
     };
     private const int CapturePipeBufferSize = 64 * 1024;
 
-    /// <summary>
-    /// How many times a dead capture is relaunched before the session gives
-    /// up. A driver reset costs one; a loop of them means something is
-    /// actually broken and hiding it would be worse than stopping.
-    /// </summary>
     private const int MaximumRestarts = 5;
 
-    /// <summary>
-    /// Streaming for this long without trouble clears the restart budget,
-    /// so a machine that hiccups once an hour never exhausts it.
-    /// </summary>
     private static readonly TimeSpan HealthyRun = TimeSpan.FromMinutes(2);
 
     private readonly HostOptions _options;
@@ -36,6 +27,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
     private NamedPipeServerStream _pipe = null!;
     private EventWaitHandle _keyFrameEvent = null!;
     private int _bitrateMbps;
+    private int _ratePpm;
     private int _restarts;
 
     internal NativeCaptureSource(HostOptions options)
@@ -56,11 +48,6 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
         Launch();
     }
 
-    /// <summary>
-    /// Starts a capture process with its own pipe and key-frame event. Each
-    /// attempt gets fresh names, because the old ones may still be held by
-    /// the process that just died.
-    /// </summary>
     private void Launch()
     {
         HostOptions options = _options;
@@ -121,9 +108,6 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             {
                 return;
             }
-            // The capture process reports its own timings this way: they
-            // belong in the log next to the receiver's counters, not in the
-            // tail kept for explaining a crash.
             if (eventArgs.Data.StartsWith("stats ", StringComparison.Ordinal))
             {
                 DiagnosticLog.Debug(
@@ -157,6 +141,7 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             }
             _process.BeginErrorReadLine();
             _process.StandardInput.AutoFlush = true;
+            _ratePpm = 0;
             DiagnosticLog.Info(
                 "CaptureStarted",
                 $"Native capture started with process ID {_process.Id}.",
@@ -215,6 +200,30 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
         }
     }
 
+    internal void SetRatePpm(int ratePpm)
+    {
+        int clamped = Math.Clamp(ratePpm, -1_000, 1_000);
+        lock (_controlGate)
+        {
+            if (_ratePpm == clamped || _process.HasExited)
+            {
+                return;
+            }
+            try
+            {
+                _process.StandardInput.WriteLine($"rate_ppm {clamped}");
+                _process.StandardInput.Flush();
+                _ratePpm = clamped;
+            }
+            catch (IOException)
+            {
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+    }
+
     internal async IAsyncEnumerable<EncodedAccessUnit> ReadAllAsync(
         [System.Runtime.CompilerServices.EnumeratorCancellation]
         CancellationToken cancellationToken)
@@ -235,9 +244,6 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
                 yield break;
             }
 
-            // A capture that ran for a while before dying is a hiccup, not
-            // a broken configuration, so it does not count against the
-            // budget.
             if (DateTime.UtcNow - started >= HealthyRun)
             {
                 _restarts = 0;
@@ -246,11 +252,6 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
             {
                 throw CreateProcessFailure();
             }
-            // Backing off rather than retrying at a fixed interval: a display
-            // that has just been created or had its mode changed reports
-            // E_ACCESSDENIED to Desktop Duplication until it settles, and a
-            // flat 200 ms burned the whole budget inside a fifth of a second.
-            // Doubling spreads the same five attempts over about six seconds.
             TimeSpan backoff = TimeSpan.FromMilliseconds(
                 200 * Math.Pow(2, _restarts - 1));
             DiagnosticLog.Warning(
@@ -265,11 +266,6 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
         }
     }
 
-    /// <summary>
-    /// One capture process, from connection to exit. Sets
-    /// <paramref name="reportEnded"/> when the process finished on purpose,
-    /// which is the only case the caller must not restart.
-    /// </summary>
     private async IAsyncEnumerable<EncodedAccessUnit> ReadAttemptAsync(
         Action<bool> reportEnded,
         [System.Runtime.CompilerServices.EnumeratorCancellation]

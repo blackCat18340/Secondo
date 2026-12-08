@@ -42,8 +42,6 @@ public static class SoundboardAudio
     public static bool IsPlaying(string filePath) =>
         Engine.IsValueCreated && Engine.Value.IsPlaying(filePath);
 
-    /// <summary>Stops one sound. See <see cref="SoundboardEngine.Stop"/> for
-    /// what the microphone side can and cannot do.</summary>
     public static void Stop(string filePath)
     {
         if (Engine.IsValueCreated)

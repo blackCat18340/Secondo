@@ -7,19 +7,8 @@ using Secondo.Protocol;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// How long a bulb ignores you after its socket is switched on.
-/// </summary>
-/// <remarks>
-/// Switching the socket is instant; the bulb behind it has to boot, join the
-/// network and start listening. Anything sent during that window is dropped
-/// without a word, which from a deck key looks like the bulb deciding not to
-/// answer. This measures the window against the real hardware: it switches
-/// the socket on, then asks the bulb to change colour until it does.
-/// </remarks>
 internal static class LampWakeProbe
 {
-    /// <summary>Send one command to a bulb that is already on, and say what happened.</summary>
     internal static async Task PokeAsync(string bulbName, CancellationToken cancellationToken)
     {
         var devices = (await SmartHome.ScanAsync(cancellationToken).ConfigureAwait(false)).ToList();
@@ -43,7 +32,6 @@ internal static class LampWakeProbe
         Console.WriteLine($"亮度設 40%：{(answered != null ? "成功" : "失敗")}，花了 {clock.ElapsedMilliseconds} ms");
     }
 
-    /// <summary>Listen to a real bulb and report what it announces.</summary>
     internal static async Task ListenAsync(string bulbName, CancellationToken cancellationToken)
     {
         var devices = (await SmartHome.ScanAsync(cancellationToken).ConfigureAwait(false)).ToList();
@@ -64,7 +52,6 @@ internal static class LampWakeProbe
             },
             window.Token);
 
-        // Change it from here; the bulb should announce each change itself.
         SmartHomeCapability bright = bulb.AvailableCapabilities.First(
             capability => capability.Id == "brightness"
                 || capability.Control == SmartHomeControl.Level && capability.Unit == "%");
@@ -127,10 +114,6 @@ internal static class LampWakeProbe
         {
             attempt++;
             long sentAt = clock.ElapsedMilliseconds;
-            // Alternate two hues so a success is visible in the room as well
-            // as in the log.
-            // A MIoT colour arrives as a packed RGB level, with the channel
-            // string alongside it; this is what the deck itself sends.
             string hex = attempt % 2 == 0 ? "#FF2060" : "#20C0FF";
             SmartHomeRequest request;
             if (colour.IsColour && VirtualDeckColor.TryParse(hex, out int rgb))
@@ -153,7 +136,6 @@ internal static class LampWakeProbe
             {
                 firstAnswer = clock.ElapsedMilliseconds;
                 Console.WriteLine($"\n>>> 燈泡第一次接受指令：插座開啟後 {firstAnswer} ms");
-                // Keep going a little, to see whether it stays reachable.
                 deadline = Stopwatch.StartNew();
                 if (attempt > 0) { }
             }

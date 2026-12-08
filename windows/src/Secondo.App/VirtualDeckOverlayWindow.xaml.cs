@@ -19,9 +19,6 @@ public partial class VirtualDeckOverlayWindow : Window
     private readonly Dictionary<string, string> _queuedColors = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, long> _colorSentAt = new(StringComparer.OrdinalIgnoreCase);
 
-    // The same three for a fader. A brightness or a colour temperature is
-    // dragged exactly the way a colour is, and was the only one of them that
-    // waited for the finger to come off before the light moved.
     private VirtualDeckButton? _scrubbing;
     private FrameworkElement? _scrubTrack;
     private sealed record SeekPreview(double Position, string Title, string Artist, long Expires);
@@ -97,7 +94,6 @@ public partial class VirtualDeckOverlayWindow : Window
         };
     }
 
-    /// <summary>The grid the window was last sized for.</summary>
     private (int Columns, int Rows) _sizedForGrid;
     private double _sizedForKeyScale;
 
@@ -120,13 +116,9 @@ public partial class VirtualDeckOverlayWindow : Window
         double heightUnits = _layout.Rows
             + ratio * (_layout.Rows - 1)
             + padding * 2;
-        // Only the viewport is capped by the monitor. Keys keep their
-        // physical WPF size and overflow remains reachable by scrolling.
         double cell = VirtualDeckStyle.DesktopCell * _layout.KeyScale;
         double maximumWidth = Math.Max(MinWidth, workArea.Width - 64);
         double maximumHeight = Math.Max(MinHeight, workArea.Height - 64);
-        // Leave a DIP for native-pixel rounding. A fractional shortfall can
-        // otherwise trigger one scrollbar, which then forces the other.
         double width = Math.Ceiling(cell * widthUnits + 2) + 1;
         double height = Math.Ceiling(cell * heightUnits + 34) + 1;
         bool vertical = height > maximumHeight;
@@ -149,10 +141,6 @@ public partial class VirtualDeckOverlayWindow : Window
 
     internal void ToggleDesktop()
     {
-        // Hide only when the deck is already the window in front. Open but
-        // buried behind something, or sitting unnoticed on another monitor,
-        // the summon key has to surface it: pressing it and having nothing
-        // appear is what reads as broken.
         if (IsVisible && IsInFront())
         {
             HideDesktopDeck();
@@ -225,8 +213,6 @@ public partial class VirtualDeckOverlayWindow : Window
     {
         _ = sender;
         _ = eventArgs;
-        // A tweak tool can give any window a backdrop at any time, without
-        // telling the window; take it back off.
         if (IsVisible) DarkWindowChrome.NoBackdrop(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         string foreground = VirtualDeckForegroundApplication.Name();
         VirtualDeckProfile next = Profiles().FirstOrDefault(profile =>
@@ -330,8 +316,6 @@ public partial class VirtualDeckOverlayWindow : Window
         {
             return;
         }
-        // A grid change resets the preferred viewport once. Ordinary window
-        // resizes only change the visible area, leaving key sizes intact.
         if (_sizedForGrid != (_layout.Columns, _layout.Rows) || _sizedForKeyScale != _layout.KeyScale)
         {
             ConfigureInitialSize();
@@ -342,22 +326,15 @@ public partial class VirtualDeckOverlayWindow : Window
         double gap = cell * ratio;
         KeysGrid.Width = (cell + gap) * _layout.Columns;
         KeysGrid.Height = (cell + gap) * _layout.Rows;
-        // Each grid cell includes half a gap around the key. The remaining
-        // inset completes the same frame padding at both ends of the grid.
         KeysViewport.Padding = new Thickness(Math.Max(0, cell * padding - gap / 2));
         PanelFrame.CornerRadius = new CornerRadius(
             cell * VirtualDeckStyle.PanelCornerRatio);
-        // Keys are built before the viewport has a size, so their spec-driven
-        // dimensions are applied here, once the cell is known.
         _cellSize = cell;
         ApplyKeyMetrics();
     }
 
     private double _cellSize = VirtualDeckStyle.DesktopCell;
 
-    /// <summary>
-    /// Applies the shared fixed cell metrics to every key.
-    /// </summary>
     private void ApplyKeyMetrics()
     {
         foreach (object child in KeysGrid.Children)
@@ -374,8 +351,6 @@ public partial class VirtualDeckOverlayWindow : Window
     {
         double gap = _cellSize * VirtualDeckStyle.GapRatio;
         view.Margin = new Thickness(gap / 2);
-        // The border band is the cap; what it frames is the LCD. A knob has
-        // neither: it is drawn straight on the panel.
         bool knob = key.Control == VirtualDeckButton.DialControl;
         view.BorderThickness = new Thickness(knob ? 0 : VirtualDeckStyle.LcdInset(_cellSize));
         view.Template = KeyTemplate(_cellSize, lcd: !knob);
@@ -405,8 +380,6 @@ public partial class VirtualDeckOverlayWindow : Window
             VirtualDeckButton.KeyControl,
             StringComparison.OrdinalIgnoreCase))
         {
-            // A knob or a fader sizes its own parts; the icon and title
-            // rules here would blow its number up to glyph size.
             return;
         }
         _states.TryGetValue(key.Id, out VirtualDeckState? shown);
@@ -442,15 +415,12 @@ public partial class VirtualDeckOverlayWindow : Window
         }
         foreach (UIElement item in content.Children)
         {
-            // A photo fills the LCD; an app icon takes the icon box, a logo
-            // the smaller box a built-in mark is drawn in.
             if (item is Image image && (image.Tag as string) != "keypicture")
             {
                 image.Width = image.Height = iconBox * ((image.Tag as string) == "keylogo" ? VirtualDeckStyle.LogoShare : 1);
             }
             else if (item is Image picture)
             {
-                // A photo zooms about its centre; the LCD's clip crops it.
                 picture.RenderTransformOrigin = new Point(.5, .5);
                 picture.RenderTransform = new ScaleTransform(key.IconSize, key.IconSize);
             }
@@ -471,10 +441,6 @@ public partial class VirtualDeckOverlayWindow : Window
             }
             else if (item is System.Windows.Shapes.Path drawing)
             {
-                // An icon is a shape now, and a shape with no size stretches
-                // to whatever it is given -- which is the whole key, over
-                // the title. The font it replaced was set to iconBox and
-                // drew about two thirds of that in ink.
                 drawing.Width = iconBox * VirtualDeckGlyphs.InkRatio;
                 drawing.Height = iconBox * VirtualDeckGlyphs.InkRatio;
             }
@@ -618,8 +584,6 @@ public partial class VirtualDeckOverlayWindow : Window
                 StringComparison.OrdinalIgnoreCase)
             && File.Exists(asset.Path))
         {
-            // A photo is the key's face, edge to edge; an app icon or a logo
-            // stands on the LCD (see VirtualDeckAsset.Art).
             content.Children.Add(asset.Art == "photo"
                 ? new Image
                 {
@@ -638,7 +602,6 @@ public partial class VirtualDeckOverlayWindow : Window
         }
         else
         {
-            // A switch that is off greys its mark; it does not go red.
             bool switchedOff = toggle && knownToggle && !active && !lit;
             content.Children.Add(new System.Windows.Shapes.Path
             {
@@ -679,19 +642,13 @@ public partial class VirtualDeckOverlayWindow : Window
         System.Windows.Automation.AutomationProperties.SetName(button, key.Title);
         System.Windows.Automation.AutomationProperties.SetItemStatus(button, toggle && knownToggle && !lit
             ? active ? LocalizationManager.Text("開啟", "On") : LocalizationManager.Text("關閉", "Off") : "");
-        // A key that only reports "this is the one playing" lights when it is
-        // and is an ordinary key when it is not: no red face for a playlist
-        // that simply is not the one running.
         toggle = toggle && knownToggle && (active || !lit);
-        // The glass over the art; a knob, drawn on the panel, has none.
         if (key.Control != VirtualDeckButton.DialControl)
             content.Children.Add(VirtualDeckStyle.Glass(_layout.LcdStyle, _cellSize));
         button.Content = content;
         if (colorFocused) _ = content.Children.OfType<VirtualDeckColorFace>().FirstOrDefault()?.Focus();
         button.IsEnabled = state?.Enabled ?? true;
         button.Opacity = button.IsEnabled ? 1 : .38;
-        // The LCD: lit in the key's colour while it is switched on, dark
-        // glass otherwise. A colour key's art is its colour already.
         button.Background = !button.IsEnabled
             ? VirtualDeckStyle.LcdBrush(VirtualDeckStyle.LcdDisabled, VirtualDeckStyle.LcdDisabled)
             : toggle && active && !colored
@@ -704,7 +661,6 @@ public partial class VirtualDeckOverlayWindow : Window
         button.Effect = VirtualDeckStyle.CapShadow();
         if (key.Control == VirtualDeckButton.DialControl)
         {
-            // The knob is drawn straight on the panel: no LCD, no cap.
             button.Background = Brushes.Transparent;
             button.BorderBrush = Brushes.Transparent;
             button.Effect = null;
@@ -759,8 +715,6 @@ public partial class VirtualDeckOverlayWindow : Window
             Tag = key,
             Content = new Grid { Children = { VirtualDeckStyle.Glass(_layout.LcdStyle, _cellSize) } },
             IsHitTestVisible = false,
-            // An empty slot is still a key: a cap around an LCD with
-            // nothing on it.
             Background = VirtualDeckStyle.LcdBrush(VirtualDeckStyle.LcdEmpty, VirtualDeckStyle.LcdEmpty),
             BorderBrush = VirtualDeckStyle.CapBrush,
             Effect = VirtualDeckStyle.CapShadow(),
@@ -785,8 +739,6 @@ public partial class VirtualDeckOverlayWindow : Window
     {
         if (!_stateFlow.Stamp(state, read ?? _stateFlow.BeginRead(state.ButtonId), "desktop")
             || !_stateOrder.Accept(state)) return;
-        // Canonical readings remain untouched by a drag preview. Drawing code
-        // uses a copy; an unconfirmed observation cannot manufacture ON/OFF.
         if (state.Quality != "confirmed") state.StateKnown = false;
         VirtualDeckState canonical = JsonSerializer.Deserialize<VirtualDeckState>(JsonSerializer.Serialize(state))!;
         state = canonical.Copy();
@@ -817,9 +769,6 @@ public partial class VirtualDeckOverlayWindow : Window
                 out VirtualDeckState? previous)
             || !SameVisualState(previous, state);
         _states[state.ButtonId] = canonical;
-        // Artwork or metadata may arrive during a drag. Keep the captured
-        // visual tree alive until release; otherwise its coordinate space
-        // disappears even if progress itself was updated in place.
         if (_scrubbing?.Id == state.ButtonId)
         {
             if (_scrubTrack is Grid heldTrack && state.Progress >= 0)
@@ -841,9 +790,6 @@ public partial class VirtualDeckOverlayWindow : Window
         {
             RefreshKey(state.ButtonId);
         }
-        // The backend log already says which context Tracks is following.
-        // This says whether that ever reached the screen, so "the list is
-        // stale" stops being a comparison between a log and a memory.
         if (state.TrackList != null)
         {
             DiagnosticLog.Debug("VirtualDeckTrackListPainted",
@@ -874,10 +820,6 @@ public partial class VirtualDeckOverlayWindow : Window
             && left.Color == right.Color;
     }
 
-    /// <summary>
-    /// A button template whose chrome is a single rounded, filled border, so
-    /// the key face matches the receiver and the editor exactly.
-    /// </summary>
     private static ControlTemplate KeyTemplate(double cell, bool lcd = true)
     {
         var root = new FrameworkElementFactory(typeof(Grid));
@@ -917,8 +859,6 @@ public partial class VirtualDeckOverlayWindow : Window
         presenter.SetValue(
             FrameworkElement.VerticalAlignmentProperty,
             VerticalAlignment.Stretch);
-        // Art that runs to the LCD's edge -- a fill, a photo, a history --
-        // keeps the LCD's rounded corners rather than squaring them off.
         presenter.SetValue(FrameworkElement.TagProperty, VirtualDeckStyle.LcdCorner(cell));
         presenter.AddHandler(FrameworkElement.SizeChangedEvent, new SizeChangedEventHandler((sender, e) =>
         {
@@ -927,9 +867,6 @@ public partial class VirtualDeckOverlayWindow : Window
         }));
         border.AppendChild(presenter);
         root.AppendChild(border);
-        // The status LED, set into the cap's lower band below the glass. Its
-        // glow is a blurred copy of it, drawn outside the cap's clip so the
-        // light spills onto the cap and the panel the way a lit LED's does.
         double ledWidth = cell * VirtualDeckStyle.LedWidthRatio;
         double ledHeight = Math.Max(2, cell * VirtualDeckStyle.LedHeightRatio);
         double ledBottom = (VirtualDeckStyle.LcdInset(cell) - ledHeight) / 2;
@@ -971,7 +908,6 @@ public partial class VirtualDeckOverlayWindow : Window
             Border.BackgroundProperty,
             VirtualDeckStyle.LcdBrush(VirtualDeckStyle.LcdHover),
             "Face"));
-        // A knob has no LCD to light up under the pointer.
         if (lcd) template.Triggers.Add(hover);
 
         var pressed = new Trigger
@@ -1029,34 +965,14 @@ public partial class VirtualDeckOverlayWindow : Window
         }
     }
 
-    /// <summary>
-    /// Holding a key runs its long press. The timer is only armed for keys
-    /// that have one, so an ordinary key still fires the moment it is let go.
-    /// </summary>
-    /// <summary>
-    /// A knob or a fader is dragged, not pressed. The whole key is the
-    /// control, so there is nothing small to aim at.
-    /// </summary>
-    /// <summary>
-    /// The progress bar of a now-playing key, if the pointer is on it.
-    /// </summary>
-    /// <remarks>
-    /// Found by looking for the element the display key tagged, so the place
-    /// that scrubs is the place that was drawn and the two cannot drift apart.
-    /// Only the bar scrubs: the rest of the key is the play/pause.
-    /// </remarks>
     private static FrameworkElement? ProgressTrack(Button button, Point at)
     {
-        // The track is nested: the key holds a grid, the grid a column of
-        // text, and the bar sits under that. Looking only at the key's own
-        // children found nothing, so the whole subtree is searched.
         if (Tagged(button, "progress") is not FrameworkElement element)
         {
             return null;
         }
         Point local = button.TranslatePoint(at, element);
 
-        // The band reaches well past the line, which is a few pixels tall.
         return local.X >= -6
             && local.X <= element.ActualWidth + 6
             && local.Y >= -12
@@ -1109,8 +1025,6 @@ public partial class VirtualDeckOverlayWindow : Window
         _levels[_scrubbing.Id] = position;
         if (_states.TryGetValue(_scrubbing.Id, out VirtualDeckState? shown))
         {
-            // Move the bar under the pointer straight away; the reading it
-            // came from is about to be a second out of date anyway.
             _seekPreviews[_scrubbing.Id] = new(position, shown.Title, shown.Subtitle,
                 Stopwatch.GetTimestamp() + 5 * Stopwatch.Frequency);
             if (_scrubTrack is Grid track) VirtualDeckDisplayKey.UpdateProgress(track, position);
@@ -1158,8 +1072,6 @@ public partial class VirtualDeckOverlayWindow : Window
         double level;
         if (_dragging.Control == VirtualDeckButton.DialControl)
         {
-            // A knob turns: the angle swept round its centre moves it, the
-            // drawn 270 degrees being the whole range, clockwise up.
             double? previous = _turnedFrom;
             _turnedFrom = VirtualDeckDialFace.KnobAngle(button, at);
             if (_turnedFrom is not double now || previous is not double from)
@@ -1175,8 +1087,6 @@ public partial class VirtualDeckOverlayWindow : Window
         else
         {
             bool upright = _dragging.RowSpan >= _dragging.ColumnSpan;
-            // A drag across the whole key is the whole range, so a small key is
-            // still usable and a large one is finer.
             double span = Math.Max(
                 24,
                 upright ? button.ActualHeight : button.ActualWidth);
@@ -1193,8 +1103,6 @@ public partial class VirtualDeckOverlayWindow : Window
         _levels[_dragging.Id] = level;
         UpdateKeyView(button, _dragging);
 
-        // Follow the drag. The light should move under the finger, the way the
-        // colour picker does, rather than jumping once the key is let go.
         _ = SendLevelAsync(_dragging);
     }
 
@@ -1234,19 +1142,6 @@ public partial class VirtualDeckOverlayWindow : Window
         await SendLevelAsync(key);
     }
 
-    /// <summary>
-    /// Send where the fader is now, and keep sending while it moves.
-    /// </summary>
-    /// <remarks>
-    /// Written the way <see cref="SendColorAsync"/> is, because it is the same
-    /// problem: a drag produces far more positions than a bulb can be told
-    /// about. One request per key is in flight at a time, the queue holds only
-    /// the latest position, and they are spaced out, so the light follows the
-    /// finger without a queue of stale values building up behind it.
-    ///
-    /// Before this the level was sent once, from the mouse-up, so a brightness
-    /// or a colour temperature only moved after the drag had finished.
-    /// </remarks>
     private async Task SendLevelAsync(VirtualDeckButton key)
     {
         _queuedLevels[key.Id] = (int)Math.Round(
@@ -1301,9 +1196,6 @@ public partial class VirtualDeckOverlayWindow : Window
         catch (Exception error) when (error is not OperationCanceledException)
         {
             _seekPreviews.Remove(key.Id);
-            // A drag makes many of these a second. A dialog box for each
-            // would bury the deck, so a failed step is recorded and the
-            // next position is tried.
             DiagnosticLog.Warning("VirtualDeckLevelFailed", error.Message);
         }
         finally
@@ -1405,8 +1297,6 @@ public partial class VirtualDeckOverlayWindow : Window
 
     private static void RequestSpotifyRefresh() => SpotifyClient.RequestObserverRefresh();
 
-    // async methods can do synchronous credential/cache/native work before
-    // their first incomplete await. None of that belongs on the dispatcher.
     private Task SpotifyWorkAsync(Func<Task> work) => Task.Run(work, _monitorLifetime.Token);
     private Task<T> SpotifyWorkAsync<T>(Func<Task<T>> work) => Task.Run(work, _monitorLifetime.Token);
 
@@ -1433,10 +1323,6 @@ public partial class VirtualDeckOverlayWindow : Window
         }
     }
 
-    /// <summary>
-    /// Keys that show something rather than just doing something: what is
-    /// playing, and the playlist a key starts, which wears its own cover.
-    /// </summary>
     private static bool IsDisplayKey(VirtualDeckButton key)
     {
         return key.EffectiveActions().Any(action =>
@@ -1449,10 +1335,6 @@ public partial class VirtualDeckOverlayWindow : Window
                     StringComparison.OrdinalIgnoreCase)));
     }
 
-    /// <summary>
-    /// A playlist key with nothing chosen yet. Telling someone to paste a
-    /// link is not an answer when the account already knows its playlists.
-    /// </summary>
     private static bool NeedsPlaylist(VirtualDeckButton key)
     {
         VirtualDeckAction? action = key.EffectiveActions().FirstOrDefault(
@@ -1521,7 +1403,6 @@ public partial class VirtualDeckOverlayWindow : Window
         await RunKeyAsync(key, press);
     }
 
-    /// <summary>Keep the choice, so the key only has to be set up once.</summary>
     private static void RememberPlaylist(string buttonId, string uri)
     {
         try
@@ -1590,8 +1471,6 @@ public partial class VirtualDeckOverlayWindow : Window
             VirtualDeckButton.KeyControl,
             StringComparison.OrdinalIgnoreCase))
         {
-            // Dragging a knob is the whole interaction; the click that ends
-            // the drag would otherwise send the value a second time.
             return;
         }
         if (_holdConsumed)
@@ -1604,8 +1483,6 @@ public partial class VirtualDeckOverlayWindow : Window
             _ = RunKeyAsync(key, VirtualDeckAction.SinglePress);
             return;
         }
-        // Only a key with a double press waits to see whether a second click
-        // is coming; everything else keeps its immediate response.
         if (_tapTimer != null)
         {
             _tapTimer.Stop();
@@ -1652,8 +1529,6 @@ public partial class VirtualDeckOverlayWindow : Window
         }
         if (key.Action.Equals("home", StringComparison.OrdinalIgnoreCase))
         {
-            // The history is cleared as well as the page reset: after Home a
-            // stray Back should not walk back down into pages already left.
             _history.Clear();
             _pageIndex = 0;
             RebuildLayout();
@@ -1730,9 +1605,6 @@ public partial class VirtualDeckOverlayWindow : Window
             string caption = key.Title.Length > 0
                 ? key.Title
                 : (string)FindResource("VirtualDeck.Title");
-            // Telling someone to go and find a button is not help. The key
-            // that needs the account connected offers to connect it, and
-            // then does what was asked.
             if (NeedsPlaylist(key) && SpotifyClient.IsConnected)
             {
                 await ChoosePlaylistAsync(key, press);
@@ -1794,8 +1666,6 @@ public partial class VirtualDeckOverlayWindow : Window
                     caption, MessageBoxImage.Warning);
                 return;
             }
-            // A beep into a debug listener nobody reads made a failing key
-            // look like a dead key. Whatever went wrong, say it out loud.
             _ = MessageBox.Show(
                 this,
                 error is SpotifyRateLimitException { Limit: { } limit } ? limit.UserMessage(LocalizationManager.IsEnglish) : error.Message,
@@ -1812,16 +1682,6 @@ public partial class VirtualDeckOverlayWindow : Window
         }
     }
 
-    /// <summary>
-    /// One dot per page, the one you are on larger and brighter.
-    /// </summary>
-    /// <remarks>
-    /// The phone has shown these all along and the desktop showed the page's
-    /// name instead, so how many pages there were, and where in them you
-    /// were, was something only one of the two screens told you. At most
-    /// nine, windowed around the current page -- the same rule the phone
-    /// uses, so a deck with twenty pages does not grow a ribbon of dots.
-    /// </remarks>
     private void ShowPageDots()
     {
         PageDots.Items.Clear();
@@ -1844,7 +1704,6 @@ public partial class VirtualDeckOverlayWindow : Window
         }
     }
 
-    /// <summary>Back to the first page, the way the phone's home mark does.</summary>
     private void HomePageButton_Click(object sender, RoutedEventArgs e)
     {
         _ = sender;
@@ -1965,8 +1824,6 @@ public partial class VirtualDeckOverlayWindow : Window
     {
         if (!_monitorLifetime.IsCancellationRequested && (_monitorTask == null || _monitorTask.IsCompleted))
         {
-            // A failed read ends the observer. Showing the same window again
-            // must restart it even though WPF does not raise Loaded again.
             _monitorTask = MonitorAsync(_monitorLifetime.Token);
         }
     }
@@ -2102,11 +1959,6 @@ public partial class VirtualDeckOverlayWindow : Window
             button);
     }
 
-    /// <summary>
-    /// The machine's volume and mute, and the microphone's, on the keys that
-    /// show them, read the way the phone's session reads them. Without it a
-    /// volume knob here opened at half way, whatever the volume was.
-    /// </summary>
     private async Task ObserveAudioAsync(CancellationToken cancellationToken)
     {
         VirtualDeckButton[] keys = Profiles()

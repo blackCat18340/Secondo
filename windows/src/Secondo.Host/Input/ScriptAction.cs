@@ -3,11 +3,6 @@ using System.Diagnostics;
 
 namespace Secondo.Host.Input;
 
-/// <summary>
-/// Runs a command line. "Open application" can only start a file that already
-/// exists, so anything with arguments or a pipeline had to be wrapped in a
-/// .bat first; this removes that step.
-/// </summary>
 internal static class ScriptAction
 {
     internal static void Run(VirtualDeckAction action)
@@ -31,7 +26,6 @@ internal static class ScriptAction
             "cmd" => new ProcessStartInfo
             {
                 FileName = "cmd.exe",
-                // /c so the window closes when the command finishes.
                 Arguments = "/d /c " + command,
             },
             _ => new ProcessStartInfo
@@ -55,10 +49,6 @@ internal static class ScriptAction
         _ = process;
     }
 
-    /// <summary>
-    /// A command goes to the shell as one argument, so its own quotes have to
-    /// survive the trip rather than ending the argument early.
-    /// </summary>
     private static string Quote(string command)
     {
         return "\"" + command.Replace("\"", "\\\"") + "\"";

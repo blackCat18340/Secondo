@@ -33,7 +33,6 @@ public sealed class HardwareMetricsCollector : IDisposable
         _dynamic = _requested.Any(HardwareMetricKeys.IsDynamic);
         _computer.IsCpuEnabled = _dynamic || _requested.Any(metric => metric.StartsWith("cpu.", StringComparison.Ordinal));
         _computer.IsGpuEnabled = _dynamic || _requested.Any(metric => metric.StartsWith("gpu.", StringComparison.Ordinal));
-        // LibreHardwareMonitor discovers Intel GPUs through its CPU group.
         _computer.IsCpuEnabled |= _computer.IsGpuEnabled;
         _computer.IsMemoryEnabled = _dynamic || _requested.Any(metric => metric.StartsWith("memory.", StringComparison.Ordinal));
         _computer.IsStorageEnabled = _dynamic || _requested.Any(metric => metric.StartsWith("storage.", StringComparison.Ordinal));
@@ -85,7 +84,6 @@ public sealed class HardwareMetricsCollector : IDisposable
                 }
                 catch (Exception error)
                 {
-                    // An unavailable sensor must not stop a media panel.
                     if (_failedHardware.Add(hardware.Identifier.ToString()))
                     {
                         DiagnosticLog.Debug(
@@ -155,7 +153,6 @@ public sealed class HardwareMetricsCollector : IDisposable
             }
         }
         AddNetworkDescriptors(result);
-        // Numbered the way Explorer numbers files: Core #2 before Core #10.
         var logical = Comparer<string>.Create(StrCmpLogicalW);
         return result
             .DistinctBy(sensor => sensor.Key, StringComparer.Ordinal)
@@ -169,12 +166,6 @@ public sealed class HardwareMetricsCollector : IDisposable
     [DllImport("shlwapi.dll", CharSet = CharSet.Unicode)]
     private static extern int StrCmpLogicalW(string left, string right);
 
-    /// <summary>
-    /// The battery's charge as Windows reports it, the figure on the taskbar.
-    /// LibreHardwareMonitor keeps the tag the battery had when it was opened,
-    /// and Windows hands out a new one after sleep or a change of power
-    /// source; from then on its readings stop moving. Null without a battery.
-    /// </summary>
     private static double? BatteryLevel() =>
         GetSystemPowerStatus(out SystemPowerStatus status)
             && (status.BatteryFlag & 128) == 0 && status.BatteryLifePercent <= 100

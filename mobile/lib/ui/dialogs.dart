@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 
 import 'pairing.dart' show PairingStyle;
 
-/// The receiver's confirmation dialogs share the pairing card's appearance.
 class ReceiverDialog extends StatelessWidget {
   const ReceiverDialog({
     super.key,

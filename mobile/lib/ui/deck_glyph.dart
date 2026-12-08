@@ -27,7 +27,6 @@ class _DeckPathProxy extends PathProxy {
   void close() => path.close();
 }
 
-/// Windows fits the ink's bounds, rather than the SVG's 256-unit canvas.
 class DeckIconPainter extends CustomPainter {
   DeckIconPainter(this.shape, this.color, {this.fitHeight = false});
   final Path shape;

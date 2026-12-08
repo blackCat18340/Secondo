@@ -5,12 +5,6 @@ using Secondo.Protocol;
 
 namespace Secondo.SpotifyCheck;
 
-/// <summary>
-/// Drives every Spotify component against a stand-in for the Web API, so the
-/// method, path and query each key sends can be checked without an account,
-/// including what happens when Spotify is closed and there is no active
-/// device. No framework: it either prints PASS for everything or exits 1.
-/// </summary>
 internal static partial class Program
 {
     private const string Prefix = "http://127.0.0.1:28199/";
@@ -59,13 +53,7 @@ internal static partial class Program
         using var http = new HttpClient(new FakeSpotifyHandler());
         HttpClient previousHttp = SpotifyClient.Http;
         SpotifyClient.Http = http;
-        // A playlist Spotify will not list over the API is read off its
-        // public page, which is a real request to open.spotify.com and does
-        // not go through this fake handler. The page's own parsing is
-        // checked offline, and the page itself live.
         SpotifyClient.UseEmbedPlaylist = false;
-        // Same reason: the client-protocol read starts a process and talks to
-        // Spotify's access point, neither of which the fake handler sees.
         SpotifyClient.UseClientProtocol = false;
         SpotifyClient.ProtocolCredential = "Secondo/VirtualDeck/SpotifyCheck/protocol/"
             + Guid.NewGuid().ToString("N");
@@ -77,7 +65,6 @@ internal static partial class Program
         SpotifyClient.StartupTimeout = TimeSpan.FromSeconds(1);
         SpotifyClient.DeviceDiscoveryReadMaxAge = TimeSpan.Zero;
 
-        // Its own entry: the real one is never read, written or removed.
         SpotifyStore.TargetName = "Secondo/VirtualDeck/SpotifyCheck/" + Guid.NewGuid().ToString("N");
         SpotifyStore.Save(new SpotifySettings
         {
@@ -176,9 +163,6 @@ internal static partial class Program
         return _failures > 0 ? 1 : _blockedChecks > 0 ? 2 : 0;
     }
 
-    // ---- the scenarios --------------------------------------------------
-
-    /// <summary>Spotify open and playing: every key hits its endpoint.</summary>
     private static async Task PlayingAsync()
     {
         Console.WriteLine("-- Spotify open, a track playing --");
@@ -204,7 +188,6 @@ internal static partial class Program
         await ExpectAsync("previous", "POST /v1/me/player/previous");
         _progress = 10000;
 
-        // Pressing a control key must not rename it to the song.
         VirtualDeckState? state = await RunAsync("next");
         Check("next leaves the key's own title alone",
             state != null && state.Title.Length == 0);
@@ -214,7 +197,6 @@ internal static partial class Program
                 && state.Subtitle == "Daft Punk");
     }
 
-    /// <summary>What the display key is given to draw.</summary>
     private static async Task SnapshotAsync()
     {
         Console.WriteLine();
@@ -247,8 +229,6 @@ internal static partial class Program
         Check("saved state is read for the heart",
             !await SpotifyClient.IsSavedAsync("track1", default));
 
-        // The cover is fetched once and kept: this key is read every few
-        // seconds and the art only changes with the track.
         Seen.Clear();
         _ = await SpotifyClient.ReadSnapshotAsync(default);
         Check("the cover is not downloaded again",
@@ -256,7 +236,6 @@ internal static partial class Program
             string.Join(" | ", Seen));
     }
 
-    /// <summary>The playlist key, given what people actually paste.</summary>
     private static async Task PlaylistAsync()
     {
         Console.WriteLine();
@@ -266,7 +245,6 @@ internal static partial class Program
         _trackPlaybackContext = TrackPlaylist;
         _paused = false;
         SpotifyClient.NotifyPlaybackChanged();
-        // The stand-in reports this one as the playing context.
         const string id = "37i9dQZF1DX0XUsuxWHRQd";
         const string other = "1AbCdEfGhIjKlMnOpQrStU";
 
@@ -293,7 +271,6 @@ internal static partial class Program
             "context_uri", "spotify:artist:" + other,
             "spaces are trimmed");
 
-        // Pressing the key for what is already on should not restart it.
         _trackPlaybackContext = "spotify:playlist:" + id;
         _trackCurrentId = "track1";
         _trackCurrentKind = "track";
@@ -315,8 +292,6 @@ internal static partial class Program
             Seen.Contains("PUT /v1/me/player/play?device_id=device-1"),
             string.Join(" | ", Seen));
 
-        // Spotify reports the state from before the press for a second or
-        // two, so the key must answer from what was commanded.
         _paused = false;
         VirtualDeckState? after = await SpotifyClient.ExecuteAsync(
             Action("play", "spotify:playlist:" + id),
@@ -397,7 +372,6 @@ internal static partial class Program
         }
     }
 
-    /// <summary>Spotify closed: 404, then the same command with a device.</summary>
     private static async Task ClosedAsync()
     {
         Console.WriteLine();
@@ -422,7 +396,6 @@ internal static partial class Program
             "PUT /v1/me/player/play?device_id=device-1",
             uri: "spotify:playlist:37i9dQZF1DX0XUsuxWHRQd");
 
-        // These two need a track, and used to fail silently.
         _playing = false;
         SpotifyClient.NotifyPlaybackChanged();
         await ThrowsAsync("seekForward", "nothing to seek");
@@ -431,7 +404,6 @@ internal static partial class Program
         Check("a closed desktop app is opened once", Desktop.Starts == starts + 1);
     }
 
-    /// <summary>Not a single device on the account: say so plainly.</summary>
     private static async Task NoDeviceAsync()
     {
         Console.WriteLine();
@@ -514,7 +486,6 @@ internal static partial class Program
             VirtualDeckButtonSemantics.LightsWhenActive(playlist) && !VirtualDeckButtonSemantics.LightsWhenActive(Key("playPause")));
     }
 
-    /// <summary>What Spotify says when it says no.</summary>
     private static async Task RefusalAsync()
     {
         Console.WriteLine();
@@ -539,7 +510,6 @@ internal static partial class Program
         _refusalStatus = 403;
     }
 
-    /// <summary>The display key when nothing is playing.</summary>
     private static async Task DisplayAsync()
     {
         Console.WriteLine();
@@ -561,8 +531,6 @@ internal static partial class Program
                 && live.Subtitle == "Daft Punk");
         Check("playing is marked active", live is { Active: true });
     }
-
-    // ---- helpers --------------------------------------------------------
 
     private static VirtualDeckAction Action(string operation, string? uri)
     {
@@ -647,8 +615,6 @@ internal static partial class Program
             what,
             ok || detail.Length == 0 ? string.Empty : "   <- " + detail);
     }
-
-    // ---- the stand-in Web API -------------------------------------------
 
     private sealed class FakeSpotifyHandler : HttpMessageHandler
     {
@@ -742,7 +708,6 @@ internal static partial class Program
                 _selectionNullReads--;
                 return (200, "{\"device\":{\"id\":\"device-1\",\"name\":\"Desk\",\"type\":\"computer\"},\"item\":null,\"context\":null,\"is_playing\":false}");
             }
-            // 204 is what Spotify answers when it is closed or idle.
             return _playing
                 ? (200, "{\"is_playing\":" + (_paused ? "false" : "true")
                     + ",\"progress_ms\":" + _progress + ","
@@ -780,8 +745,6 @@ internal static partial class Program
             }
             return (204, string.Empty);
         }
-        // Everything else with no active device is a 404, exactly as Spotify
-        // answers once its app is closed.
         return _playing ? (204, string.Empty) : (404, string.Empty);
     }
 

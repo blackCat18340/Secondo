@@ -10,9 +10,6 @@ import '../receiver/controller.dart';
 import '../receiver/models.dart';
 import 'color_picker.dart';
 
-// deck_style.dart declares itself part of this file but nothing declared it,
-// so the whole ported geometry and key face sat unused while this file grew
-// its own look.
 part 'deck_style.dart';
 part 'deck_controls.dart';
 part 'deck_glyph.dart';
@@ -124,8 +121,6 @@ class _DeckViewState extends State<DeckView> {
     if (pages.isEmpty) {
       return Center(child: Text(r.tr('This Deck has no pages.', '這個控制台沒有頁面。')));
     }
-    // The whole screen is the deck's body, camera cutout included; only the
-    // keys and the page buttons keep clear of it.
     final safe = MediaQuery.paddingOf(context);
     final frame = Color.alphaBlend(
       deckColor(layout['frameColor'], const Color(0xff191919)).withValues(
@@ -156,8 +151,6 @@ class _DeckViewState extends State<DeckView> {
           };
           return Stack(
             children: [
-              // Every cell nothing was placed in still reads as a key, unless
-              // the layout says to hide them.
               if (layout['hideEmptyKeys'] != true)
                 for (var row = 0; row < rows; row++)
                   for (var column = 0; column < columns; column++)
@@ -223,12 +216,6 @@ class DeckKey extends StatefulWidget {
   State<DeckKey> createState() => _DeckKeyState();
 }
 
-/// What a knob or fader was just dragged to, held until the host confirms it.
-///
-/// Letting go used to drop straight back to the last reading the host sent,
-/// so the handle jumped backwards for as long as the round trip took. The
-/// intent stands for five seconds, or until a reading arrives close enough
-/// to it to be the answer.
 class LevelPreview {
   static const window = Duration(seconds: 5);
   static const tolerance = .015;
@@ -264,8 +251,6 @@ class _DeckKeyState extends State<DeckKey> {
   bool focused = false;
   final preview = LevelPreview();
 
-  /// Scrubbing the playback bar holds its own intent: the position the host
-  /// reports keeps advancing while a finger is on it.
   final seek = LevelPreview();
   int lastSent = 0;
   void level(double v, {bool finalValue = false}) {
@@ -384,8 +369,6 @@ class _DeckKeyState extends State<DeckKey> {
         );
       } else if (s['monitor'] is Map) {
         body = MetricFace(
-          // The computer resolves the colour, thresholds included, and sends
-          // it beside the reading; the key's own colour stands in until then.
           spec: {
             ...object(s['monitor']),
             if ((s['color'] ?? k['color']) case final Object color) 'color': color,
@@ -425,9 +408,7 @@ class _DeckKeyState extends State<DeckKey> {
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   );
             image = true;
-          } on FormatException {
-            /* Keep configured art. */
-          }
+          } on FormatException catch (_) {}
         }
         final progress = number(s['progress'], -1);
         if (progress >= 0) {
@@ -456,18 +437,12 @@ class _DeckKeyState extends State<DeckKey> {
             },
           );
         } else {
-          // A glyph or a logo cut to its edges fills the smaller box; an
-          // app icon brings its own padding and takes the whole icon box.
-          // The key's own size for its icon, 50% to 150% of the default; a
-          // picture zooms about its centre instead, cropped by the LCD.
           final zoom = number(k['iconScale'], 1).clamp(.5, 1.5).toDouble();
           final iconSize =
               unit *
               (showTitle ? .56 : .64) *
               (image && art != 'logo' ? 1 : .65) *
               zoom;
-          // A picture is the key's face, edge to edge, as a Stream Deck key
-          // image is; an app's icon or a glyph stands on the LCD.
           final drawn = picture && encoded.isEmpty;
           body = Stack(
             children: [
@@ -551,8 +526,6 @@ class _DeckKeyState extends State<DeckKey> {
               duration: MediaQuery.disableAnimationsOf(context)
                   ? Duration.zero
                   : const Duration(milliseconds: 70),
-              // A knob is the control itself, sitting on the panel the way a
-              // Stream Deck+ dial sits in its body: no cap, no LCD behind it.
               child: control == 'dial'
                   ? Opacity(
                       opacity: enabled ? 1 : .38,
@@ -570,7 +543,6 @@ class _DeckKeyState extends State<DeckKey> {
                           borderRadius: BorderRadius.circular(
                             DeckStyle.lcdCorner(cell),
                           ),
-                          // The glass lies over the art, as an LCD's does.
                           child: CustomPaint(
                             foregroundPainter: DeckGlassPainter(
                               cell,
@@ -591,12 +563,8 @@ class _DeckKeyState extends State<DeckKey> {
     },
   );
 
-  /// The colour being picked, kept between touches so hue, saturation and
-  /// brightness are three separate choices rather than one.
   HSVColor? _hsv;
 
-  /// Which part of the picker the current drag started on: 2 the brightness
-  /// bar, 1 the palette, 0 none yet.
   int _colorRegion = 0;
   void _color(Offset? at, Size size, bool finalValue) {
     final geometry = DeckColorGeometry(Offset.zero & size);
@@ -628,9 +596,6 @@ class _DeckKeyState extends State<DeckKey> {
   }
 }
 
-/// How the host says a key image is drawn: 'photo' fills the LCD, 'appicon'
-/// takes the icon box, 'logo' the smaller box a built-in mark fills (see
-/// VirtualDeckAsset.Art). Empty for a built-in mark.
 String deckArt(ReceiverController receiver, String icon) {
   if (!icon.startsWith('asset:')) return '';
   for (final asset in objects(receiver.content?.layout['assets'])) {
@@ -651,7 +616,6 @@ class DeckArtwork extends StatelessWidget {
   final Color color;
   final ReceiverController receiver;
 
-  /// Cover the box rather than fit inside it: a picture filling a key.
   final bool fill;
   static final icons = rootBundle
       .loadString('packages/secondo_assets/deck-icons.json')
@@ -660,8 +624,6 @@ class DeckArtwork extends StatelessWidget {
       );
   static Map<String, dynamic> _loaded = {};
 
-  /// The shared drawing for one icon name, once the table has loaded. The
-  /// navigation glyphs come from the same table every key mark does.
   static Object? pathFor(String icon) => _loaded[icon.toLowerCase()];
   @override
   Widget build(BuildContext context) {
@@ -712,15 +674,10 @@ class _Tracks extends StatefulWidget {
 class _TracksState extends State<_Tracks> {
   int requestedCount = -1;
 
-  /// Covers the PC sent, decoded once: decoding them again on every rebuild
-  /// made the rows flicker as the list refreshed.
   final covers = <String, Uint8List?>{};
 
-  /// Rows whose cover has been asked of the PC, so each is asked once.
   final askedCovers = <String>{};
 
-  /// A cover this phone could not fetch (no internet of its own, as on USB)
-  /// is fetched by the PC instead and comes back on the row.
   void askCover(String id) {
     if (id.isEmpty || !askedCovers.add(id)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => widget.send('cover:$id'));
@@ -788,8 +745,6 @@ class _TracksState extends State<_Tracks> {
                 padding: const EdgeInsets.all(8),
                 child: Row(
                   children: [
-                    // The PC's copy when it has sent one; otherwise the
-                    // phone fetches it, and asks the PC when it cannot.
                     if (bytes != null || image.startsWith('https://'))
                       Padding(
                         padding: const EdgeInsets.only(right: 10),
@@ -878,8 +833,6 @@ class MetricFace extends StatelessWidget {
   final String title;
   final ReceiverController? receiver;
 
-  /// Repaints once the glyph table has loaded, so the metric's mark is there
-  /// from the first frame the table allows.
   @override
   Widget build(BuildContext context) => FutureBuilder(
     future: DeckArtwork.icons,
@@ -922,8 +875,6 @@ String monitorIcon(String metric) {
   return 'gauge';
 }
 
-/// The four ways a monitor key is drawn. Ring and dual ring were dropped
-/// in review; keys saved with them draw as the arc, which reads the same.
 String monitorKind(Object? kind) => switch (text(kind).toLowerCase()) {
   'bar' || 'linear' || 'linear-bar' => 'linear-bar',
   'chart' || 'mini-chart' || 'sparkline' => 'sparkline',
@@ -936,12 +887,6 @@ String monitorKind(Object? kind) => switch (text(kind).toLowerCase()) {
   _ => 'text',
 };
 
-/// A monitor key as key art: the metric's mark and name, the reading as the
-/// largest thing on the LCD, and the history, bar or gauge in the key's
-/// colour. Wide text and arc keys stack the mark over the name in a left
-/// column; the rest run the name along the top and keep the foot free.
-/// Proportions are fractions of the LCD's short side, so a key looks the
-/// same at any size.
 class DeckMetricPainter extends CustomPainter {
   DeckMetricPainter(this.spec, this.value, {this.label = ''});
   final Map<String, dynamic> spec;
@@ -965,8 +910,6 @@ class DeckMetricPainter extends CustomPainter {
         accent = deckColor(threshold['color'], accent);
       }
     }
-    // The old teal-grey default reads as a stain on the LCD; it and an unset
-    // track draw the neutral one.
     final track =
         const [
           '#2b393f',
@@ -976,8 +919,6 @@ class DeckMetricPainter extends CustomPainter {
         : deckColor(spec['trackColor'], const Color(0xff2e2e33));
     final kind = monitorKind(spec['visualization'] ?? spec['kind']);
     final w = size.width, h = size.height, u = math.min(w, h);
-    // A gauge beside the name needs about twice the key's height across;
-    // narrower (a 3x2 key) it goes under the name. Same rule as the PC.
     final wide = w > h * (kind == 'arc' ? 2.0 : 1.35);
     final stacked = wide && (kind == 'text' || kind == 'arc');
     final column = u * 1.08;
@@ -1063,7 +1004,6 @@ class DeckMetricPainter extends CustomPainter {
           : Offset(w / 2, u * .59);
     }
 
-    // The name and the metric's mark.
     final mark = DeckIconPainter.forName(monitorIcon(text(spec['metric'])));
     void glyph(Offset center, double side) {
       if (mark == null) return;
@@ -1073,8 +1013,6 @@ class DeckMetricPainter extends CustomPainter {
       canvas.restore();
     }
 
-    // The reading, measured before the name: on a wide key they share the
-    // top row, and the name runs up to where the reading starts.
     final metric = text(spec['metric']);
     final suffix = text(
       spec['unit'],
@@ -1122,8 +1060,6 @@ class DeckMetricPainter extends CustomPainter {
         ? piece(suffix, font * .45, const Color(0xc7ffffff))
         : null;
     var total = digits.width + (unit?.width ?? 0);
-    // Inside a gauge the reading has the ring's opening: a long one (a
-    // four-digit clock and its MHz) shrinks to fit. Same rule as the PC.
     if (opening > 0 && total > opening * .85) {
       font *= opening * .85 / total;
       digits = piece(figure, font, Colors.white);
@@ -1182,7 +1118,6 @@ class DeckMetricPainter extends CustomPainter {
       }
     }
 
-    // The reading: the number large, the unit small off its right edge.
     Offset at;
     if (pin != null) {
       at = Offset(pin.dx - digits.width / 2, pin.dy - digits.height / 2);

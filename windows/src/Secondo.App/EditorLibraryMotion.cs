@@ -2,7 +2,6 @@ using System.Windows.Media.Animation;
 
 namespace Secondo.App;
 
-/// <summary>One interruptible motion for the library and its edge handle.</summary>
 internal sealed class EditorLibraryMotion(Border library, TranslateTransform handle)
 {
     internal const double OpenWidth = 292;

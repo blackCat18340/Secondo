@@ -38,7 +38,6 @@ internal static class MasterVolumeChecks
         SoundboardDeviceStore.SaveMasterVolume(-1);
         Check(SoundboardDeviceStore.ReadMasterVolume() == 0, "Master volume cannot be negative");
 
-        // Simulate the other app process saving the shared file atomically.
         string external = settingsPath + ".external";
         await File.WriteAllTextAsync(external, JsonSerializer.Serialize(new SoundboardDeviceSettings { MicrophoneDeviceId = "original-mic", MasterVolume = 25 }));
         File.Move(external, settingsPath, true);

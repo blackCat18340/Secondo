@@ -30,7 +30,6 @@ public partial class VirtualDeckEditor
                 choices.Add(Choice("up", "增加", "Increase"));
                 choices.Add(Choice("down", "減少", "Decrease"));
             }
-            // The machine's mute is the keyboard's mute key, which toggles.
             if (action.Type == "volume") choices.Add(Choice("mute", "切換靜音", "Toggle mute"));
             if (action.Type == "appvolume")
             {
@@ -75,10 +74,6 @@ public partial class VirtualDeckEditor
         UpdateInspector();
     }
 
-    /// <summary>
-    /// A knob is round, so its key is square: 1×1 or 2×2, never a strip.
-    /// A dial made from a taller or wider key keeps its shorter side.
-    /// </summary>
     private static void KeepDialSquare(VirtualDeckButton key)
     {
         if (key.Control != VirtualDeckButton.DialControl) return;

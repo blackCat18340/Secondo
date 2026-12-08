@@ -152,9 +152,6 @@ internal static partial class Program
                 return;
             }
 
-            // Drive the actual WPF event route with a real pointer, not just
-            // ExecuteLevelAsync: rebuilding the track during MouseMove used
-            // to detach the captured geometry and send zero on MouseUp.
             deck.Left = SystemParameters.WorkArea.Left + 80;
             deck.Top = SystemParameters.WorkArea.Top + 80;
             deck.Width = 900; deck.Height = 450;

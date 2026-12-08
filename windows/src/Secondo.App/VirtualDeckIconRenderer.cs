@@ -31,19 +31,11 @@ internal static class VirtualDeckIconRenderer
             return null;
         }
 
-        // Only the key's first step gives it its look: a program launched
-        // by a later step must not swap the icon of a key made for something
-        // else.
         VirtualDeckAction? launch = button.EffectiveActions().FirstOrDefault() is { } first
             && first.Type.Equals("launch", StringComparison.OrdinalIgnoreCase) ? first : null;
         string? target = launch == null ? null : LaunchTarget(launch.Value);
         if (target == null)
         {
-            // ponytail: an icon name is drawn by the editor, the desktop deck
-            // and the phone from one table, so baking a flat white bitmap here
-            // only made the key disagree with the library tile and lose its
-            // colour. A launch target's own icon is the one thing a name
-            // cannot express, so that is all this renders.
             if (referenced != null)
             {
                 button.Icon = IconForButton(button);
@@ -261,14 +253,10 @@ internal static class VirtualDeckIconRenderer
             Geometry? shape = VirtualDeckGlyphs.Shape(icon);
             if (shape != null && !shape.IsEmpty())
             {
-                // Fitted to the ink and centred: the drawings are laid out on
-                // a 256 square but none of them fills it.
                 Rect ink = shape.Bounds;
                 double side = Math.Max(ink.Width, ink.Height);
                 if (side > 0)
                 {
-                    // 76 was the font size this used; the ink was about two
-                    // thirds of it.
                     double scale = 76 * VirtualDeckGlyphs.InkRatio / side;
                     var fitted = shape.Clone();
                     fitted.Transform = new TransformGroup

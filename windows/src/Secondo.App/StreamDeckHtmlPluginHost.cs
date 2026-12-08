@@ -4,8 +4,6 @@ using System.Windows.Threading;
 
 namespace Secondo.App;
 
-// A separate WebView lifetime per HTML plugin, with no Secondo main
-// window, account services, singleton activation or dependency on an HTTP ACL.
 internal static class StreamDeckHtmlPluginHost
 {
     internal static bool IsWorker(IReadOnlyList<string> args) => args.Count > 0 && args[0] == "--stream-deck-plugin";

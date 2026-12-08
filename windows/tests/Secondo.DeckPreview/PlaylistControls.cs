@@ -99,8 +99,6 @@ internal static partial class Program
             }
             Pump();
             var views = (Dictionary<string, Button>)typeof(VirtualDeckOverlayWindow).GetField("_keyViews", flags)!.GetValue(deck)!;
-            // The playing playlist lights its LCD in its own colour; nothing
-            // glows round the cap, playing or not.
             Check("the current paused playlist has a lit LCD", Lit(views[currentKey.Id]));
             Check("other playlists have a dark LCD and only the cap's shadow",
                 !Lit(views[otherKey.Id])
@@ -171,7 +169,6 @@ internal static partial class Program
                 && action.Settings["uri"] == rows[1].Uri && action.Settings["targetNameUri"] == rows[1].Uri);
             var saved = editor.Layout;
             editor.Close();
-            // JSON roundtrip represents saving and reopening the settings.
             layout = System.Text.Json.JsonSerializer.Deserialize<VirtualDeckLayout>(System.Text.Json.JsonSerializer.Serialize(saved))!;
             editor = Open(layout);
             editor.SpotifyTargetNameReader = (_, _) => { nameReads++; return Task.FromResult("Unexpected read"); };
@@ -233,7 +230,6 @@ internal static partial class Program
                     { Left = -4000, Top = -4000, ShowInTaskbar = false, Width = 1380, Height = 840,
                         SpotifyPreviewCoverReader = (_, _) => Task.FromResult(cover) };
                 window.Show(); Pump();
-        // Components are always visible; there is no workspace tab.
                 return window;
             }
             VirtualDeckAction SelectKey()

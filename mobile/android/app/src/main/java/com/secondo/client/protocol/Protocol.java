@@ -6,7 +6,7 @@ import java.nio.ByteOrder;
 public final class Protocol {
     private Protocol() {}
 
-    public static final int MAGIC = 0x31474253; // ASCII SBG1, little-endian
+    public static final int MAGIC = 0x31474253;
     public static final short VERSION = 1;
     public static final int HEADER_SIZE = 32;
     public static final int MAX_PAYLOAD_SIZE = 16 * 1024 * 1024;

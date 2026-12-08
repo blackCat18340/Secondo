@@ -5,44 +5,19 @@ using Secondo.Windows.Diagnostics;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// One scan across every brand, and one way to drive whatever it found.
-/// </summary>
-/// <remarks>
-/// Every brand keeps its own discovery on its own port and its own idea of what
-/// a device is called, so a single sweep runs them all at once and merges the
-/// results into one list carrying a name and a state. Probes are independent, so
-/// one brand timing out costs nothing but its own devices.
-/// </remarks>
 internal static partial class SmartHome
 {
     private static IReadOnlyList<SmartHomeDevice> _devices = SmartHomeStore.LoadDevices();
     private static bool _readHardware = true;
 
-    /// <summary>What the last scan found, without starting a new one.</summary>
     internal static IReadOnlyList<SmartHomeDevice> Known => _devices;
 
-    /// <summary>
-    /// Stand in for a scan, so the editor can be drawn without hardware.
-    /// </summary>
-    /// <remarks>
-    /// The screenshot fixture had been describing a device in an action's
-    /// settings instead, which drew a panel no real device could produce.
-    /// </remarks>
     internal static void SeedForPreview(IReadOnlyList<SmartHomeDevice> devices, bool readHardware = false)
     {
         _devices = devices;
         _readHardware = readHardware;
     }
 
-    /// <summary>
-    /// Sweep the network for every brand at once.
-    /// </summary>
-    /// <remarks>
-    /// The whole scan takes about as long as its slowest probe. Tuya is that
-    /// probe: its devices cannot be asked, only overheard, and a full
-    /// announcement cycle is roughly fifteen seconds.
-    /// </remarks>
     internal static async Task<IReadOnlyList<SmartHomeDevice>> ScanAsync(
         CancellationToken cancellationToken)
     {
@@ -77,7 +52,6 @@ internal static partial class SmartHome
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
-            // The neighbour table is a nicety; the probes are the scan.
         }
 
         List<SmartHomeDevice> merged = await MergeAsync(
@@ -90,19 +64,6 @@ internal static partial class SmartHome
         return merged;
     }
 
-    /// <summary>A failing probe must not take the scan down with it.</summary>
-    /// <summary>
-    /// One brand's probe, where a failure costs only that brand.
-    /// </summary>
-    /// <remarks>
-    /// The catch is deliberately broad: a router that refuses a port or a
-    /// cloud that times out must not take the whole scan down with it. It
-    /// used to be silent as well, and that was the problem — when the Mi
-    /// probe threw, every Mi bulb quietly stopped being found on the network
-    /// and fell back to being driven through Xiaomi's cloud, which still
-    /// works and is ten times slower. Nothing said so. The name of the probe
-    /// and the reason now go to the log.
-    /// </remarks>
     private static async Task<List<SmartHomeDevice>> Guard(
         Task<List<SmartHomeDevice>> probe,
         [CallerArgumentExpression(nameof(probe))] string probeName = "")
@@ -125,21 +86,6 @@ internal static partial class SmartHome
         }
     }
 
-    /// <summary>
-    /// Fold the brand results into one list, newest fact winning.
-    /// </summary>
-    /// <remarks>
-    /// The same hardware answers more than one probe: a Xiaomi bulb turns up in
-    /// the miIO sweep and again as an mDNS record, a Shelly answers both HTTP and
-    /// mDNS. A brand protocol knows the state and can act, so it displaces the
-    /// mDNS sighting of the same address rather than sitting beside it.
-    /// </remarks>
-    /// <summary>
-    /// A device that just answered on this network is here, whatever the
-    /// account believes. The account's view is the slower and the less
-    /// certain of the two, and letting it win would grey out the controls
-    /// of a bulb that is working.
-    /// </summary>
     internal static SmartHomeDevice PreferLocalPresence(SmartHomeDevice device) =>
         device.XiaomiLocalAvailable ? device with { Offline = false, Note = null } : device;
 
@@ -184,9 +130,6 @@ internal static partial class SmartHome
                 || !controllable.Contains(device.Address))
             .ToList();
 
-        // Anything that answered ARP and matched no protocol at all still gets a
-        // line, because an unaccounted device on the network is a question the
-        // scan should answer rather than hide.
         var accounted = kept
             .Where(device => device.Address.Length > 0)
             .Select(device => device.Address)
@@ -233,17 +176,6 @@ internal static partial class SmartHome
     internal static SmartHomeDevice? Find(string id) => _devices
         .FirstOrDefault(device => device.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 
-    // ---------------------------------------------------------------- commands
-
-    /// <summary>
-    /// Run one smart home action from a deck key.
-    /// </summary>
-    /// <remarks>
-    /// The key stores a device id, never an address, because DHCP moves
-    /// addresses and a key that stops working after a router reboot is worse
-    /// than no key. The address comes from the cached scan and, when that is
-    /// stale, from a fresh one.
-    /// </remarks>
     internal static async Task<VirtualDeckState?> ExecuteAsync(
         VirtualDeckAction action,
         int? level,
@@ -255,7 +187,6 @@ internal static partial class SmartHome
         {
             var queued = System.Diagnostics.Stopwatch.StartNew();
             await access.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
-            // A press waits for a read of the same device already under way.
             if (queued.ElapsedMilliseconds > 500)
             {
                 DiagnosticLog.Warning("SmartHomeCommandQueued", string.Create(CultureInfo.InvariantCulture,
@@ -306,8 +237,6 @@ internal static partial class SmartHome
                 ? action.Value
                 : SmartHomeOperations.DefaultFor(capability);
 
-        // Where a slow press spent its time, for the log: reading the state
-        // first, finding a moved device, and sending the command.
         var clock = System.Diagnostics.Stopwatch.StartNew();
         long readMs = 0, findMs = 0;
         if (device.Id.StartsWith("miio:", StringComparison.Ordinal)
@@ -320,8 +249,6 @@ internal static partial class SmartHome
             device = await SmartHomeCommands.RefreshMiioAsync(device, cancellationToken)
                 .ConfigureAwait(false);
             readMs = clock.ElapsedMilliseconds;
-            // Answered by the cloud means the LAN address is stale: find the
-            // bulb now, so this command goes to it directly.
             if (await FindIfLostAsync(device, Access(device.Id), cancellationToken).ConfigureAwait(false) is { } moved)
                 device = moved;
             findMs = clock.ElapsedMilliseconds - readMs;
@@ -420,10 +347,6 @@ internal static partial class SmartHome
         }
         if (after == null)
         {
-            // The background reader normally finds a moved device before
-            // anyone presses; this covers a press in the seconds before it.
-            // Relocation only succeeds when the address changed, so the retry
-            // cannot loop: a second miss at the new address fails for real.
             return await RelocateAsync(device, cancellationToken).ConfigureAwait(false) != null
                 ? await ExecuteCoreAsync(action, level, cancellationToken).ConfigureAwait(false)
                 : Failed(device.Name + SmartHomeText.Pick("沒有回應", " did not answer"));
@@ -498,10 +421,6 @@ internal static partial class SmartHome
                 _ => SmartHomeText.Pick("日光／彩光", "White / colour"),
             };
         }
-        // A light is in one mode or the other, so the control for the mode it
-        // is not in cannot do anything. Only half of this was here: the
-        // colour wheel went quiet in white mode, while the temperature
-        // slider stayed live in colour mode and moved without effect.
         if (capability.IsColour && device.CurrentLightMode == "white") state.Enabled = false;
         if (capability.IsColourTemperature && device.CurrentLightMode == "rgb") state.Enabled = false;
         if (capability.IsColour)
@@ -535,8 +454,6 @@ internal static partial class SmartHome
                 KasaProtocol.SysInfoRequest,
                 cancellationToken)
             .ConfigureAwait(false);
-        // No answer is null, so the reader can count it: handing the cached
-        // device back kept an outlet "online" at an address long gone.
         if (json == null)
         {
             return null;
@@ -547,16 +464,6 @@ internal static partial class SmartHome
             ?? device;
     }
 
-    /// <summary>
-    /// The same device at the address the router has given it since the scan.
-    /// </summary>
-    /// <remarks>
-    /// DHCP moves a plug or bulb now and then, and the cached address then
-    /// points at nothing: every press waited out the timeout and did nothing.
-    /// These ids carry a hardware address or serial, so one sweep of the
-    /// device's own protocol, about three seconds, finds it again where a full
-    /// scan would take fifteen. Null when it did not answer or has not moved.
-    /// </remarks>
     private static async Task<SmartHomeDevice?> RelocateAsync(
         SmartHomeDevice device, CancellationToken cancellationToken)
     {
@@ -571,8 +478,6 @@ internal static partial class SmartHome
             "yeelight" => await BulbProtocols.YeelightAsync(lan, cancellationToken).ConfigureAwait(false),
             "wiz" => await BulbProtocols.WizAsync(lan, cancellationToken).ConfigureAwait(false),
             "lifx" => await BulbProtocols.LifxAsync(lan, cancellationToken).ConfigureAwait(false),
-            // A miIO device that answers its hello is reachable on the LAN
-            // again, so local commands go to it rather than the cloud.
             "miio" when miioAddress != null =>
                 [device with { Address = miioAddress, XiaomiLocalAvailable = true }],
             _ => [],
@@ -615,7 +520,6 @@ internal static partial class SmartHome
         }
     }
 
-    /// <summary>Read one device's state back for the deck to draw.</summary>
     internal static async Task<VirtualDeckState?> ReadStateAsync(
         VirtualDeckAction action,
         CancellationToken cancellationToken)

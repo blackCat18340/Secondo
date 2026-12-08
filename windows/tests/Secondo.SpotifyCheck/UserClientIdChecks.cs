@@ -11,8 +11,6 @@ internal static partial class Program
     {
         Console.WriteLine("-- user-owned Spotify applications --");
         SpotifySettings original = SpotifyStore.Load();
-        // A fully consented credential means consented to what this build
-        // asks for, not to whatever a previous run happened to store.
         string consented = string.Join(' ', SpotifyClient.RequiredScopes);
         var previousMedia = SpotifyClient.LocalMedia;
         try

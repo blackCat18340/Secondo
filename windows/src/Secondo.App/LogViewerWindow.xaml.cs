@@ -634,8 +634,6 @@ public partial class LogViewerWindow : Window
                 DiagnosticLogLevel.Debug => "Debug",
                 _ => "Log",
             };
-            // Info and debug are background noise, so only warnings and
-            // errors get colour; the rest stays in the grey scale.
             LevelBrush = entry.Level switch
             {
                 DiagnosticLogLevel.Warning => WarningBrush,

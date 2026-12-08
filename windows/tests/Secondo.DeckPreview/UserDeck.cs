@@ -11,8 +11,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    // The deck this machine has saved, opened on the page holding a picture
-    // key: what the user sees, not a fixture.
     private static void RenderUserDeck(string output)
     {
         const BindingFlags flags = BindingFlags.NonPublic | BindingFlags.Instance;

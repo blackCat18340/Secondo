@@ -58,8 +58,6 @@
         </Style>
     </Window.Resources>
 
-    <!-- No transparent margin around the panel: anything Windows or a tweak
-         tool draws behind the window would show there as a blurred band. -->
     <Grid x:Name="DeckHost"
           SizeChanged="DeckHost_SizeChanged">
         <Border x:Name="PanelFrame"
@@ -105,8 +103,6 @@
                         <StackPanel Grid.Column="1"
                                     VerticalAlignment="Center"
                                     Orientation="Horizontal">
-                            <!-- Home, back, the pages, forward: what the phone shows, in the
-                                 place the desktop has always kept it. -->
                             <StackPanel x:Name="PageNavigationPanel"
                                         Orientation="Horizontal"
                                         VerticalAlignment="Center">

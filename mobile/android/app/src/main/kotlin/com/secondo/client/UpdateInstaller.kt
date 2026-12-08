@@ -14,18 +14,7 @@ import android.provider.Settings
 import android.widget.Toast
 import java.io.File
 
-/**
- * Installing an update the desktop sent over the same link it streams on.
- *
- * Android can do this and iOS cannot, so it lives here rather than in Dart.
- * Dropping it from the Flutter receiver because the iPhone build has no
- * equivalent took a feature away from every Android user for nothing.
- */
 object UpdateInstaller {
-    /**
-     * Machine-readable marker for "this device already has this build or
-     * newer", so the sender can tell it apart from a real rejection.
-     */
     const val ALREADY_CURRENT = "secondo:up-to-date"
 
     const val ACTION_INSTALL_STATUS = "com.secondo.client.UPDATE_INSTALL_STATUS"
@@ -36,10 +25,6 @@ object UpdateInstaller {
         "Allow Secondo to install unknown apps on Android, then try the update again."
     )
 
-    /**
-     * Returns the reason the host should be told, or an empty string once the
-     * install is handed to Android and waiting on the user's confirmation.
-     */
     fun install(context: Context, bytes: ByteArray): String {
         if (bytes.isEmpty()) return "The received Android package is empty or incomplete."
         val file = File.createTempFile("secondo-update-", ".apk", context.cacheDir)
@@ -51,11 +36,6 @@ object UpdateInstaller {
         }
     }
 
-    /**
-     * The same install from a build already on disk, which is how one too
-     * large for a single packet arrives: the receiver downloads it from the
-     * computer and hands over the path, so it is never held twice in memory.
-     */
     fun install(context: Context, file: File): String {
         return try {
             if (!file.isFile || file.length() <= 0L) {
@@ -114,11 +94,6 @@ object UpdateInstaller {
         }
     }
 
-    /**
-     * The same package, a strictly newer build, and the same signer. A build
-     * that is not newer is not a failure: the sender was working from a stale
-     * idea of what this device has.
-     */
     private fun validate(context: Context, manager: PackageManager, update: PackageInfo?) {
         if (update == null || update.packageName != context.packageName) {
             throw SecurityException("The received APK is not a Secondo update.")
@@ -173,10 +148,6 @@ object UpdateInstaller {
     }
 }
 
-/**
- * Android asks for the user's confirmation through an intent it hands back
- * here; without this the install waits forever on a prompt nobody sees.
- */
 class UpdateStatusReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val status = intent.getIntExtra(

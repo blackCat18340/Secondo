@@ -4,14 +4,6 @@ using System.Text.Json;
 
 namespace Secondo.Windows;
 
-/// <summary>
-/// Windows Credential Manager, for the tokens and keys Secondo keeps.
-/// </summary>
-/// <remarks>
-/// A generic credential holds at most 2,560 bytes. A larger value is split
-/// into parts, and the named credential then holds only the list of them, so
-/// a reader never sees half of a new value next to half of the old one.
-/// </remarks>
 public static class CredentialVault
 {
     private const uint GenericCredential = 1;

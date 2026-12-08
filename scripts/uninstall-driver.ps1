@@ -90,4 +90,14 @@ foreach ($certificatePath in @($certificate, $audioCertificate)) {
     }
 }
 
+# The certificate Secondo 1.0.0 was signed with, if an upgrade left it.
+foreach ($thumbprint in @('32E9EAA6416D7D5B31EF2ED6D8FC0203610E35FE')) {
+    foreach ($store in 'Root', 'TrustedPublisher') {
+        & certutil.exe -delstore $store $thumbprint
+        if ($LASTEXITCODE -notin 0, -2146885628) {
+            throw "Unable to remove an old Secondo certificate from $store."
+        }
+    }
+}
+
 Write-Host 'Secondo drivers removed successfully.'

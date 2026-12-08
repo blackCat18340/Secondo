@@ -1,8 +1,5 @@
 ﻿namespace Secondo.App;
 
-/// <summary>
-/// Touchpad accessory mode: its settings panel, card, and host session.
-/// </summary>
 public partial class MainWindow
 {
     private void TouchpadCardButton_Click(
@@ -74,25 +71,9 @@ public partial class MainWindow
                 _touchpadPreference.MultiFingerGestures;
             UpdatePointerSpeedText();
 
-            StreamProcessState? active =
-                GetActiveStream(TouchpadSessionKey);
-            if (active == null)
-            {
-                SetStreamStatus(
-                    StreamStatusKind.Idle,
-                    LocalizationManager.Text("尚未連線", "Not connected"));
-            }
-            else
-            {
-                SetStreamStatus(
-                    active.IsReady
-                        ? StreamStatusKind.Live
-                        : StreamStatusKind.Busy,
-                    active.IsReady
-                        ? LocalizationManager.Text("已就緒", "Ready")
-                        : LocalizationManager.Text("連線中", "Connecting"),
-                    active.DeviceDisplayName);
-            }
+            ShowSessionStatus(
+                GetActiveStream(TouchpadSessionKey),
+                LocalizationManager.Text("已就緒", "Ready"));
         }
         finally
         {
@@ -152,8 +133,6 @@ public partial class MainWindow
         await StartTouchpadAsync(_touchpadPreference);
     }
 
-    // Only opening the panel follows the saved phone; a refresh or a click
-    // keeps the transport, or USB/Wi-Fi snaps straight back to it.
     private AdbDeviceInfo[] BuildTouchpadDeviceChoices(bool initializeTransport = false)
     {
         AdbDeviceInfo[] listed = BuildDeviceChoices(TouchpadSessionKey,
@@ -164,10 +143,6 @@ public partial class MainWindow
         return listed;
     }
 
-    /// <summary>
-    /// Switches the touchpad between a USB phone and one on Wi-Fi, the way
-    /// the display section does.
-    /// </summary>
     private void TouchpadTransportButton_Click(object sender, RoutedEventArgs eventArgs)
     {
         _ = eventArgs;
@@ -187,33 +162,7 @@ public partial class MainWindow
         {
             return;
         }
-        if (string.IsNullOrWhiteSpace(preference.DeviceSerial))
-        {
-            throw new InvalidOperationException(
-                LocalizationManager.Text(
-                    "請先選擇 Android 裝置。",
-                    "Select an Android device first."));
-        }
-
-        AdbDeviceInfo? selectedDevice = _adbDevices.FirstOrDefault(
-            device => device.Serial.Equals(
-                preference.DeviceSerial,
-                StringComparison.OrdinalIgnoreCase));
-        if (selectedDevice == null)
-        {
-            await RefreshConnectedDevicesAsync();
-            selectedDevice = _adbDevices.FirstOrDefault(device =>
-                device.Serial.Equals(
-                    preference.DeviceSerial,
-                    StringComparison.OrdinalIgnoreCase));
-        }
-        if (selectedDevice == null)
-        {
-            throw new InvalidOperationException(
-                LocalizationManager.Text(
-                    "選擇的 Android 裝置已中斷連線。",
-                    "The selected Android device is no longer connected."));
-        }
+        AdbDeviceInfo selectedDevice = await RequireSelectedDeviceAsync(preference.DeviceSerial);
 
         EnsureDeviceAssignmentAvailable(
             TouchpadSessionKey,

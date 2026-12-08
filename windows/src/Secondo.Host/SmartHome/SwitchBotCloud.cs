@@ -5,22 +5,10 @@ using System.Text.Json;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// SwitchBot's own API, which is free and needs no subscription.
-/// </summary>
-/// <remarks>
-/// The hardware split matters here. A Bot or a sensor is Bluetooth only; the Hub
-/// Mini is the Wi-Fi half that bridges them and holds the infrared remotes. So
-/// the LAN scan finds the hub and nothing behind it, while this call returns
-/// every paired device with the name its owner gave it. The token and secret
-/// come from the phone app: 個人 → 偏好設定 → tap 「App 版本」 ten times →
-/// 開發者選項.
-/// </remarks>
 internal static class SwitchBotCloud
 {
     private const string Root = "https://api.switch-bot.com/v1.1";
 
-    /// <summary>The header-only surface a signed-in token authenticates against.</summary>
     private const string LegacyRoot = "https://api.switch-bot.com/v1.0";
 
     private static readonly HttpClient Client = new()
@@ -28,14 +16,6 @@ internal static class SwitchBotCloud
         Timeout = TimeSpan.FromSeconds(15),
     };
 
-    /// <summary>
-    /// Sign a request the way v1.1 requires.
-    /// </summary>
-    /// <remarks>
-    /// The signature is over token + millisecond timestamp + nonce, keyed with
-    /// the secret. The server rejects a stale timestamp, so each call signs
-    /// afresh rather than reusing a header.
-    /// </remarks>
     private static HttpRequestMessage Sign(
         HttpMethod method,
         string path,
@@ -43,10 +23,6 @@ internal static class SwitchBotCloud
         string secret,
         string? body = null)
     {
-        // An empty secret means the token came from signing in rather than from
-        // the app's developer screen. Those tokens are bearer credentials for
-        // the older v1.0 surface, which authenticates on the header alone; only
-        // the v1.1 token-and-secret pair is signed.
         bool signed = secret.Length > 0;
         var request = new HttpRequestMessage(
             method,
@@ -154,7 +130,6 @@ internal static class SwitchBotCloud
             }
         }
 
-        // The infrared remotes the hub replays are devices to their owner too.
         if (payload.TryGetProperty("infraredRemoteList", out JsonElement remotes)
             && remotes.ValueKind == JsonValueKind.Array)
         {
@@ -182,14 +157,6 @@ internal static class SwitchBotCloud
         return found;
     }
 
-    /// <summary>
-    /// Ask each device for its state, where the type has one to report.
-    /// </summary>
-    /// <remarks>
-    /// An infrared remote has no state at all — the hub only ever blinks a
-    /// command at it — and a Bot reports a press, not a level, so only the types
-    /// that answer are asked.
-    /// </remarks>
     private static async Task FillStateAsync(
         List<SmartHomeDevice> devices,
         string token,
@@ -200,9 +167,6 @@ internal static class SwitchBotCloud
         {
             SmartHomeDevice device = devices[index];
 
-            // A device with readings is asked too. Only switchable ones were
-            // asked before, so a thermometer — the one device that exists
-            // purely to report something — reported nothing.
             bool reports = device.Capabilities.Any(
                 capability => capability.Control == SmartHomeControl.Reading);
             if (!device.Id.StartsWith("switchbot:", StringComparison.Ordinal)
@@ -232,9 +196,6 @@ internal static class SwitchBotCloud
                         ? percent
                         : null,
 
-                // Each reading is named after the field it comes from, so the
-                // status answers them all without a table mapping one to the
-                // other.
                 Capabilities =
                 [
                     .. device.Capabilities.Select(capability =>
@@ -258,22 +219,9 @@ internal static class SwitchBotCloud
         return devices[0];
     }
 
-    /// <summary>
-    /// What each SwitchBot device type can actually be told to do.
-    /// </summary>
-    /// <remarks>
-    /// The capability ids double as the command the API is sent, so a control
-    /// that appears on a key is one the device documents. A type not listed here
-    /// is reported with no controls rather than with a guess: a meter reports a
-    /// temperature and takes no orders, and inventing a switch for it would put a
-    /// dead key on the deck.
-    /// </remarks>
     internal static IReadOnlyList<SmartHomeCapability> CapabilitiesFor(string type) =>
         type switch
         {
-            // The Bot presses a physical button. In its press mode there is no
-            // on and off at all, only a press, so both are offered and the
-            // editor keeps whichever the device is set to.
             "Bot" =>
             [
                 SmartHomeCapabilities.Power(),
@@ -292,9 +240,6 @@ internal static class SwitchBotCloud
                 SmartHomeCapabilities.Colour(),
             ],
 
-            // A curtain has a position, not a brightness. Calling it brightness
-            // put a dial on the deck labelled with the wrong word and sent the
-            // wrong command.
             "Curtain" or "Curtain3" or "Roller Shade" =>
             [
                 SmartHomeCapabilities.Power(SmartHomeText.Pick("開合", "Open / close")),
@@ -317,9 +262,6 @@ internal static class SwitchBotCloud
                 },
             ],
 
-            // A lock is never On and Off. Which way a toggle would move is
-            // exactly the thing nobody can tell from across the room, so the two
-            // directions are separate, named, and marked as consequential.
             "Lock" or "Smart Lock" or "Smart Lock Pro" or "Lock Lite"
                 or "Lock Ultra" =>
             [
@@ -400,9 +342,6 @@ internal static class SwitchBotCloud
                 SmartHomeCapabilities.Power(SmartHomeText.Pick("開合", "Open / close")),
             ],
 
-            // A meter, a sensor or the hub takes no orders. It does have
-            // something to say, though, and saying nothing at all was the bug:
-            // a thermometer appeared on the list as a name with no temperature.
             "Meter" or "MeterPlus" or "Meter Pro" or "WoIOSensor"
                 or "Hub 2" or "Hub 3" =>
                 Readings(Temperature, Humidity, Battery),
@@ -428,15 +367,6 @@ internal static class SwitchBotCloud
             _ => [],
         };
 
-    /// <summary>What the hub can blink at a given kind of appliance.</summary>
-    /// <remarks>
-    /// Every remote used to get a single power key, which made a television
-    /// and an air conditioner the same object and threw away everything the
-    /// hub can actually send. A remote has no state to read back — the hub
-    /// only ever blinks — so these are all actions, except the air
-    /// conditioner's, whose one command carries temperature, mode and fan
-    /// speed together and so has to be set rather than nudged.
-    /// </remarks>
     internal static IReadOnlyList<SmartHomeCapability> InfraredCapabilitiesFor(
         string remoteType) =>
         remoteType switch
@@ -507,8 +437,6 @@ internal static class SwitchBotCloud
                 new SmartHomeCapability("dimmer", SmartHomeText.Pick("調暗", "Dimmer"), SmartHomeControl.Action),
             ],
 
-            // Air purifier, water heater, projector, vacuum and the rest take
-            // only a power command through the hub.
             _ => [SmartHomeCapabilities.Power()],
         };
 
@@ -545,14 +473,6 @@ internal static class SwitchBotCloud
     private static IReadOnlyList<SmartHomeCapability> Readings(
         params SmartHomeCapability[] readings) => readings;
 
-    /// <summary>
-    /// One reading out of a status, whatever shape the API wrote it in.
-    /// </summary>
-    /// <remarks>
-    /// A temperature comes back as a number, a contact sensor's state as a
-    /// word, and a motion sensor's as true or false, so all three are read
-    /// rather than assuming the first.
-    /// </remarks>
     private static string? Reading(JsonElement status, string field)
     {
         if (!status.TryGetProperty(field, out JsonElement value))

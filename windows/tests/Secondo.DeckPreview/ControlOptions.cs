@@ -36,7 +36,6 @@ internal static partial class Program
         string[] ids = definitions.Select(item => (string)item.GetType().GetProperty("Id")!.GetValue(item)!).ToArray();
         if (ids.Any(id => id.StartsWith("dial.") || id.StartsWith("fader."))) throw new InvalidOperationException("Library still exposes control shapes.");
         var operations = (ComboBox)editor.FindName("ControlOperationComboBox");
-        // Components are always visible; there is no workspace tab.
         VirtualDeckButton Add(string id)
         {
             if (((Grid)editor.FindName("KeyActionsOverlay")).IsVisible)
@@ -65,8 +64,6 @@ internal static partial class Program
                 operations.SelectedValue = operation; Pump();
                 if (operations.SelectedValue as string != operation) throw new InvalidOperationException("Operation choice disappeared: " + id + "/" + operation);
                 if (key.Control != (operation is "fader" or "dial" ? operation : "key")) throw new InvalidOperationException("Incorrect control: " + id + "/" + operation);
-                // A knob is round, so it squares up to its shorter side;
-                // everything else keeps the size it had.
                 bool sized = operation == "dial" ? key.ColumnSpan == 2 && key.RowSpan == 2 : key.ColumnSpan == 3 && key.RowSpan == 2;
                 if (!sized || key.Title != "Custom label" || key.Icon != "asset:custom"
                     || key.Actions[0].Settings["customSetting"] != "keep") throw new InvalidOperationException("Control choice lost existing settings.");
@@ -91,7 +88,6 @@ internal static partial class Program
         {
             light.ColumnSpan = 3; light.RowSpan = 2;
             lightOperation.SelectedValue = operation; Pump();
-            // A knob squares up to its shorter side; the rest keep their size.
             bool sized = operation == "dial" ? light.ColumnSpan == 2 && light.RowSpan == 2 : light.ColumnSpan == 3 && light.RowSpan == 2;
             if (light.Control != (operation is "dial" or "fader" ? operation : "key") || !sized)
                 throw new InvalidOperationException("Lamp operation resets control or custom size: " + operation);
@@ -107,8 +103,6 @@ internal static partial class Program
         SaveAuditBitmap(Path.Combine(output, "lamp-colour.png"), CaptureAuditElement(editor, 1380, 840));
         addMode.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump();
         VirtualDeckButton mode = page.Buttons.Single(key => key.Actions[0].Settings.GetValueOrDefault("capability") == "lightMode");
-        // The key switches between white and colour; it is not an on/off
-        // switch, so it must not carry an ON/OFF badge.
         if (mode.Toggle || mode.Icon != "lightmode" || mode.Control != "key" || mode.Actions[0].Value != "toggle") throw new InvalidOperationException("Mode key is not configured as a white/colour switch.");
         SaveAuditBitmap(Path.Combine(output, "lamp-mode.png"), CaptureAuditElement(editor, 1380, 840));
         selected.SetValue(editor, light); inspect.Invoke(editor, null); render.Invoke(editor, null); Pump();

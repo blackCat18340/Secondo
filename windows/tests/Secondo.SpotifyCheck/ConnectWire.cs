@@ -5,9 +5,6 @@ namespace Secondo.SpotifyCheck;
 
 internal static partial class Program
 {
-    // Minimal, bounded experimental codec, not a replacement for a protobuf
-    // library. Field numbers were checked against spotcontrol's schemas at
-    // ec66eae39fe5a7b0a51a59aeebb29d2658865446 (connect.proto/player.proto).
     private static class ConnectWire
     {
         internal const int MaximumBytes = 1024 * 1024;

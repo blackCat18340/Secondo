@@ -14,9 +14,6 @@ internal static partial class SpotifyClient
     private static void InvalidateChangedResource(string path)
     {
         string resource = path.Split('?')[0];
-        // Volume does not change the track, context, queue or library. Keep
-        // their cache; a visible fader invalidates the shared player once
-        // after its final sample settles, not after each intermediate PUT.
         if (resource == "me/player/volume") return;
         if (resource == "me/player" || resource.StartsWith("me/player/", StringComparison.Ordinal))
             InvalidatePlaybackReads(resource is "me/player" or "me/player/play" or "me/player/next"

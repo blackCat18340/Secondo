@@ -11,9 +11,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    // Every state the media panel editor can be in, captured from the real
-    // window. Nothing here touches a panel, the user's library or their
-    // saved layouts: the store is a throwaway folder under the output.
     private static void RenderMediaManual(string output)
     {
         Directory.CreateDirectory(output);
@@ -54,8 +51,6 @@ internal static partial class Program
             Deselect();
             Shot("01-nothing-selected");
 
-            // The widget half of the library sits under the media half, so
-            // the shot of it closes the one above.
             ((Expander)editor.FindName("MediaCategory")).IsExpanded = false; Pump(); Settle(120);
             Shot("02-library-widgets");
             ((Expander)editor.FindName("MediaCategory")).IsExpanded = true; Pump(); Settle(120);
@@ -73,8 +68,6 @@ internal static partial class Program
                          ("08-appearance", "外觀"), ("09-type", "字體"),
                      })
             {
-                // A popup is its own window, so a shot of the editor would
-                // not contain it: it is captured from its own content.
                 OpenSection(chinese);
                 var panel = (System.Windows.Controls.Primitives.Popup)editor.FindName("WidgetSectionPopup");
                 var card = (FrameworkElement)panel.Child;
@@ -82,7 +75,6 @@ internal static partial class Program
                     card, (int)Math.Ceiling(card.ActualWidth), (int)Math.Ceiling(card.ActualHeight)));
                 if (chinese == "字體")
                 {
-                    // The font list, each name drawn in its own face.
                     ComboBox fonts = AuditChildren(card).OfType<ComboBox>()
                         .First(box => box.Parent is DockPanel row
                             && System.Windows.Automation.AutomationProperties.GetName(row) == "字體");
@@ -96,8 +88,6 @@ internal static partial class Program
                 ClosePopup();
             }
 
-            // Two widgets held at once: the strip stands down to what both
-            // of them have, which is nothing but the actions.
             Select(widgets[0]);
             var selection = (HashSet<string>)typeof(MediaLayoutEditor)
                 .GetField("_widgetSelection", Hidden)!.GetValue(editor)!;
@@ -106,8 +96,6 @@ internal static partial class Program
             Render();
             Shot("10-two-widgets");
 
-            // One of the pictures already in the library, so the shots show
-            // a real layer. Nothing is imported or written back.
             var assets = (Dictionary<string, MediaLibraryItem>)typeof(MediaLayoutEditor)
                 .GetField("_assets", Hidden)!.GetValue(editor)!;
             MediaLibraryItem asset = assets.Values.OrderBy(item => item.Path).First();
@@ -123,8 +111,6 @@ internal static partial class Program
             Shot("15-zoomed");
             Invoke(editor, "SetCanvasZoom", 1.0); Pump();
 
-            // A saved layout, so the picker has a row with its own delete.
-            // This writes only into the throwaway store above.
             var store = (MediaLayoutStore)typeof(MediaLayoutEditor)
                 .GetField("_layouts", Hidden)!.GetValue(editor)!;
             store.Save(null, LocalizationManager.Text("客廳", "Living room"),

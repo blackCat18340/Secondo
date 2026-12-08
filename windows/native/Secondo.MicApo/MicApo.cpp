@@ -23,9 +23,6 @@ MicApoInjectBuffer* sharedInjection = nullptr;
 HANDLE sharedInjectionMapping = nullptr;
 ULONG injectionUsers = 0;
 
-// Acquisition and release happen only on setup/destruction threads. All
-// streams in an audiodg process share one locked view, avoiding quota
-// exhaustion when several applications record the microphone at once.
 MicApoInjectBuffer* AcquireInjection()
 {
     AcquireSRWLockExclusive(&injectionGate);
@@ -36,9 +33,6 @@ MicApoInjectBuffer* AcquireInjection()
         bool created = false;
         if (!mapping)
         {
-            // A recording graph can start before the service at boot. Create
-            // an inactive section on this setup thread, so the service can
-            // publish into it later without an audio-thread IPC retry.
             PSECURITY_DESCRIPTOR descriptor = nullptr;
             if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
                 L"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;LS)", SDDL_REVISION_1, &descriptor, nullptr))
@@ -88,13 +82,6 @@ void ReleaseInjection()
     }
     ReleaseSRWLockExclusive(&injectionGate);
 }
-// Declare the implemented interfaces. The observed activation failure was
-// rejection of COM aggregation, not this interface list.
-//
-// APO_REG_PROPERTIES ends in a one-element interface array that the caller is
-// expected to over-allocate, so the extra entries live in a struct that puts
-// them immediately after it. Laid out this way the whole thing is one
-// contiguous APO_REG_PROPERTIES with four interfaces.
 struct MicApoRegistration
 {
     APO_REG_PROPERTIES properties;
@@ -148,17 +135,10 @@ class MicApo final : public IAudioProcessingObject, public IAudioProcessingObjec
     public IAudioProcessingObjectConfiguration, public IAudioSystemEffects2
 {
 public:
-    // Each instance owns whole pages, so unlocking one never unlocks a heap
-    // page containing another active instance's realtime state.
     static void* operator new(size_t size, const std::nothrow_t&) noexcept
         { return VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); }
     static void operator delete(void* memory) noexcept { if (memory) VirtualFree(memory, 0, MEM_RELEASE); }
     static void operator delete(void* memory, const std::nothrow_t&) noexcept { operator delete(memory); }
-    // The audio engine creates its effects aggregated: it passes its own
-    // controlling IUnknown and asks for the inner one back. Refusing that
-    // is why this class was never instantiated inside audiodg, however it
-    // was attached to an endpoint. Unaggregated, the object controls
-    // itself, which is the same code with the outer pointing at the inner.
     explicit MicApo(IUnknown* outer) : outer_(outer ? outer : &inner_)
     {
         inner_.self = this;
@@ -168,7 +148,6 @@ public:
             TraceLoggingBool(outer != nullptr, "Aggregated"));
     }
 
-    /// The non-delegating IUnknown, which is what an aggregator holds.
     IUnknown* Inner() { return &inner_; }
     ~MicApo()
     {
@@ -188,9 +167,6 @@ public:
         --objects;
     }
 
-    // Everything handed out carries this vtable, so an aggregated object
-    // answers its owner's identity rather than its own, which is the whole
-    // point of aggregation.
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid, void** result) override
     {
         return outer_->QueryInterface(iid, result);
@@ -229,10 +205,6 @@ public:
                     PropVariantClear(&identity);
                     TraceLoggingWrite(micProbeEvents, "EndpointIdentified", TraceLoggingInt64(endpointHash_, "EndpointHash"));
                 }
-                // The final collection entry is the real audio endpoint
-                // (APOInitSystemEffects2 contract). Its MMDevice ID is the
-                // identity selected by the service; the DirectSound GUID
-                // above need not be assumed to be the same identifier.
                 UINT count = 0;
                 IMMDevice* endpoint = nullptr;
                 if (effects->pDeviceCollection && SUCCEEDED(effects->pDeviceCollection->GetCount(&count))
@@ -257,7 +229,6 @@ public:
             }
         }
         else if (data) return E_INVALIDARG;
-        // A pass-through has no settings and does not alter existing endpoint properties.
         OpenProbeCounters();
         initialized_ = true;
         TraceLoggingWrite(micProbeEvents, "Initialized");
@@ -272,7 +243,7 @@ public:
     {
         if (!ids || !count) return E_POINTER;
         *ids = nullptr;
-        *count = 0; // No signal processing effect is applied by this prototype.
+        *count = 0;
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE LockForProcess(UINT32 inputs, APO_CONNECTION_DESCRIPTOR** input,
@@ -294,10 +265,6 @@ public:
         channels_ = inFormat.dwSamplesPerFrame;
         bytesPerFrame_ = channels_ * inFormat.dwBytesPerSampleContainer;
         maxFrames_ = maxFrames;
-        // Mixing is only attempted on float samples. Anything else would mean
-        // converting on the realtime thread, which is the one place that must
-        // not do arithmetic it can avoid; the engine gives this endpoint
-        // float, and when it does not the microphone simply passes through.
         mixable_ = inFormat.dwBytesPerSampleContainer == sizeof(float);
         injectionStep_ = 48000.0 / inFormat.fFramesPerSecond;
         OpenInjection(static_cast<LONG>(inFormat.dwSamplesPerFrame),
@@ -335,8 +302,6 @@ public:
     HRESULT STDMETHODCALLTYPE GetRegistrationProperties(APO_REG_PROPERTIES** properties) override
     {
         if (!properties) return E_POINTER;
-        // The declared interfaces run past the end of the struct, so the
-        // copy is the whole storage, not sizeof(APO_REG_PROPERTIES).
         *properties = static_cast<APO_REG_PROPERTIES*>(CoTaskMemAlloc(sizeof(registrationStorage)));
         if (!*properties) return E_OUTOFMEMORY;
         std::memcpy(*properties, &registrationStorage, sizeof(registrationStorage));
@@ -360,7 +325,6 @@ public:
     void STDMETHODCALLTYPE APOProcess(UINT32 inputs, APO_CONNECTION_PROPERTY** input,
         UINT32 outputs, APO_CONNECTION_PROPERTY** output) override
     {
-        // No allocation, locks, IPC waits, file operations or tracing.
         if (outputs != 1 || !output || !output[0]) return;
         auto* destination = output[0];
         if (!locked_ || inputs != 1 || !input || !input[0]
@@ -392,8 +356,6 @@ public:
                     reinterpret_cast<const void*>(source->pBuffer),
                     static_cast<size_t>(source->u32ValidFrameCount) * bytesPerFrame_);
         }
-        // Silent input is not read. The mixer materializes silence only when
-        // there are queued samples; otherwise the pass-through flags survive.
         destination->u32ValidFrameCount = source->u32ValidFrameCount;
         destination->u32BufferFlags = source->u32BufferFlags;
         MixInjected(destination);
@@ -405,7 +367,6 @@ public:
         }
     }
 
-    // Optional scalar-only diagnostics. Never save or transmit microphone PCM.
     void RecordPeak(const APO_CONNECTION_PROPERTY* buffer, volatile LONG* maximum)
     {
         if (!mixable_ || buffer->u32BufferFlags != BUFFER_VALID || !buffer->pBuffer) return;
@@ -416,7 +377,6 @@ public:
             if (std::isfinite(samples[index])) peak = (std::max)(peak, std::abs(samples[index]));
         const LONG value = static_cast<LONG>((std::min)(peak, 1000.0f) * 1000000.0f);
         LONG previous = *maximum;
-        // Bounded even when several recording clients share these counters.
         for (int attempt = 0; attempt < 3 && value > previous; ++attempt)
         {
             const LONG observed = InterlockedCompareExchange(maximum, value, previous);
@@ -425,7 +385,6 @@ public:
         }
     }
 
-    /// Add whatever the desktop app has queued into the captured frames.
     void MixInjected(APO_CONNECTION_PROPERTY* destination)
     {
         if (!inject_ || !mixable_ || !destination->pBuffer) return;
@@ -473,9 +432,6 @@ public:
                 }
                 if (!std::isfinite(sample)) sample = 0;
                 const float contribution = sample * level;
-                // The service publishes silence between clips. Zero must
-                // leave microphone samples (including >1 floats) and silent
-                // buffer flags completely untouched.
                 if (contribution == 0) continue;
                 if (silent)
                 {
@@ -486,7 +442,6 @@ public:
                 }
                 float mixed = out[static_cast<size_t>(frame) * channels_ + lane]
                     + contribution;
-                // Clipping here is the last chance before the engine sees it.
                 if (mixed > 1.0f) mixed = 1.0f;
                 else if (mixed < -1.0f) mixed = -1.0f;
                 out[static_cast<size_t>(frame) * channels_ + lane] = mixed;
@@ -501,9 +456,6 @@ public:
     {
         if (!result) return E_POINTER;
         *result = nullptr;
-        // Its own identity, never a delegating pointer: two objects that
-        // answer the same IUnknown are one object as far as COM is
-        // concerned, and the aggregator needs this one.
         if (iid == __uuidof(IUnknown))
         {
             *result = static_cast<IUnknown*>(&inner_);
@@ -519,12 +471,6 @@ public:
         else if (iid == __uuidof(IAudioSystemEffects) || iid == __uuidof(IAudioSystemEffects2))
             *result = static_cast<IAudioSystemEffects2*>(this);
         else return E_NOINTERFACE;
-        // These pointers carry the delegating vtable, so whoever holds one
-        // will release it against the owner. Counting it here instead would
-        // credit this object and debit the owner, which drove the owner's
-        // count below zero and destroyed it underneath us -- audiodg died
-        // of exactly that, inside ntdll, the instant the engine let go of
-        // the first interface it had taken.
         static_cast<IUnknown*>(static_cast<IAudioProcessingObject*>(this))->AddRef();
         return S_OK;
     }
@@ -555,7 +501,6 @@ public:
     std::atomic<ULONG> references_{1};
 
 private:
-    /// Attach to the desktop app's queue, and tell it the format to write.
     void OpenInjection(LONG channels, LONG sampleRate)
     {
         if (!inject_)
@@ -575,7 +520,7 @@ private:
         if (!mapping_)
         {
             TraceLoggingWrite(micProbeEvents, "ProbeMappingUnavailable", TraceLoggingUInt32(GetLastError(), "Error"));
-            return; // Optional diagnostics must never prevent microphone use.
+            return;
         }
         auto* view = static_cast<MicApoProbeCounters*>(MapViewOfFile(mapping_,
             FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, sizeof(MicApoProbeCounters)));
@@ -624,18 +569,10 @@ public:
     }
     HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown* outer, REFIID iid, void** result) override
     {
-        // Entered before anything can refuse: the engine was seen taking
-        // this factory three times with no instance ever constructed, and
-        // without a mark here there is no telling whether it never called,
-        // called with an outer object, or asked for an interface this class
-        // does not answer to.
         TraceLoggingWrite(micProbeEvents, "CreateInstanceEntered",
             TraceLoggingGuid(iid, "InterfaceId"), TraceLoggingBool(outer != nullptr, "Aggregated"));
         if (!result) return E_POINTER;
         *result = nullptr;
-        // COM allows only IUnknown to be asked for while aggregating: any
-        // other interface would hand out a pointer whose identity belongs
-        // to the owner before the owner exists.
         if (outer && iid != __uuidof(IUnknown))
         {
             TraceLoggingWrite(micProbeEvents, "CreateInstanceRefused",
@@ -663,11 +600,6 @@ private:
 
 STDAPI DllGetClassObject(REFCLSID clsid, REFIID iid, void** result)
 {
-    // The interface asked for, and what this call answered. The engine was
-    // seen asking for the class three times and never creating an instance,
-    // which means this function failed -- and the only way it can fail on a
-    // matching class is the factory refusing the interface. Without the
-    // interface in the record there is no way to tell which one.
     TraceLoggingWrite(micProbeEvents, "ClassFactoryRequested",
         TraceLoggingGuid(clsid, "ClassId"), TraceLoggingGuid(iid, "InterfaceId"));
     if (!result) return E_POINTER;

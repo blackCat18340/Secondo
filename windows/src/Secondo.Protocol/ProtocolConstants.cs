@@ -2,7 +2,7 @@ namespace Secondo.Protocol;
 
 public static class ProtocolConstants
 {
-    public const uint Magic = 0x31474253; // ASCII SBG1, little-endian
+    public const uint Magic = 0x31474253;
     public const ushort Version = 1;
     public const int HeaderSize = 32;
     public const int MaxPayloadSize = 16 * 1024 * 1024;

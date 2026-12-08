@@ -27,21 +27,14 @@ internal static class DarkWindowChrome
     [DllImport("user32.dll")]
     private static extern int SetWindowCompositionAttribute(IntPtr hwnd, ref CompositionData data);
 
-    /// <summary>
-    /// Keeps Windows from drawing anything of its own behind a transparent
-    /// window: no Mica or acrylic, no blur, no rounded frame or border. Left
-    /// to its default, or to a tweak tool that gives every window a backdrop,
-    /// the transparent edge of the window fills with a blurred band.
-    /// </summary>
     internal static void NoBackdrop(IntPtr handle)
     {
-        int none = 1; // DWMSBT_NONE, not AUTO
+        int none = 1;
         _ = DwmSetWindowAttribute(handle, SystemBackdropType, ref none, sizeof(int));
-        int square = 1; // DWMWCP_DONOTROUND
+        int square = 1;
         _ = DwmSetWindowAttribute(handle, WindowCornerPreference, ref square, sizeof(int));
-        int noBorder = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+        int noBorder = unchecked((int)0xFFFFFFFE);
         _ = DwmSetWindowAttribute(handle, BorderColor, ref noBorder, sizeof(int));
-        // ACCENT_DISABLED: the older blur-behind that tools also use.
         int size = Marshal.SizeOf<AccentPolicy>();
         IntPtr accent = Marshal.AllocHGlobal(size);
         try

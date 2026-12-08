@@ -5,8 +5,6 @@ namespace Secondo.Host.Input;
 
 internal static partial class SpotifyClient
 {
-    // Migration marker only: reject credentials issued for the retired shared
-    // application without shipping its Client ID as an authentication option.
     private const string RetiredSharedClientIdHash =
         "76D240A0BCBB0D5F5649041AE3039C2F4133512F0065FEB7746A52F5305C3871";
 

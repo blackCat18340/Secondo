@@ -102,9 +102,6 @@ internal static class DisplayConfigTopology
             preserved);
         if (selectedIndex < 0)
         {
-            // IddCx monitor arrival and CCD path enumeration do not become
-            // visible atomically. The caller retries while Windows finishes
-            // publishing the connected path.
             return new DisplayConfigActivationResult(
                 gdiDeviceName,
                 monitorDevicePath,
@@ -152,8 +149,6 @@ internal static class DisplayConfigTopology
             checked((uint)configuration.Modes.Length), configuration.Modes, flags);
         const uint flags = SdcUseSuppliedDisplayConfig
             | SdcVirtualModeAware | SdcVirtualRefreshRateAware;
-        // Supply every existing mode explicitly. Never ask Windows to choose
-        // a historical topology or relax the modes of unrelated monitors.
         int result = setConfiguration(configuration, flags | SdcValidate);
         if (result != ErrorSuccess)
         {
@@ -186,7 +181,7 @@ internal static class DisplayConfigTopology
         }
         selected = SelectUnusedSource(selected, paths, builder.Paths);
         selected.Flags = (selected.Flags | DisplayConfigPathActive) & ~DisplayConfigPathBoostRefreshRate;
-        selected.TargetInfo.Rotation = 1; // identity; saved orientation is applied later
+        selected.TargetInfo.Rotation = 1;
         selected.TargetInfo.Scaling = 1;
         selected.TargetInfo.RefreshRate = preferred.TargetMode.VSyncFrequency;
         selected.TargetInfo.ScanLineOrdering = preferred.TargetMode.ScanLineOrdering;
@@ -223,7 +218,6 @@ internal static class DisplayConfigTopology
         {
             foreach (DisplayConfigPathInfo path in preserved.Paths)
             {
-                // A monitor unplugged during creation must not be resurrected.
                 if (!paths.Any(current => SameTarget(current, path)
                     && current.TargetInfo.TargetAvailable != 0))
                 {
@@ -491,8 +485,6 @@ internal static class DisplayConfigTopology
                 {
                     throw new InvalidOperationException("Conflicting modes in a clone group.");
                 }
-                // Every target in a newly relocated clone group shares its
-                // chosen position; do not copy back the old overlapping one.
                 source = shared;
             }
             else if (placeIfNeeded)
@@ -589,7 +581,7 @@ internal static class DisplayConfigTopology
             }
             catch (OverflowException)
             {
-                return 8; // ERROR_NOT_ENOUGH_MEMORY
+                return 8;
             }
 
             operation = "QueryDisplayConfig";
@@ -651,8 +643,6 @@ internal static class DisplayConfigTopology
             {
                 continue;
             }
-            // A populated target identity is authoritative. GDI source names
-            // are reassigned during arrival and must never select another target.
             if (!string.IsNullOrWhiteSpace(monitorDevicePath) && !targetMatches)
             {
                 continue;

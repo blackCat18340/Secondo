@@ -88,8 +88,6 @@ internal static partial class Program
             Invoke(window, "OpenVirtualDeckSettingsPanel"); Pump();
             Check(SelectedTransport() == "Usb", "Initial opening must still fall back when the saved device is unavailable.");
 
-            // The touchpad and display switches snapped back to the saved
-            // phone's transport, so clicking the other side did nothing.
             string Field(string name) => type.GetField(name, hidden)!.GetValue(window)!.ToString()!;
             var touchpad = (TouchpadPreference)type.GetField("_touchpadPreference", hidden)!.GetValue(window)!;
             type.GetField("_touchpadPreference", hidden)!.SetValue(window,

@@ -64,9 +64,6 @@ class _SecondoAppState extends State<SecondoApp>
     theme: ThemeData(
       brightness: Brightness.dark,
       useMaterial3: true,
-      // The Windows application's own colours. The Material default seed
-      // painted every control mint green, which belongs to no part of this
-      // product.
       scaffoldBackgroundColor: WindowsStyle.well,
       colorScheme:
           ColorScheme.fromSeed(

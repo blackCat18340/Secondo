@@ -13,9 +13,6 @@ internal static partial class Program
             return await RunNativeMediaCheckAsync(args[1]);
         if (args[0] == "--connect-probe")
             return await RunConnectProtocolProbeAsync(args.Length > 1 ? args[1] : "artifacts/spotify-connect/probe.json");
-        // Registers a non-player observer so the Connect cluster will hand
-        // over the live queue, then deactivates it again. Still sends no
-        // playback command.
         if (args[0] == "--connect-state")
             return await RunConnectProtocolProbeAsync(
                 args.Length > 1 ? args[1] : "artifacts/spotify-connect/state.json", inspectState: true);
@@ -51,9 +48,6 @@ internal static partial class Program
         }
         if (args[0] == "--dump-list")
         {
-            // Exactly what the deck's track-list key computes, so "the list
-            // is wrong" can be settled against what Spotify actually says
-            // rather than against a screenshot. Read-only; two requests.
             SpotifyClient.LimitStatePath = null;
             var key = new VirtualDeckButton
             {
@@ -77,10 +71,6 @@ internal static partial class Program
         }
         if (args[0] == "--watch-local")
         {
-            // Does the media session actually report a change? The deck
-            // reuses its last reading until this counter moves, and every
-            // cloud read hangs off that reading, so a counter that does not
-            // move is a deck that does not update.
             var truth = new SpotifyLocalMedia();
             ulong first = SpotifyLocalMedia.CurrentRevision();
             Console.WriteLine($"start revision={first}");
@@ -114,9 +104,6 @@ internal static partial class Program
         }
         if (args[0] == "--probe-press")
         {
-            // The deck's own playlist action, then the list every half
-            // second, so "it needs two presses" is measured here instead of
-            // reported from the other side of the screen.
             SpotifyClient.LimitStatePath = null;
             var key = new VirtualDeckButton
             {
@@ -149,9 +136,6 @@ internal static partial class Program
         if (args[0] == "--live-external") return await RunExternalChangeAuditAsync(args);
         if (args[0] == "--probe-flow")
         {
-            // Press the playlist and pick a row in one process, the way the
-            // deck does it, so what the list keeps above the picked song is
-            // measured instead of inferred from two separate runs.
             SpotifyClient.LimitStatePath = null;
             var flowKey = new VirtualDeckButton
             {
@@ -185,8 +169,6 @@ internal static partial class Program
                 await Task.Delay(800);
                 Print("  after:", await SpotifyClient.ReadTrackListAsync(flowKey, default));
             }
-            // What Spotify itself says, for the same moment, so the deck's
-            // list can be checked against it rather than against a memory.
             string raw = await SpotifyClient.RawReadAsync("me/player/queue", default);
             using (var doc = JsonDocument.Parse(raw[raw.IndexOf('{')..]))
             {
@@ -201,8 +183,6 @@ internal static partial class Program
         }
         if (args[0] == "--probe-pick")
         {
-            // Picking a row the way the deck picks it, then the list, so
-            // "the songs above it vanished" is measured rather than relayed.
             SpotifyClient.LimitStatePath = null;
             var pickKey = new VirtualDeckButton
             {
@@ -257,9 +237,6 @@ internal static partial class Program
         }
         if (args[0] == "--probe-playlist")
         {
-            // One read-only request, so "Spotify refuses this playlist" can
-            // be read from Spotify's own reason instead of inferred from a
-            // status code.
             SpotifyClient.LimitStatePath = null;
             foreach (string id in args.Skip(1))
             {
@@ -271,9 +248,6 @@ internal static partial class Program
         }
         if (args[0] == "--probe-refresh")
         {
-            // A playlist Spotify refuses is refused again on every refresh.
-            // This is what the list looks like after one: the same songs, or
-            // a list gone stale.
             SpotifyClient.LimitStatePath = null;
             var refreshKey = new VirtualDeckButton
             {
@@ -291,7 +265,6 @@ internal static partial class Program
         }
         if (args[0] == "--protocol-library")
         {
-            // The picker's listing, through the call the editor makes.
             SpotifyClient.LimitStatePath = null;
             var clock = Stopwatch.StartNew();
             var listing = await SpotifyClient.ReadProtocolLibraryAsync(default);
@@ -303,7 +276,6 @@ internal static partial class Program
         }
         if (args[0] == "--probe-cover")
         {
-            // What a playlist key costs to put a cover on it.
             SpotifyClient.LimitStatePath = null;
             foreach (string uri in args.Skip(1))
             {
@@ -324,9 +296,6 @@ internal static partial class Program
         }
         if (args[0] == "--measure-local")
         {
-            // What the deck actually does: ask once a second for as long as
-            // someone is looking at it. Counts how many of those asks reach
-            // the Windows media session rather than the last reading.
             int seconds = args.Length > 1 && int.TryParse(args[1], out int asked) ? Math.Clamp(asked, 1, 600) : 30;
             long before = SpotifyLocalMedia.NativeReads;
             var seen = new List<double>();

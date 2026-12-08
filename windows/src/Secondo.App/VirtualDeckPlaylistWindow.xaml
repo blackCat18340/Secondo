@@ -1,6 +1,3 @@
-<!-- Height follows the results. A fixed 620 left a third of the dialog empty
-     whenever the search found a handful, which reads as something failing to
-     load rather than as a short list. -->
 <Window x:Class="Secondo.App.VirtualDeckPlaylistWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -26,14 +23,7 @@
     </shell:WindowChrome.WindowChrome>
 
     <Window.Resources>
-        <!-- A list, not five cards.
 
-             Every row used to be its own rounded, bordered, filled rectangle
-             with a gap beneath it, so the eye counted containers before it
-             read any names. Rows now share one surface and are separated by a
-             hairline; the only row that draws anything is the chosen one, and
-             it says so with a rule down its left edge rather than by becoming
-             a box. Height comes down with the chrome. -->
         <Style x:Key="PickerListItem" TargetType="ListBoxItem">
             <Setter Property="Padding" Value="14,9"/>
             <Setter Property="Margin" Value="0"/>
@@ -252,11 +242,6 @@
                                                    Foreground="#FF9AA7B2"
                                                    TextTrimming="CharacterEllipsis"/>
                                     </StackPanel>
-                                    <!-- A tick on the chosen row, not a
-                                         chevron on every row. The chevron
-                                         promised somewhere to go; choosing is
-                                         the only thing a row does, so the mark
-                                         reports state instead. -->
                                     <TextBlock x:Name="RowMark"
                                                Grid.Column="2"
                                                HorizontalAlignment="Center"

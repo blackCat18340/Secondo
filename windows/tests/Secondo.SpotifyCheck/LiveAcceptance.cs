@@ -82,7 +82,6 @@ internal static partial class Program
         }
         finally
         {
-            // Restore user playback settings through the same local-only path.
             if (original is { Title.Length: > 0 })
             {
                 using var restore = new CancellationTokenSource(TimeSpan.FromSeconds(8));
@@ -114,8 +113,6 @@ internal static partial class Program
             : checks.Any(check => JsonSerializer.Serialize(check).Contains("\"BLOCKED\"", StringComparison.Ordinal)) ? 2 : 0;
     }
 
-    // Opt-in real-account diagnostics, before the fake-account setup in Main.
-    // It never elects an existing/possibly older app's broker or clears a limit.
     private static async Task<int> RunLiveProbeAsync(string output)
     {
         string directory = Path.GetDirectoryName(Path.GetFullPath(output))!;
@@ -138,7 +135,6 @@ internal static partial class Program
         }
         catch (Exception error)
         {
-            // Do not include HTTP request headers or credentials in reports.
             result = new { Error = error.GetType().Name, Detail = error.Message };
             exitCode = 2;
         }

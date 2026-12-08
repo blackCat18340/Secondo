@@ -7,7 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import '../protocol/packet.dart';
-import '../ui/input_surface.dart';
+import '../protocol/security.dart';
 import 'models.dart';
 import 'native_bridge.dart';
 import 'session.dart';
@@ -20,6 +20,8 @@ final class ReceiverController extends ChangeNotifier
   final assets = ReceiverAssets();
   ReceiverSession? session;
   ServerSocket? _server;
+
+  final _bridgeKey = BridgeSecurity.randomBytes(32);
   RawDatagramSocket? _discovery;
   BonsoirBroadcast? _bonjour;
   Future<void> _discoveryWrites = Future.value();
@@ -29,7 +31,6 @@ final class ReceiverController extends ChangeNotifier
   ActiveComposition? content;
   Map<String, dynamic> info = {}, video = {}, hello = {}, values = {};
 
-  /// See [AndroidVideoSurface.hybrid].
   bool surfaceControl = false;
   final Map<String, Map<String, dynamic>> states = {};
   final Map<String, List<double>> history = {};
@@ -49,9 +50,6 @@ final class ReceiverController extends ChangeNotifier
     notifyListeners();
     try {
       info = await native.deviceInfo();
-      // Asked once, before anything is drawn: Hybrid Composition++ hands the
-      // decoder's SurfaceView to SurfaceFlinger as its own layer instead of
-      // Flutter reading its own output back over the video every frame.
       surfaceControl = await HybridAndroidViewController.checkIfSupported()
           .onError((Object error, _) => false);
       for (final field in [
@@ -66,7 +64,6 @@ final class ReceiverController extends ChangeNotifier
       _server = await ServerSocket.bind(InternetAddress.anyIPv4, 28183);
       _server!.listen(
         (socket) {
-          // A discovery probe or a second computer cannot replace an active session.
           if (session != null || !_foreground) {
             socket.destroy();
             return;
@@ -78,6 +75,7 @@ final class ReceiverController extends ChangeNotifier
             native,
             this,
             info,
+            bridgeKey: _bridgeKey,
           );
           session = current;
           unawaited(current.run());
@@ -88,7 +86,7 @@ final class ReceiverController extends ChangeNotifier
         },
       );
       if (Platform.isAndroid) {
-        await native.startUsbBridge(28183);
+        await native.startUsbBridge(28183, _bridgeKey);
         _discovery = await RawDatagramSocket.bind(
           InternetAddress.anyIPv4,
           28182,
@@ -138,13 +136,8 @@ final class ReceiverController extends ChangeNotifier
     ...info,
     'deviceId': identity.id,
     'controlPort': 28183,
-    // From the installed package, not a constant here: the host decides
-    // whether to offer an update by comparing these with what it ships, so
-    // a number that drifts from the APK offers an update that cannot apply.
     'versionCode': integer(info['versionCode'], 60),
     'versionName': text(info['versionName'], '1.0.0'),
-    // 2: send a link to the build instead of the build itself. Flutter
-    // releases are far past the single-packet limit the Java receiver took.
     'networkUpdateVersion': 2,
     'virtualDeckProtocol': 3,
     'streaming': mode != ReceiverMode.waiting,
@@ -182,7 +175,6 @@ final class ReceiverController extends ChangeNotifier
 
   Future<void> disconnect() async => session?.close();
   Future<void> suspend() async {
-    // iOS suspends background sockets. Release input and return to discovery on resume.
     _foreground = false;
     await disconnect();
     await _discoveryWrites;

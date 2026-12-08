@@ -6,9 +6,7 @@ import 'package:flutter/services.dart';
 import '../receiver/controller.dart';
 import 'deck.dart' show DeckMarquee;
 
-/// The existing application theme, also used by the waiting screen.
 abstract final class WindowsStyle {
-  // PairingDialog.xaml and App.xaml, kept to the same names.
   static const page = Color(0xff1a1816);
   static const panel = Color(0xff201e1b);
   static const well = Color(0xff121110);
@@ -26,17 +24,16 @@ abstract final class WindowsStyle {
   static const display = 34.0;
 }
 
-/// Mirrors the editor resources in Windows App.xaml.
 abstract final class PairingStyle {
-  static const background = Color(0xff2a2724); // EditorCanvasBrush
-  static const ink = Color(0xffedeae4); // EditorInkBrush
-  static const muted = Color(0xff9a938a); // EditorMutedBrush
-  static const faceBorder = Color(0xff3a3531); // EditorRuleBrush
-  static const faceTop = Color(0xff1a1816); // EditorRailBrush
-  static const button = Color(0xff2c2926); // CardHoverBrush
-  static const buttonInk = Color(0xfff0f3f5); // TextBrush
-  static const accent = Color(0xff2f9271); // AccentBrush
-  static const request = Color(0xff34c99a); // SuccessBrush: a live request
+  static const background = Color(0xff2a2724);
+  static const ink = Color(0xffedeae4);
+  static const muted = Color(0xff9a938a);
+  static const faceBorder = Color(0xff3a3531);
+  static const faceTop = Color(0xff1a1816);
+  static const button = Color(0xff2c2926);
+  static const buttonInk = Color(0xfff0f3f5);
+  static const accent = Color(0xff2f9271);
+  static const request = Color(0xff34c99a);
 }
 
 class PairingView extends StatefulWidget {
@@ -177,8 +174,6 @@ class _PairingViewState extends State<PairingView> {
     ),
   );
 
-  // Every viewport keeps the approved B composition. Fit the text to the
-  // available space instead of changing the order or stacking the actions.
   double _fitText(BuildContext context, double width, double height) {
     final receiver = widget.receiver;
     final requested = math.min(

@@ -15,8 +15,6 @@ internal sealed class MediaPanelSettingsStore
         }
         try
         {
-            // The format version picks the shape, so this store parses the
-            // document itself instead of deserializing straight to a type.
             using JsonDocument document = JsonDocument.Parse(json);
             int formatVersion = document.RootElement.TryGetProperty(
                     "FormatVersion",
@@ -45,18 +43,15 @@ internal sealed class MediaPanelSettingsStore
                 }
                 return migrated;
             }
+            JsonStore.Reject(StorePath, $"format version {formatVersion}");
         }
-        catch (JsonException)
+        catch (JsonException error)
         {
+            JsonStore.Reject(StorePath, $"{error.GetType().Name}: {error.Message}");
         }
         return Array.Empty<MediaPanelPreference>();
     }
 
-    /// <summary>
-    /// Before layers existed a panel was one file with a fit mode. That is
-    /// exactly a single layer covering the canvas, so every old panel keeps
-    /// showing the same thing after the upgrade.
-    /// </summary>
     private static IReadOnlyList<MediaPanelPreference>
         MigrateSingleMediaPanels(string json, int formatVersion)
     {
@@ -79,9 +74,6 @@ internal sealed class MediaPanelSettingsStore
                     Layers = string.IsNullOrWhiteSpace(panel.MediaPath)
                         ? []
                         : [
-                            // Old panels carried their own fit mode and
-                            // focal offsets; a covering layer reads exactly
-                            // those, so nothing changes on screen.
                             new MediaLayer
                             {
                                 Path = panel.MediaPath,
@@ -122,6 +114,7 @@ internal sealed class MediaPanelSettingsStore
             Height = preference.Height,
             AutoStart = preference.AutoStart,
             Orientation = preference.Layout.Orientation,
+            DesignAspect = preference.Layout.DesignAspect,
             BackgroundColor = preference.Layout.BackgroundColor,
             LayoutId = preference.Layout.LayoutId,
             Layers = preference.Layout.Layers
@@ -155,6 +148,7 @@ internal sealed class MediaPanelSettingsStore
                 Layout = new MediaLayout
                 {
                     Orientation = value.Orientation,
+                    DesignAspect = value.DesignAspect,
                     BackgroundColor = value.BackgroundColor,
                     LayoutId = value.LayoutId,
                     Layers = (value.Layers ?? [])
@@ -216,6 +210,7 @@ internal sealed class MediaPanelSettingsStore
         public int Width { get; set; } = 480;
         public int Height { get; set; } = 480;
         public string Orientation { get; set; } = "portrait";
+        public double DesignAspect { get; set; }
         public string LayoutId { get; set; } = string.Empty;
         public string BackgroundColor { get; set; } = "#000000";
         public List<MediaLayerData>? Layers { get; set; }

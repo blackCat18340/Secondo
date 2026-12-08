@@ -12,9 +12,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// A key on the desktop deck is the same size whatever the grid.
-    /// </summary>
     private static void CheckDesktopDeckScale(string output)
     {
         Directory.CreateDirectory(output);
@@ -214,8 +211,6 @@ internal static partial class Program
                 foreach (int percent in new[] { 64, 80, 100 })
                 {
                     slider.Value = percent;
-                    // Force the same rebuilds used after loading or resizing
-                    // the editor, not only the immediate slider callback.
                     typeof(VirtualDeckEditor).GetMethod("UpdateDevicePreview", flags)!.Invoke(editor, null);
                     Pump(); editor.UpdateLayout(); Pump();
                     typeof(VirtualDeckEditor).GetMethod("RenderDeck", flags)!.Invoke(editor, null);

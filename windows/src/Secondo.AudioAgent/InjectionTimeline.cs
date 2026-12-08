@@ -5,7 +5,6 @@ using Microsoft.Win32.SafeHandles;
 
 namespace Secondo.AudioAgent;
 
-/// <summary>One clocked producer, independent readers in every recording graph.</summary>
 internal sealed unsafe class InjectionTimeline : IDisposable
 {
     internal const int Frames = 12000;
@@ -60,8 +59,6 @@ internal sealed unsafe class InjectionTimeline : IDisposable
     internal void SetMasterVolume(int percent)
     {
         if (percent is < 0 or > 100) throw new InvalidDataException("Invalid soundboard master volume.");
-        // Scale only effects, before clipping. Microphone samples never
-        // enter this producer and retain their original level in the APO.
         Volatile.Write(ref _masterVolume, percent);
     }
 
@@ -109,7 +106,6 @@ internal sealed unsafe class InjectionTimeline : IDisposable
         {
             _voices.Clear();
             _queuedBytes = 0;
-            // Existing readers observe the epoch and skip already queued audio.
             Volatile.Write(ref At<int>(40), unchecked(At<int>(40) + 1));
         }
     }
@@ -122,7 +118,6 @@ internal sealed unsafe class InjectionTimeline : IDisposable
         {
             long target = (long)(clock.Elapsed.TotalSeconds * 48000);
             if (target - emitted < 480) { _stop.Token.WaitHandle.WaitOne(2); continue; }
-            // A suspended machine resumes at the present, never replays its backlog.
             if (target - emitted > Frames) emitted = target - 480;
             Array.Clear(_block);
             float masterGain = Volatile.Read(ref _masterVolume) / 100f;

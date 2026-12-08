@@ -6,8 +6,6 @@ namespace Secondo.SpotifyCheck;
 
 internal static partial class Program
 {
-    // Read-only integration check. It neither opens Spotify nor uses an
-    // account, sends playback commands, or treats a missing DLL as a skip.
     private static async Task<int> RunNativeMediaCheckAsync(string reportPath)
     {
         string status = "Fail", detail;

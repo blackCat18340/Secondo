@@ -33,17 +33,6 @@ internal static partial class Program
     }
 
 
-    /// <summary>
-    /// The metadata read follows the track, not a clock.
-    /// </summary>
-    /// <remarks>
-    /// The playlist context and the library state are the only things the
-    /// Windows media session cannot answer, and neither moves while one
-    /// track plays. Reading them on a timer burned a request every
-    /// few seconds for an answer that had not changed, and that is what
-    /// exhausted the developer quota. These hold the rule in place: nothing
-    /// while paused, nothing twice for the same track, once when it changes.
-    /// </remarks>
     private static async Task MetadataBudgetChecksAsync()
     {
         Console.WriteLine("-- API budget: the metadata read follows the track --");
@@ -59,15 +48,11 @@ internal static partial class Program
 
         int Reads() => Seen.Count(path => path == "GET /v1/me/player");
 
-        // A deck with a volume or play key needs the API facts.
         Seen.Clear();
         for (int index = 0; index < 10; index++)
             await SpotifyClient.ReadSnapshotAsync(default, false, requireApiMetadata: true);
         Check("ten reads of one playing track cost a single metadata request", Reads() == 1);
 
-        // The window behind the track rule is a backstop: it is what notices
-        // a playlist or library change made in the Spotify app during one
-        // long track. It has to still fire, just rarely.
         SpotifyClient.MetadataReadMaxAge = TimeSpan.FromMilliseconds(1);
         await Task.Delay(20);
         Seen.Clear();
@@ -75,27 +60,23 @@ internal static partial class Program
         Check("the backstop still catches a change made outside Secondo", Reads() == 1);
         SpotifyClient.MetadataReadMaxAge = TimeSpan.FromMinutes(5);
 
-        // A new track can mean a new playlist, so that one is asked about.
         fake.Reading = fake.Reading! with { Title = "Second song", ArtworkKey = "local:budget-2" };
         Seen.Clear();
         await SpotifyClient.ReadSnapshotAsync(default, false, requireApiMetadata: true);
         Check("a track change reads the context exactly once", Reads() == 1);
 
-        // Paused, nothing can change without a press, and a press invalidates.
         fake.Reading = fake.Reading with { Playing = false };
         Seen.Clear();
         for (int index = 0; index < 10; index++)
             await SpotifyClient.ReadSnapshotAsync(default, false, requireApiMetadata: true);
         Check("a paused player costs nothing", Reads() == 0);
 
-        // A deck with no key that needs them never asks at all.
         fake.Reading = fake.Reading with { Playing = true, ArtworkKey = "local:budget-3" };
         Seen.Clear();
         for (int index = 0; index < 10; index++)
             await SpotifyClient.ReadSnapshotAsync(default, false, requireApiMetadata: false);
         Check("a deck needing no cloud-only fact never reaches the API", Reads() == 0);
 
-        // Spotify's own volume is cloud-only; transport controls remain native.
         static VirtualDeckButton Key(string operation) => new()
         {
             Id = operation, Action = "spotify", Value = operation,
@@ -112,9 +93,6 @@ internal static partial class Program
         Check("a like key still needs the library state",
             SpotifyClient.NeedsApiMetadata([Key("like")]));
 
-        // This suite uses FakeLocalMedia throughout. Exercise its event
-        // contract here; the real Windows service has a separate native
-        // integration check and is never represented as an offline pass.
         using (var eventTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2)))
         {
             Task pending = fake.WaitForChangeAsync(eventTimeout.Token);
@@ -124,8 +102,6 @@ internal static partial class Program
             Check("a local media event releases its waiter without an HTTP read", pending.IsCompletedSuccessfully);
         }
 
-        // Between reports the position is worked out from the clock, so the
-        // progress bar still moves without touching the session.
         var playing = new SpotifyLocalReading(true, "Advance", "Advance",
             "local:advance", TimeSpan.FromSeconds(10).Ticks, TimeSpan.FromSeconds(200).Ticks, false, "off");
         Check("the position moves on between reports",
@@ -145,18 +121,6 @@ internal static partial class Program
         SpotifyClient.NotifyPlaybackChanged();
     }
 
-    /// <summary>
-    /// A playlist key knows it is the one playing.
-    /// </summary>
-    /// <remarks>
-    /// Pressing a playlist key, or picking a row out of the track list, goes
-    /// through the Web API, so the Windows media session is still describing
-    /// the previous track for a moment afterwards. Both of these used to be
-    /// read together, and the mismatch was taken to mean "no idea which
-    /// playlist this is": the key someone had just pressed came back OFF,
-    /// and the track list fell back to the queue, where picking a row sends
-    /// a bare list of URIs and clears the playlist for real.
-    /// </remarks>
     private static async Task PlaylistContextChecksAsync()
     {
         Console.WriteLine("-- a playlist key knows it is the one playing --");
@@ -165,7 +129,6 @@ internal static partial class Program
         _localActive = true; _phoneActive = false;
         _trackPlaybackContext = TrackPlaylist; _trackCurrentId = "track1";
 
-        // The session is still on the track that was playing before.
         var fake = new FakeLocalMedia
         {
             Reading = new(true, "The previous song", "Someone else", "local:previous",
@@ -203,10 +166,6 @@ internal static partial class Program
         Check("the key for a different playlist stays off",
             !SpotifyClient.StateForButton(otherKey, snapshot!, false).Active);
 
-        // Picking a row out of the track list is the other half of the
-        // report: it changes the track inside the same playlist, and the key
-        // for the playlist being listened to went off the moment someone
-        // chose a song from it.
         _trackCurrentId = "track2";
         fake.Reading = fake.Reading! with { Title = "A third song", ArtworkKey = "local:row" };
         SpotifyClient.NotifyPlaybackChanged();
@@ -214,8 +173,6 @@ internal static partial class Program
         Check("picking a song out of the list leaves its playlist key on",
             SpotifyClient.StateForButton(playKey, picked!, false).Active);
 
-        // Once the session agrees, nothing changes -- the answer was already
-        // coming from the player.
         fake.Reading = fake.Reading! with
         {
             Title = "Around the World", Artist = "Daft Punk", ArtworkKey = "local:caughtup",
@@ -226,10 +183,6 @@ internal static partial class Program
         Check("the playlist is still known once the session agrees",
             settled?.Context == TrackPlaylist && settled.TrackId == "track1");
 
-        // Spotify answers with a null item, not a missing one, when the
-        // active device has nothing loaded. Reading a name out of that threw
-        // InvalidOperationException up through the whole read, so the deck
-        // stopped refreshing and sat on the previous playlist's songs.
         _playerItemNull = true;
         SpotifyClient.NotifyPlaybackChanged();
         Exception? thrown = null;

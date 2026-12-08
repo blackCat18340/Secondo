@@ -6,12 +6,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:secondo_receiver/ui/media_widget.dart';
 
 void main() {
-  // A painter that takes over a reading queues its glow by frame.
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('the glow is the editor\'s to the byte', () {
-    // The same coverage and sigmas through the editor's MediaGlow.Alpha give
-    // exactly these bytes (windows/tests/Secondo.DeckPreview/MediaPanelChecks.cs).
     final mask = Uint8List(24 * 24);
     for (var y = 0; y < 24; y++) {
       for (var x = 0; x < 24; x++) {
@@ -60,7 +57,6 @@ void main() {
         return lit;
       }
 
-      // The first paint starts the glow off the UI thread; a later one shows it.
       await paint();
       await Future<void>.delayed(const Duration(milliseconds: 500));
       return paint();

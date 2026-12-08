@@ -3,11 +3,6 @@ using System.Windows.Media.Imaging;
 
 namespace Secondo.App;
 
-/// <summary>
-/// The editor's drawing of one monitor widget. It mirrors MediaWidgetPainter
-/// in mobile/lib/ui/media_widget.dart line for line, so what the editor shows
-/// is what the panel shows; change both together.
-/// </summary>
 internal sealed class MediaWidgetPreview : FrameworkElement
 {
     private const string Mono = "Cascadia Mono, Consolas";
@@ -20,11 +15,9 @@ internal sealed class MediaWidgetPreview : FrameworkElement
     private Reading _main = Reading.Empty, _inner = Reading.Empty, _center = Reading.Empty;
     private MediaWidgetStyle WidgetStyle => _widget.Style;
 
-    /// <summary>How tall figures stand against the font size in the faces a panel uses.</summary>
     private const double FigureHeight = .71;
     private string Kind => _widget.Kind;
 
-    /// <summary>The line thickness a new widget of each kind starts with.</summary>
     internal static double DefaultStroke(string kind) => kind switch
     {
         "dual-ring" or "arc" => .04, "bar" => .10, "chart" => 3.0 / 180, _ => .06,
@@ -32,11 +25,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
 
     internal const double DefaultInnerStroke = 5.0 / 150;
 
-    /// <summary>
-    /// The line-thickness settings against their defaults: at the default a
-    /// look draws exactly as designed, and the sliders thicken or thin its
-    /// main line from there. The receiver reads them the same way.
-    /// </summary>
     private double Thick => _widget.StrokeWidth / DefaultStroke(Kind);
     private double InnerThick => _widget.InnerStrokeWidth / DefaultInnerStroke;
     private bool Round => Kind is "ring" or "dual-ring";
@@ -48,7 +36,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         _widget = widget;
         _metrics = metrics;
         _history = history;
-        // The glow is drawn as a picture scaled up from its grid, smoothly.
         RenderOptions.SetBitmapScalingMode(this, BitmapScalingMode.Linear);
     }
 
@@ -80,17 +67,10 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         _center = Read(centerKey, center, Fraction(center),
             Parse(WidgetStyle.CenterColorFor(center, _widget.TextColor), _ink));
 
-        // One colour: the reading's own, so a temperature that turns red
-        // glows red; a text widget glows in its ink.
         if (WidgetStyle.Glow > 0) DrawGlow(drawing, Kind == "text" ? _ink : _main.Color, width, height);
         Paint(drawing, width, height);
     }
 
-    /// <summary>
-    /// The glow from <see cref="MediaGlow"/>: the drawing's coverage on the
-    /// glow grid, blurred there, tinted, and laid under the drawing. Sized
-    /// against the panel's short edge, so a thin bar glows as far as a ring.
-    /// </summary>
     private void DrawGlow(DrawingContext drawing, Color tint, double width, double height)
     {
         double shortEdge = width / Math.Max(0.01, _widget.Width);
@@ -167,7 +147,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         }
     }
 
-    // ------------------------------------------------------------------ state
     private double Metric(string key) => string.IsNullOrEmpty(key)
         ? double.NaN : _metrics.GetValueOrDefault(key, double.NaN);
 
@@ -183,7 +162,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         return match.Success ? (match.Groups[1].Value, match.Groups[2].Value) : (formatted, string.Empty);
     }
 
-    /// <summary>The old teal-grey track defaults read as a stain on a photo; those and an unset track become a faint white.</summary>
     private static Color TrackColor(string value)
     {
         string raw = (value ?? string.Empty).ToLowerInvariant();
@@ -196,7 +174,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         "center" => frame.Left + frame.Width / 2, "right" => frame.Right, _ => frame.Left,
     };
 
-    // ----------------------------------------------------------------- gauges
     private void RoundGauge(DrawingContext d, Rect box, bool dual)
     {
         double s = box.Width, k = _scale;
@@ -370,15 +347,8 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         }
     }
 
-    // ------------------------------------------------------------- flat kinds
-    /// <summary>
-    /// A single reading. The editor sizes a value widget's box to its widest
-    /// reading (<see cref="ValueWidthRatio"/>), so the figure fills the box.
-    /// </summary>
     private void Value(DrawingContext d, Rect outer)
     {
-        // Content hugs the widest reading, set against the alignment, as on
-        // the panel; the editor fits the box to this same width anyway.
         double h = outer.Height, k = _scale;
         double w = Math.Min(outer.Width, ValueContentWidth(h));
         string align = WidgetStyle.Alignment;
@@ -386,8 +356,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
             : align == "right" ? outer.Right - w : outer.Left, outer.Top, w, h);
         bool labelled = _label.Length > 0;
         double x = AlignX(frame);
-        // Centred, the figure sits on the centre and the unit hangs off it,
-        // as on a ring, so a value under a ring lines up with its figure.
         bool hang = align == "center";
         switch (WidgetStyle.Look)
         {
@@ -423,11 +391,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         }
     }
 
-    /// <summary>
-    /// How wide a value widget's box must be for its height: the widest of
-    /// its range's two ends and its label, at the sizes <see cref="Value"/>
-    /// draws them in this look. Text scales with height, so one ratio holds.
-    /// </summary>
     internal static double ValueWidthRatio(MediaWidget widget)
     {
         var preview = new MediaWidgetPreview(widget, new Dictionary<string, double>(), []);
@@ -437,7 +400,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         return preview.ValueContentWidth(100) / 100;
     }
 
-    /// <summary>The same sum as _valueWidth in media_widget.dart: widest range end or label, at the drawn sizes.</summary>
     private double ValueContentWidth(double h)
     {
         double k = _scale;
@@ -445,8 +407,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         Reading[] ends = [Read(_widget.Metric, _widget.Maximum, 1, Colors.White),
             Read(_widget.Metric, _widget.Minimum, 0, Colors.White)];
         double Widest(Func<Reading, double> width) => ends.Max(width);
-        // A centred reading hangs its unit off a centred figure, so it needs
-        // the unit's room on both sides.
         double ReadingWidth(Reading r, double size, int weight, string? family) =>
             Tp(r.Number, size, _ink, weight, family).Width
             + (r.Unit.Length == 0 ? 0 : size * .04 + Tp(r.Unit, size * .36, _muted, 400, family).Width)
@@ -465,7 +425,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         return content + h * .06;
     }
 
-    /// <summary>The look's own range meter across a box: what a bar draws, and what fills a value widget's far side.</summary>
     private void Strip(DrawingContext d, Rect r, double f, Color color)
     {
         switch (WidgetStyle.Look)
@@ -647,7 +606,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         d.DrawText(text, new Point(0, (height - text.Height) / 2));
     }
 
-    // ----------------------------------------------------------------- pieces
     private static Point At(Point c, double r, double degrees) =>
         new(c.X + r * Math.Cos(degrees * Math.PI / 180), c.Y + r * Math.Sin(degrees * Math.PI / 180));
 
@@ -831,7 +789,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         if (label != null) d.DrawText(label, new Point(gap0 + size * .45, r.Top - label.Height / 2));
     }
 
-    /// <summary>A block meter filling left..right: thin cells, as many as fit at the height, lit up to the reading.</summary>
     private void Meter(DrawingContext d, double left, double right, double baseline, double height, double f, Color color)
     {
         double gap = Math.Max(1, height * .18);
@@ -954,7 +911,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         }
     }
 
-    // -------------------------------------------------------------- lettering
     private string Family => WidgetStyle.FontFamily switch { "mono" => Mono, "serif" => "Georgia", _ => "Segoe UI" };
 
     private FormattedText Tp(string text, double size, Color color, int weight = 400, string? family = null) =>
@@ -963,11 +919,9 @@ internal sealed class MediaWidgetPreview : FrameworkElement
                 FontWeight.FromOpenTypeWeight(Math.Clamp(weight, 1, 999)), FontStretches.Normal),
             Math.Max(1, size), B(color), _dpi);
 
-    /// <summary>A chosen font file wins over a look's own monospace, as on the receiver.</summary>
     private FontFamily Face(string? family) =>
         MediaFonts.Find(WidgetStyle.FontFamily)?.Face ?? new FontFamily(family ?? Family);
 
-    /// <summary>Draws a run with its baseline on the given line.</summary>
     private static void Put(DrawingContext d, FormattedText text, double x, double baseline, string align)
     {
         double left = align == "center" ? x - text.Width / 2 : align == "right" ? x - text.Width : x;
@@ -980,13 +934,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         Put(d, Tp(value, size, _muted, 500), x, baseline, align);
     }
 
-    /// <summary>A number with its unit small and raised beside it, shrunk to fit rather than clipped.</summary>
-    /// <remarks>
-    /// <paramref name="hang"/> centres the number itself and hangs the unit
-    /// off it, as a gauge does, so its figure sits in the middle of the ring.
-    /// <paramref name="middle"/> takes <paramref name="baseline"/> as where the
-    /// figure's middle goes instead, so it stays there at any font size.
-    /// </remarks>
     private void ReadingAt(DrawingContext d, Reading reading, double x, double baseline, double size, string align,
         int weight = 300, string? family = null, double max = double.PositiveInfinity, bool hang = false,
         bool middle = false)
@@ -999,9 +946,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         FormattedText? unit = reading.Unit.Length == 0 ? null : Tp(reading.Unit, s * .36, _muted, 400, family);
         double total = hang ? number.Width : number.Width + (unit == null ? 0 : s * .04 + unit.Width);
         double left = align == "center" ? x - total / 2 : align == "right" ? x - total : x;
-        // Placements are made for the default font size. At any other size, or
-        // shrunk to fit, the figure keeps its middle where it was meant to be
-        // instead of growing up off its baseline.
         baseline += FigureHeight / 2 * (middle ? s : s - size / _scale);
         Put(d, number, left, baseline, "left");
         if (unit != null) Put(d, unit, left + number.Width + s * .04, baseline - s * .42, "left");
@@ -1033,7 +977,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         value.Replace(" ", string.Empty, StringComparison.Ordinal)
             .Sum(ch => SegmentsOf.ContainsKey(ch) ? size * .82 : ch == '.' ? size * .2 : size * .48);
 
-    /// <summary>Dot-matrix digits with the unlit dots faintly showing; units without glyphs follow in small type.</summary>
     private void Matrix(DrawingContext d, Reading reading, double x, double centerY, double pitch, string align,
         double max, bool ghost = true)
     {
@@ -1070,7 +1013,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         ['6'] = "afgedc", ['7'] = "abc", ['8'] = "abcdefg", ['9'] = "abcdfg", ['-'] = "g", ['—'] = "g",
     };
 
-    /// <summary>Seven-segment digits, leaning slightly like a VFD, unlit segments faint.</summary>
     private void Seven(DrawingContext d, string value, double x, double centerY, double h, Color color,
         string align, double max)
     {
@@ -1111,7 +1053,6 @@ internal sealed class MediaWidgetPreview : FrameworkElement
         }
     }
 
-    // ----------------------------------------------------------------- colour
     private double Fraction(double value) => double.IsFinite(value) && _widget.Maximum > _widget.Minimum
         ? Math.Clamp((value - _widget.Minimum) / (_widget.Maximum - _widget.Minimum), 0, 1) : 0;
 

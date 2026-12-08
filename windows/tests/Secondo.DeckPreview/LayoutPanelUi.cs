@@ -35,9 +35,6 @@ internal static partial class Program
                 Check("editor has no machine-wide audio selectors or virtual-cable installation notice",
                     editor.FindName("SoundRoutingPanel") == null && editor.FindName("SoundOutputComboBox") == null
                     && editor.FindName("SoundMicrophoneComboBox") == null && editor.FindName("SoundCableNotice") == null);
-                // Stopping everything is reached from the sounds section,
-                // where someone already is when they want it. Categories
-                // start shut but the selected key's, so open it first.
                 ((StackPanel)editor.FindName("SoundLibraryGroup")).Children.OfType<System.Windows.Controls.Primitives.ToggleButton>().Single().IsChecked = true;
                 Pump();
                 var stop = (ItemsControl)editor.FindName("SoundStopItems");
@@ -54,13 +51,10 @@ internal static partial class Program
                     new VirtualDeckAsset { DisplayName = name, Mime = "audio/wav", Path = name + ".wav", Length = 24576 }));
                 typeof(VirtualDeckEditor).GetMethod("RefreshSoundLibrary", flags)!.Invoke(editor, null);
                 Pump(); group.BringIntoView(); Pump();
-                // Heading, the sounds, stop-everything, then importing more.
                 Check("Sounds retains its list and import action", ReferenceEquals(import.Parent, group)
                     && group.Children.IndexOf(sounds) < group.Children.IndexOf(stop)
                     && group.Children.IndexOf(stop) < group.Children.IndexOf(import)
                     && group.Children.Count == 4);
-                // Render the window first: rendering a nested visual at its
-                // own size retains its window offset and can produce a blank.
                 BitmapSource window = CaptureAuditElement(editor, width, 840);
                 Point origin = group.TranslatePoint(new Point(), editor);
                 SaveAuditBitmap(Path.Combine(output, $"sounds-section-{width}.png"), new CroppedBitmap(window,
@@ -104,9 +98,6 @@ internal static partial class Program
                 var status = (TextBlock)editor.FindName("DeckAudioStatusText");
                 status.Text = "已設定：Microphone (fifine Microphone)";
                 Pump(); picker.BringIntoView(); Pump();
-                // Choosing where the soundboard plays belongs with the deck's
-                // own settings, beside the sound library it plays from. It
-                // spent one build in the main window; this is the place.
                 Check("original microphone setting belongs to the deck settings sheet",
                     picker.IsVisible && settings.IsAncestorOf(picker) && settings.IsAncestorOf(status));
                 Check("microphone picker has an accessible label",

@@ -19,10 +19,6 @@ public static class NetworkVideoProtocol
     public const int MaximumParityShards = 4;
     public const uint ParityFlag = 0x8000_0000;
 
-    /// <summary>
-    /// Native receivers send hexadecimal text; early Flutter receivers sent
-    /// the unsigned number. Accept both without losing any of its 64 bits.
-    /// </summary>
     public static bool TryReadSessionId(JsonElement value, out ulong sessionId)
     {
         sessionId = 0;

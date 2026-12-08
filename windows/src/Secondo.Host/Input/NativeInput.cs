@@ -2,14 +2,12 @@ using System.Runtime.InteropServices;
 
 namespace Secondo.Host.Input;
 
-/// <summary>One SendInput event, shared by every injector.</summary>
 [StructLayout(LayoutKind.Sequential)]
 internal struct NativeInput
 {
     internal uint Type;
     internal NativeInputUnion Data;
 
-    /// <summary>Returns how many of the events Windows accepted.</summary>
     internal static uint Send(NativeInput[] inputs) =>
         SendInput(checked((uint)inputs.Length), inputs, Marshal.SizeOf<NativeInput>());
 

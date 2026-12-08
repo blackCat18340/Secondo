@@ -2,9 +2,6 @@
 
 namespace Secondo.App;
 
-/// <summary>
-/// Media panel accessory mode: library, settings panel, one card per panel, and host session.
-/// </summary>
 public partial class MainWindow
 {
     private void MediaPanelCard_Click(
@@ -20,13 +17,8 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>
-    /// Adds a panel that lives only in memory until it is first applied,
-    /// started or given a layout, so backing out leaves nothing behind.
-    /// </summary>
     private void AddMediaPanel()
     {
-        // One unsaved panel at a time: adding again replaces it.
         _mediaPanelPreferences.RemoveAll(candidate => candidate.Id.Equals(
             _mediaPanelDraftId,
             StringComparison.OrdinalIgnoreCase));
@@ -45,7 +37,6 @@ public partial class MainWindow
         _mediaPanelDraftId = preference.Id;
         OpenMediaPanelSettingsPanel(preference.Id);
         UpdateActionStates();
-        // The new card may land past the end of a full row.
         Dispatcher.BeginInvoke(
             DispatcherPriority.Loaded,
             () => _mediaPanelCardButtons.GetValueOrDefault(
@@ -91,13 +82,11 @@ public partial class MainWindow
             .ToArray());
     }
 
-    /// <summary>What Apply does: saves the panel, restarting it if it runs.</summary>
     private Task SaveMediaPanelSettingsAsync()
     {
         string? sessionKey = SelectedMediaPanelSessionKey;
         if (_busy)
         {
-            // A start or stop is under way and owns the session; only save.
             if (sessionKey != null)
             {
                 SaveMediaPanel(ReadMediaPanelSettingsPanel());
@@ -168,27 +157,9 @@ public partial class MainWindow
                     ?? devices[0];
             }
 
-            StreamProcessState? active =
-                GetActiveStream(MediaPanelSessionKey(preference.Id));
-            if (active == null)
-            {
-                SetStreamStatus(
-                    StreamStatusKind.Idle,
-                    LocalizationManager.Text("尚未連線", "Not connected"));
-            }
-            else
-            {
-                SetStreamStatus(
-                    active.IsReady
-                        ? StreamStatusKind.Live
-                        : StreamStatusKind.Busy,
-                    active.IsReady
-                        ? LocalizationManager.Text(
-                            "媒體面板已就緒",
-                            "Media panel ready")
-                        : LocalizationManager.Text("連線中", "Connecting"),
-                    active.DeviceDisplayName);
-            }
+            ShowSessionStatus(
+                GetActiveStream(MediaPanelSessionKey(preference.Id)),
+                LocalizationManager.Text("媒體面板已就緒", "Media panel ready"));
         }
         finally
         {
@@ -254,7 +225,7 @@ public partial class MainWindow
         string name = MediaPanelNameTextBox.Text.Trim();
         string deviceSerial = (MediaPanelDeviceComboBox.SelectedItem
                 as AndroidDeviceChoice)?.Serial
-            ?? string.Empty;
+            ?? preference.DeviceSerial;
 
         return preference with
         {
@@ -266,10 +237,6 @@ public partial class MainWindow
     }
 
 
-    /// <summary>
-    /// Shows what the panel will display without opening the editor: the
-    /// bottom layer's thumbnail plus how many layers sit on top of it.
-    /// </summary>
     private void RefreshLayoutSummary()
     {
         MediaPreviewImage.Source = null;
@@ -322,10 +289,6 @@ public partial class MainWindow
         MediaPreviewImage.Source = item.Thumbnail;
     }
 
-    /// <summary>
-    /// Pulls any layer that still points outside the library into it, which
-    /// is how panels created before the library existed keep working.
-    /// </summary>
     private MediaLayout AdoptLegacyPaths(MediaLayout layout)
     {
         var adopted = new List<MediaLayer>(layout.Layers.Count);
@@ -438,13 +401,7 @@ public partial class MainWindow
     {
         _ = sender;
         eventArgs.Handled = true;
-        AdbDeviceInfo? panelDevice = _adbDevices.FirstOrDefault(
-            device => device.Serial.Equals(
-                (MediaPanelDeviceComboBox.SelectedItem
-                    as AndroidDeviceChoice)?.Serial
-                    ?? SelectedMediaPanel?.DeviceSerial
-                    ?? string.Empty,
-                StringComparison.OrdinalIgnoreCase));
+        AdbDeviceInfo? panelDevice = FindAdbDevice((MediaPanelDeviceComboBox.SelectedItem as AndroidDeviceChoice)?.Serial ?? SelectedMediaPanel?.DeviceSerial ?? string.Empty);
         var editor = new MediaLayoutEditor(
             _mediaLibraryStore,
             _mediaPanelLayout,
@@ -463,8 +420,6 @@ public partial class MainWindow
         UpdateActionStates();
         if (accepted)
         {
-            // The editor's Done is the panel's save too, so leaving the
-            // panel afterwards cannot lose the layout.
             _ = SaveMediaPanelSettingsAsync();
         }
     }
@@ -501,21 +456,12 @@ public partial class MainWindow
         };
     }
 
-    /// <summary>
-    /// A layer outside the library is left alone: it may live on a drive
-    /// that is simply not mounted right now.
-    /// </summary>
     private static bool Exists(MediaLayer layer)
     {
         return !MediaLibraryStore.IsInLibrary(layer.Path)
             || File.Exists(layer.Path);
     }
 
-    /// <summary>
-    /// Hands the composition to the host as a file. A layout carries an
-    /// arbitrary number of full paths, which outgrows what a command line
-    /// can hold safely.
-    /// </summary>
     private static string WriteLayoutFile(string sessionId, MediaLayout layout)
     {
         string directory = Path.Combine(
@@ -571,12 +517,7 @@ public partial class MainWindow
                     "Select a receiver device first."));
         }
 
-        // Panels may share a phone; only one can run on it at a time, which
-        // EnsureDeviceAssignmentAvailable enforces like for every other mode.
-        AdbDeviceInfo? selectedDevice = _adbDevices.FirstOrDefault(
-            device => device.Serial.Equals(
-                    preference.DeviceSerial,
-                    StringComparison.OrdinalIgnoreCase));
+        AdbDeviceInfo? selectedDevice = FindAdbDevice(preference.DeviceSerial);
         if (selectedDevice == null)
         {
             throw new InvalidOperationException(
@@ -646,11 +587,6 @@ public partial class MainWindow
         UpdateActionStates();
     }
 
-    /// <summary>
-    /// How a dropped panel comes back. It reads the panel when it runs, not
-    /// when the session started: a layout saved while the phone was away is
-    /// what the phone must show, not the one it had before.
-    /// </summary>
     private Task StartSavedMediaPanelAsync(string panelId)
     {
         return FindMediaPanel(panelId) is MediaPanelPreference current
@@ -666,8 +602,6 @@ public partial class MainWindow
         }
         DropAbandonedMediaPanelDraft();
 
-        // Cards are reused across updates so focus and hover survive a
-        // status change; the row is only rebuilt when panels come or go.
         Button[] cards = _mediaPanelPreferences
             .Select(preference => _mediaPanelCardButtons.GetValueOrDefault(
                     MediaPanelSessionKey(preference.Id))
@@ -776,7 +710,6 @@ public partial class MainWindow
                         && device.Serial.Equals(
                             preference.DeviceSerial,
                             StringComparison.OrdinalIgnoreCase)
-                        // Another panel on the same phone has it for now.
                         && !_streamProcesses.Values.Any(state =>
                             state.IsRunning
                             && state.DeviceAssignmentKey.Equals(

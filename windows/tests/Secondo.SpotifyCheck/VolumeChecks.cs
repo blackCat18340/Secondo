@@ -37,8 +37,6 @@ internal static partial class Program
             SpotifyClient.LocalMedia = fake;
             SpotifyClient.BackgroundReadMaxAge = TimeSpan.FromSeconds(30);
             SpotifyClient.VolumeReadMaxAge = TimeSpan.FromSeconds(30);
-            // Exercise the actual production quiet window. An 80 ms shortcut
-            // can expire during the simulated consumer burst under build load.
             SpotifyClient.VolumeCommandQuietTime = TimeSpan.FromMilliseconds(750);
             Seen.Clear();
             var first = await Read();
@@ -86,9 +84,6 @@ internal static partial class Program
             await Set(100); await Task.Delay(850);
             Check("Spotify maximum maps exactly to one", SpotifyClient.StateForButton(key, (await Read())!, false).Level == 1);
 
-            // Keep the scaled TTL longer than a 24-consumer scheduling burst.
-            // A 50 ms TTL expires legitimately mid-burst under build load and
-            // measures a second expiration, not failed request coalescing.
             SpotifyClient.VolumeReadMaxAge = TimeSpan.FromSeconds(1);
             _volumeReading = 22; await Task.Delay(1100); Seen.Clear();
             await Task.WhenAll(Enumerable.Range(0, 24).Select(_ => Read()));

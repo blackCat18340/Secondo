@@ -29,8 +29,6 @@ internal static partial class Program
             string context = initial.TrackList!.ContextId;
             string[] rows = initial.TrackList.Rows.Select(row => row.Id).ToArray();
 
-            // A background request starts in the same command revision as a
-            // later authoritative reading, but captures a context-less handoff.
             SpotifyClient.NotifyPlaybackChanged();
             _trackPlaybackContext = "";
             _selectionQueue = ["track3", "track4"];
@@ -129,8 +127,6 @@ internal static partial class Program
                 list.TrackList!.Rows.Select(row => row.Id).SequenceEqual(rows)
                 && list.TrackList.Rows[1] is { Current: true, Playing: true });
 
-            // A real target-track event can still confirm promptly; spacing
-            // unrelated events must not impose a fixed delay on every click.
             await SpotifyClient.SaveUserConnectionAsync(SpotifyStore.Load(), default);
             _trackCurrentId = "track2";
             list = await SpotifyClient.ReadTrackListAsync(key, default);

@@ -1,6 +1,5 @@
 part of 'deck.dart';
 
-/// The same proportions as the desktop deck's VirtualDeckStyle.
 abstract final class DeckStyle {
   static const gap = .225, corner = .19, border = .025;
   static const navigationTarget = 48.0;
@@ -9,11 +8,6 @@ abstract final class DeckStyle {
   static const background = Color(0xff050607), ink = Color(0xfff2f5f7);
   static const muted = Color(0xff97a4aa);
 
-  // A key is a physical cap with an LCD set into it, the way a Stream Deck
-  // key is; the art is drawn on the LCD, and state shows as what the LCD
-  // shows, never as a glow around the cap.
-  // The LCD is darker than the cap it sits in, so it reads as glass set
-  // into the key rather than a shade of the same surface.
   static const cap = Color(0xff1b1b1f), capTop = Color(0xff303036);
   static const lcd = Color(0xff1d1d22), lcdEdge = Color(0xff09090b);
   static const lcdEmpty = Color(0xff050506), lcdOff = Color(0xff0a0a0b);
@@ -27,8 +21,6 @@ abstract final class DeckStyle {
       math.max(2.0, cell * corner - lcdInset(cell) * .8);
 }
 
-/// A key title: one size for the key it is on, white over a shadow so it
-/// reads on any art. The editor stops a title at what fits at this size.
 TextStyle deckTitleStyle(double unit) => TextStyle(
   color: Colors.white,
   fontSize: unit * .12,
@@ -36,9 +28,6 @@ TextStyle deckTitleStyle(double unit) => TextStyle(
   shadows: DeckStyle.titleShadow,
 );
 
-/// Where the keys and the page buttons go on the phone. The phone is the
-/// deck's body, so the keys take all of it but a narrow margin and any
-/// camera cutout, with the page buttons underneath.
 class DeckGeometry {
   DeckGeometry(
     Size size,
@@ -61,14 +50,11 @@ class DeckGeometry {
     gap = cell * DeckStyle.gap;
     final gridWidth = columns * cell + (columns - 1) * gap;
     final gridHeight = rows * cell + (rows - 1) * gap;
-    // Centred on the screen, moved only as far as a cutout needs.
     double place(double free, double block, double before, double after) =>
         math.min(
           math.max((free - block) / 2, before + margin),
           math.max(before + margin, free - after - margin - block),
         );
-    // With page buttons, the deck sits down on them at the foot of the
-    // screen and any spare height goes above the keys.
     origin = Offset(
       place(size.width, gridWidth, safe.left, safe.right),
       paged
@@ -157,9 +143,6 @@ class DeckAppearance {
                 (number(key['maximum'], 6500) - number(key['minimum'], 2700)),
       );
     }
-    // What the LCD shows: dark glass lit from above, a switched-on key lit in
-    // its own colour, a switched-off key's mark greyed out. An empty slot is
-    // an LCD with nothing on it.
     empty = key.isEmpty;
     ink = switched && !active ? DeckStyle.glyphOff : accent;
     if (empty) {
@@ -176,8 +159,6 @@ class DeckAppearance {
       center = DeckStyle.lcd;
       edge = DeckStyle.lcdEdge;
     }
-    // The status LED set into the cap: green while a switch is on, the
-    // light's own colour on a colour key, dark when off. Other keys have none.
     shown = colored || switched;
     led = !enabled
         ? null
@@ -189,7 +170,6 @@ class DeckAppearance {
   }
   late final bool shown;
 
-  /// The LED's light; null is a dark LED.
   late Color? led;
   late final bool enabled, switched, empty;
   late bool active;
@@ -217,10 +197,6 @@ Color deckTemperature(double kelvin) {
   );
 }
 
-/// The glass over a key's LCD, drawn above its art in the LCD's own
-/// coordinates: the recess shading the top inside edge, a black rim, a
-/// diagonal sheen and, in the pixel look, a faint pixel grid. Windows'
-/// VirtualDeckLcdGlass draws the same.
 void paintDeckGlass(Canvas canvas, Size size, double cell, bool pixels) {
   final area = Offset.zero & size;
   if (pixels) {
@@ -264,7 +240,6 @@ void paintDeckGlass(Canvas canvas, Size size, double cell, bool pixels) {
   );
 }
 
-/// The glass laid over a key's art: the foreground of its LCD.
 class DeckGlassPainter extends CustomPainter {
   DeckGlassPainter(this.cell, this.pixels);
   final double cell;
@@ -289,11 +264,8 @@ class DeckFacePainter extends CustomPainter {
   final double cell;
   final bool focused;
 
-  /// Paint the LCD's glass here too: for a slot with no art to lay it over.
   final bool glass;
   final bool pixels;
-  /// The cap -- dropped a little onto the panel, lighter along its top edge
-  /// -- and the LCD inset into it, which the key's art is clipped to.
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size,
@@ -340,7 +312,6 @@ class DeckFacePainter extends CustomPainter {
           colors: [appearance.center, appearance.edge],
         ).createShader(lcd.outerRect),
     );
-    // The cap's lip catching light just below the glass.
     canvas.drawLine(
       Offset(lcd.left + lcd.tlRadiusX, lcd.bottom + .5),
       Offset(lcd.right - lcd.trRadiusX, lcd.bottom + .5),
@@ -349,8 +320,6 @@ class DeckFacePainter extends CustomPainter {
         ..strokeWidth = 1,
     );
     if (appearance.shown) {
-      // The status LED in the cap's lower band, its light spilling onto the
-      // cap and the panel. Windows' KeyTemplate draws the same.
       final height = math.max(2.0, cell * .035);
       final led = RRect.fromRectAndRadius(
         Rect.fromCenter(
@@ -362,10 +331,6 @@ class DeckFacePainter extends CustomPainter {
       );
       final light = appearance.led;
       if (light != null) {
-        // The same two blurred copies as the desktop deck's KeyTemplate: grown
-        // by twice the LED's height and by 0.6 of it, sideways on each side and
-        // in height overall, blurred by radii of 12 % and 4 % of a cell. A WPF
-        // blur radius is three of Flutter's sigmas.
         for (final (grow, radius) in [(height * 2, cell * .12), (height * .6, cell * .04)]) {
           canvas.drawRRect(
             RRect.fromRectAndRadius(
@@ -405,8 +370,6 @@ class DeckFacePainter extends CustomPainter {
   bool shouldRepaint(covariant DeckFacePainter old) => true;
 }
 
-/// Home, previous, the page dots and next: round buttons set into the
-/// deck's body under the keys.
 class DeckNavigation extends StatefulWidget {
   const DeckNavigation({
     super.key,
@@ -449,8 +412,6 @@ class _DeckNavigationState extends State<DeckNavigation> {
           setState(() => pressed = -1);
           tap();
         },
-        // A shade darker than the body it is set into, a shade lighter
-        // while pressed; the target around it stays 48.
         child: SizedBox.square(
           dimension: DeckStyle.navigationTarget,
           child: Center(
@@ -521,7 +482,6 @@ class _DeckNavigationState extends State<DeckNavigation> {
   }
 }
 
-/// At most nine dots, windowed around the page you are on.
 class DeckDotsPainter extends CustomPainter {
   DeckDotsPainter(this.dots, this.page, this.pages);
   final int dots, page, pages;

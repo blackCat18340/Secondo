@@ -20,9 +20,6 @@ using Secondo.Windows.Display;
 
 namespace Secondo.DeckPreview;
 
-/// <summary>
-/// Renders production windows and runs UI and protocol regression checks.
-/// </summary>
 internal static partial class Program
 {
     private static string Scenario = "playing";
@@ -35,12 +32,6 @@ internal static partial class Program
             Console.Error.WriteLine("Usage: Secondo.DeckPreview <output-path> [scenario]");
             return 1;
         }
-        // This process exists to turn windows into PNGs. RenderTargetBitmap
-        // walks the same MIL channel the GPU compositor is using for the
-        // window on screen, and the two racing each other faulted inside
-        // WPF's renderer roughly one run in ten. Software rendering gives
-        // the walk the tree to itself, and makes the pixels the same on
-        // every machine the acceptance gate runs on.
         System.Windows.Media.RenderOptions.ProcessRenderMode =
             System.Windows.Interop.RenderMode.SoftwareOnly;
         string output = args.Length > 0 ? args[0] : "artifacts/ui/deck-preview/deck.png";
@@ -58,8 +49,6 @@ internal static partial class Program
                 {
                     Scenario = Scenario[3..];
                 }
-                // UI audits use an unconnected credential scope. Rendering must not
-                // spend the user's Spotify quota or start live playback observers.
                 if (Scenario is "scheme3" or "key-strip" or "media-panel-ui" or "editor-audit" or "media-manual"
                     or "editor-shell" or "deck-settings" or "layout-panel-ui"
                     or "header-toolbar-ui" or "footer-actions" or "control-options"
@@ -67,16 +56,9 @@ internal static partial class Program
                     || Scenario.StartsWith("spotify-startup", StringComparison.Ordinal)
                     || Scenario.StartsWith("editor-", StringComparison.Ordinal))
                     SpotifyStore.TargetName = "Secondo/UIAudit/" + Guid.NewGuid().ToString("N");
-                // Saved layouts are a single file in the user's profile, not
-                // something the injected storage covers, so a render that
-                // saves one has to be pointed somewhere else first.
                 MediaLayoutStore.TargetPath = Path.Combine(output, "layout-store", "media-layouts.json");
                 Secondo.Audio.SoundboardDeviceStore.TargetPath = Path.Combine(output, "audio-store", "soundboard.json");
                 LoadApplicationResources(app);
-                // Same strings the app shows, so a preview is not blank
-                // where the real window has words. The app loads these by a
-                // relative path against itself, which is not where they are
-                // from here.
                 app.Resources.MergedDictionaries.Add(new ResourceDictionary
                 {
                     Source = new Uri(
@@ -108,6 +90,11 @@ internal static partial class Program
                 if (Scenario == "media-panels")
                 {
                     exit = CheckMediaPanels();
+                    return;
+                }
+                if (Scenario == "settings-store")
+                {
+                    exit = CheckSettingsStore();
                     return;
                 }
                 if (Scenario == "deck-transport")
@@ -386,10 +373,6 @@ internal static partial class Program
         int start = source.IndexOf(open, StringComparison.Ordinal) + open.Length;
         int end = source.IndexOf(close, start, StringComparison.Ordinal);
 
-        // Carry over whatever namespaces the Application declares rather than
-        // hand-copying two of them. Adding a third to App.xaml used to break
-        // every render here with an undeclared-prefix error that named a line
-        // number in a file this code had invented.
         int tagEnd = source.IndexOf('>');
         string header = source[..tagEnd];
         var namespaces = new List<string>();
@@ -408,17 +391,6 @@ internal static partial class Program
             (ResourceDictionary)XamlReader.Parse(dictionary));
     }
 
-    /// <summary>
-    /// Build the smart home windows for real, without showing them.
-    /// </summary>
-    /// <remarks>
-    /// A window whose XAML will not parse, or whose code-behind throws while
-    /// laying itself out, installs perfectly and then fails the moment somebody
-    /// clicks. Constructing each one here turns that into a build-time failure.
-    /// Every brand is selected in turn because the logo, the caveat box and the
-    /// per-brand buttons are all built on selection, so a missing resource only
-    /// shows up on the brand that needs it.
-    /// </remarks>
     private static int SmartHomeWindowSmoke()
     {
         int problems = 0;
@@ -427,8 +399,6 @@ internal static partial class Program
         {
             var setup = new SmartHomeSetupWindow();
 
-            // Measure and arrange it: a binding or template fault does not
-            // surface until the visual tree is actually laid out.
             setup.Measure(new Size(700, 455));
             setup.Arrange(new Rect(0, 0, 700, 455));
             Console.WriteLine("PASS  設定視窗建構完成");
@@ -466,8 +436,6 @@ internal static partial class Program
             problems++;
         }
 
-        // SwitchBot signs in through a browser; Xiaomi local credentials use a
-        // native form. Construct both so a missing resource fails the gate.
         try
         {
             var dialog = new SmartHomeLoginWindow(SmartHomeLoginWindow.Target.SwitchBot);
@@ -482,9 +450,6 @@ internal static partial class Program
             problems++;
         }
 
-        // The library offers devices, not controls. Listing every control of
-        // every device is what made one air conditioner eleven rows and a
-        // colour bulb four.
         try
         {
             SmartHome.SeedForPreview(
@@ -534,9 +499,6 @@ internal static partial class Program
             var operationPicker = (ComboBox)editor.FindName(
                 "SmartHomeOperationComboBox");
             var amountEditor = (TextBox)editor.FindName("SmartHomeAmountTextBox");
-            // Counting the rows breaks every time one is added — it already
-            // did, when the knob joined the slider. What matters is that the
-            // ones a level needs are all there and the amount can be typed.
             string[] offered = [.. operationPicker.Items
                 .OfType<ComboBoxItem>()
                 .Select(item => item.Tag as string ?? string.Empty)];
@@ -557,8 +519,6 @@ internal static partial class Program
             }
             editor.Close();
 
-            // Every device is one row. A sensor can be placed as a live reading
-            // and chooses that reading in the inspector.
             if (rows == 4)
             {
                 Console.WriteLine("PASS  元件庫：4 台裝置各一列");
@@ -586,10 +546,6 @@ internal static partial class Program
     {
         var window = new SmartHomeSetupWindow();
 
-        // Ask the window how tall it wants to be rather than deciding for it.
-        // A hardcoded box cropped the design and hid whatever the window does
-        // about its own height, so a review here judged a layout the product
-        // never shows.
         FrameworkElement content = (FrameworkElement)window.Content;
         int width = (int)Math.Ceiling(window.Width);
         content.Measure(new Size(width, double.PositiveInfinity));
@@ -657,7 +613,6 @@ internal static partial class Program
                 .Invoke(window, null);
         if (section is "profile" or "profile-list")
         {
-            // Two profiles, so the row that can be removed shows that it can.
             var profiles = (VirtualDeckLayout)typeof(VirtualDeckEditor)
                 .GetField("_layout", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(window)!;
@@ -759,9 +714,6 @@ internal static partial class Program
             ((ComboBox)window.FindName("PageComboBox")!).IsDropDownOpen = true;
         }
 
-        // A sound library entry has an inspector of its own, which no
-        // scenario reached: it only appears once a sound in the library is
-        // selected, not a key.
         if (section == "sound-entry")
         {
             var layout = (VirtualDeckLayout)typeof(VirtualDeckEditor)
@@ -844,7 +796,6 @@ internal static partial class Program
         }
         Pump();
 
-        // A popup is its own window, so rendering the editor leaves it out.
         if (section is "profile" or "profile-list" or "page-list")
         {
             var list = (ComboBox)window.FindName(
@@ -919,9 +870,6 @@ internal static partial class Program
         }
         if (type == "smarthome")
         {
-            // A real device, from the same parser the scan uses, so the
-            // inspector shows the controls a colour bulb actually has rather
-            // than a hand-written description of one.
             SmartHomeDevice bulb = SmartHomeFixtures.SwitchBot("Color Bulb");
             SmartHome.SeedForPreview([bulb]);
             action.Settings["device"] = bulb.Id;
@@ -1031,7 +979,6 @@ internal static partial class Program
             ShowBorder = kind != "text",
             Color = "#56C8DA",
             SecondaryColor = "#9BC4D5",
-            // Unset, as the component library makes it: the faint default track.
             TrackColor = string.Empty,
             Width = kind is "ring" or "dual-ring" ? 0.42 : 0.58,
             Height = kind is "bar" or "chart" ? 0.24 : 0.36,
@@ -1156,7 +1103,6 @@ internal static partial class Program
                 Invoke(window, "OpenSettingsPanel", displays[1].DeviceName);
                 if (state == "display-settings-live")
                 {
-                    // A real Wi-Fi sample, so the readout is drawn at its widest.
                     Type metricsType = typeof(MainWindow).GetNestedType("StreamMetrics", BindingFlags.NonPublic)!;
                     object sample = Activator.CreateInstance(metricsType,
                         [30.4, 144, 20.4, (double?)4.2, (double?)9.8, (double?)6.75, (double?)3.1, 12L, 0L, true])!;
@@ -1175,7 +1121,6 @@ internal static partial class Program
                         "_mediaPanelPreferences",
                         BindingFlags.Instance | BindingFlags.NonPublic)!
                     .GetValue(window)!;
-                // Two panels, so the preview shows one card per panel.
                 foreach (string name in new[] { "A71 portrait panel", "Desk clock" }
                              .Skip(panels.Count))
                 {
@@ -1197,9 +1142,6 @@ internal static partial class Program
         }
     }
 
-    /// <summary>A panel whose copy of a saved layout has since been turned.
-    /// The saved layout goes to a throwaway file: a window render's output
-    /// is an image, so the usual store folder beside it cannot exist.</summary>
     private static MediaLayoutEditor DriftedMediaEditor()
     {
         MediaLayoutStore.TargetPath = Path.Combine(
@@ -1283,6 +1225,11 @@ internal static partial class Program
                 1080,
                 2400),
             "media-editor-drifted" => DriftedMediaEditor(),
+            "media-editor-live" => new MediaLayoutEditor(
+                new MediaLibraryStore(),
+                new MediaPanelSettingsStore().LoadAll()[0].Layout,
+                0,
+                0),
             "plugins" => new VirtualDeckPluginManagerWindow(),
             "plugins-installed" => new VirtualDeckPluginManagerWindow(
                 PreviewPlugins()),
@@ -1401,10 +1348,6 @@ internal static partial class Program
         window.Show();
         Pump();
 
-        // RenderTargetBitmap walks the same visual tree the compositor is
-        // drawing. Covers arrive from background tasks, so a tree that has
-        // not finished its layout and render pass can be mutated underneath
-        // the walk, which faults inside WPF's renderer rather than throwing.
         window.UpdateLayout();
         System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
             () => { },
@@ -1535,9 +1478,6 @@ internal static partial class Program
             VirtualDeckButton[] buttons = layout.Pages.SelectMany(page => page.Buttons)
                 .OrderBy(button => button.Column)
                 .ToArray();
-            // Each expectation separately, because "something is wrong" is not
-            // a diagnosis. A single boolean over nine conditions tells you the
-            // importer broke and nothing about where.
             var wrong = new List<string>();
             void Want(string what, object? actual, object? expected)
             {
@@ -1551,10 +1491,6 @@ internal static partial class Program
             Want("name", layout.Name, "Imported profile");
             Want("columns", layout.Columns, 3);
 
-            // The importer rounds a sparse profile up to the smallest real
-            // Stream Deck that holds it, so three keys in a row arrive as a
-            // Mini rather than as a one-row sliver. This expected 1 and was
-            // asserting against the behaviour the importer documents.
             Want("rows", layout.Rows, 2);
             Want("button count", buttons.Length, 3);
             if (buttons.Length == 3)
@@ -1595,11 +1531,6 @@ internal static partial class Program
         JsonSerializer.Serialize(output, value);
     }
 
-    /// <summary>The playlist picker, with rows that have no cover to load
-    /// (the shape is what matters here, not the artwork).</summary>
-    /// The pairing window as the person sees it while they compare six
-    /// digits with the phone in their other hand. Rendered so the receiver's
-    /// own pairing screen can be held against it.
     private static void Pairing(string output)
     {
         var window = new PairingDialog(
@@ -1728,7 +1659,6 @@ internal static partial class Program
         view.Left = -4000;
         view.Top = -4000;
 
-        // Stop the live poll walking over the state we are about to set.
         foreach (string name in new[] { "_profileTimer" })
         {
             if (Field(name)?.GetValue(window)
@@ -1865,8 +1795,6 @@ internal static partial class Program
         for (int i = 0; i < 4; i++)
         {
             var frame = new System.Windows.Threading.DispatcherFrame();
-            // A continuously updating window can starve ContextIdle. Bound
-            // each pump so fixture deadlines can still report a real failure.
             using var deadline = new System.Threading.Timer(_ => dispatcher.BeginInvoke(
                 System.Windows.Threading.DispatcherPriority.Send,
                 new Action(() => frame.Continue = false)), null, 20,
@@ -1877,7 +1805,6 @@ internal static partial class Program
         }
     }
 
-    /// <summary>A stand-in album cover, so the key has something to show.</summary>
     private static string Cover()
     {
         var visual = new DrawingVisual();

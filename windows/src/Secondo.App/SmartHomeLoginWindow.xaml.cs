@@ -97,9 +97,6 @@ public partial class SmartHomeLoginWindow : Window
             return;
         }
 
-        // Those flows also open a window of their own. Unhandled, the window
-        // is simply never created and whatever it was carrying is lost, so it
-        // is routed into this one instead.
         Browser.CoreWebView2.NewWindowRequested += (_, request) =>
         {
             request.NewWindow = Browser.CoreWebView2;
@@ -119,11 +116,6 @@ public partial class SmartHomeLoginWindow : Window
         + "&redirect_uri=" + Uri.EscapeDataString(SwitchBotRedirect)
         + "&state=" + Uri.EscapeDataString(_switchBotState);
 
-    /// <summary>
-    /// SwitchBot finishes by sending the browser to an address on this
-    /// machine. The authorization code rides on it, so the navigation is
-    /// stopped before it is attempted and the code read off it.
-    /// </summary>
     private async void NavigationStarting(
         object? sender,
         CoreWebView2NavigationStartingEventArgs eventArgs)
@@ -154,10 +146,6 @@ public partial class SmartHomeLoginWindow : Window
     {
         _ = sender;
 
-        // A page that failed to load is the thing most likely to be wrong
-        // here, and the browser only shows its own error text. Recording the
-        // address and the reason turns "the address does not exist" into
-        // something that names which address.
         if (!eventArgs.IsSuccess)
         {
             string failed = Browser.CoreWebView2.Source;

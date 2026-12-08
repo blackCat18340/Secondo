@@ -8,13 +8,10 @@ internal sealed record SpotifyCapabilityReport(DateTimeOffset ObservedAt, bool L
 
 internal static partial class SpotifyClient
 {
-    // Capability inspection must never fetch player, playlists, queue, or tokens.
     internal static async Task<SpotifyCapabilityReport> CapabilitiesAsync(CancellationToken ct)
     {
         if (SpotifyBroker.UseRemote)
             return await SpotifyBroker.CallAsync<SpotifyCapabilityReport>("capabilities", new { }, ct).ConfigureAwait(false);
-        // Standalone inspection does not elect a broker, so load the recorded
-        // cooldown explicitly. This is a disk read, never a Web API probe.
         if (ApiLimit == null) RestoreApiLimit();
         SpotifyLocalReading? local = await LocalMedia.ReadAsync(ct).ConfigureAwait(false);
         int volume = ReconcileVolume(new SpotifySnapshot(false, "", "", "", -1, false, false, "")).Volume;

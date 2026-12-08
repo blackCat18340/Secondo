@@ -71,9 +71,6 @@ internal static partial class SpotifyClient
                 try
                 {
                     if (revision != PlaybackRevision || expectedTrack.Length > 0 && expectedTrack != track) return;
-                    // A playlist cover can arrive before the key has any
-                    // state at all -- nothing is playing, so no snapshot was
-                    // ever read -- and the cover is the playlist's either way.
                     if (!states.TryGetValue(key.Id, out var state))
                         states[key.Id] = state = new VirtualDeckState { ButtonId = key.Id, Enabled = true };
                     if (state.IconData == art) return;
@@ -89,18 +86,6 @@ internal static partial class SpotifyClient
         {
             try
             {
-                // A read takes about a second, and the things that happen in
-                // that second -- the command that prompted it, the song that
-                // command started -- each move the revision. Throwing the
-                // result away then left the list showing the press before
-                // last, until some read happened to land in a quiet moment.
-                // Read again instead of discarding and waiting.
-                // A command still running will change what the list should
-                // say, exactly like a revision that moved underneath it.
-                // Giving up on either meant the press that caused it never
-                // reached the screen, and the list only arrived when the
-                // next press happened to land in a quiet moment -- which is
-                // why a playlist key had to be pressed twice.
                 _ = revision;
                 for (int attempt = 0; attempt < 2 && !ct.IsCancellationRequested; attempt++)
                 {
@@ -112,9 +97,6 @@ internal static partial class SpotifyClient
                         await Send(state).ConfigureAwait(false);
                         return;
                     }
-                    // Reading again straight away only races the command
-                    // that is still running, and each read is a request and
-                    // about a second of waiting. Let it finish first.
                     for (int wait = 0; wait < 20 && PlaybackCommandInFlight
                         && !ct.IsCancellationRequested; wait++)
                         await Task.Delay(100, ct).ConfigureAwait(false);
@@ -173,8 +155,6 @@ internal static partial class SpotifyClient
                         trackWork?.Cancel();
                         continue;
                     }
-                    // Local transport feedback is independent of playlist,
-                    // library and track-list network reads.
                     SpotifySnapshot? snapshot = await ReadSnapshotAsync(cancellationToken, includeArtwork: false).ConfigureAwait(false);
                     bool changedTrack = snapshot != null && track != Identity(snapshot);
                     if (trackWork == null || changedTrack || changedView || trackWork.IsCancellationRequested)
@@ -183,22 +163,9 @@ internal static partial class SpotifyClient
                         trackWork = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                         if (snapshot != null) track = Identity(snapshot);
                     }
-                    // Reading the snapshot takes about a second, and
-                    // anything that happens in that second moves the
-                    // revision: the press itself, the song it starts. The
-                    // iteration then sends nothing at all -- not even the
-                    // track list -- and waited out a whole poll before
-                    // trying again, which is why a playlist key looked like
-                    // it needed pressing twice. Go round again at once
-                    // instead of sitting out the interval.
                     if (snapshot != null && revision != PlaybackRevision && !PlaybackCommandInFlight
                         && wake.CurrentCount == 0)
                         try { wake.Release(); } catch (SemaphoreFullException) { }
-                    // A playlist key's cover belongs to the playlist, not to
-                    // the player. It used to be read inside the branch that
-                    // needs a snapshot, so with Spotify idle -- no snapshot
-                    // at all -- every playlist key sat there as a grey list
-                    // glyph until something started playing.
                     foreach (VirtualDeckButton key in activeKeys.Where(key => ButtonOperation(key) == "play"))
                     {
                         if (key.Actions.FirstOrDefault(action => action.Type.Equals("spotify",

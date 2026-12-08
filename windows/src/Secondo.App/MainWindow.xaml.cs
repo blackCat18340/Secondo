@@ -12,7 +12,6 @@ namespace Secondo.App;
 
 public partial class MainWindow : Window
 {
-    // The tally: grey idle, amber connecting, green live, red failed.
     private static readonly SolidColorBrush ConnectedBrush =
         new(Color.FromRgb(0x4C, 0xC3, 0x8A));
     private static readonly SolidColorBrush StatusIdleBrush =
@@ -21,7 +20,6 @@ public partial class MainWindow : Window
         new(Color.FromRgb(0xE5, 0x48, 0x4D));
     private static readonly SolidColorBrush WaitingBrush =
         new(Color.FromRgb(0xF2, 0xA9, 0x3B));
-    // Screens and mode cards share one surface; only selection takes the accent.
     private static readonly SolidColorBrush PhysicalDisplayBrush =
         new(Color.FromRgb(0x19, 0x19, 0x1B));
     private static readonly SolidColorBrush SecondoDisplayBrush =
@@ -32,8 +30,6 @@ public partial class MainWindow : Window
         new(Color.FromRgb(0x2C, 0x2C, 0x2E));
     private static readonly SolidColorBrush SecondoBorderBrush =
         PhysicalBorderBrush;
-    // Selection, so the accent; it borrowed the tally's amber while the two
-    // were the same colour.
     private static readonly SolidColorBrush AccentBorderBrush =
         new(Color.FromRgb(0x2F, 0x92, 0x71));
     private static readonly int[] SupportedRefreshRates =
@@ -122,9 +118,6 @@ public partial class MainWindow : Window
     private bool _resolutionPortrait;
     private DeviceTransport _deviceTransport = DeviceTransport.Usb;
 
-    // The touchpad and the deck choose a phone the same way the display
-    // does, and each keeps its own side of that choice: a screen on Wi-Fi
-    // while the touchpad stays on USB is an ordinary arrangement.
     private DeviceTransport _touchpadTransport = DeviceTransport.Usb;
     private DeviceTransport _virtualDeckTransport = DeviceTransport.Usb;
     private DeviceStatusKind _deviceStatus = DeviceStatusKind.Detecting;
@@ -133,10 +126,6 @@ public partial class MainWindow : Window
     private bool _startingMediaPanel;
     private MediaLayout _mediaPanelLayout = new();
 
-    /// <summary>
-    /// Devices that answered an update offer with "I already have this".
-    /// Believed over whatever discovery advertises for them.
-    /// </summary>
     private readonly HashSet<string> _devicesKnownCurrent =
         new(StringComparer.OrdinalIgnoreCase);
     private readonly MediaLibraryStore _mediaLibraryStore = new();
@@ -250,8 +239,6 @@ public partial class MainWindow : Window
         _ = eventArgs;
         bool maximized = WindowState == WindowState.Maximized;
         MaximizeGlyph.Text = maximized ? "" : "";
-        // A borderless maximized window overhangs the work area by the
-        // resize border; inset the content so nothing is clipped.
         RootLayout.Margin = maximized
             ? new Thickness(7)
             : new Thickness(0);
@@ -442,8 +429,6 @@ public partial class MainWindow : Window
         {
             Owner = this,
         };
-        // The dialog switches language live and stays open, so refresh the
-        // main window as it happens instead of waiting for Save.
         dialog.LanguageChanged += ApplyLanguageToMainWindow;
         bool saved;
         try
@@ -775,11 +760,6 @@ public partial class MainWindow : Window
             (canvasWidth - padding * 2) / topologyWidth,
             (canvasHeight - padding * 2) / topologyHeight);
 
-        // The upper bound stops one small display from being blown up to fill
-        // the window, but 0.165 was far below that: a single 1920-wide monitor
-        // fits at 0.55 and was drawn at a third of it, leaving the arrangement
-        // — the whole point of this screen — as two small rectangles in a
-        // mostly empty canvas.
         _canvasScale = Math.Clamp(_canvasScale, 0.035, 0.32);
 
         double renderedWidth = topologyWidth * _canvasScale;
@@ -807,9 +787,6 @@ public partial class MainWindow : Window
 
     private Border CreateMonitorCard(DisplayInfo display, int number)
     {
-        // Card bounds and Canvas coordinates must use the same global scale.
-        // Enlarging individual cards to a minimum size makes their visual
-        // rectangles overlap even though the Windows topology does not.
         double width = Math.Max(1, display.Width * _canvasScale);
         double height = Math.Max(1, display.Height * _canvasScale);
         bool isOwnedSecondo =
@@ -847,9 +824,6 @@ public partial class MainWindow : Window
             card.MouseLeftButtonUp += MonitorCard_MouseLeftButtonUp;
         }
 
-        // Index keycap, name, mono readout, and at the foot the tally for a
-        // Secondo display or "Primary" for the main monitor. Small
-        // tiles drop the readout, then the name, rather than overflow.
         var content = new Grid
         {
             Margin = new Thickness(12, 10, 12, 10),
@@ -1040,8 +1014,6 @@ public partial class MainWindow : Window
         _draggedDisplay = null;
         eventArgs.Handled = true;
 
-        // A press without meaningful movement is a click: open settings
-        // instead of applying a topology change.
         if (Math.Abs(left - _dragStartLeft) < 4
             && Math.Abs(top - _dragStartTop) < 4)
         {
@@ -1184,29 +1156,18 @@ public partial class MainWindow : Window
                     restartPreference);
             }
         }
-        catch (PairingCancelledException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Error,
-                LocalizationManager.Text("配對已取消", "Pairing cancelled"));
-        }
-        catch (AndroidUpdatePendingException)
-        {
-            SetStreamStatus(
-                StreamStatusKind.Busy,
-                LocalizationManager.Text(
-                    "等待 Android App 更新",
-                    "Waiting for the Android app update"));
-        }
         catch (Exception error)
         {
-            RefreshDisplayTopology();
-            MessageBox.Show(
-                this,
-                error.Message,
-                "無法調整顯示器位置",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            if (!ShowAndroidSetupStatus(error))
+            {
+                RefreshDisplayTopology();
+                MessageBox.Show(
+                    this,
+                    error.Message,
+                    "無法調整顯示器位置",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+            }
         }
         finally
         {
@@ -1307,10 +1268,41 @@ public partial class MainWindow : Window
             "Creating a Secondo display…");
         try
         {
+            IReadOnlyList<DisplayInfo> displaysBeforeGuard =
+                _layout.GetActiveDisplays();
+            string[] activeSecondoPathsBeforeGuard = displaysBeforeGuard
+                .Where(display =>
+                    display.IsSecondo
+                    && !string.IsNullOrWhiteSpace(
+                        display.MonitorDevicePath))
+                .Select(display => display.MonitorDevicePath)
+                .ToArray();
+            if (activeSecondoPathsBeforeGuard.Length > 0)
+            {
+                string[] allActivePathsBeforeGuard = displaysBeforeGuard
+                    .Where(display =>
+                        !string.IsNullOrWhiteSpace(
+                            display.MonitorDevicePath))
+                    .Select(display => display.MonitorDevicePath)
+                    .ToArray();
+                try
+                {
+                    await WallpaperEngineMonitorGuard
+                        .PrepareBeforeAddingDisplayAsync(
+                            activeSecondoPathsBeforeGuard,
+                            allActivePathsBeforeGuard,
+                            CancellationToken.None);
+                }
+                catch (Exception error)
+                {
+                    DiagnosticLog.Warning(
+                        "display.wpe_guard_failed",
+                        $"Wallpaper Engine monitor guard failed: {error.Message}");
+                }
+            }
+
             existingDisplaySnapshots =
                 CaptureOwnedDisplaySnapshots();
-            // Capture physical displays and all other virtual outputs before
-            // monitor arrival, which can itself make Windows rearrange them.
             existingTopology = _layout.CaptureTopology();
             string[] monitorDevicePathsBeforeCreate = _layout.GetActiveDisplays()
                 .Where(display =>
@@ -1345,10 +1337,7 @@ public partial class MainWindow : Window
                     .Select(GetDeviceAssignmentKey));
             AdbDeviceInfo? savedDevice = saved == null
                 ? null
-                : _adbDevices.FirstOrDefault(device =>
-                    device.Serial.Equals(
-                        saved.DeviceSerial,
-                        StringComparison.OrdinalIgnoreCase));
+                : FindAdbDevice(saved.DeviceSerial);
             bool restoreSavedDevice =
                 savedDevice != null
                 && !assignedDeviceKeys.Contains(
@@ -1525,12 +1514,6 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// Colours a card's tally dot, the first Ellipse in its content; null is
-    /// idle. It replaced a coloured glow around the whole card, which read as
-    /// decoration rather than state.
-    /// </summary>
-    /// <summary>The card row has no scroll bar; the wheel moves it sideways.</summary>
     private void ModeCardStrip_PreviewMouseWheel(
         object sender,
         MouseWheelEventArgs eventArgs)
@@ -1576,8 +1559,6 @@ public partial class MainWindow : Window
                 GetDeviceAssignmentKey,
                 StringComparer.OrdinalIgnoreCase)
             .Count();
-        // USB devices update themselves on connect, so only Wi-Fi devices
-        // can sit on an old build without the app doing anything about it.
         int staleCount = _adbDevices.Count(device => device.RequiresUpdate);
         if (staleCount > 0
             && _deviceStatus == DeviceStatusKind.Connected)
@@ -1664,10 +1645,6 @@ public partial class MainWindow : Window
         Error,
     }
 
-    /// <summary>
-    /// The stream's status is the last row of the open panel's connection
-    /// group: the device, then how it is doing. One row serves every panel.
-    /// </summary>
     private void ShowStreamStatusIn(Panel connection)
     {
         if (ReferenceEquals(StreamStatusRow.Parent, connection)) return;
@@ -1684,7 +1661,6 @@ public partial class MainWindow : Window
         StreamStateText.Text = state;
         StreamDetailText.Text = detail;
         bool showMetrics = metrics != null;
-        // An empty detail line would still hold a line of space above the footer.
         StreamDetailText.Visibility = showMetrics || detail.Length == 0
             ? Visibility.Collapsed
             : Visibility.Visible;
@@ -1736,8 +1712,6 @@ public partial class MainWindow : Window
 
     private void SetNetworkMetricsVisible(bool visible)
     {
-        // Wi-Fi-only rows share the metrics grid, so collapse them together
-        // to keep it a tidy 1x2 for USB and 3x2 for network streams.
         Visibility visibility = visible
             ? Visibility.Visible
             : Visibility.Collapsed;
@@ -2048,6 +2022,7 @@ public partial class MainWindow : Window
                     Codec = NormalizeCodec(saved.Codec),
                     IsNative = saved.IsNative,
                     TouchEnabled = saved.TouchEnabled,
+                    LowLatencyMode = saved.LowLatencyMode,
                 }
                 : CreatePreference(saved, null);
         preference = RestoreDeviceRefreshRate(preference);
@@ -2109,7 +2084,8 @@ public partial class MainWindow : Window
             assignedSerial ?? saved.DeviceSerial,
             saved.IsNative,
             saved.TouchEnabled,
-            NormalizeCodec(saved.Codec));
+            NormalizeCodec(saved.Codec),
+            saved.LowLatencyMode);
     }
 
     private SavedDisplaySettings AdaptSavedSettingsToDevice(
@@ -2233,10 +2209,7 @@ public partial class MainWindow : Window
             return;
         }
         DisplayPreference preference = EnsurePreference(display);
-        AdbDeviceInfo? device = _adbDevices.FirstOrDefault(candidate =>
-            candidate.Serial.Equals(
-                preference.DeviceSerial,
-                StringComparison.OrdinalIgnoreCase));
+        AdbDeviceInfo? device = FindAdbDevice(preference.DeviceSerial);
         bool dimensionsMatchPreference =
             preference.Width == display.Width
             && preference.Height == display.Height;
@@ -2304,7 +2277,8 @@ public partial class MainWindow : Window
                     nativeWidth,
                     nativeHeight,
                     physicalWidthMm,
-                    physicalHeightMm));
+                    physicalHeightMm,
+                    preference.LowLatencyMode));
         }
         catch (IOException)
         {
@@ -2618,7 +2592,8 @@ public partial class MainWindow : Window
         string DeviceSerial,
         bool IsNative = false,
         bool TouchEnabled = true,
-        string Codec = "h264");
+        string Codec = "h264",
+        bool LowLatencyMode = false);
 
     private sealed record OwnedDisplaySnapshot(
         int MonitorIndex,
@@ -2758,10 +2733,6 @@ public partial class MainWindow : Window
                 < AndroidPairingService.PackagedVersionCode;
         internal bool SupportsNetworkUpdate =>
             Platform == "android" && !IsUsb && NetworkUpdateVersion >= 1;
-        /// <summary>
-        /// The receiver takes a link to the build rather than the build in
-        /// one packet, which is the only way a Flutter release fits.
-        /// </summary>
         internal bool TakesUpdateLink =>
             SupportsNetworkUpdate && NetworkUpdateVersion >= 2;
         internal bool SupportsVirtualDeck =>
@@ -2769,8 +2740,6 @@ public partial class MainWindow : Window
 
         public override string ToString()
         {
-            // Only the picker gets the update marker. DisplayName feeds
-            // session names and log context, which should stay stable.
             string suffix = RequiresUpdate
                 ? " · " + LocalizationManager.Text("需更新", "update needed")
                 : string.Empty;

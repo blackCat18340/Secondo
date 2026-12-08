@@ -1,6 +1,5 @@
 namespace Secondo.Protocol;
 
-/// <summary>Orders observations at their start, not at their async completion.</summary>
 public sealed class VirtualDeckStateFlow
 {
     public sealed record Read(string ButtonId, long Generation, long Sequence,
@@ -82,14 +81,12 @@ public sealed class VirtualDeckStateFlow
     }
 }
 
-/// <summary>A receiver is pinned to its connection; restart requires a new gate.</summary>
 public sealed class VirtualDeckStateOrder
 {
     private string _session = "";
     private readonly Dictionary<string, long> _sequences = new(StringComparer.OrdinalIgnoreCase);
     public bool Accept(VirtualDeckState state)
     {
-        // Legacy senders are accepted only until a versioned stream starts.
         if (state.StateSession.Length == 0) return _session.Length == 0 && state.Sequence == 0;
         if (state.Sequence <= 0 || _session.Length > 0 && state.StateSession != _session) return false;
         string key = state.ButtonId.Length == 0 ? ":profile" : state.ButtonId;

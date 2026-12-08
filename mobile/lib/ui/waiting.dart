@@ -4,7 +4,6 @@ import '../receiver/controller.dart';
 import 'dialogs.dart';
 import 'pairing.dart' show PairingStyle;
 
-/// The receiver waits for Windows; all mode selection stays on the computer.
 class WaitingView extends StatelessWidget {
   const WaitingView({super.key, required this.receiver});
   final ReceiverController receiver;

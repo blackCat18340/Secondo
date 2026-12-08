@@ -217,21 +217,33 @@ function Restart-ExistingDisplayAdapter {
     if (-not (Test-DisplayAdapterPresent)) {
         return $restartExitCode
     }
+    $disabled = $false
     try {
         $null = Disable-PnpDevice `
             -InstanceId $deviceInstanceId `
             -Confirm:$false `
             -ErrorAction Stop
+        $disabled = $true
         Start-Sleep -Milliseconds 750
+    }
+    catch {
+    }
+    # Enable even when the disable failed: a device that is waiting for a
+    # reboot reports the disable as failed but still comes up disabled after
+    # the reboot, unless it is enabled again here.
+    try {
         $null = Enable-PnpDevice `
             -InstanceId $deviceInstanceId `
             -Confirm:$false `
             -ErrorAction Stop
-        return 0
     }
     catch {
         return $restartExitCode
     }
+    if ($disabled) {
+        return 0
+    }
+    return $restartExitCode
 }
 
 function Install-DriverPackage {
@@ -254,6 +266,25 @@ function Install-DriverPackage {
             "pnputil exited with code $exitCode."
     }
     return $exitCode
+}
+
+# Secondo 1.0.0 shipped its drivers test-signed with the WDK's default
+# certificate, named after the Windows account that built them. Later builds
+# are signed with Secondo's own, so the old one is trusted no longer.
+$legacyDriverCertificates = @('32E9EAA6416D7D5B31EF2ED6D8FC0203610E35FE')
+
+function Remove-LegacyDriverCertificates {
+    foreach ($thumbprint in $legacyDriverCertificates) {
+        foreach ($store in 'Root', 'TrustedPublisher') {
+            $exitCode = Invoke-ExternalProcess `
+                -FilePath 'certutil.exe' `
+                -ArgumentList @('-delstore', $store, $thumbprint)
+            # CRYPT_E_NOT_FOUND: this computer never had it.
+            if ($exitCode -notin 0, -2146885628) {
+                throw "Unable to remove an old Secondo certificate from $store."
+            }
+        }
+    }
 }
 
 function Add-DriverCertificate {
@@ -383,6 +414,9 @@ if ($finalProbe.ExitCode -ne 0) {
         "adapter could not be started. " +
         ($diagnostics -join ' ')
 }
+
+# Only now, with the drivers signed by the new certificate in place.
+Remove-LegacyDriverCertificates
 
 Write-InstallerStatus -Message 'OK'
 Write-Host 'Secondo display driver installed successfully.'

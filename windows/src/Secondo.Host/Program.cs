@@ -27,13 +27,11 @@ internal static class Program
         {
             if (args.Length == 1 && args[0] == "--spotify-usage")
             {
-                // Read the persisted journal only: this command sends no HTTP or IPC.
                 Console.WriteLine(JsonSerializer.Serialize(SpotifyUsage.Read(), new JsonSerializerOptions { WriteIndented = true }));
                 return 0;
             }
             if (args.Length == 1 && args[0] == "--spotify-capabilities")
             {
-                // Read-only local inspection, no Web API traffic or broker election.
                 Console.WriteLine(JsonSerializer.Serialize(await SpotifyClient.CapabilitiesAsync(CancellationToken.None),
                     new JsonSerializerOptions { WriteIndented = true }));
                 return 0;

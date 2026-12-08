@@ -219,12 +219,6 @@ public sealed class DisplayLayoutService
                 return display;
             }
 
-            // Monitor arrival and desktop activation are separate Windows
-            // operations. A fresh PC, or a PC left in "PC screen only"
-            // projection mode, can keep a successfully arrived IddCx monitor
-            // detached from the desktop. Add only the newly connected
-            // Secondo output through the Windows CCD topology API; saved
-            // per-monitor settings are restored after it becomes active.
             if (DateTime.UtcNow >= nextActivationAttempt)
             {
                 DisplayConfigActivationResult? activationResult =
@@ -273,8 +267,6 @@ public sealed class DisplayLayoutService
         string? stableMonitorDevicePath = null;
         int stableObservationCount = 0;
 
-        // IddCx arrival is synchronous at the driver boundary, while the
-        // desktop topology and EnumDisplaySettings cache update shortly after.
         await Task.Delay(500, cancellationToken).ConfigureAwait(false);
         while (DateTime.UtcNow < deadline)
         {
@@ -468,9 +460,6 @@ public sealed class DisplayLayoutService
                 $"Windows 不支援這個顯示配置（DISP_CHANGE {testResult}）。");
         }
 
-        // Apply this display atomically. The old editor staged a mode change
-        // and then issued a second global commit, which needlessly rebuilt the
-        // IddCx swap chain even when only the position changed.
         int result = ChangeDisplaySettingsEx(
             targetDeviceName,
             ref mode,

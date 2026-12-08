@@ -7,47 +7,17 @@ using System.Text.Json;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// Talking to a Mi device on the network, once its token is known.
-/// </summary>
-/// <remarks>
-/// Every packet is a 32-byte header followed by the command encrypted under a
-/// key derived from the token, and the header carries the device's own clock
-/// reading. That reading is not optional: a device rejects, in silence, any
-/// packet whose stamp has drifted from its own.
-///
-/// Reading it costs a round trip, so doing it before every command made each
-/// key press two round trips instead of one — the difference between a light
-/// that answers and a light that thinks about it. The clock is a second
-/// counter, so once read it can be carried forward by the time elapsed since.
-/// The reading is kept for a minute and thrown away the moment a command goes
-/// unanswered, which is also what a device looks like when its clock has moved
-/// out from under us.
-/// </remarks>
 internal static class MiioLocal
 {
     private const int Port = 54321;
     private static int _requestId = (int)(DateTimeOffset.UtcNow.ToUnixTimeSeconds() % 100000);
 
-    /// <summary>How long a remembered clock reading stays usable.</summary>
     private static readonly TimeSpan ClockLifetime = TimeSpan.FromSeconds(60);
 
-    /// <summary>What one exchange waits for, by whether a clock is known.</summary>
     internal static readonly TimeSpan RememberedWait = TimeSpan.FromSeconds(2);
     internal static readonly TimeSpan GreetingWait = TimeSpan.FromSeconds(3);
     internal static readonly TimeSpan AnswerWait = TimeSpan.FromSeconds(4);
 
-    /// <summary>
-    /// Long enough for a remembered clock to fail and the handshake to be
-    /// said again.
-    /// </summary>
-    /// <remarks>
-    /// A bulb on a switched socket comes back with its clock restarted, so
-    /// the remembered reading is wrong and the retry from the handshake is
-    /// the only thing that reaches it. Given less than this the retry is
-    /// cancelled mid-handshake, the read comes back empty, and a bulb that
-    /// is powered and answering is reported offline on every poll.
-    /// </remarks>
     internal static readonly TimeSpan RefreshBudget =
         RememberedWait + GreetingWait + AnswerWait + TimeSpan.FromSeconds(1);
 
@@ -55,7 +25,6 @@ internal static class MiioLocal
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, DeviceClock> Clocks = new();
 
-    /// <summary>The device's clock now, if we read it recently enough.</summary>
     private static DeviceClock? KnownClock(string address)
     {
         if (!Clocks.TryGetValue(address, out DeviceClock? clock)) return null;
@@ -101,14 +70,6 @@ internal static class MiioLocal
             aes.CreateDecryptor().TransformFinalBlock(cipher, 0, cipher.Length));
     }
 
-    /// <summary>
-    /// Build one packet, including the checksum that stands in for a signature.
-    /// </summary>
-    /// <remarks>
-    /// The checksum is an MD5 over the header with the token written where the
-    /// checksum will go, then the encrypted body. Without the token nobody can
-    /// produce a packet the device accepts, which is the whole of the scheme.
-    /// </remarks>
     internal static byte[] Frame(
         byte[] token,
         uint deviceId,
@@ -142,7 +103,6 @@ internal static class MiioLocal
         ((uint)source[0] << 24) | ((uint)source[1] << 16)
             | ((uint)source[2] << 8) | source[3];
 
-    /// <summary>Send one command and return the device's answer.</summary>
     internal static async Task<string?> CallAsync(
         string address,
         string token,
@@ -165,9 +125,6 @@ internal static class MiioLocal
             return null;
         }
 
-        // A remembered clock saves a round trip. If the command it is used
-        // for goes unanswered, the reading is stale: forget it and say the
-        // whole thing again from the handshake.
         string? answered = await ExchangeAsync(
             parsed, key, method, parameters, KnownClock(address), cancellationToken)
             .ConfigureAwait(false);
@@ -202,7 +159,6 @@ internal static class MiioLocal
             if (known != null)
             {
                 deviceId = known.DeviceId;
-                // The device counts seconds, so carry the reading forward.
                 stamp = known.Stamp
                     + (uint)((Environment.TickCount64 - known.ReadAt) / 1000);
             }
@@ -258,17 +214,6 @@ internal static class MiioLocal
         }
     }
 
-    /// <summary>
-    /// What to say to a given model.
-    /// </summary>
-    /// <remarks>
-    /// Xiaomi has two generations of vocabulary. The older line — anything
-    /// yeelink, and most philips lights — takes named methods like set_power.
-    /// Newer hardware speaks MIoT, where everything is a numbered property on a
-    /// numbered service, and the numbers differ per model. The named methods are
-    /// tried first and MIoT is the fallback, because a device that does not
-    /// recognise a method says so rather than misbehaving.
-    /// </remarks>
     internal static (string Method, string Parameters) PowerCommand(
         string model,
         bool on)
@@ -327,7 +272,6 @@ internal static class MiioLocal
             && int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out piid);
     }
 
-    /// <summary>Read every readable MIoT property in one local request.</summary>
     internal static async Task<IReadOnlyDictionary<string, string>> ReadPropertiesAsync(
         string address,
         string token,
@@ -390,7 +334,6 @@ internal static class MiioLocal
         return values;
     }
 
-    /// <summary>Read power and brightness back, where the model reports them.</summary>
     internal static async Task<(bool? On, int? Brightness)> ReadAsync(
         string address,
         string token,
@@ -436,7 +379,6 @@ internal static class MiioLocal
         }
     }
 
-    /// <summary>Did the device accept the command?</summary>
     internal static bool Accepted(string? answer)
     {
         if (answer == null)

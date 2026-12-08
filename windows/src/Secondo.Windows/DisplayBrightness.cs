@@ -2,20 +2,11 @@
 
 namespace Secondo.Windows;
 
-/// <summary>
-/// The screen's brightness. Laptop panels expose this through WMI; a desktop
-/// monitor on a cable usually does not, and says so rather than failing
-/// quietly.
-/// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 public static class DisplayBrightness
 {
     private const string Scope = "root\\WMI";
 
-    /// <summary>
-    /// Moves the brightness by <paramref name="delta"/> points, or puts it at
-    /// <paramref name="level"/>. Returns where it ended, 0 to 100.
-    /// </summary>
     public static int Apply(int? level, int delta)
     {
         int current = Current();
@@ -83,10 +74,6 @@ public static class DisplayBrightness
         throw Unsupported(null);
     }
 
-    /// <summary>
-    /// The monitor control protocol that runs over the display cable. This
-    /// is how a desktop monitor is dimmed; WMI only reaches laptop panels.
-    /// </summary>
     private static class Ddc
     {
         internal static int? Read()

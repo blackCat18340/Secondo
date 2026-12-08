@@ -56,9 +56,6 @@ buses[1].IsAvailable = false;
 await engine.PlayAsync(request);
 Check(buses.Count == 3 && buses[1].Disposed && buses[2].ClipCount == 1,
     "A disconnected playback device is recreated without touching microphone audio");
-// One sound stops without taking the rest with it. The preconditions
-// matter: both have to be playing first, or the check passes on an empty
-// bus and proves nothing.
 string second = Path.Combine(fixtures, "other.wav");
 using (var writer = new WaveFileWriter(second, WaveFormat.CreateIeeeFloatWaveFormat(48000, 2)))
     writer.WriteSamples(Enumerable.Repeat(0.2f, 960).ToArray(), 0, 960);

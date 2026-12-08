@@ -3,7 +3,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Secondo.Protocol;
 
-// Public deterministic inputs only. Regenerate after a wire-format change.
 byte[] Bytes(int start, int length = 32) => Enumerable.Range(start, length).Select(i => (byte)i).ToArray();
 string B(byte[] data) => Convert.ToBase64String(data);
 var token = Bytes(0); var hn = Bytes(32); var dn = Bytes(64);

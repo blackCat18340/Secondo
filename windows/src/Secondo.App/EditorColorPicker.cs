@@ -2,7 +2,6 @@ using System.Windows.Automation;
 
 namespace Secondo.App;
 
-/// <summary>A shared, local-only editor picker: saturation/value plane, hue and exact hex.</summary>
 internal sealed class EditorColorPicker : StackPanel
 {
     private readonly ColorPlane _plane;
@@ -36,7 +35,6 @@ internal sealed class EditorColorPicker : StackPanel
         DockPanel.SetDock(dropper, Dock.Right);
         dropper.Click += (_, _) =>
         {
-            // The existing picker captures the desktop before displaying its sampling overlay.
             var owner = Window.GetWindow(this) ?? Application.Current.Windows.OfType<Window>().FirstOrDefault(w => w.IsActive);
             if (owner == null) return;
             try
@@ -67,14 +65,12 @@ internal sealed class EditorColorPicker : StackPanel
         _updating = true;
         _color = color & 0xFFFFFF;
         var hsv = VirtualDeckColor.Hsv(_color);
-        // Hue is retained when selecting white/black, so hue adjustment still has a useful direction.
         double hueDistance = Math.Abs(hsv.Hue - _hue.Value);
         if (hsv.Saturation > .001 && Math.Min(hueDistance, 360 - hueDistance) > .01) _hue.Value = hsv.Hue;
         _plane.Hue = _hue.Value;
         _plane.Saturation = hsv.Saturation;
         _plane.Value = hsv.Value;
         _plane.InvalidateVisual();
-        // Do not replace a valid in-progress hex edit and move the caret.
         if (!_hex.IsKeyboardFocused || !VirtualDeckColor.TryParse(_hex.Text, out int entered) || entered != _color)
             _hex.Text = VirtualDeckColor.Hex(_color);
         _updating = false;

@@ -7,7 +7,6 @@ import 'dart:typed_data';
 
 import 'security.dart';
 
-/// Systematic Vandermonde Reed-Solomon, matching the Windows wire format.
 abstract final class VideoFec {
   static final _multiply = _table();
   static final Map<int, List<List<int>>> _matrices = {};
@@ -317,8 +316,6 @@ Future<void> _videoWorker(List<dynamic> args) async {
     });
   }
 
-  // The host consumes interval deltas, as the original native receiver does.
-  // Repeating cumulative drops keeps requesting IDRs after the loss is over.
   final timer = Timer.periodic(const Duration(seconds: 1), (_) {
     for (final frame in frames.values.toList()) {
       if (Timeline.now - frame.created > 100000) drop(frame);

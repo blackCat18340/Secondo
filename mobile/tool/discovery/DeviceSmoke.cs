@@ -17,7 +17,6 @@ internal static class DeviceSmoke
                 return new PairingDecision(false);
             }, stop.Token);
         Console.WriteLine("PASS: Windows P256 pairing and encrypted token exchange.");
-        // Keep the ephemeral pairing token in this process only.
         await Task.Delay(150, stop.Token);
         await using (var session = await Connect(address, pairing, "deck", null, stop.Token, usb, port))
         {

@@ -2,21 +2,8 @@
 
 namespace Secondo.App;
 
-/// <summary>
-/// Walks someone through registering their own Spotify application, which is
-/// what the connect flow needs before it can open the consent page.
-/// </summary>
 public partial class SpotifyAppDialog : Window
 {
-    /// <summary>
-    /// Returns the user's application Client ID, or null when cancelled.
-    /// </summary>
-    /// <remarks>
-    /// Shown every time, not only on a first connect, because this is also
-    /// the screen for changing the user's application. When an ID is already
-    /// stored the Connect button is the default,
-    /// so carrying on is one keystroke.
-    /// </remarks>
     internal static string? Choose(Window owner)
     {
         var dialog = new SpotifyAppDialog(SpotifyStore.Load().ClientId) { Owner = owner };
@@ -31,8 +18,6 @@ public partial class SpotifyAppDialog : Window
         ClientIdTextBox.CaretIndex = ClientIdTextBox.Text.Length;
         SetupExpander.IsExpanded = ClientIdTextBox.Text.Length == 0;
         UpdateConnectButton();
-        // The pairing card gets its wording here and nowhere else, so until
-        // it was pressed the button it describes had no caption at all.
         ShowPairingState();
         Loaded += (_, _) =>
         {
@@ -41,9 +26,6 @@ public partial class SpotifyAppDialog : Window
         };
     }
 
-    /// <summary>
-    /// The user's Client ID, or null when the dialog was cancelled.
-    /// </summary>
     internal string? ClientId { get; private set; }
 
     private void UpdateConnectButton() =>
@@ -115,8 +97,6 @@ public partial class SpotifyAppDialog : Window
         }
         catch (System.Runtime.InteropServices.COMException)
         {
-            // Another process is holding the clipboard. Selecting the text
-            // leaves Ctrl+C working, which is what they were going to do.
             RedirectTextBox.Focus();
             RedirectTextBox.SelectAll();
         }
@@ -137,17 +117,6 @@ public partial class SpotifyAppDialog : Window
 
     private CancellationTokenSource? _pairing;
 
-    /// <summary>
-    /// The pairing that reads the playlists Spotify's Web API refuses.
-    /// </summary>
-    /// <remarks>
-    /// A device code, so there is no port to keep free and no browser
-    /// redirect to register: Spotify shows a six-character code, the person
-    /// types it on Spotify's own site, and this waits. It is a second login
-    /// in its own credential -- changing the application above does not
-    /// disturb it, and removing it leaves the deck working on the Web API
-    /// alone.
-    /// </remarks>
     private void ShowPairingState()
     {
         bool paired = SpotifyClient.ProtocolPaired;
@@ -162,17 +131,6 @@ public partial class SpotifyAppDialog : Window
         ShowPairStatus(ready ? "SpotifyApp.PairDone" : "SpotifyApp.PairNoHelper", settled: ready);
     }
 
-    /// <summary>
-    /// Where the card stands, said in the card it already has: a word beside
-    /// the heading, or the code to type and what to do with it.
-    /// </summary>
-    /// <remarks>
-    /// Waiting used to add a third line of its own under the wording, with
-    /// the code at the far left and the button it belonged to up on the
-    /// right. The card says one thing at a time, so the line that explains
-    /// why anybody would pair gives way to the one instruction that matters
-    /// while it is happening, and the card keeps its height throughout.
-    /// </remarks>
     private void ShowPairStatus(string? message, bool settled = false, string code = "")
     {
         bool waiting = code.Length > 0;
@@ -209,7 +167,6 @@ public partial class SpotifyAppDialog : Window
                 return;
             }
             ShowPairStatus("SpotifyApp.PairWaiting", code: code);
-            // The button is what stops the waiting, so it says so.
             PairButton.SetResourceReference(System.Windows.Controls.ContentControl.ContentProperty,
                 "Common.Cancel");
             PairButton.IsEnabled = true;

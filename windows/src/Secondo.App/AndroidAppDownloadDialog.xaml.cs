@@ -16,7 +16,6 @@ public partial class AndroidAppDownloadDialog : Window
             DownloadServer_DownloadCompleted;
         NetworkAddressComboBox.ItemsSource =
             _downloadServer.Addresses;
-        // Picking an address only matters on multi-homed machines.
         NetworkAddressPanel.Visibility =
             _downloadServer.Addresses.Count > 1
                 ? Visibility.Visible

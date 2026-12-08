@@ -280,7 +280,6 @@ internal sealed class XiaomiCloudClient : IDisposable
         Convert.ToBase64String(SHA1.HashData(Encoding.UTF8.GetBytes(string.Join('&',
             new[] { "POST", path }.Concat(fields.Select(field => field.Key + "=" + field.Value)).Append(signedNonce)))));
 
-    // Xiaomi's account API specifies RC4 with the first 1024 output bytes discarded.
     internal static byte[] Rc4Drop(byte[] key, byte[] input)
     {
         if (key.Length == 0) throw new ArgumentException("RC4 key is empty.", nameof(key));

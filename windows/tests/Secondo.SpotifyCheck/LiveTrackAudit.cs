@@ -7,17 +7,6 @@ namespace Secondo.SpotifyCheck;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// Every Tracks behaviour that has been reported broken, run against the
-    /// real account in one process, the way the deck runs them.
-    /// </summary>
-    /// <remarks>
-    /// Separate probes measured one step each and missed how the steps add
-    /// up: pressing in one process and picking in another hid the collected
-    /// order entirely, and a run that happened to start mid-playlist hid a
-    /// fault that a run starting at the top would have shown. This drives
-    /// the whole sequence and says which parts hold.
-    /// </remarks>
     private static async Task<int> RunLiveTrackAuditAsync(string[] args)
     {
         SpotifyClient.LimitStatePath = null;
@@ -180,11 +169,6 @@ internal static partial class Program
 
 internal static partial class Program
 {
-    /// <summary>
-    /// The same sequence, driven through the observer that feeds the deck,
-    /// so what the screen is handed is measured rather than what the data
-    /// layer could have produced.
-    /// </summary>
     private static async Task<int> RunLiveObserverAuditAsync(string[] args)
     {
         SpotifyClient.LimitStatePath = null;
@@ -273,8 +257,6 @@ internal static partial class Program
         Verdict("they are in their original order",
             actualAbove.Where(expectedAbove.Contains).SequenceEqual(expectedAbove),
             string.Join(" | ", actualAbove));
-        // A listed playlist keeps the real positions; only a queue numbers
-        // what has gone past below the song playing.
         bool queueNumbering = rows[at].Position == -1;
         Verdict("they sit above the song playing",
             at > 0 && (!queueNumbering || rows.Take(at).All(r => r.Position < -1)),
@@ -292,10 +274,6 @@ internal static partial class Program
 
 internal static partial class Program
 {
-    /// <summary>
-    /// A change made in the Spotify app, not on the deck: no command of
-    /// ours, no notification, only the Windows session noticing.
-    /// </summary>
     private static async Task<int> RunExternalChangeAuditAsync(string[] args)
     {
         SpotifyClient.LimitStatePath = null;
@@ -331,8 +309,6 @@ internal static partial class Program
         Console.WriteLine("  before: " + (delivered?.TrackList is { } b
             ? string.Join(" | ", b.Rows.Take(3).Select(r => (r.Current ? "*" : "") + r.Title)) : "(nothing)"));
 
-        // Exactly what clicking a song over there does: a play straight to
-        // Spotify, with nothing telling the deck about it.
         delivered = null; clock.Restart();
         string sent = await SpotifyClient.RawWriteAsync("me/player/play",
             "{\"context_uri\":\"" + context + "\",\"offset\":{\"uri\":\"" + target + "\"}}", default);

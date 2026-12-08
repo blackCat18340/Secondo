@@ -94,7 +94,6 @@ internal static partial class Program
         apply.Invoke(overlay, [new VirtualDeckState { ButtonId = "warmth", Level = .42 }]);
         var views = (Dictionary<string, Button>)typeof(VirtualDeckOverlayWindow)
             .GetField("_keyViews", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(overlay)!;
-        // The colour-temperature range is the gradient the key is filled with.
         var track = ((Grid)views["warmth"].Content).Children.OfType<System.Windows.Shapes.Rectangle>()
             .First(rectangle => rectangle.Fill is System.Windows.Media.LinearGradientBrush);
         var gradient = (System.Windows.Media.LinearGradientBrush)track.Fill;
@@ -106,7 +105,6 @@ internal static partial class Program
         int changed = 0, committed = 0;
         picker.ColorChanged += _ => changed++;
         picker.ColorCommitted += _ => committed++;
-        // Use a separate face so keyboard checks cannot send a command to hardware.
         var isolated = new VirtualDeckColorFace(0xFF0000);
         isolated.ColorChanged += _ => changed++;
         isolated.ColorCommitted += _ => committed++;

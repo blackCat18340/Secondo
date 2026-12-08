@@ -112,6 +112,10 @@ internal sealed class DisplaySettingsStore
             JsonStore.Read<DisplaySettingsData>(StorePath);
         if (data == null || data.FormatVersion != CurrentFormatVersion)
         {
+            if (data != null)
+            {
+                JsonStore.Reject(StorePath, $"format version {data.FormatVersion}");
+            }
             return CreateEmptyData();
         }
 
@@ -223,7 +227,8 @@ internal sealed class SavedDisplaySettings
         int nativeWidth,
         int nativeHeight,
         int physicalWidthMm,
-        int physicalHeightMm)
+        int physicalHeightMm,
+        bool lowLatencyMode = false)
     {
         MonitorIndex = monitorIndex;
         X = x;
@@ -243,6 +248,7 @@ internal sealed class SavedDisplaySettings
         NativeHeight = nativeHeight;
         PhysicalWidthMm = physicalWidthMm;
         PhysicalHeightMm = physicalHeightMm;
+        LowLatencyMode = lowLatencyMode;
     }
 
     public int MonitorIndex { get; set; }
@@ -280,6 +286,8 @@ internal sealed class SavedDisplaySettings
     public int PhysicalWidthMm { get; set; }
 
     public int PhysicalHeightMm { get; set; }
+
+    public bool LowLatencyMode { get; set; }
 
     internal bool IsValid()
     {
@@ -351,7 +359,8 @@ internal sealed class SavedDisplaySettings
             NativeWidth,
             NativeHeight,
             PhysicalWidthMm,
-            PhysicalHeightMm);
+            PhysicalHeightMm,
+            LowLatencyMode);
     }
 
     internal bool HasSameValues(SavedDisplaySettings other)
@@ -377,6 +386,7 @@ internal sealed class SavedDisplaySettings
             && NativeWidth == other.NativeWidth
             && NativeHeight == other.NativeHeight
             && PhysicalWidthMm == other.PhysicalWidthMm
-            && PhysicalHeightMm == other.PhysicalHeightMm;
+            && PhysicalHeightMm == other.PhysicalHeightMm
+            && LowLatencyMode == other.LowLatencyMode;
     }
 }

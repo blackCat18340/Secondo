@@ -8,11 +8,16 @@ namespace Secondo.Host.Network;
 
 internal sealed class NetworkSessionMetrics
 {
+    private const double RateSlewPpmPerSec = 300.0;
+    private const double RateStaleTimeoutSec = 3.0;
+
     private readonly PacketWriter _writer;
     private readonly Action _requestKeyFrame;
     private readonly Action<long, long, long, long, long>
         _applyTransportFeedback;
+    private readonly Action<int>? _applyRatePpm;
     private readonly object _gate = new();
+
     private double _clockOffsetUs;
     private long _bestRttUs = long.MaxValue;
     private long _bestSampleTimestamp;
@@ -25,6 +30,12 @@ internal sealed class NetworkSessionMetrics
     private double _jitterP95Ms;
     private long _recoveredFragments;
     private long _droppedFrames;
+    private double _recommendedRatePpm;
+    private double _appliedRatePpm;
+    private int _lastFeedbackEpoch = int.MinValue;
+    private long _lastFeedbackSeq = -1;
+    private long _lastRateFeedbackTicks;
+    private long _lastRateStepTicks;
     private bool _hasClockOffset;
     private bool _hasFeedback;
 
@@ -32,11 +43,16 @@ internal sealed class NetworkSessionMetrics
         PacketWriter writer,
         Action requestKeyFrame,
         Action<long, long, long, long, long>
-            applyTransportFeedback)
+            applyTransportFeedback,
+        Action<int>? applyRatePpm = null)
     {
         _writer = writer;
         _requestKeyFrame = requestKeyFrame;
         _applyTransportFeedback = applyTransportFeedback;
+        _applyRatePpm = applyRatePpm;
+        long now = Stopwatch.GetTimestamp();
+        _lastRateFeedbackTicks = now;
+        _lastRateStepTicks = now;
     }
 
     internal async Task RunClockSyncAsync(
@@ -55,6 +71,7 @@ internal sealed class NetworkSessionMetrics
                     PacketFlags.None,
                     cancellationToken)
                 .ConfigureAwait(false);
+            StepRateSync(Stopwatch.GetTimestamp());
             await Task.Delay(
                     TimeSpan.FromSeconds(1),
                     cancellationToken)
@@ -77,10 +94,6 @@ internal sealed class NetworkSessionMetrics
         }
     }
 
-    /// <summary>
-    /// Fills the network fields of <paramref name="sample"/>. Returns it
-    /// unchanged until the receiver has sent its first feedback packet.
-    /// </summary>
     internal HostEvent Describe(HostEvent sample)
     {
         lock (_gate)
@@ -92,8 +105,6 @@ internal sealed class NetworkSessionMetrics
             return sample with
             {
                 LatencyMs = _hasClockOffset ? _readyLatencyMs : null,
-                // Absent from receivers built before this was reported, so
-                // an older device simply leaves the row empty.
                 PresentLatencyMs = _presentLatencyMs > 0
                     ? _presentLatencyMs
                     : null,
@@ -160,6 +171,7 @@ internal sealed class NetworkSessionMetrics
 
     private void HandleFeedback(byte[] payload)
     {
+        long nowTicks = Stopwatch.GetTimestamp();
         try
         {
             using JsonDocument document = JsonDocument.Parse(payload);
@@ -193,8 +205,6 @@ internal sealed class NetworkSessionMetrics
                 _droppedFrames = droppedFrames;
                 long presentLatencyUs =
                     ReadInt64(root, "presentLatencyUs");
-                // Same sanity window as the ready latency below: a decoder
-                // restart or a clock step can produce a nonsense sample.
                 if (presentLatencyUs is > 0 and < 500_000)
                 {
                     _presentLatencyMs = presentLatencyUs / 1_000.0;
@@ -209,8 +219,6 @@ internal sealed class NetworkSessionMetrics
                 {
                     _inputLatencyMs = inputLatencyUs / 1_000.0;
                 }
-                // Reported once: which decoder the receiver was actually
-                // given, which no other field says.
                 string decoder =
                     root.TryGetProperty("decoderName", out JsonElement name)
                     && name.ValueKind == JsonValueKind.String
@@ -237,8 +245,37 @@ internal sealed class NetworkSessionMetrics
                         _readyLatencyMs = latencyMs;
                     }
                 }
+                if (root.TryGetProperty("playout", out JsonElement playoutElement)
+                    && playoutElement.ValueKind == JsonValueKind.Object)
+                {
+                    int epoch = playoutElement.TryGetProperty("feedbackEpoch", out JsonElement epEl)
+                        && epEl.TryGetInt32(out int epVal)
+                        ? epVal
+                        : 0;
+                    long seq = playoutElement.TryGetProperty("feedbackSeq", out JsonElement sqEl)
+                        && sqEl.TryGetInt64(out long sqVal)
+                        ? sqVal
+                        : 0;
+                    if (playoutElement.TryGetProperty("recommendedRatePpm", out JsonElement ppmEl)
+                        && ppmEl.TryGetDouble(out double ppmVal)
+                        && double.IsFinite(ppmVal))
+                    {
+                        bool freshFeedback = epoch > _lastFeedbackEpoch
+                            || (epoch == _lastFeedbackEpoch && seq > _lastFeedbackSeq);
+                        if (freshFeedback)
+                        {
+                            _lastFeedbackEpoch = epoch;
+                            _lastFeedbackSeq = seq;
+                            _recommendedRatePpm = Math.Clamp(ppmVal, -1_000.0, 1_000.0);
+                            _lastRateFeedbackTicks = nowTicks;
+                        }
+                    }
+                }
                 _hasFeedback = true;
             }
+
+            StepRateSync(nowTicks);
+
             _applyTransportFeedback(
                 receivedFragments,
                 lostFragments,
@@ -256,6 +293,37 @@ internal sealed class NetworkSessionMetrics
         catch (InvalidOperationException)
         {
         }
+    }
+
+    private void StepRateSync(long nowTicks)
+    {
+        if (_applyRatePpm == null)
+        {
+            return;
+        }
+        int nextPpm;
+        lock (_gate)
+        {
+            double dt = Math.Clamp(
+                Stopwatch.GetElapsedTime(_lastRateStepTicks, nowTicks).TotalSeconds,
+                0.0,
+                1.0);
+            _lastRateStepTicks = nowTicks;
+            double staleSec = Stopwatch.GetElapsedTime(_lastRateFeedbackTicks, nowTicks).TotalSeconds;
+            double desired = staleSec > RateStaleTimeoutSec ? 0.0 : _recommendedRatePpm;
+            double maxDelta = RateSlewPpmPerSec * dt;
+            double diff = desired - _appliedRatePpm;
+            if (Math.Abs(diff) <= maxDelta)
+            {
+                _appliedRatePpm = desired;
+            }
+            else
+            {
+                _appliedRatePpm += Math.Sign(diff) * maxDelta;
+            }
+            nextPpm = (int)Math.Round(_appliedRatePpm);
+        }
+        _applyRatePpm(nextPpm);
     }
 
     private static long ReadInt64(JsonElement root, string name)

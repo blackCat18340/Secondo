@@ -11,12 +11,6 @@ internal sealed class NetworkUpdateService
         _port = port;
     }
 
-    /// <param name="byLink">
-    /// Send a link to the build instead of the build itself, for a receiver
-    /// that asked for one. A Flutter release is several times the single
-    /// packet limit, so this is the only way it reaches the device over
-    /// Wi-Fi; the device fetches it from this machine and checks the hash.
-    /// </param>
     internal async Task SendAsync(
         string hostId,
         string pairingToken,
@@ -118,9 +112,6 @@ internal sealed class NetworkUpdateService
                 : null;
             if (download != null)
             {
-                // The address this very connection is using, so the link is
-                // reachable from the device without guessing which of this
-                // machine's networks it is on.
                 var local =
                     (IPEndPoint)client.Client.LocalEndPoint!;
                 await using FileStream contents = File.OpenRead(apkPath);
@@ -165,8 +156,6 @@ internal sealed class NetworkUpdateService
                 }
             }
 
-            // The device downloads the build before it answers, so the wait
-            // covers a transfer over the same Wi-Fi, not just an install.
             Packet result = await DeviceJson.ReadWithTimeoutAsync(
                     reader,
                     byLink
@@ -306,14 +295,6 @@ internal sealed class NetworkUpdateService
             && reasonValue.ValueKind == JsonValueKind.String
                 ? reasonValue.GetString() ?? string.Empty
                 : string.Empty;
-        // The device is the authority on what it has installed. Being told
-        // it is already current means this side was working from stale
-        // discovery data, not that anything went wrong.
-        //
-        // Builds from before this was given a code still say it in prose,
-        // and those are exactly the devices that hit it, so the old wording
-        // is matched too. It is this project's own string, not a third
-        // party's, so it only changes when we change it.
         if (DeviceJson.OptionalString(root, "code") == "up-to-date"
             || reason.Contains(
                 "not newer than the installed app",
@@ -328,10 +309,6 @@ internal sealed class NetworkUpdateService
     }
 }
 
-/// <summary>
-/// The device declined the update because it already has this build or a
-/// newer one. Nothing failed; the caller should carry on.
-/// </summary>
 internal sealed class AndroidAlreadyCurrentException : Exception
 {
     internal AndroidAlreadyCurrentException(string reason)

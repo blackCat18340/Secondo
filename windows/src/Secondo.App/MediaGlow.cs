@@ -1,33 +1,13 @@
 namespace Secondo.App;
 
-/// <summary>
-/// A media widget's glow, computed here and in the receiver
-/// (<c>glowAlpha</c> in mobile/lib/ui/media_widget.dart) by the same steps, so
-/// a panel glows the same on both. WPF's shadow effect and the phone's blur
-/// filter each blur their own way and never quite agreed.
-/// </summary>
-/// <remarks>
-/// The drawing's coverage is sampled on a grid of <see cref="Cells"/> across
-/// the panel's short edge and blurred there: a tight glow on the strokes, then
-/// a wide one cast by the drawing wearing it, then a wide one cast by all of
-/// that, stacked under the drawing. A change here needs the same change there,
-/// and the shared check in both test suites.
-/// </remarks>
 internal static class MediaGlow
 {
-    /// <summary>Grid cells across the panel's short edge.</summary>
     internal const double Cells = 400;
 
-    /// <summary>How far past a widget its glow can reach, as a share of the short edge.</summary>
     internal const double Reach = .2;
 
-    /// <summary>Blur sigmas as shares of the short edge.</summary>
     internal const double Tight = .00667, Wide = .02667;
 
-    /// <summary>
-    /// The glow's coverage, one byte a cell, from the drawing's coverage on
-    /// the same grid. <paramref name="strength"/> is the widget's glow, 0 to 1.
-    /// </summary>
     internal static byte[] Alpha(byte[] mask, int width, int height, double strength,
         double tight = Tight * Cells, double wide = Wide * Cells)
     {
@@ -44,7 +24,6 @@ internal static class MediaGlow
         return result;
     }
 
-    /// <summary>Source-over of coverages: <paramref name="top"/> laid on <paramref name="bottom"/>.</summary>
     private static double[] Over(double[] top, double[] bottom)
     {
         var result = new double[top.Length];
@@ -59,11 +38,6 @@ internal static class MediaGlow
         return result;
     }
 
-    /// <summary>
-    /// A Gaussian of <paramref name="sigma"/> made of three box blurs, across
-    /// then down each time, with nothing past the edges. Running sums keep the
-    /// cost the same however wide the glow, which the phone needs.
-    /// </summary>
     private static double[] Blur(double[] source, int width, int height, double sigma)
     {
         double ideal = Math.Sqrt(12 * sigma * sigma / 3 + 1);
@@ -84,7 +58,6 @@ internal static class MediaGlow
         return current;
     }
 
-    /// <summary>The mean over 2r + 1 cells along one row or column, as a running sum.</summary>
     private static void Box(double[] source, double[] result, int start, int step, int count, int r)
     {
         double sum = 0;

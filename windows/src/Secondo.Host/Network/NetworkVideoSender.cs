@@ -226,8 +226,6 @@ internal sealed class NetworkVideoSender : IDisposable
                     ? Math.Max(1, _targetParityShards - 1)
                     : _targetParityShards;
             }
-            // A full send queue on this machine needs the same backoff as a
-            // full queue on the receiver, so both feed one pressure signal.
             bool localSendPressure = Interlocked.Exchange(
                 ref _droppedDatagramsSinceReport,
                 0) > 0;
@@ -395,10 +393,6 @@ internal sealed class NetworkVideoSender : IDisposable
         }
         catch (SocketException error) when (IsTransientSendFailure(error))
         {
-            // Back pressure from the local stack or the peer, not a broken
-            // session. Video is lossy by design and the block carries FEC
-            // parity, so the receiver absorbs a missing datagram. Dropping
-            // one frame beats tearing the display down mid-game.
             RecordDroppedDatagram(error);
             SchedulePacing(expected);
             return;
@@ -412,13 +406,6 @@ internal sealed class NetworkVideoSender : IDisposable
         SchedulePacing(sent);
     }
 
-    /// <summary>
-    /// True for the send failures a UDP sender is expected to ride out:
-    /// the NDIS queue being full (WSAENOBUFS, common when a game saturates
-    /// the adapter), the socket briefly refusing to block (WSAEWOULDBLOCK),
-    /// and an ICMP port-unreachable from a receiver that has not finished
-    /// binding (WSAECONNRESET).
-    /// </summary>
     private static bool IsTransientSendFailure(SocketException error)
     {
         return error.SocketErrorCode
@@ -432,8 +419,6 @@ internal sealed class NetworkVideoSender : IDisposable
         Interlocked.Increment(ref _droppedDatagramsSinceReport);
         long total = Interlocked.Increment(ref _droppedDatagramsTotal);
 
-        // One line every five seconds: enough to see it in the log viewer,
-        // not enough to drown the log when the adapter is saturated.
         long now = Stopwatch.GetTimestamp();
         long previous = Volatile.Read(ref _lastDropWarningTimestamp);
         if (now - previous < Stopwatch.Frequency * 5)
@@ -576,14 +561,6 @@ internal sealed class NetworkVideoSender : IDisposable
             receiverQueuePressure = _receiverQueuePressure;
         }
 
-        // How much of a frame's own interval its packets are spread over,
-        // so a frame does not arrive as one burst in the access point's
-        // queue. Tightening this ladder to 50-92% was measured on a 144 Hz
-        // Wi-Fi link and moved the receiver's assembly time by 0.1 ms, well
-        // inside the run-to-run spread: at this frame size the wait is the
-        // radio's own airtime, not the spacing we hand the socket. Left
-        // where it was, because the conservative spacing is what keeps a
-        // loaded or distant link from queueing up.
         int deliveryWindowPercent = receiverQueuePressure
             || jitter >= 8_000
                 ? 96

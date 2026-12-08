@@ -3,34 +3,14 @@ using System.Net;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>What a key is asking a device to do.</summary>
 internal sealed record SmartHomeRequest(
     SmartHomeCapability Capability,
     bool? Target = null,
     double? Level = null,
     string? Option = null);
 
-/// <summary>
-/// Turning a capability into the sentence its brand understands.
-/// </summary>
-/// <remarks>
-/// Kept apart from discovery because this is where a mistake is expensive: a
-/// wrongly worded command is accepted, acknowledged and ignored, which looks
-/// exactly like a working key. <see cref="CanExecute"/> is the counterpart — it
-/// states, per brand, which capabilities have a sentence here at all, and the
-/// coverage check fails the build when a brand advertises a capability this file
-/// cannot express.
-/// </remarks>
 internal static class SmartHomeCommands
 {
-    /// <summary>
-    /// Does this brand have an implementation for this capability?
-    /// </summary>
-    /// <remarks>
-    /// The answer has to be derivable without a device present, because the
-    /// point is to catch an unimplemented control before it ships rather than
-    /// when somebody presses it.
-    /// </remarks>
     internal static bool CanExecute(string deviceId, string capabilityId)
     {
         string brand = deviceId.Split(':')[0];
@@ -68,9 +48,6 @@ internal static class SmartHomeCommands
                 or "brighter" or "dimmer"
                 or "acTemperature" or "acMode" or "acFan",
 
-            // Every capability a Mi device has came out of its own published
-            // spec, and the spec carries the identifiers needed to write it
-            // back, so the whole family is covered by construction.
             "miio" => capabilityId.StartsWith("miot:", StringComparison.Ordinal)
                 || capabilityId is SmartHomeCapabilities.PowerId
                     or SmartHomeCapabilities.BrightnessId,
@@ -112,8 +89,6 @@ internal static class SmartHomeCommands
             _ => null,
         };
     }
-
-    // ------------------------------------------------------------------- Kasa
 
     private static async Task<SmartHomeDevice?> KasaAsync(
         SmartHomeDevice device,
@@ -172,8 +147,6 @@ internal static class SmartHomeCommands
             ?? device;
     }
 
-    // --------------------------------------------------------------- Yeelight
-
     private static async Task<SmartHomeDevice?> YeelightAsync(
         SmartHomeDevice device,
         SmartHomeRequest request,
@@ -197,7 +170,6 @@ internal static class SmartHomeCommands
                 arguments = "[" + (int)Math.Round(kelvin) + ",\"smooth\",300]";
                 break;
             case SmartHomeCapabilities.ColourId when request.Option is string rgb:
-                // Yeelight takes one packed integer, not three components.
                 method = "set_rgb";
                 arguments = "[" + Packed(rgb) + ",\"smooth\",300]";
                 break;
@@ -222,8 +194,6 @@ internal static class SmartHomeCommands
         }
         return Settled(device, request);
     }
-
-    // -------------------------------------------------------------------- WiZ
 
     private static async Task<SmartHomeDevice?> WizAsync(
         SmartHomeDevice device,
@@ -260,8 +230,6 @@ internal static class SmartHomeCommands
             .ConfigureAwait(false);
     }
 
-    // ------------------------------------------------------------------- LIFX
-
     private static async Task<SmartHomeDevice?> LifxAsync(
         SmartHomeDevice device,
         SmartHomeRequest request,
@@ -289,8 +257,6 @@ internal static class SmartHomeCommands
                 break;
 
             case SmartHomeCapabilities.ColourTemperatureId when request.Level is double kelvin:
-                // White at a temperature means no saturation; leaving it would
-                // keep whatever colour the bulb was last set to.
                 frame = BulbProtocols.LifxSetColour(
                     hue: 0,
                     saturation: 0,
@@ -334,8 +300,6 @@ internal static class SmartHomeCommands
         }
     }
 
-    // --------------------------------------------------------- Shelly/Tasmota
-
     private static async Task<SmartHomeDevice?> HttpAsync(
         SmartHomeDevice device,
         SmartHomeRequest request,
@@ -359,8 +323,6 @@ internal static class SmartHomeCommands
                 : null;
         }
 
-        // Gen2 answers the RPC form and gen1 the relay form; trying the newer
-        // first costs one request on old hardware.
         if (await HttpGetAsync(
                 device.Address,
                 HttpDeviceProtocols.ShellyCommand(true, on),
@@ -378,16 +340,6 @@ internal static class SmartHomeCommands
             : null;
     }
 
-    // -------------------------------------------------------------- SwitchBot
-
-    /// <summary>
-    /// The command and parameter the hub is sent for one capability.
-    /// </summary>
-    /// <remarks>
-    /// Separated so it can be read back and checked: an unrecognised command
-    /// is accepted by the hub, reported as sent and quietly does nothing, so
-    /// the only way to catch a wrong word is to look at the word.
-    /// </remarks>
     internal static (string Command, string Parameter)? SwitchBotSentence(
         bool infrared,
         string deviceId,
@@ -412,7 +364,6 @@ internal static class SmartHomeCommands
                 ("setColorTemperature", ((int)Math.Round(kelvin))
                     .ToString(CultureInfo.InvariantCulture)),
 
-            // SwitchBot wants hue, saturation and brightness joined by colons.
             SmartHomeCapabilities.ColourId when request.Option is string rgb =>
                 ("setColor", SwitchBotColour(rgb)),
 
@@ -434,7 +385,6 @@ internal static class SmartHomeCommands
 
             "swing" => ("swing", "default"),
 
-            // What the hub blinks at an appliance. The names are the API's own.
             "volumeUp" => ("volumeAdd", "default"),
             "volumeDown" => ("volumeSub", "default"),
             "channelUp" => ("channelAdd", "default"),
@@ -447,10 +397,6 @@ internal static class SmartHomeCommands
             "brighter" => ("brightnessUp", "default"),
             "dimmer" => ("brightnessDown", "default"),
 
-            // An infrared air conditioner has one command, and it carries
-            // temperature, mode and fan speed together: changing any of the
-            // three means sending all three. The remote reports nothing back,
-            // so the other two are whatever this deck set them to last.
             "acTemperature" or "acMode" or "acFan" =>
                 ("setAll", AirConditioner(deviceId, request)),
 
@@ -471,12 +417,6 @@ internal static class SmartHomeCommands
             return null;
         }
 
-        // What the hub blinks at an appliance and what it sends to one of
-        // its own devices are different vocabularies that happen to share
-        // some words. The remote's media commands are capitalised — Play,
-        // Pause, Stop — while a robot vacuum's are not, and a command the
-        // hub does not recognise is accepted, reported as sent, and does
-        // nothing: a key that looks like it works.
         bool infrared = parts[0] == "switchbot-ir";
 
         (string command, string parameter)? sentence =
@@ -498,8 +438,6 @@ internal static class SmartHomeCommands
         return sent ? Settled(device, request) : null;
     }
 
-    // ------------------------------------------------------------------- miIO
-
     private static async Task<SmartHomeDevice?> MiioAsync(
         SmartHomeDevice device,
         SmartHomeRequest request,
@@ -509,12 +447,6 @@ internal static class SmartHomeCommands
         SmartHomeSettings settings = SmartHomeStore.Settings;
         string key = parts.Length > 1 ? parts[1] : string.Empty;
         settings.MiioTokens.TryGetValue(key, out string? token);
-        // Knowing where to send it is what makes a command local, not whether
-        // the device happened to answer the last scan. A bulb behind a smart
-        // socket is offline every time the socket is off, and the record
-        // saying so outlived the socket being switched back on: the key then
-        // sent nothing at all, for as long as that record stood. The
-        // handshake is the liveness test, and it costs one round trip.
         bool local = token != null
             && (device.XiaomiLocalAvailable || device.Address.Length > 0);
 
@@ -552,7 +484,6 @@ internal static class SmartHomeCommands
             return MiioLocal.Accepted(legacyAnswer) ? Settled(device, request) : null;
         }
 
-        // "miot:<siid>.<piid>" is a property; a trailing ".a" makes it an action.
         string body = request.Capability.Id["miot:".Length..];
         bool isAction = body.EndsWith(".a", StringComparison.Ordinal);
         if (isAction)
@@ -595,7 +526,6 @@ internal static class SmartHomeCommands
                 + ",\"piid\":" + iid + ",\"value\":" + value + "}]";
         }
 
-        // Cloud-linked actions use one route: repeating an unacknowledged action can execute it twice.
         if (isAction && device.XiaomiDeviceId != null)
         {
             string? cloudAnswer = await XiaomiCloud.InvokeAsync(device, method, arguments,
@@ -713,15 +643,6 @@ internal static class SmartHomeCommands
         };
     }
 
-    // ------------------------------------------------------------------ shared
-
-    /// <summary>
-    /// What the device is believed to be once the command was accepted.
-    /// </summary>
-    /// <remarks>
-    /// Used where the brand acknowledges without reporting back. Kasa is read
-    /// again instead, because it will, and a read beats an assumption.
-    /// </remarks>
     private static SmartHomeDevice Settled(
         SmartHomeDevice device,
         SmartHomeRequest request)
@@ -802,8 +723,6 @@ internal static class SmartHomeCommands
             && !answer.Contains(" 401 ", StringComparison.Ordinal);
     }
 
-    // ------------------------------------------------------------- colours
-
     internal static (int Red, int Green, int Blue) Rgb(string option)
     {
         string[] parts = option.Split(',');
@@ -829,16 +748,6 @@ internal static class SmartHomeCommands
         return "\"r\":" + red + ",\"g\":" + green + ",\"b\":" + blue;
     }
 
-    /// <summary>
-    /// Temperature, mode and fan speed, as one infrared command.
-    /// </summary>
-    /// <remarks>
-    /// The remote is write-only: there is no reading back what the air
-    /// conditioner is currently set to, and the hub refuses a partial command.
-    /// So the last of each sent from here is remembered, and whichever one is
-    /// being changed now replaces its own. The defaults are 25°, cooling, and
-    /// let the unit pick its fan — what a remote reads when it is picked up.
-    /// </remarks>
     private static string AirConditioner(string deviceId, SmartHomeRequest request)
     {
         SmartHomeSettings settings = SmartHomeStore.Settings;
@@ -868,8 +777,6 @@ internal static class SmartHomeCommands
             temperature + "," + mode + "," + fan;
         SmartHomeStore.Save(settings);
 
-        // The fourth field is the power state, and every one of these is a
-        // thing you do to a running air conditioner.
         return temperature + "," + mode + "," + fan + ",on";
     }
 
@@ -881,13 +788,6 @@ internal static class SmartHomeCommands
             + ":" + ((int)Math.Round(value * 100)).ToString(CultureInfo.InvariantCulture);
     }
 
-    /// <summary>
-    /// Red-green-blue to hue, saturation and value, each 0 to 1.
-    /// </summary>
-    /// <remarks>
-    /// Bulbs overwhelmingly speak hue and saturation rather than components,
-    /// because that is how a lamp thinks: a colour and how strongly to show it.
-    /// </remarks>
     internal static (double Hue, double Saturation, double Value) Hsv(string option)
     {
         (int red8, int green8, int blue8) = Rgb(option);

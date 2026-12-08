@@ -10,7 +10,6 @@ using Secondo.Windows.Diagnostics;
 
 namespace Secondo.Host.Input;
 
-/// <summary>One API/cache/command owner per user session. No client HTTP fallback.</summary>
 internal static class SpotifyBroker
 {
     private const int MaximumMessageBytes = 8 * 1024 * 1024;
@@ -89,8 +88,6 @@ internal static class SpotifyBroker
             }
             if (sequence <= _observedSequence) return;
             _observedSequence = sequence;
-            // Replies can arrive out of order. Old status reads must not erase
-            // a newer command revision or its API cooldown.
             Limit = limit;
             _commandPending = commandPending;
             changed = Interlocked.Exchange(ref _revision, revision) != revision;
@@ -107,8 +104,6 @@ internal static class SpotifyBroker
                 string owner;
                 long revision;
                 lock (ObservationGate) { owner = _observedOwner; revision = _revision; }
-                // The service holds this local IPC request until a change;
-                // replies wake Desktop and Android observers immediately.
                 _ = await CallAsync<bool>("watch", new { owner, revision }, Lifetime.Token).ConfigureAwait(false);
             }
         }
@@ -147,8 +142,6 @@ internal static class SpotifyBroker
             }
         }
         finally { ElectionGate.Release(); }
-        // The elected owner uses its command queue directly. Other processes
-        // use the pipe; none of them maintains another HTTP client/cache.
         if (_owner) return null;
         pipe = Client();
         try { await pipe.ConnectAsync(3000, ct).ConfigureAwait(false); return pipe; }
@@ -168,7 +161,6 @@ internal static class SpotifyBroker
             {
                 await listener.WaitForConnectionAsync(Lifetime.Token).ConfigureAwait(false);
                 var connected = listener;
-                // Retain a listener before closing any connection: no second owner.
                 listener = Server();
                 handlers.RemoveAll(task => task.IsCompleted);
                 handlers.Add(HandleAsync(connected));

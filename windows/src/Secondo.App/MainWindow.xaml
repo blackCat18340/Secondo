@@ -88,8 +88,6 @@
                BasedOn="{StaticResource StreamMetricLabel}">
             <Setter Property="TextAlignment" Value="Right"/>
         </Style>
-        <!-- No box: a status line in the title bar that only lights up on
-             hover while it has something to do. -->
         <Style x:Key="StatusPill" TargetType="Button">
             <Setter Property="Template">
                 <Setter.Value>
@@ -114,8 +112,6 @@
             </Setter>
         </Style>
 
-        <!-- A mode card: phone glyph, name, tally dot. The tally is the
-             first Ellipse in the content; ShowCardStatus colours it. -->
         <Style x:Key="ModeCard" TargetType="Button" BasedOn="{StaticResource RoundedButton}">
             <Setter Property="Height" Value="56"/>
             <Setter Property="MinWidth" Value="168"/>
@@ -136,7 +132,6 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="Fill" Value="{StaticResource FaintTextBrush}"/>
         </Style>
-        <!-- One per media panel; not shared, so every lookup is a new card. -->
         <Button x:Key="MediaPanelCard" x:Shared="False"
                 Style="{StaticResource ModeCard}"
                 Visibility="Visible">
@@ -176,8 +171,6 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
                         <Grid>
-                            <!-- The highlight reaches past the text so the text can line up
-                                 with the group title; the hairline stays the list's width. -->
                             <Border x:Name="Hover" Margin="-8,1,-8,0" CornerRadius="6" Background="Transparent"/>
                             <Border MinHeight="44" Padding="0,6"
                                     BorderBrush="{StaticResource HairlineBrush}" BorderThickness="{TemplateBinding BorderThickness}">
@@ -248,10 +241,6 @@
                        FontSize="{StaticResource TextBody}"
                        TextTrimming="CharacterEllipsis"/>
 
-            <!-- Clickable only when it is reporting something you can act
-                 on, which today means an update waiting to be sent. It sits
-                 in the caption band, which WindowChrome hands to window
-                 dragging unless an element opts out. -->
             <Button x:Name="DeviceStatusButton"
                     Grid.Column="2"
                     Padding="10,6"
@@ -358,9 +347,6 @@
                             SizeChanged="DisplayCanvas_SizeChanged"/>
                 </Border>
 
-                <!-- Modes and the one way to add more, on one line. A long row
-                     scrolls sideways: wrapping would shorten the canvas the
-                     side panel's footer lines up with. -->
                 <Grid Grid.Row="1" Margin="24,0,24,24">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -412,7 +398,6 @@
                         </StackPanel>
                     </ScrollViewer>
 
-                    <!-- Square, as tall as the mode cards beside it. -->
                     <Button x:Name="AddDisplayButton"
                             Grid.Column="1"
                             Width="56"
@@ -539,6 +524,18 @@
                                             <ComboBox x:Name="CodecComboBox" Style="{StaticResource PanelRowCombo}"/>
                                         </Grid>
                                     </Border>
+                                    <Border Style="{StaticResource PanelRowNext}" ToolTip="{DynamicResource Main.LowLatencyHint}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Style="{StaticResource PanelRowLabel}" Text="{DynamicResource Main.LowLatency}"/>
+                                            <CheckBox x:Name="LowLatencyCheckBox"
+                                                      Grid.Column="1"
+                                                      VerticalAlignment="Center"
+                                                      IsChecked="False"
+                                                      AutomationProperties.Name="{DynamicResource Main.LowLatency}"
+                                                      Style="{StaticResource ToggleSwitch}"/>
+                                        </Grid>
+                                    </Border>
                                     <Border Style="{StaticResource PanelRowNext}">
                                         <Grid>
                                             <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
@@ -639,8 +636,6 @@
                                                            Foreground="{StaticResource FaintTextBrush}"
                                                            FontSize="{StaticResource TextCaption}"
                                                            TextTrimming="CharacterEllipsis"/>
-                                                <!-- Each cell sizes its own value: shared widths let the
-                                                     long fps reading squeeze every label to an ellipsis. -->
                                                 <UniformGrid x:Name="StreamMetricsGrid"
                                                              Columns="2"
                                                              Visibility="Collapsed">
@@ -1066,9 +1061,6 @@
                     </ScrollViewer>
 
 
-                    <!-- As tall as the strip under the canvas (16 + the 56 mode cards
-                         + 24, and the hairline), so this line meets the canvas's bottom
-                         edge and the buttons sit level with the mode cards. -->
                     <Border Grid.Row="2"
                             Height="97"
                             Padding="20,16,20,24"

@@ -44,7 +44,6 @@ void main() {
         ),
       );
     await font.load();
-    // Monitor readings are set in the monospace family.
     final mono = FontLoader('monospace')
       ..addFont(
         Future.value(
@@ -76,8 +75,6 @@ void main() {
       {'toggle': true, 'color': '#FFB02E'},
       {'stateKnown': true, 'active': true},
     );
-    // Off greys the mark on a plain LCD; on keeps the key's colour and
-    // lights the LCD with it. The cap's LED is green on, dark off.
     expect(off.ink, DeckStyle.glyphOff);
     expect(off.center, DeckStyle.lcd);
     expect(off.shown, isTrue);
@@ -91,7 +88,6 @@ void main() {
     );
     expect(fader.center, DeckStyle.lcd);
     expect(fader.shown, isFalse);
-    // A colour key's LED is the colour the light is set to.
     final picker = DeckAppearance(
       {'control': 'colorPicker', 'color': '#00FF00'},
       {'stateKnown': true, 'color': '#FF00A0'},
@@ -101,7 +97,6 @@ void main() {
     expect(deckColor('#FF1F4E63'), const Color(0xff1f4e63));
     expect(monitorKind('linear-bar'), 'linear-bar');
     expect(monitorKind('mini-chart'), 'sparkline');
-    // The host says how a key image is drawn; a built-in mark has no kind.
     final images = ReceiverController()
       ..content = ActiveComposition({
         'assets': [
@@ -112,7 +107,6 @@ void main() {
     expect(deckArt(images, 'asset:logo'), 'logo');
     expect(deckArt(images, 'asset:shot'), 'photo');
     expect(deckArt(images, 'play'), '');
-    // Ring and dual ring were dropped; saved keys draw as the arc.
     expect(monitorKind('circle'), 'arc');
     expect(monitorKind('dual-ring'), 'arc');
     expect(monitorKind('text'), 'text');
@@ -135,8 +129,6 @@ void main() {
         DeckIconPainter.forName('NEXT'),
         same(DeckIconPainter.forName('next')),
       );
-      // A drawing once shared by two different functions is split: each
-      // key says what it does.
       for (final (a, b) in [
         ('lightmode', 'palette'),
         ('volumeup', 'volume'),
@@ -179,8 +171,6 @@ void main() {
   );
 
   testWidgets('a track row shows the cover the PC sent, offline', (tester) async {
-    // A phone on USB alone has no internet: the PC sends the cover with
-    // the row, and the row must draw that rather than fetch the URL.
     const pixel =
         'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
     await tester.pumpWidget(
@@ -247,7 +237,6 @@ void main() {
     final normal = await glyphAt(null);
     expect((await glyphAt(1.5)).width, closeTo(normal.width * 1.5, .5));
     expect((await glyphAt(.5)).width, closeTo(normal.width * .5, .5));
-    // Out of range clamps to the slider's ends.
     expect((await glyphAt(9)).width, closeTo(normal.width * 1.5, .5));
   });
 
@@ -299,7 +288,7 @@ void main() {
       final drag = await tester.startGesture(center);
       await drag.moveBy(
         const Offset(0, -20),
-      ); // Cross touch slop, then move in the same direction.
+      );
       await drag.moveBy(const Offset(0, -40));
       await tester.pump();
       await drag.up();

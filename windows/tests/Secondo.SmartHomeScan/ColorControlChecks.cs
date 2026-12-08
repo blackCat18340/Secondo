@@ -20,24 +20,16 @@ internal static class ColorControlChecks
         var rgbBulb = modeBulb with { LightMode = "rgb" };
         Check(SmartHome.State(rgbBulb, rgbBulb.Capability("colour")!).Enabled, "RGB mode enables palette");
         Check(!SmartHome.State(modeBulb, mode!).Active && SmartHome.State(rgbBulb, rgbBulb.Capability("lightMode")!).Active, "mode state uses mode, not power");
-        // The other half of the same rule: a light in colour mode has no
-        // white temperature to set, so that slider cannot be live either.
         var warmth = rgbBulb.AvailableCapabilities.FirstOrDefault(entry => entry.IsColourTemperature);
         Check(warmth != null, "an RGB plus white bulb exposes a colour temperature");
         Check(!SmartHome.State(rgbBulb, warmth!).Enabled, "colour mode disables the temperature slider");
         var warmthInWhite = modeBulb.AvailableCapabilities.First(entry => entry.IsColourTemperature);
         Check(SmartHome.State(modeBulb, warmthInWhite).Enabled, "white mode enables the temperature slider");
-        // The account's opinion does not outrank an answer on this network:
-        // a bulb reachable over the LAN keeps its controls even while the
-        // cloud still lists it as away.
         var reachable = rgbBulb with { Offline = true, XiaomiLocalAvailable = true };
         Check(SmartHome.State(
                 SmartHome.PreferLocalPresence(reachable),
                 reachable.Capability("colour")!).Enabled,
             "a bulb answering on the LAN is not offline");
-        // A bulb announces its own changes; folding one in must land on the
-        // same values a read would have produced, and must say the bulb is
-        // there, because it just spoke.
         var announced = YeelightNotifications.Apply(
             rgbBulb with { Offline = true, IsOn = false },
             new Dictionary<string, string>
@@ -56,12 +48,9 @@ internal static class ColorControlChecks
         });
         Check(ignored.Brightness == rgbBulb.Brightness, "a value that is not one is left alone");
 
-        // Reachability is never written to the cache: a bulb that was off
-        // during one scan must not come back greyed out after a restart.
         var saved = System.Text.Json.JsonSerializer.Serialize(rgbBulb with { Offline = true });
         var reloaded = System.Text.Json.JsonSerializer.Deserialize<SmartHomeDevice>(saved)!;
         Check(!reloaded.Offline, "being unreachable is not remembered across a restart");
-        // Nothing on a device that cannot be reached should look operable.
         var away = rgbBulb with { Offline = true };
         Check(!SmartHome.State(away, away.Capability("colour")!).Enabled
             && !SmartHome.State(away, away.AvailableCapabilities.First(entry => entry.IsColourTemperature)).Enabled,

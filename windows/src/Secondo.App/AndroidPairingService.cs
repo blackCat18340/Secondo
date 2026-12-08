@@ -2,8 +2,8 @@ namespace Secondo.App;
 
 internal sealed class AndroidPairingService
 {
-    internal const int PackagedVersionCode = 74;
-    internal const string PackagedVersionName = "1.0.0";
+    internal const int PackagedVersionCode = 86;
+    internal const string PackagedVersionName = "1.1.0";
     private const string LegacyPackageName = "com.screenbridge.client";
 
     private const int PairingPort = 28184;
@@ -102,8 +102,6 @@ internal sealed class AndroidPairingService
                 + CombinedOutput(result));
         }
 
-        // Before the rename the receiver was a different package; with this
-        // one in, the old app is only in the way.
         try
         {
             await RunAdbAsync(
@@ -114,7 +112,6 @@ internal sealed class AndroidPairingService
         }
         catch (IOException)
         {
-            // Not installed, or the phone refused: the new receiver works either way.
         }
     }
 

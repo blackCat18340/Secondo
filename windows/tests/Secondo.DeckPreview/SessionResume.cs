@@ -11,12 +11,6 @@ namespace Secondo.DeckPreview;
 
 internal static partial class Program
 {
-    /// <summary>
-    /// What happens to a session when nobody asked for it to end: the link
-    /// drops, Windows sleeps, or the app is closed and opened again. The
-    /// live-session file is pointed at the output folder, so a run cannot
-    /// disturb what the user actually had running.
-    /// </summary>
     private static int CheckSessionResume(string output)
     {
         Directory.CreateDirectory(output);
@@ -38,8 +32,6 @@ internal static partial class Program
                 ok || detail.Length == 0 ? string.Empty : "   <- " + detail);
         }
 
-        // Each attempt waits longer than the last, and the longest repeats
-        // rather than growing without end.
         TimeSpan[] waits = [.. Enumerable.Range(0, 8).Select(MainWindow.ResumeDelayFor)];
         Check("every wait is at least as long as the one before",
             waits.Zip(waits.Skip(1)).All(pair => pair.Second >= pair.First),
@@ -54,8 +46,6 @@ internal static partial class Program
                 .Aggregate(TimeSpan.Zero, (total, wait) => total + wait)
                 is { TotalMinutes: > 2 and < 15 });
 
-        // Preview-only: no host process is hunted for or launched, so the
-        // check stays inside the resume bookkeeping.
         var window = new MainWindow(true)
         {
             Left = -4000, Top = -4000, ShowInTaskbar = false, Width = 1200, Height = 800,
@@ -89,16 +79,12 @@ internal static partial class Program
             Check("what is running is written down for next launch",
                 Saved().SequenceEqual([touchpadKey]), string.Join(",", Saved()));
 
-            // A drop the user did not ask for is worth chasing, and each
-            // chase counts so the attempts can run out.
             Schedule(touchpadKey);
             Check("a dropped session is queued to come back",
                 attempts.Contains(touchpadKey) && (int)attempts[touchpadKey]! == 1);
             Schedule(touchpadKey);
             Check("each try counts towards giving up", (int)attempts[touchpadKey]! == 2);
 
-            // Switching it off on purpose is the one case that must not come
-            // back, and it must not be waiting for next launch either.
             Forget(touchpadKey);
             Check("stopping on purpose forgets the session", plans.Count == 0);
             Check("stopping on purpose clears the next-launch list", Saved().Length == 0);
@@ -106,8 +92,6 @@ internal static partial class Program
             Check("a forgotten session is not brought back",
                 !attempts.Contains(touchpadKey));
 
-            // Attempts are finite: a tablet that is off should not be chased
-            // forever.
             Remember(touchpadKey);
             for (int attempt = 0; attempt < 40 && plans.Contains(touchpadKey); attempt++)
             {
@@ -116,7 +100,6 @@ internal static partial class Program
             Check("a session that never comes back is eventually let go",
                 !plans.Contains(touchpadKey));
 
-            // Only what can actually be started again is restored at launch.
             var planFor = typeof(MainWindow).GetMethod("PlanFor", Hidden)!;
             Check("the touchpad can be restored at launch",
                 planFor.Invoke(window, [touchpadKey]) != null);

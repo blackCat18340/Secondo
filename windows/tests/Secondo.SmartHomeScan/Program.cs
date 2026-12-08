@@ -9,15 +9,6 @@ using System.Threading.Tasks;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// Run the real scan against the real network and print what came back.
-/// </summary>
-/// <remarks>
-/// A discovery layer can only be checked against hardware. The parser self
-/// checks below run without a network and fail loudly if the wire formats are
-/// decoded wrongly, which is the part that silently produced an empty list
-/// before.
-/// </remarks>
 internal static class Program
 {
     private static async Task<int> Main(string[] args)
@@ -63,8 +54,6 @@ internal static class Program
 
         if (args.Contains("--read-time"))
         {
-            // Read-only: how long reading each saved miIO bulb takes, and
-            // whether the LAN or the cloud answered. Nothing is switched.
             foreach (SmartHomeDevice bulb in SmartHome.Known
                 .Where(device => device.Id.StartsWith("miio:", StringComparison.Ordinal) && device.Address.Length > 0))
             {
@@ -142,10 +131,6 @@ internal static class Program
                     continue;
                 }
 
-                // What a key bound to this device could actually be set to.
-                // The scan said which devices exist; this says what each one
-                // gives you to press, which is the thing that silently comes
-                // back empty when a spec is missing.
                 if (device.Capabilities.Count == 0)
                 {
                     Console.WriteLine("  {0,-26} {1}", string.Empty, "(\u6c92\u6709\u63a7\u5236\u9805)");
@@ -174,19 +159,6 @@ internal static class Program
         return 0;
     }
 
-    /// <summary>
-    /// Switch one device on and back off through the real deck action path.
-    /// </summary>
-    /// <remarks>
-    /// This drives Protocol's action object through SmartHome.ExecuteAsync, the
-    /// same call a key press makes, rather than a shortcut — a control path that
-    /// is only ever tested by a bespoke script is not the path that ships.
-    /// </remarks>
-    /// <summary>
-    /// Read every saved Kasa outlet once, as the background reader does, and
-    /// say whether an address the router changed was found again by that one
-    /// read, before any key is pressed. Read-only.
-    /// </summary>
     private static async Task<int> RelocateAsync()
     {
         string[] ids = [.. SmartHome.Known
@@ -277,13 +249,8 @@ internal static class Program
     private static string Trim(string value, int width) =>
         value.Length <= width ? value : value[..(width - 1)] + "…";
 
-    /// <summary>
-    /// The wire formats, checked without touching the network.
-    /// </summary>
     private static void Checks()
     {
-        // Kasa's obfuscation has to round-trip, or a strip silently ignores
-        // everything sent to it.
         const string sample = "{\"system\":{\"get_sysinfo\":{}}}";
         string back = KasaProtocol.Clarify(KasaProtocol.Obfuscate(sample));
         Debug.Assert(back == sample, "Kasa XOR did not round-trip");
@@ -292,11 +259,6 @@ internal static class Program
             throw new InvalidOperationException("Kasa XOR did not round-trip");
         }
 
-        // A multi-outlet strip is one device per named outlet, each with its own
-        // state. Getting this wrong was the difference between "落地燈" and
-        // "outlet two of a power strip".
-        // The child ids here are the abbreviated form a UDP sysinfo returns,
-        // which is what discovery actually receives.
         const string strip = """
             {"system":{"get_sysinfo":{"alias":"TP-LINK_Power Strip_F52A",
             "model":"KP303(US)","mac":"90:9A:4A:1B:F5:2A",
@@ -316,8 +278,6 @@ internal static class Program
             outlets[0].Id.Contains("90-9A-4A", StringComparison.Ordinal),
             "the id keys on the MAC, not the address DHCP can move");
 
-        // A short child id from a UDP reply has to be expanded, or the command
-        // that follows is accepted and then ignored by the strip.
         Expect(
             outlets[0].Id.EndsWith(
                 "8006CB0EA21CC788504AF8CC9157FBD51DF071F900",
@@ -327,7 +287,6 @@ internal static class Program
             KasaProtocol.FullChildId("8006AA01", string.Empty) == "8006AA01",
             "an already complete child id must be left alone");
 
-        // A single plug has no children and keeps its power in relay_state.
         const string plug = """
             {"system":{"get_sysinfo":{"alias":"檯燈","model":"HS100(US)",
             "mac":"90:9A:4A:00:00:01","relay_state":1}}}
@@ -336,8 +295,6 @@ internal static class Program
         Expect(single.Count == 1, "a plug is one device");
         Expect(single[0].IsOn == true, "relay_state must be read");
 
-        // A bulb that is off parks its brightness under dft_on_state, so reading
-        // light_state alone reports zero and the dial jumps when switched on.
         const string bulb = """
             {"system":{"get_sysinfo":{"alias":"床頭燈","model":"KL130(US)",
             "mac":"90:9A:4A:00:00:02","light_state":{"on_off":0,
@@ -352,8 +309,6 @@ internal static class Program
             lamp[0].Has(SmartHomeCapabilities.BrightnessId),
             "a bulb must advertise that it dims");
 
-        // A strip command has to be wrapped for one child, or it switches every
-        // outlet at once.
         string wrapped = KasaProtocol.SetRelay("800600", true);
         Expect(
             wrapped.Contains("child_ids", StringComparison.Ordinal)
@@ -364,8 +319,6 @@ internal static class Program
                 .Contains("child_ids", StringComparison.Ordinal),
             "a single plug takes no child wrapper");
 
-        // The LIFX header is fixed width and the type sits at a fixed offset; a
-        // byte out of place makes every bulb ignore the packet.
         byte[] frame = BulbProtocols.LifxFrame(101);
         Expect(frame.Length == 36, "a LIFX header is 36 bytes");
         Expect(frame[0] == 36 && frame[1] == 0, "the size field is little endian");
@@ -374,7 +327,6 @@ internal static class Program
             BulbProtocols.LifxFrame(21, new byte[6]).Length == 42,
             "a payload extends the frame");
 
-        // WiZ refuses a dimming value under 10 and simply stays where it was.
         Expect(
             BulbProtocols.WizCommand(true, 3).Contains("\"dimming\":10", StringComparison.Ordinal),
             "WiZ dimming must be clamped to what the firmware accepts");
@@ -386,22 +338,10 @@ internal static class Program
         Console.WriteLine("解析自我檢查通過（Kasa、LIFX、WiZ、miIO、能力涵蓋）");
     }
 
-    /// <summary>
-    /// The miIO packet format, which fails silently when it is wrong.
-    /// </summary>
-    /// <remarks>
-    /// A device given a malformed or mis-signed packet does not complain; it
-    /// simply never answers, which looks exactly like a device that is switched
-    /// off or on another subnet. These checks pin the parts that have no other
-    /// feedback: the header layout and the checksum that stands in for a
-    /// signature.
-    /// </remarks>
     private static void MiioChecks()
     {
         byte[] token = Convert.FromHexString("00112233445566778899AABBCCDDEEFF");
 
-        // Encryption has to round-trip under the key derived from the token, or
-        // the device discards the body without a word.
         const string payload = "{\"id\":1,\"method\":\"set_power\",\"params\":[\"on\"]}";
         byte[] cipher = MiioLocal.Encrypt(token, payload);
         Expect(
@@ -411,8 +351,6 @@ internal static class Program
             cipher.Length % 16 == 0 && cipher.Length > 0,
             "the body is AES-CBC and must be a whole number of blocks");
 
-        // A different token must not decrypt it, which is the only thing
-        // stopping anyone on the network from driving the device.
         byte[] wrong = Convert.FromHexString("FFEEDDCCBBAA99887766554433221100");
         bool refused = false;
         try
@@ -437,9 +375,6 @@ internal static class Program
             frame[12] == 0 && frame[13] == 0 && frame[14] == 0 && frame[15] == 92,
             "the device's own clock reading sits at offset 12");
 
-        // The checksum is an MD5 over the header with the token written where
-        // the checksum will go, then the body. Recompute it the long way and it
-        // has to match what Frame produced.
         byte[] material = new byte[frame.Length];
         frame.CopyTo(material, 0);
         token.CopyTo(material, 16);
@@ -448,8 +383,6 @@ internal static class Program
             Convert.ToHexString(expected) == Convert.ToHexString(frame.AsSpan(16, 16)),
             "the checksum must be MD5 over header + token + body");
 
-        // The dialects differ, and sending a Yeelight sentence to a Philips bulb
-        // gets an error rather than a light.
         Expect(
             MiioLocal.PowerCommand("yeelink.light.color1", true).Parameters
                 .Contains("smooth", StringComparison.Ordinal),
@@ -498,20 +431,8 @@ internal static class Program
             "legacy Yeelight models need power and brightness when no MIoT spec exists");
     }
 
-    /// <summary>
-    /// Every capability a brand advertises must have a command behind it.
-    /// </summary>
-    /// <remarks>
-    /// This is the check that matters most. A capability is what puts a key on
-    /// the deck, and a key whose capability has no sentence in
-    /// <c>SmartHomeCommands</c> looks identical to a working one until it is
-    /// pressed. Declaring a control and not implementing it is now a build
-    /// failure rather than a discovery made in front of a guest.
-    /// </remarks>
     private static void CapabilityChecks()
     {
-        // Every device a real scan can produce, built from the same parsers the
-        // scan uses, so the list cannot drift from what ships.
         var samples = new List<SmartHomeDevice>();
 
         const string bulb = """
@@ -528,8 +449,6 @@ internal static class Program
             """;
         samples.AddRange(KasaProtocol.Parse("192.168.31.22", strip));
 
-        // The SwitchBot types, which are the ones with the odd controls: a
-        // curtain's position, a lock's two verbs, a vacuum's actions.
         foreach (string type in (string[])
             [
                 "Bot", "Plug Mini (US)", "Color Bulb", "Curtain3", "Blind Tilt",
@@ -543,8 +462,6 @@ internal static class Program
             samples.Add(SmartHomeFixtures.SwitchBot(type));
         }
 
-        // The hub replays infrared too, and a television and an air
-        // conditioner are not the same appliance.
         foreach (string remote in (string[])
             [
                 "Air Conditioner", "TV", "DVD", "Speaker", "Fan", "Light",
@@ -572,9 +489,6 @@ internal static class Program
         }
         Expect(checkedCount > 20, "涵蓋檢查抓到的控制項太少，取樣壞了");
 
-        // A hub accepts any command, reports it sent, and blinks nothing if
-        // it does not know the word. So the words themselves are checked
-        // against what the infrared API accepts.
         string[] infraredVocabulary =
         [
             "turnOn", "turnOff", "setAll", "setMute",
@@ -609,7 +523,6 @@ internal static class Program
         Expect(infraredChecked > 15, "紅外線指令檢查取樣太少");
         Console.WriteLine($"紅外線指令：{infraredChecked} 個控制項送出的都是 hub 認得的指令");
 
-        // An infrared air conditioner is not a power switch with extra steps.
         SmartHomeDevice airConditioner = samples.First(
             device => device.Model == "Air Conditioner");
         Expect(
@@ -624,8 +537,6 @@ internal static class Program
             !television.Has("acTemperature"),
             "電視不應該有冷氣的溫度控制");
 
-        // A lock must never be a toggle. Which way an unlabelled switch moves is
-        // exactly what nobody can tell from across the room.
         SmartHomeDevice lockDevice = samples.First(
             device => device.Model == "Lock");
         Expect(
@@ -638,8 +549,6 @@ internal static class Program
             lockDevice.Capabilities.All(capability => capability.Consequential),
             "門鎖的每個動作都要標記為不可逆");
 
-        // A curtain has a position. Calling it brightness sent the wrong word
-        // and the wrong command.
         SmartHomeDevice curtain = samples.First(
             device => device.Model == "Curtain3");
         Expect(curtain.Has("position"), "窗簾要有位置控制");
@@ -647,9 +556,6 @@ internal static class Program
             !curtain.Has(SmartHomeCapabilities.BrightnessId),
             "窗簾不該有亮度");
 
-        // A meter reports and takes no orders, so it must not offer a key —
-        // but it does have something to say, and saying nothing at all was the
-        // bug: it arrived as a name on a list with no temperature on it.
         SmartHomeDevice thermometer = samples.First(device => device.Model == "Meter");
         Expect(thermometer.ControlCount == 0, "溫濕度計不該有任何可按的控制");
         Expect(
@@ -658,8 +564,6 @@ internal static class Program
                     && capability.Control == SmartHomeControl.Reading),
             "溫濕度計要回報溫度讀數");
 
-        // The spec parser has to produce the feeder's action, which is the whole
-        // reason the controls are read from the device rather than hand-written.
         const string feederSpec = """
             {"services":[
               {"iid":1,"description":"Device Information","properties":[
@@ -705,8 +609,6 @@ internal static class Program
                     capability.Id)),
             "從規格產生的每個控制都要能被執行");
 
-        // A dial always sends 0-100; a colour temperature that took it literally
-        // would ask a bulb for 40 kelvin.
         SmartHomeCapability warmth = SmartHomeCapabilities.ColourTemperature(6500, 1700);
         Expect(warmth.FromPercent(0) == 1700, "0% 要對應到最暖");
         Expect(warmth.FromPercent(100) == 6500, "100% 要對應到最冷");
@@ -714,7 +616,6 @@ internal static class Program
             Math.Abs(warmth.FromPercent(50) - 4100) < 1,
             "中間值要落在範圍中央");
 
-        // Colour conversion, because every bulb wants hue and saturation.
         (double hue, double saturation, double value) = SmartHomeCommands.Hsv("255,0,0");
         Expect(Math.Abs(hue) < 0.001, "紅色的色相是 0");
         Expect(Math.Abs(saturation - 1) < 0.001, "純紅是全飽和");
@@ -731,17 +632,6 @@ internal static class Program
             "能力涵蓋：" + checkedCount + " 個控制項全部都有指令實作");
     }
 
-    /// <summary>
-    /// Nothing shown to an English-speaking user may be in Chinese.
-    /// </summary>
-    /// <remarks>
-    /// These files are shared with the host process, which has no resource
-    /// dictionaries, so their strings were written in Chinese and hard-coded.
-    /// The result was an English window frame wrapped around Chinese brand
-    /// descriptions. Every user-facing string now goes through
-    /// <c>SmartHomeText</c>, and this sweeps them all in both settings so the
-    /// next one added in one language only is caught here.
-    /// </remarks>
     private static void LanguageChecks()
     {
         bool original = SmartHomeText.UseEnglish;
@@ -764,7 +654,6 @@ internal static class Program
                 }
             }
 
-            // The status words a scan puts on every row.
             var sample = new SmartHomeDevice(
                 "kasa:AA:00",
                 "Kasa",
@@ -778,8 +667,6 @@ internal static class Program
             };
             NoChinese(sample.Describe(), "device description");
 
-            // And the same table has to be complete in Chinese, or a Chinese
-            // user sees English instead.
             SmartHomeText.UseEnglish = false;
             foreach (SmartHomeBrand brand in SmartHomeBrand.All)
             {
@@ -799,7 +686,6 @@ internal static class Program
         }
     }
 
-    /// <summary>Every fixed capability name the app can show.</summary>
     private static IEnumerable<SmartHomeCapability> Vocabulary()
     {
         yield return SmartHomeCapabilities.Power();
@@ -828,9 +714,6 @@ internal static class Program
         }
         foreach (char character in text)
         {
-            // The CJK ideograph blocks. A brand name written in Latin letters
-            // with a Chinese slash would be caught here too, which is correct:
-            // an English user should not see one.
             if (character is >= '一' and <= '鿿'
                 or >= '㐀' and <= '䶿'
                 or '（' or '）' or '：' or '。' or '，'
@@ -845,19 +728,8 @@ internal static class Program
 
 
 
-    /// <summary>
-    /// A Mi device's controls have to be named in the language the app is in.
-    /// </summary>
-    /// <remarks>
-    /// A MIoT spec is published in English only, so a bulb's controls arrived
-    /// as "Switch Status" and "Color Temperature (kelvin)" on a Chinese deck,
-    /// next to a SwitchBot whose controls said 電源 and 溫度. The language check
-    /// above looks for Chinese leaking into English and never saw it.
-    /// </remarks>
     private static void MiotLanguageChecks()
     {
-        // A real bulb's spec, trimmed: the standard property URNs are what the
-        // names are looked up by.
         const string spec = """
             {"services":[
               {"iid":1,"type":"urn:miot-spec-v2:service:device-information:00007801:yeelink-color5:1",
@@ -899,15 +771,12 @@ internal static class Program
                 }
             }
 
-            // The service prefix is for telling two same-named controls apart.
-            // One service means nothing to tell apart.
             Expect(
                 chinese.All(capability => !capability.Name.Contains(
                     '\uff1a',
                     StringComparison.Ordinal)),
                 "\u53ea\u6709\u4e00\u500b\u670d\u52d9\u6642\u4e0d\u8a72\u52a0\u670d\u52d9\u540d\u524d\u7db4");
 
-            // A colour is a picker, not a number with a unit on it.
             SmartHomeCapability colour = chinese.First(
                 capability => capability.IsColour);
             Expect(colour.Unit == null, "\u984f\u8272\u4e0d\u8a72\u6709\u55ae\u4f4d");
@@ -929,11 +798,6 @@ internal static class Program
         }
     }
 
-    /// <summary>No run of Latin letters, which would be an untranslated name.</summary>
-    /// <remarks>
-    /// A single letter is fine — a unit is K or W, and PM2.5 is a name in both
-    /// languages. Two or more in a row is an English word.
-    /// </remarks>
     private static void EnglishCheck(string text, string where)
     {
         for (int index = 0; index + 1 < text.Length; index++)
@@ -948,14 +812,6 @@ internal static class Program
     }
 
 
-    /// <summary>
-    /// Run one control and say how long the press actually took.
-    /// </summary>
-    /// <remarks>
-    /// "There is a big delay" is not something a pass or fail can answer, and
-    /// the number is the only way to tell a slow protocol from a slow round
-    /// trip. It drives the same ExecuteAsync a key press does.
-    /// </remarks>
     private static async Task<int> TimeAsync(string id, string capabilityId, string operation)
     {
         using var window = new CancellationTokenSource(TimeSpan.FromSeconds(120));
@@ -986,7 +842,6 @@ internal static class Program
                 action.Settings["operation"] = operation;
             }
 
-            // A fader carries the dragged value, the way a drag does.
             int? level = operation is "fader" or "set" ? round * 25 : null;
             var clock = Stopwatch.StartNew();
             Secondo.Protocol.VirtualDeckState? state = await SmartHome

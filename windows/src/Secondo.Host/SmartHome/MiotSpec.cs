@@ -3,22 +3,6 @@ using System.Text.Json;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// Xiaomi devices describe themselves, so the controls are read rather than
-/// guessed.
-/// </summary>
-/// <remarks>
-/// Every modern Mi device publishes a machine-readable specification listing its
-/// services, its properties and its actions, each with an identifier, a type, a
-/// range and a description. There are some forty-seven thousand models in that
-/// catalogue. Hand-writing a case for each device class would be endless and
-/// wrong the week a new one ships; reading the device's own spec produces the
-/// right controls for a pet feeder, a curtain motor or a vacuum without anyone
-/// having heard of that model.
-///
-/// The spec is fetched once per model and cached on disk, so a scan after the
-/// first is local.
-/// </remarks>
 internal static class MiotSpec
 {
     private const string Catalogue =
@@ -64,9 +48,6 @@ internal static class MiotSpec
         };
     }
 
-    /// <summary>
-    /// Read one model's capabilities, from disk when it has been seen before.
-    /// </summary>
     internal static async Task<IReadOnlyList<SmartHomeCapability>> ForModelAsync(
         string model,
         CancellationToken cancellationToken)
@@ -140,8 +121,6 @@ internal static class MiotSpec
                 string? type = Text(entry, "type");
                 if (model != null && type != null)
                 {
-                    // Several revisions of one model appear; the last wins,
-                    // which is the newest published spec.
                     index[model] = type;
                 }
             }
@@ -152,22 +131,10 @@ internal static class MiotSpec
         return index;
     }
 
-    /// <summary>
-    /// Turn a spec into the controls a deck can carry.
-    /// </summary>
-    /// <remarks>
-    /// The Device Information service is skipped: a serial number is not a
-    /// control. Everything else is taken at the spec's word — a writable boolean
-    /// is a toggle, a writable number is a level, a writable enumeration is a set
-    /// of choices, an action is a button, and a readable-only property becomes a
-    /// value worth showing.
-    /// </remarks>
     internal static IReadOnlyList<SmartHomeCapability> Parse(string document)
     {
         var found = new List<SmartHomeCapability>();
 
-        // Which service each control came from, so a name that turns out to be
-        // ambiguous can be qualified once the whole spec has been read.
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         JsonElement services;
         try
@@ -226,8 +193,6 @@ internal static class MiotSpec
                         continue;
                     }
 
-                    // An action cannot be undone by pressing it again, and some
-                    // of them move a bolt or feed an animal.
                     string actionId = "miot:" + siid + "." + aiid + ".a";
                     owners[actionId] = serviceName;
                     found.Add(new SmartHomeCapability(
@@ -273,7 +238,6 @@ internal static class MiotSpec
         string id = "miot:" + siid + "." + piid;
         if (!writable)
         {
-            // Worth showing, not worth a key that does nothing.
             return readable
                 ? new SmartHomeCapability(id, name, SmartHomeControl.Reading)
                 {
@@ -344,19 +308,9 @@ internal static class MiotSpec
             }
         }
 
-        // Writable but with no stated shape — a raw string or an unbounded
-        // number. A key cannot sensibly drive that, so it is left out rather
-        // than shipped as a control that guesses.
         return null;
     }
 
-    /// <summary>
-    /// Put the service back in front of the names that need it.
-    /// </summary>
-    /// <remarks>
-    /// Run once the whole spec is parsed, because whether a name is ambiguous
-    /// is a fact about the device and not about the property.
-    /// </remarks>
     private static List<SmartHomeCapability> Disambiguate(
         List<SmartHomeCapability> found,
         Dictionary<string, string> services)

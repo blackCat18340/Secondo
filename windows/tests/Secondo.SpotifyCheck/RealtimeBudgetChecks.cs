@@ -39,7 +39,7 @@ internal static partial class Program
                 bool playing = index % 2 != 0;
                 local.Reading = local.Reading! with { Playing = playing };
                 var elapsed = Stopwatch.StartNew();
-                local.ReportChange(); // No manual observer refresh or API invalidation.
+                local.ReportChange();
                 await WaitUntilAsync(() => states[play.Id].Active == playing && mirror[play.Id].Active == playing, lifetime.Token);
                 samples.Add(elapsed.Elapsed.TotalMilliseconds);
             }
@@ -65,13 +65,10 @@ internal static partial class Program
 
             await SpotifyClient.ExecuteAsync(Action("playpause", null), lifetime.Token);
             local.Reading = local.Reading with { Playing = false };
-            await SpotifyClient.ReadSnapshotAsync(lifetime.Token, false); // Native acknowledgement.
+            await SpotifyClient.ReadSnapshotAsync(lifetime.Token, false);
             local.Reading = local.Reading with { Playing = true };
             long externalResumeRevision = SpotifyClient.PlaybackRevision;
             local.ReportChange();
-            // The two displays can already contain the previous ON state.
-            // Wait for this native event to be consumed before asserting that
-            // the next independent broker wait has no pending notification.
             await WaitUntilAsync(() => SpotifyClient.PlaybackRevision > externalResumeRevision
                 && states[play.Id].Active && mirror[play.Id].Active, lifetime.Token);
             Check("an acknowledged local command cannot mask a following external change", Seen.Count == 0);
@@ -86,8 +83,6 @@ internal static partial class Program
             Check("a change preceding the broker wait cannot be missed",
                 await SpotifyClient.WaitForPlaybackChangeAsync(revision, lifetime.Token));
 
-            // Refresh cloud-only context on a genuinely new track, including
-            // a track selected externally while Spotify is paused.
             _trackTitle = "Paused event song"; _trackCurrentId = "track2"; _trackPlaybackContext = OtherTrackPlaylist;
             _playing = true; _paused = true; _localActive = true; _phoneActive = false;
             local.Reading = local.Reading with { Title = _trackTitle, Playing = false };

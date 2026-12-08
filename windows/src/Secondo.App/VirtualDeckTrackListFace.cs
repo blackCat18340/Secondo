@@ -39,9 +39,6 @@ public sealed class VirtualDeckTrackListFace : UserControl
         ScrollViewer.SetCanContentScroll(_rows, true);
         VirtualizingPanel.SetIsVirtualizing(_rows, true);
         VirtualizingPanel.SetVirtualizationMode(_rows, VirtualizationMode.Recycling);
-        // A row at a time, so the list never comes to rest halfway through
-        // one: the song cut off by the edge is the song someone means to
-        // click. The phone's list settles onto a row the same way.
         VirtualizingPanel.SetScrollUnit(_rows, ScrollUnit.Item);
         var viewport = new FrameworkElementFactory(typeof(ScrollViewer), "PART_ScrollViewer");
         viewport.SetValue(ScrollViewer.CanContentScrollProperty, true);
@@ -139,8 +136,6 @@ public sealed class VirtualDeckTrackListFace : UserControl
             art.Unloaded += (_, _) => _artworks.Remove(art);
             BitmapImage? image = Cover(row.ImageUrl);
             art.Child = image != null ? new Image { Source = image, Stretch = Stretch.UniformToFill }
-                // A song with no cover yet: the shared drawing, so the row
-                // looks the same here as it does on the phone.
                 : new System.Windows.Shapes.Path {
                     Data = GlyphGeometryConverter.For(VirtualDeckGlyphs.For("spotify")),
                     Fill = Muted, Stretch = Stretch.Uniform,
@@ -224,9 +219,6 @@ public sealed class VirtualDeckTrackListFace : UserControl
     {
         if (_updating || _scroll == null || _select == null || !_hasMore || _rows.Items.Count == 0
             || _scroll.ViewportHeight <= 0) return;
-        // Rows, not pixels: the list scrolls a row at a time so it never
-        // rests halfway through one, and these numbers count rows with it.
-        // Two rows from the end, or half a screen for a tall key.
         double remaining = _scroll.ScrollableHeight - _scroll.VerticalOffset;
         if (remaining > Math.Max(2, _scroll.ViewportHeight * .5))
         {

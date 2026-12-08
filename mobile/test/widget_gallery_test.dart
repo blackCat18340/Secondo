@@ -7,9 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:secondo_receiver/ui/media_widget.dart';
 
-/// Every monitor widget kind, built the way the editor builds a new one,
-/// drawn by the real painter. SB_CAPTURE_UI=1 writes the board to
-/// `artifacts/mp-widgets/<SB_GALLERY_NAME>.png` for review.
 Map<String, dynamic> spec(String kind, String metric, {String secondary = '', String look = 'instrument'}) => {
       'kind': kind,
       'metric': metric,
@@ -50,8 +47,6 @@ void main() {
       ..addFont(Future.value(ByteData.sublistView(
           File('../windows/src/Secondo.App/Assets/Fonts/NotoSansTC-Regular.ttf').readAsBytesSync())));
     await font.load();
-    // Android resolves 'monospace' to its system mono face; the test host has
-    // none, so lend it Consolas to lay the mono looks out with real glyphs.
     final mono = FontLoader('monospace')
       ..addFont(Future.value(ByteData.sublistView(File('C:/Windows/Fonts/consola.ttf').readAsBytesSync())));
     await mono.load();
@@ -68,7 +63,6 @@ void main() {
       final history = [20, 26, 25, 49, 43, 70, 55, 76, 66, 58, 61, 73, 68, 42, 47, 55]
           .map((v) => v.toDouble())
           .toList();
-      // Width 0.4 of a 1080 panel; heights from the editor's FitWidget ratios.
       const w = 432.0;
       final cells = <(Map<String, dynamic>, double)>[
         (spec('ring', 'gpu.usage', look: look), w),

@@ -11,7 +11,6 @@ internal static partial class SpotifyClient
     private static TaskCompletionSource _changed = NewChangeSignal();
     private static TaskCompletionSource NewChangeSignal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    // One native event waiter per backend, shared by all its visible decks.
     internal static IDisposable ObserveLocalChanges()
     {
         lock (LocalObservationGate)
@@ -49,8 +48,6 @@ internal static partial class SpotifyClient
             {
                 await media.WaitForChangeAsync(ct).ConfigureAwait(false);
                 ct.ThrowIfCancellationRequested();
-                // Playback, repeat and timeline events must not invalidate
-                // cloud metadata. The next read detects an actual new track.
                 NotifyPlaybackChanged(invalidateApi: false);
             }
         }

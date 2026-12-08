@@ -6,31 +6,10 @@ using System.Text.Json;
 
 namespace Secondo.Host.SmartHome;
 
-/// <summary>
-/// Listening to a Yeelight bulb instead of asking it.
-/// </summary>
-/// <remarks>
-/// A Yeelight speaks JSON-RPC on TCP 55443, one message per line, and on
-/// that same connection it pushes a notification of its own accord whenever
-/// a property changes:
-///
-///   {"method":"props","params":{"power":"on","bright":"50"}}
-///
-/// So the state of a bulb is something it tells us, and polling it was us
-/// asking a question we had already been answered. It also costs: a bulb
-/// allows four connections and sixty commands a minute on each, and reading
-/// every two seconds spent half that budget confirming nothing had changed.
-///
-/// This optional TCP connection is independent of miIO control. Polling
-/// decides reachability; a notification supplies fresh state when available.
-/// </remarks>
 internal static class YeelightNotifications
 {
     private const int Port = 55443;
 
-    /// <summary>
-    /// Watch one bulb until cancelled, reporting every change it announces.
-    /// </summary>
     internal static async Task WatchAsync(
         string deviceId,
         Func<SmartHomeDevice?> find,
@@ -56,9 +35,6 @@ internal static class YeelightNotifications
             catch (Exception error) when (error is SocketException or IOException
                 or JsonException or ObjectDisposedException)
             {
-                // LAN notifications can be disabled or their connection
-                // limit exhausted while miIO commands still work. Let the
-                // normal reads confirm an outage before disabling controls.
             }
             if (cancellationToken.IsCancellationRequested) break;
             await Task.Delay(backoff, cancellationToken).ConfigureAwait(false);
@@ -94,7 +70,6 @@ internal static class YeelightNotifications
                         continue;
                     }
                     if (letter != '\r') line.Append(letter);
-                    // A single message is bounded; anything longer is noise.
                     if (line.Length > 8192) line.Clear();
                 }
             }
@@ -136,9 +111,6 @@ internal static class YeelightNotifications
         changed(Apply(device, properties));
     }
 
-    /// <summary>
-    /// Fold the properties a bulb announced into what we know about it.
-    /// </summary>
     internal static SmartHomeDevice Apply(
         SmartHomeDevice device,
         IReadOnlyDictionary<string, string> properties)

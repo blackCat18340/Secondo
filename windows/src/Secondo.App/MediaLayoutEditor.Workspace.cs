@@ -1,6 +1,5 @@
 ﻿namespace Secondo.App;
 
-/// <summary>Canvas context, panel settings and non-destructive background tools.</summary>
 public partial class MediaLayoutEditor
 {
     private void EditorPopover_Opened(object sender, EventArgs args) => EditorPopover.Open((System.Windows.Controls.Primitives.Popup)sender);
@@ -36,31 +35,19 @@ public partial class MediaLayoutEditor
             button.Background = has && (string)button.Tag == layer!.Fit ? (Brush)FindResource("SegmentSelectedBrush") : Brushes.Transparent;
             button.Foreground = has && (string)button.Tag == layer!.Fit ? (Brush)FindResource("EditorInkBrush") : (Brush)FindResource("EditorMutedBrush");
         }
-        // A widget already says what it is in its own Style field, so only a
-        // picture layer needs naming here.
         SelectedLayerNameText.Text = SelectedWidget != null ? string.Empty : _selected?.Asset.DisplayName ?? string.Empty;
         SelectedLayerNameText.Visibility = SelectedLayerNameText.Text.Length == 0
             ? Visibility.Collapsed : Visibility.Visible;
-        // The strip carries the selection's own settings, so like the deck's
-        // key strip it is not there at all until something is selected.
-        // The strip and the panel settings button stand in the same place
-        // under the device, because they answer the same question: what is
-        // being configured right now. Nothing selected, and that is the panel.
         bool showing = SelectedWidget != null || _selected != null;
         LayerTools.Visibility = showing ? Visibility.Visible : Visibility.Collapsed;
         PanelSettingsButton.Visibility = showing ? Visibility.Collapsed : Visibility.Visible;
         if (!showing) WidgetSectionPopup.IsOpen = false;
     }
 
-    /// <summary>A click on the bench beside the device puts the selection
-    /// down, the same as a click on an empty part of the device.</summary>
     private void Stage_MouseLeftButtonDown(object sender, MouseButtonEventArgs args)
     {
         _ = sender;
         if (SelectedItemCount == 0 && !_editingBackground) return;
-        // All the way down: it used to leave the background being edited,
-        // so the next click on a widget dragged the wallpaper instead and
-        // the next picture dropped in replaced it.
         SelectOnly(null);
         Render();
         OverlayCanvas.Focus();
@@ -123,7 +110,6 @@ public partial class MediaLayoutEditor
         ShowBackgroundHex();
     }
 
-    /// <summary>Set while the field and the picker are agreeing.</summary>
     private bool _syncingBackgroundHex;
 
     private void ShowBackgroundHex()
@@ -138,11 +124,6 @@ public partial class MediaLayoutEditor
         finally { _syncingBackgroundHex = false; }
     }
 
-    /// <summary>
-    /// Takes the background from anywhere on screen, usually from a GIF on
-    /// the canvas. The settings sheet dims everything under it, so it steps
-    /// aside while the screen is captured or every colour would come out darker.
-    /// </summary>
     private async void PickPanelBackground_Click(object sender, RoutedEventArgs args)
     {
         args.Handled = true;
@@ -179,9 +160,6 @@ public partial class MediaLayoutEditor
 
     private void PanelBackgroundHex_TextChanged(object sender, TextChangedEventArgs args)
     {
-        // Typed colours take effect as they become valid, and an incomplete
-        // one is left alone rather than snapped to something else while the
-        // person is still halfway through typing it.
         if (_syncingBackgroundHex) return;
         if (!VirtualDeckColor.TryParse(PanelBackgroundHexTextBox.Text, out int rgb)) return;
         if (VirtualDeckColor.Hex(rgb) == _backgroundColor) return;

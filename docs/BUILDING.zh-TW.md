@@ -2,7 +2,7 @@
 
 [English](BUILDING.md) | **繁體中文**
 
-Windows 與行動端原始碼版本：**1.0.0**；Flutter 接收端版本碼：**74**。
+Windows 與行動端原始碼版本：**1.1.0**；Flutter 接收端版本碼：**86**。
 以下命令皆在 Windows 11 x64 的專案根目錄執行。
 
 ## 建置環境
@@ -38,7 +38,7 @@ keystore 與簽署設定不得納入版本控制。後續 APK 更新須沿用相
 ## 建置 Windows 安裝程式
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 1.0.0
+.\scripts\build-installer.ps1 -Version 1.1.0
 ```
 
 腳本會建置 Windows 應用程式與代理、原生擷取及麥克風 APO、顯示與輸入驅動程式、
@@ -47,9 +47,9 @@ Rust Spotify 輔助程式及 Android 接收端。受控應用程式以自包含 
 輸出位置：
 
 ```text
-artifacts\installer\Secondo-1.0.0-win-x64-setup.exe
-artifacts\installer\Secondo-1.0.0-win-x64-setup.exe.json
-artifacts\installer\Secondo-1.0.0-win-x64-setup.exe.manifest.json
+artifacts\installer\Secondo-1.1.0-win-x64-setup.exe
+artifacts\installer\Secondo-1.1.0-win-x64-setup.exe.json
+artifacts\installer\Secondo-1.1.0-win-x64-setup.exe.manifest.json
 ```
 
 兩份 JSON 記錄安裝檔及套件內檔案的雜湊值，請與安裝程式一起保留，供安裝驗證使用。
@@ -80,7 +80,7 @@ artifacts\installer\Secondo-1.0.0-win-x64-setup.exe.manifest.json
 建立應用程式套件，輸出至 `artifacts/Secondo`：
 
 ```powershell
-.\scripts\build-package.ps1 -Version 1.0.0 -Configuration Release
+.\scripts\build-package.ps1 -Version 1.1.0 -Configuration Release
 ```
 
 套件包含 `app/`、`android/`、`driver/`、`scripts/`、`licenses/` 及
@@ -123,6 +123,47 @@ cargo build --release --locked --manifest-path .\rust\secondo-spotify\Cargo.toml
   -Installed 'C:\Program Files\Secondo'
 ```
 
+## 開發注意事項
+
+- 執行 `build-installer.ps1`、`build-package.ps1` 時不要重導 stderr
+  （`2>&1`、`*>`）。在 Windows PowerShell 5.1 下，cargo 正常寫到 stderr 的
+  訊息會變成終止錯誤，cargo 明明成功，建置卻失敗。
+- `build-installer.ps1` 會清掉 `windows\src\Secondo.App\obj`，下一次增量
+  建置 `windows\tests\Secondo.DeckPreview` 會出現 BG1002（找不到
+  `.baml`）。請用 `-t:Rebuild` 建置；若仍失敗，先刪除該 `obj` 資料夾。Rebuild
+  會清空檢查程式的 `bin`，之後要從 `C:\Program Files\Secondo\app\host\`
+  複製回 `Secondo.Native.dll`。檢查建置輸出時要搜尋錯誤，不要只看最後幾行。
+- 一律透過安裝程式部署。五個程式透過相對路徑的啟動器共用 `app\dotnet` 裡的
+  私有 .NET；一般 `bin\Release` 的輸出會改用電腦上的 .NET，兩者混用會無法
+  啟動。安裝包另含 `android\`、`driver\`、`licenses\` 與 `scripts\`，手機
+  收到的 APK 是 `android\Secondo-Android.apk`。這些子資料夾要逐一複製，不可對
+  安裝根目錄使用 `/MIR`（會刪掉 `unins000.exe`）。要確認啟動器用的是哪個
+  runtime，可設定 `COREHOST_TRACE=1` 與 `COREHOST_TRACEFILE`，再找「Using
+  app-relative location」。
+- 寫入 `C:\Program Files\Secondo` 需要系統管理員權限。沒有權限時 robocopy
+  會印出「Access is denied」卻仍回傳 0，請檢查檔案時間而不是結束代碼。
+- 驅動程式以「Secondo Driver Test Signing」憑證做測試簽署，
+  `build-package.ps1` 會在建置者的個人憑證存放區找到它，或自動建立。
+
+### Android 接收端
+
+- 使用 repo 內的 Flutter SDK：`.tools\flutter`（pub cache 為
+  `.tools\pub-cache`）。
+- 出貨前要看手機上的控制台，在 `mobile` 執行
+  `SB_CAPTURE_UI=1 flutter test test/ui_test.dart`，會把畫面輸出到
+  `artifacts\flutter-ui`。APK 用 `scripts\build-android.ps1` 建置。
+- Gradle 出現「Could not close incremental caches」時，加上
+  `--android-project-arg=kotlin.incremental=false` 重新建置。
+- 電腦可能同時接著多台 Android 裝置，安裝前先執行 `adb devices -l` 確認。
+  要立刻把已安裝版本的接收端裝到手機上：
+  `adb install -r "C:\Program Files\Secondo\android\Secondo-Android.apk"`。
+- `flutter test` 以 Skia 繪製，手機則用 Impeller，兩者的模糊效果與每格成本
+  不同，畫面相關的修改要在實機上判斷：DeckPreview 的 `panel-snapshot` 情境
+  會以編輯器的方式畫出目前使用中的媒體面板，可與 `adb exec-out screencap`
+  的截圖比對；對接收端的 `SurfaceView` 圖層執行
+  `dumpsys SurfaceFlinger --latency` 可取得手機的影格時間。重新安裝接收端會
+  結束執行中的媒體面板，需要使用者自行重新開啟。
+
 ## 更新版本
 
 建置新版本前，請同步以下欄位：
@@ -137,3 +178,6 @@ cargo build --release --locked --manifest-path .\rust\secondo-spotify\Cargo.toml
 | `installer/Secondo.iss` | 預設 `MyAppVersion` |
 
 README 與版本說明也須同步更新。產品版本與協定版本各自管理。
+
+接收端有修改時，即使版本名稱不變，也要遞增 `mobile/pubspec.yaml` 的 build
+號與 `PackagedVersionCode`：電腦只會把接收端送給版本號比較低的手機。

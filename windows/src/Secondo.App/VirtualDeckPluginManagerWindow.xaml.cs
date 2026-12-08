@@ -28,8 +28,6 @@ public partial class VirtualDeckPluginManagerWindow : Window
         PluginList.ItemsSource = plugins;
         bool empty = plugins.Count == 0;
         EmptyState.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
-        // With nothing installed the list heading counts nothing; the empty
-        // state is the whole message.
         ListHeader.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         InstallButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         PluginCountText.Text = plugins.Count.ToString(
