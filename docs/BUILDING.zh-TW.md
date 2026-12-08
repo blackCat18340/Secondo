@@ -177,7 +177,8 @@ cargo build --release --locked --manifest-path .\rust\secondo-spotify\Cargo.toml
 | `scripts/install-local.ps1` | 預設安裝檔名稱 |
 | `installer/Secondo.iss` | 預設 `MyAppVersion` |
 
-README 與版本說明也須同步更新。產品版本與協定版本各自管理。
+根目錄的開發者 README、`docs/release-readme/` 中的公開版 README 與版本說明也須同步更新。
+產品版本與協定版本各自管理。
 
 接收端有修改時，即使版本名稱不變，也要遞增 `mobile/pubspec.yaml` 的 build
 號與 `PackagedVersionCode`：電腦只會把接收端送給版本號比較低的手機。

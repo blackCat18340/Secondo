@@ -2,7 +2,8 @@
 
 A Windows 11 app and an Android receiver (Flutter, `mobile/`) that turn a
 phone or tablet into a display, a virtual deck, a media panel or a touchpad.
-README.md describes the product.
+`README.md` is the developer/source guide for this repository; the user-facing
+README synced to `Secondo-Release` lives in `docs/release-readme/`.
 
 ## Where things are
 
@@ -17,8 +18,9 @@ README.md describes the product.
 ## Repositories
 
 - Source lives in the private `blackCat18340/Secondo` (remote `origin`). The
-  public `blackCat18340/Secondo-Release` holds only binaries and the README;
-  no source code goes there.
+  public `blackCat18340/Secondo-Release` holds only binaries,
+  `THIRD_PARTY_NOTICES.md`, `assets/banner*.webp`, and the user-facing README
+  copied from `docs/release-readme/`; no source code goes there.
 - The product was renamed from ScreenBridge. Names that still say ScreenBridge
   on purpose: the old repository (remote `screenbridge`), the Codemagic
   integration name, the signing keystore `screenbridge-release.jks` and its

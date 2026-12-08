@@ -8,9 +8,10 @@ owner considers, so it does not belong in proposals.
 
 ## Current figures
 
-The README's Performance section holds the latest **Secondo 1.1.0** end-to-end
-measurements (RTX 5080 NVENC HEVC 50 Mbps to a Lenovo TB373FU over Wi-Fi,
-December 2026, measured with OS-level `SurfaceFlinger --latency` across
+The public README's Performance section (`docs/release-readme/README.md`) holds
+the latest **Secondo 1.1.0** end-to-end measurements (RTX 5080 NVENC HEVC
+50 Mbps to a Lenovo TB373FU over Wi-Fi, December 2026, measured with OS-level
+`SurfaceFlinger --latency` across
 `1080p / 1440p / 2944×1840 native / 4K × 60 / 120 / 144 FPS` in both Default
 Cap 3 and Low latency Cap 2 modes).
 
