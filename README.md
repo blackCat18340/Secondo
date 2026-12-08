@@ -1,17 +1,11 @@
 <img src="assets/banner.webp" alt="Secondo: one Android device, four ways to use it" width="100%">
 
-[Download](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [Releases](https://github.com/blackCat18340/Secondo-Release/releases) · [Architecture](docs/ARCHITECTURE.md) · [Building](docs/BUILDING.md) · [Protocol](docs/PROTOCOL.md) · [繁體中文](README.zh-TW.md)
+[Download](https://github.com/blackCat18340/Secondo/releases/latest) · [Releases](https://github.com/blackCat18340/Secondo/releases) · [繁體中文](README.zh-TW.md)
 
 **Secondo** is a Windows 11 app with a Flutter companion app (`Android`, `iOS`)
 that turns a phone or tablet into a Windows display, a virtual deck, a USB media
 panel, or a touchpad. The PC and the device connect directly over USB or your
 local network — no account, no cloud service.
-
-- **Current version**: `1.1.0` (Android build `86`)
-- **Public release repository**:
-  [blackCat18340/Secondo-Release](https://github.com/blackCat18340/Secondo-Release)
-  (**no source code goes there** — installers, `THIRD_PARTY_NOTICES.md`,
-  `assets/banner*.webp`, and the user-facing README only)
 
 ## Features
 
@@ -79,6 +73,31 @@ and display times are medians (P50) from frame enqueue to VSync present.
   supported), with **1.23%** average panel drops.
 - PC-side NVENC encoding takes about **0.7–1.8 ms** (1080p to 4K) and Wi-Fi
   round trip is about **4 ms**.
+
+## Install
+
+1. Download `Secondo-<version>-win-x64-setup.exe` from
+   [Releases](https://github.com/blackCat18340/Secondo/releases/latest) and run
+   it. Setup asks for administrator access to install the drivers.
+2. In Secondo, open **Settings › Android app › Get app** and scan the QR code
+   with the device to install the app. Over USB, turn on USB debugging and
+   Secondo offers to install it for you.
+3. Open the Android app. In Secondo, select **+** and choose **Display**,
+   **Virtual Deck**, **Media Panel**, or **Touchpad**.
+4. Pick the device and start. On the first connection, check that both screens
+   show the same six-digit code.
+
+Closing the main window keeps Secondo running in the notification area.
+
+<details>
+<summary>Optional: connect Spotify</summary>
+
+With your Spotify Premium account, create a Web API app in the
+[Spotify Developer Dashboard](https://developer.spotify.com/dashboard/create),
+add `http://127.0.0.1:28187/spotify/` as its Redirect URI, then enter its
+Client ID in Secondo's **Connect Spotify** dialog.
+
+</details>
 
 ## Runtime Requirements
 
@@ -191,5 +210,8 @@ Android JVM unit tests live under `mobile/android/app/src/test/java/com/secondo/
 
 ## License
 
-All rights reserved. Third-party components and licenses are listed in
+Secondo's original source code is licensed under the [MIT License](LICENSE).
+Portions of `windows/driver/` derived from Microsoft's Windows Driver Samples
+remain under the Microsoft Public License ([MS-PL](windows/driver/LICENSE)).
+Third-party components and licenses are listed in
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

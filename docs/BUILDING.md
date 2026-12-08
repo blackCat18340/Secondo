@@ -205,9 +205,8 @@ Keep these values aligned before building a release:
 | `installer/Secondo.iss`                            | Default `MyAppVersion`                      |
 
 
-Update `README.md`, `README.zh-TW.md`, the public README in `Secondo-Release`,
-and the GitHub Release notes to match. Product and protocol versions are managed
-independently.
+Update `README.md`, `README.zh-TW.md`, and the GitHub Release notes to match.
+Product and protocol versions are managed independently.
 
 A changed receiver needs a new build code in `mobile/pubspec.yaml` and
 `PackagedVersionCode` even when the version name stays the same: the desktop

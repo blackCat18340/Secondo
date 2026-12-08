@@ -177,7 +177,7 @@ cargo build --release --locked --manifest-path .\rust\secondo-spotify\Cargo.toml
 | `scripts/install-local.ps1` | 預設安裝檔名稱 |
 | `installer/Secondo.iss` | 預設 `MyAppVersion` |
 
-根目錄 README、公開倉庫 `Secondo-Release` 的使用者版 README 與 GitHub Release 說明也須同步更新。
+`README.md`、`README.zh-TW.md` 與 GitHub Release 說明也須同步更新。
 產品版本與協定版本各自管理。
 
 接收端有修改時，即使版本名稱不變，也要遞增 `mobile/pubspec.yaml` 的 build

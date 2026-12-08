@@ -6,7 +6,7 @@ internal static class UpdateService
 {
     private const string ReleasesApi =
         "https://api.github.com/repos/"
-        + "blackCat18340/Secondo-Release/releases?per_page=20";
+        + "blackCat18340/Secondo/releases?per_page=20";
     private static readonly HttpClient Client = CreateClient();
 
     internal static async Task<ReleaseInfo> GetLatestReleaseAsync()

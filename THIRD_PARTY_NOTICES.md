@@ -1,6 +1,6 @@
 ﻿# Third-party notices
 
-This inventory applies to **Secondo 1.0.0**.
+This inventory applies to **Secondo 1.1.0**.
 Secondo includes or is built with the following third-party components.
 This file does not change the license of Secondo's original code.
 
@@ -58,7 +58,7 @@ Source: <https://github.com/Shane32/QRCoder>
 ## Microsoft WebView2 SDK
 
 The retained Virtual Deck property-inspector host uses the Microsoft WebView2
-SDK for plugin settings pages. The plugin manager entry is hidden in 1.0.0;
+SDK for plugin settings pages. The plugin manager entry is currently hidden;
 the SDK remains a packaged dependency. It is distributed under its three-clause
 BSD license, included under `licenses/webview2` in application packages.
 

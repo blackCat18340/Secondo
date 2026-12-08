@@ -1,15 +1,10 @@
 <img src="assets/banner.zh-TW.webp" alt="Secondo：一台 Android 裝置，四種接上電腦的方式" width="100%">
 
-[下載](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [版本紀錄](https://github.com/blackCat18340/Secondo-Release/releases) · [系統架構](docs/ARCHITECTURE.zh-TW.md) · [建置指南](docs/BUILDING.zh-TW.md) · [通訊協定](docs/PROTOCOL.md) · [English](README.md)
+[下載](https://github.com/blackCat18340/Secondo/releases/latest) · [版本紀錄](https://github.com/blackCat18340/Secondo/releases) · [English](README.md)
 
 **Secondo** 是 Windows 11 主程式搭配 Flutter 行動 App（`Android`、`iOS`），可以把手機或平板當成
 Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦和裝置透過 USB 或區域網路直接連線，
 不需註冊帳號，資料也不經過雲端。
-
-- **目前版本**：`1.1.0`（Android build `86`）
-- **公開發佈倉庫**：
-  [blackCat18340/Secondo-Release](https://github.com/blackCat18340/Secondo-Release)
-  （**原始碼絕不推送至公開倉庫**，僅放安裝檔、`THIRD_PARTY_NOTICES.md`、`assets/banner*.webp` 與使用者版 README）
 
 ## 功能
 
@@ -64,6 +59,28 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 - **預設模式**（Cap 3 排程緩衝）：全 12 組平均面板掉幀僅 **0.67%**，原生 `2944 × 1840 @ 144 FPS` 與 `4K @ 60 FPS` 達 **0.00%** 零掉幀，144 FPS 下 P99 幀間隔抖動僅 `0.38–0.66 ms`。
 - **低延遲模式**（Cap 2 緩衝）：解碼至顯示延遲壓低至 144 FPS **15.2–17.5 ms**、60 FPS **20.8–24.1 ms**（支援時自動以 120 Hz 整數倍頻呈現），全 12 組平均掉幀 **1.23%**。
 - 電腦端 NVENC 編碼約 **0.7–1.8 ms**（1080p 至 4K），Wi-Fi 往返時間約 **4 ms**。
+
+## 安裝
+
+1. 從 [Releases](https://github.com/blackCat18340/Secondo/releases/latest) 下載
+   `Secondo-<版本>-win-x64-setup.exe` 並執行。安裝驅動程式時需要系統管理員權限。
+2. 在 Secondo 開啟 **設定 › Android App › 取得 App**，用手機掃描 QR Code 安裝 App。
+   用 USB 連接的話，開啟 USB 偵錯後，Secondo 會詢問要不要幫你安裝。
+3. 開啟 Android App。在 Secondo 按 **+**，選擇 **螢幕**、**虛擬控制台**、**媒體面板**
+   或 **觸控板**。
+4. 選擇裝置後開始。第一次連線時，確認兩邊顯示的六位數配對碼相同。
+
+關掉主視窗後，Secondo 會留在通知區域繼續執行。
+
+<details>
+<summary>選用：連接 Spotify</summary>
+
+用自己的 Spotify Premium 帳號在
+[Spotify 開發者頁面](https://developer.spotify.com/dashboard/create)建立 Web API
+應用程式，把 `http://127.0.0.1:28187/spotify/` 加為 Redirect URI，再到 Secondo 的
+**連接 Spotify** 對話框填入它的 Client ID。
+
+</details>
 
 ## 執行需求
 
@@ -171,4 +188,7 @@ Android JVM 單元測試位於 `mobile/android/app/src/test/java/com/secondo/cli
 
 ## 授權
 
-Secondo 保留所有權利。第三方元件與授權條款列於 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+Secondo 原創原始碼採用 [MIT License](LICENSE) 授權。`windows/driver/` 中衍生自
+Microsoft Windows Driver Samples 之部分維持 Microsoft Public License
+（[MS-PL](windows/driver/LICENSE)）授權。第三方元件與授權條款列於
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
