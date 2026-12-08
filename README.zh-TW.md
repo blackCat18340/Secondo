@@ -1,6 +1,6 @@
 <img src="assets/banner.zh-TW.webp" alt="Secondo：一台 Android 裝置，四種接上電腦的方式" width="100%">
 
-[下載](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [版本紀錄](https://github.com/blackCat18340/Secondo-Release/releases) · [更新說明](docs/RELEASE_NOTES.zh-TW.md) · [系統架構](docs/ARCHITECTURE.zh-TW.md) · [建置指南](docs/BUILDING.zh-TW.md) · [English](README.md)
+[下載](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [版本紀錄](https://github.com/blackCat18340/Secondo-Release/releases) · [系統架構](docs/ARCHITECTURE.zh-TW.md) · [建置指南](docs/BUILDING.zh-TW.md) · [通訊協定](docs/PROTOCOL.md) · [English](README.md)
 
 **Secondo** 是 Windows 11 主程式搭配 Flutter 行動 App（`Android`、`iOS`），可以把手機或平板當成
 Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦和裝置透過 USB 或區域網路直接連線，
@@ -87,7 +87,7 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 | `rust/secondo-spotify/` | 本機 Spotify client-protocol 整合用 Rust 輔助程式 |
 | `installer/` 與 `scripts/` | Inno Setup 安裝腳本（`Secondo.iss`）及建置、簽章、驅動安裝、驗收等 PowerShell 腳本 |
 | `assets/` | 應用程式圖示、控制台圖示定義、媒體面板預設版面與封面橫幅（`assets/banner*.webp`） |
-| `docs/` | 系統架構、建置流程、通訊協定規格與版本說明 |
+| `docs/` | 系統架構、建置流程與通訊協定規格 |
 
 以下為 `.gitignore` 忽略之本機開發目錄：
 
@@ -167,16 +167,15 @@ Android JVM 單元測試位於 `mobile/android/app/src/test/java/com/secondo/cli
 | [docs/ARCHITECTURE.zh-TW.md](docs/ARCHITECTURE.zh-TW.md) · [English](docs/ARCHITECTURE.md) | 系統架構、處理程序分工、傳輸機制、驅動與智慧家庭本機路徑 |
 | [docs/BUILDING.zh-TW.md](docs/BUILDING.zh-TW.md) · [English](docs/BUILDING.md) | 工具鏈、簽章、封裝、本機部署與版本更新檢查清單 |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | 通訊協定規格（TCP 控制、UDP 視訊／FEC、配對與遙測） |
-| [docs/RELEASE_NOTES.zh-TW.md](docs/RELEASE_NOTES.zh-TW.md) · [English](docs/RELEASE_NOTES.md) | 版本更新紀錄與實機效能對照表 |
 | [mobile/README.md](mobile/README.md) | Flutter 行動接收端建置與 iOS／Codemagic 說明 |
 
 ## 發佈新版本流程
 
 1. 依 [docs/BUILDING.zh-TW.md](docs/BUILDING.zh-TW.md#更新版本) 同步所有版本欄位（只要接收端有更動，務必遞增 Android build 碼）。
-2. 更新 `README.md`、`README.zh-TW.md` 與 `docs/RELEASE_NOTES*.md`。
+2. 視變動更新 `README.md`、`README.zh-TW.md` 與技術文件。
 3. 執行測試並建置 `artifacts\installer\Secondo-<版本>-win-x64-setup.exe`。
-4. 在此私人倉庫（`blackCat18340/Secondo`）提交並建立 `v<版本>` 標籤。
-5. 在公開倉庫 `blackCat18340/Secondo-Release` **僅更新**使用者版 `README.md` / `README.zh-TW.md`、`THIRD_PARTY_NOTICES.md` 與 `assets/banner*.webp`，並建立 `v<版本>` Release 上傳安裝檔。
+4. 在此私人倉庫（`blackCat18340/Secondo`）提交、建立 `v<版本>` 標籤並發佈 `v<版本>` GitHub Release（附版本說明與安裝檔）。
+5. 在公開倉庫 `blackCat18340/Secondo-Release` **僅更新**使用者版 `README.md` / `README.zh-TW.md`、`THIRD_PARTY_NOTICES.md` 與 `assets/banner*.webp`，並發佈 `v<版本>` Release（附版本說明與安裝檔）。
 
 ## 授權
 

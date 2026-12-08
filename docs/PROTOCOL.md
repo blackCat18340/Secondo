@@ -1,7 +1,7 @@
 # Secondo Wire Protocol
 
 Applies to **Secondo 1.1.0** (Android version code **86**).
-See [release notes](RELEASE_NOTES.md). Product and protocol versions
+See [GitHub Releases](https://github.com/blackCat18340/Secondo-Release/releases). Product and protocol versions
 are independent.
 
 Secondo uses the same 32-byte packet framing for USB and Wi-Fi control

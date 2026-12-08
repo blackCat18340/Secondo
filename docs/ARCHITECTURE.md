@@ -2,7 +2,7 @@
 
 **English** | [繁體中文](ARCHITECTURE.zh-TW.md)
 
-Applies to **Secondo 1.1.0**. See [release notes](RELEASE_NOTES.md).
+Applies to **Secondo 1.1.0**. See [GitHub Releases](https://github.com/blackCat18340/Secondo-Release/releases).
 
 Secondo presents Android devices to Windows as independent IddCx
 displays. Each active display has an isolated capture, encode, transport,

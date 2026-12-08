@@ -206,7 +206,7 @@ Keep these values aligned before building a release:
 
 
 Update `README.md`, `README.zh-TW.md`, the public README in `Secondo-Release`,
-and the release notes to match. Product and protocol versions are managed
+and the GitHub Release notes to match. Product and protocol versions are managed
 independently.
 
 A changed receiver needs a new build code in `mobile/pubspec.yaml` and

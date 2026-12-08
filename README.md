@@ -1,6 +1,6 @@
 <img src="assets/banner.webp" alt="Secondo: one Android device, four ways to use it" width="100%">
 
-[Download](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [Releases](https://github.com/blackCat18340/Secondo-Release/releases) · [Release Notes](docs/RELEASE_NOTES.md) · [Architecture](docs/ARCHITECTURE.md) · [Building](docs/BUILDING.md) · [繁體中文](README.zh-TW.md)
+[Download](https://github.com/blackCat18340/Secondo-Release/releases/latest) · [Releases](https://github.com/blackCat18340/Secondo-Release/releases) · [Architecture](docs/ARCHITECTURE.md) · [Building](docs/BUILDING.md) · [Protocol](docs/PROTOCOL.md) · [繁體中文](README.zh-TW.md)
 
 **Secondo** is a Windows 11 app with a Flutter companion app (`Android`, `iOS`)
 that turns a phone or tablet into a Windows display, a virtual deck, a USB media
@@ -105,7 +105,7 @@ and display times are medians (P50) from frame enqueue to VSync present.
 | `rust/secondo-spotify/` | Rust helper for local Spotify client-protocol integration |
 | `installer/` & `scripts/` | Inno Setup definition (`Secondo.iss`) and build, signing, driver, install, and verification scripts |
 | `assets/` | App icons, deck icon definitions, media panel presets, and cover banners (`assets/banner*.webp`) |
-| `docs/` | Architecture, build workflow, wire protocol specification, and release notes |
+| `docs/` | Architecture, build workflow, and wire protocol specification |
 
 Git-ignored local directories created during development:
 
@@ -187,20 +187,20 @@ Android JVM unit tests live under `mobile/android/app/src/test/java/com/secondo/
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [繁體中文](docs/ARCHITECTURE.zh-TW.md) | System architecture, processes, transport, drivers, and smart-home local routes |
 | [docs/BUILDING.md](docs/BUILDING.md) · [繁體中文](docs/BUILDING.zh-TW.md) | Toolchains, signing, packaging, local deployment, and version-bump checklist |
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Wire protocol specification (TCP control, UDP video/FEC, pairing, telemetry) |
-| [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) · [繁體中文](docs/RELEASE_NOTES.zh-TW.md) | Release changelog and measured performance tables |
 | [mobile/README.md](mobile/README.md) | Flutter mobile receiver build and iOS/Codemagic notes |
 
 ## Publishing a Release
 
 1. Align versions across all files listed in [docs/BUILDING.md](docs/BUILDING.md#updating-the-version)
    (always increment the Android build code when the receiver changes).
-2. Update `README.md`, `README.zh-TW.md`, and `docs/RELEASE_NOTES*.md`.
+2. Update `README.md`, `README.zh-TW.md`, and technical docs as needed.
 3. Run tests and build `artifacts\installer\Secondo-<version>-win-x64-setup.exe`.
-4. Commit and tag `v<version>` in this private repo (`blackCat18340/Secondo`).
+4. Commit, tag `v<version>`, and publish GitHub Release `v<version>` (with
+   release notes and installer) in this private repo (`blackCat18340/Secondo`).
 5. Update **only** the user-facing `README.md` / `README.zh-TW.md`,
    `THIRD_PARTY_NOTICES.md`, and `assets/banner*.webp` in
    `blackCat18340/Secondo-Release`, then publish GitHub Release `v<version>`
-   with the installer executable.
+   with release notes and the installer executable.
 
 ## License
 
