@@ -59,22 +59,22 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
     </tr>
   </thead>
   <tbody>
-    <tr><td>1920&nbsp;×&nbsp;1080</td><td align="right">60&nbsp;Hz</td><td align="right">60.0</td><td align="right">0.27%</td><td align="right">29.7&nbsp;ms</td><td align="right">59.5</td><td align="right">0.82%</td><td align="right">20.8&nbsp;ms</td></tr>
-    <tr><td>1920&nbsp;×&nbsp;1080</td><td align="right">120&nbsp;Hz</td><td align="right">119.2</td><td align="right">0.68%</td><td align="right">22.8&nbsp;ms</td><td align="right">116.6</td><td align="right">2.90%</td><td align="right">15.5&nbsp;ms</td></tr>
-    <tr><td>1920&nbsp;×&nbsp;1080</td><td align="right">144&nbsp;Hz</td><td align="right">143.6</td><td align="right">0.23%</td><td align="right">22.1&nbsp;ms</td><td align="right">142.9</td><td align="right">0.68%</td><td align="right">17.5&nbsp;ms</td></tr>
-    <tr><td>2560&nbsp;×&nbsp;1440</td><td align="right">60&nbsp;Hz</td><td align="right">60.0</td><td align="right">0.00%</td><td align="right">27.9&nbsp;ms</td><td align="right">59.6</td><td align="right">0.68%</td><td align="right">21.7&nbsp;ms</td></tr>
-    <tr><td>2560&nbsp;×&nbsp;1440</td><td align="right">120&nbsp;Hz</td><td align="right">116.6</td><td align="right">2.85%</td><td align="right">24.5&nbsp;ms</td><td align="right">117.6</td><td align="right">2.04%</td><td align="right">15.2&nbsp;ms</td></tr>
-    <tr><td>2560&nbsp;×&nbsp;1440</td><td align="right">144&nbsp;Hz</td><td align="right">143.4</td><td align="right">0.34%</td><td align="right">22.8&nbsp;ms</td><td align="right">142.9</td><td align="right">0.68%</td><td align="right">17.5&nbsp;ms</td></tr>
-    <tr><td>2944&nbsp;×&nbsp;1840*</td><td align="right">60&nbsp;Hz</td><td align="right">59.9</td><td align="right">0.27%</td><td align="right">30.1&nbsp;ms</td><td align="right">59.1</td><td align="right">1.49%</td><td align="right">23.1&nbsp;ms</td></tr>
-    <tr><td>2944&nbsp;×&nbsp;1840*</td><td align="right">120&nbsp;Hz</td><td align="right">118.0</td><td align="right">1.70%</td><td align="right">24.2&nbsp;ms</td><td align="right">118.8</td><td align="right">1.01%</td><td align="right">21.9&nbsp;ms</td></tr>
-    <tr><td>2944&nbsp;×&nbsp;1840*</td><td align="right">144&nbsp;Hz</td><td align="right">143.9</td><td align="right">0.00%</td><td align="right">24.2&nbsp;ms</td><td align="right">141.2</td><td align="right">1.87%</td><td align="right">15.2&nbsp;ms</td></tr>
-    <tr><td>3840&nbsp;×&nbsp;2160</td><td align="right">60&nbsp;Hz</td><td align="right">60.1</td><td align="right">0.00%</td><td align="right">34.5&nbsp;ms</td><td align="right">59.7</td><td align="right">0.81%</td><td align="right">24.1&nbsp;ms</td></tr>
-    <tr><td>3840&nbsp;×&nbsp;2160</td><td align="right">120&nbsp;Hz</td><td align="right">118.2</td><td align="right">1.55%</td><td align="right">25.4&nbsp;ms</td><td align="right">118.5</td><td align="right">1.28%</td><td align="right">20.3&nbsp;ms</td></tr>
-    <tr><td>3840&nbsp;×&nbsp;2160</td><td align="right">144&nbsp;Hz</td><td align="right">143.6</td><td align="right">0.17%</td><td align="right">24.5&nbsp;ms</td><td align="right">143.2</td><td align="right">0.51%</td><td align="right">17.3&nbsp;ms</td></tr>
+    <tr><td rowspan="3"><strong>1920&nbsp;×&nbsp;1080</strong></td><td align="right">60&nbsp;Hz</td><td align="right">60.0</td><td align="right">0.27%</td><td align="right">29.7&nbsp;ms</td><td align="right">59.5</td><td align="right">0.82%</td><td align="right">20.8&nbsp;ms</td></tr>
+    <tr><td align="right">120&nbsp;Hz</td><td align="right">119.2</td><td align="right">0.68%</td><td align="right">22.8&nbsp;ms</td><td align="right">116.6</td><td align="right">2.90%</td><td align="right">15.5&nbsp;ms</td></tr>
+    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.6</td><td align="right">0.23%</td><td align="right">22.1&nbsp;ms</td><td align="right">142.9</td><td align="right">0.68%</td><td align="right">17.5&nbsp;ms</td></tr>
+    <tr><td rowspan="3"><strong>2560&nbsp;×&nbsp;1440</strong></td><td align="right">60&nbsp;Hz</td><td align="right">60.0</td><td align="right">0.00%</td><td align="right">27.9&nbsp;ms</td><td align="right">59.6</td><td align="right">0.68%</td><td align="right">21.7&nbsp;ms</td></tr>
+    <tr><td align="right">120&nbsp;Hz</td><td align="right">116.6</td><td align="right">2.85%</td><td align="right">24.5&nbsp;ms</td><td align="right">117.6</td><td align="right">2.04%</td><td align="right">15.2&nbsp;ms</td></tr>
+    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.4</td><td align="right">0.34%</td><td align="right">22.8&nbsp;ms</td><td align="right">142.9</td><td align="right">0.68%</td><td align="right">17.5&nbsp;ms</td></tr>
+    <tr><td rowspan="3"><strong>2944&nbsp;×&nbsp;1840</strong><br><sub>原生</sub></td><td align="right">60&nbsp;Hz</td><td align="right">59.9</td><td align="right">0.27%</td><td align="right">30.1&nbsp;ms</td><td align="right">59.1</td><td align="right">1.49%</td><td align="right">23.1&nbsp;ms</td></tr>
+    <tr><td align="right">120&nbsp;Hz</td><td align="right">118.0</td><td align="right">1.70%</td><td align="right">24.2&nbsp;ms</td><td align="right">118.8</td><td align="right">1.01%</td><td align="right">21.9&nbsp;ms</td></tr>
+    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.9</td><td align="right">0.00%</td><td align="right">24.2&nbsp;ms</td><td align="right">141.2</td><td align="right">1.87%</td><td align="right">15.2&nbsp;ms</td></tr>
+    <tr><td rowspan="3"><strong>3840&nbsp;×&nbsp;2160</strong></td><td align="right">60&nbsp;Hz</td><td align="right">60.1</td><td align="right">0.00%</td><td align="right">34.5&nbsp;ms</td><td align="right">59.7</td><td align="right">0.81%</td><td align="right">24.1&nbsp;ms</td></tr>
+    <tr><td align="right">120&nbsp;Hz</td><td align="right">118.2</td><td align="right">1.55%</td><td align="right">25.4&nbsp;ms</td><td align="right">118.5</td><td align="right">1.28%</td><td align="right">20.3&nbsp;ms</td></tr>
+    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.6</td><td align="right">0.17%</td><td align="right">24.5&nbsp;ms</td><td align="right">143.2</td><td align="right">0.51%</td><td align="right">17.3&nbsp;ms</td></tr>
   </tbody>
 </table>
 
-<sub>* 測試平板（Lenovo TB373FU）原生解析度；延遲為平板端解碼至呈現中位數（P50）。</sub>
+<sub>延遲為平板端解碼至呈現中位數（P50）。</sub>
 
 - **預設模式**（Cap 3 排程緩衝）：全 12 組平均面板掉幀僅 **0.67%**，原生 `2944 × 1840 @ 144 FPS` 與 `4K @ 60 FPS` 達 **0.00%** 零掉幀，144 FPS 下 P99 幀間隔抖動僅 `0.38–0.66 ms`。
 - **低延遲模式**（Cap 2 緩衝）：解碼至顯示延遲壓低至 144 FPS **15.2–17.5 ms**、60 FPS **20.8–24.1 ms**（支援時自動以 120 Hz 整數倍頻呈現），全 12 組平均掉幀 **1.23%**。
