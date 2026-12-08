@@ -386,7 +386,7 @@ Check("Wallpaper Engine config parser isolates matching Windows user and managed
           }
         }
       },
-      "bymin": {
+      "testuser": {
         "general": {
           "user": {
             "monitordetection": "managed",
@@ -399,7 +399,7 @@ Check("Wallpaper Engine config parser isolates matching Windows user and managed
     }
     """;
     Require(
-        WallpaperEngineMonitorGuard.TryReadManagedMonitorMap(json, "BYMIN", out var map),
+        WallpaperEngineMonitorGuard.TryReadManagedMonitorMap(json, "TESTUSER", out var map),
         "Case-insensitive user lookup failed.");
     Require(map.Count == 1
         && map.TryGetValue("//?/display#sbr1001#1&385ee31e&0&uid256#{guid}", out var entry)
@@ -414,7 +414,7 @@ Check("Wallpaper Engine config parser skips non-managed modes and defaults missi
 {
     const string layoutJson = """
     {
-      "bymin": {
+      "testuser": {
         "general": {
           "user": {
             "monitordetection": "layout",
@@ -426,12 +426,12 @@ Check("Wallpaper Engine config parser skips non-managed modes and defaults missi
       }
     }
     """;
-    Require(!WallpaperEngineMonitorGuard.TryReadManagedMonitorMap(layoutJson, "bymin", out _),
+    Require(!WallpaperEngineMonitorGuard.TryReadManagedMonitorMap(layoutJson, "testuser", out _),
         "Non-managed monitordetection should be skipped.");
 
     const string defaultJson = """
     {
-      "bymin": {
+      "testuser": {
         "general": {
           "user": {
           }
@@ -439,7 +439,7 @@ Check("Wallpaper Engine config parser skips non-managed modes and defaults missi
       }
     }
     """;
-    Require(WallpaperEngineMonitorGuard.TryReadManagedMonitorMap(defaultJson, "bymin", out var emptyMap)
+    Require(WallpaperEngineMonitorGuard.TryReadManagedMonitorMap(defaultJson, "testuser", out var emptyMap)
         && emptyMap.Count == 0,
         "Missing monitordetection should default to managed with an empty map.");
 });

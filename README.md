@@ -10,9 +10,8 @@ local network — no account, no cloud service.
 - **Current version**: `1.1.0` (Android build `86`)
 - **Public release repository**:
   [blackCat18340/Secondo-Release](https://github.com/blackCat18340/Secondo-Release)
-  (user-facing README copies live in
-  [docs/release-readme/](docs/release-readme/README.md); **no source code goes
-  there**)
+  (**no source code goes there** — installers, `THIRD_PARTY_NOTICES.md`,
+  `assets/banner*.webp`, and the user-facing README only)
 
 ## Features
 
@@ -101,13 +100,13 @@ and display times are medians (P50) from frame enqueue to VSync present.
 | `windows/src/` | Managed Windows apps and libraries: WPF UI (`Secondo.App`), streaming/session host (`Secondo.Host`), wire protocol (`Secondo.Protocol`), audio/monitoring/display libraries & agents (`Secondo.Audio`, `Secondo.AudioAgent`, `Secondo.DisplayAgent`, `Secondo.Monitoring`, `Secondo.MonitorAgent`, `Secondo.Windows`, `Secondo.DeckPluginSdk`) |
 | `windows/driver/` | Virtual display driver (`SecondoIdd`, IddCx) and virtual HID input driver (`SecondoInput`) |
 | `windows/native/` | Native C++ DXGI + NVENC/AMF/QSV capture (`Secondo.Capture`), microphone APO (`Secondo.MicApo`), and native helpers (`Secondo.Native`) |
-| `windows/tests/` | Automated checks and UI preview harnesses (`Secondo.DisplayCheck`, `Secondo.DeckPreview`, `Secondo.AudioCheck`, `Secondo.SpotifyCheck`, `Secondo.SmartHomeScan`) |
+| `windows/tests/` | Automated checks and UI preview harnesses (`Secondo.DisplayCheck`, `Secondo.DeckPreview`, `Secondo.AudioCheck`, `Secondo.SpotifyCheck`) |
 | `mobile/` | Flutter receiver (`lib/`), Android Java/Kotlin/C++ decoder, VSync pacing, CPU topology & JCA crypto (`android/`), iOS runner (`ios/`), and Dart/JVM tests (`test/`, `android/app/src/test/`) |
 | `rust/secondo-spotify/` | Rust helper for local Spotify client-protocol integration |
 | `protocol/` | Wire protocol specification ([PROTOCOL.md](protocol/PROTOCOL.md)) |
 | `installer/` & `scripts/` | Inno Setup definition (`Secondo.iss`) and build, signing, driver, install, and verification scripts |
-| `assets/` | App icons, deck icon definitions, brand guidelines, and cover banners (`assets/banner*.webp`) |
-| `docs/` | Architecture, build workflow, design decisions, performance log, recording notes, release notes, and public README source (`docs/release-readme/`) |
+| `assets/` | App icons, deck icon definitions, media panel presets, and cover banners (`assets/banner*.webp`) |
+| `docs/` | Architecture, build workflow, and release notes |
 
 Git-ignored local directories created during development:
 
@@ -189,26 +188,20 @@ Android JVM unit tests live under `mobile/android/app/src/test/java/com/secondo/
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · [繁體中文](docs/ARCHITECTURE.zh-TW.md) | System architecture, processes, transport, drivers, and smart-home local routes |
 | [docs/BUILDING.md](docs/BUILDING.md) · [繁體中文](docs/BUILDING.zh-TW.md) | Toolchains, signing, packaging, local deployment, and version-bump checklist |
 | [protocol/PROTOCOL.md](protocol/PROTOCOL.md) | Wire protocol specification (TCP control, UDP video/FEC, pairing, telemetry) |
-| [docs/DESIGN.md](docs/DESIGN.md) | UI/UX design preferences and product decisions |
-| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Native-resolution streaming requirement and benchmark history |
-| [docs/RECORDING.md](docs/RECORDING.md) | Capturing footage on devices for covers and demos |
 | [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) · [繁體中文](docs/RELEASE_NOTES.zh-TW.md) | Release changelog and measured performance tables |
 | [mobile/README.md](mobile/README.md) | Flutter mobile receiver build and iOS/Codemagic notes |
-| [docs/release-readme/README.md](docs/release-readme/README.md) · [繁體中文](docs/release-readme/README.zh-TW.md) | User-facing README synced to the public `Secondo-Release` repository |
-| [AGENTS.md](AGENTS.md) | Repository working rules, legacy ScreenBridge compatibility names, and constraints |
 
 ## Publishing a Release
 
 1. Align versions across all files listed in [docs/BUILDING.md](docs/BUILDING.md#updating-the-version)
    (always increment the Android build code when the receiver changes).
-2. Update `README.md`, `README.zh-TW.md`, `docs/RELEASE_NOTES*.md`, and the
-   public README copies in [docs/release-readme/](docs/release-readme/README.md).
+2. Update `README.md`, `README.zh-TW.md`, and `docs/RELEASE_NOTES*.md`.
 3. Run tests and build `artifacts\installer\Secondo-<version>-win-x64-setup.exe`.
 4. Commit and tag `v<version>` in this private repo (`blackCat18340/Secondo`).
-5. Copy **only** `docs/release-readme/README.md`,
-   `docs/release-readme/README.zh-TW.md`, `THIRD_PARTY_NOTICES.md`, and
-   `assets/banner*.webp` to `blackCat18340/Secondo-Release`, then publish GitHub
-   Release `v<version>` with the installer executable.
+5. Update **only** the user-facing `README.md` / `README.zh-TW.md`,
+   `THIRD_PARTY_NOTICES.md`, and `assets/banner*.webp` in
+   `blackCat18340/Secondo-Release`, then publish GitHub Release `v<version>`
+   with the installer executable.
 
 ## License
 

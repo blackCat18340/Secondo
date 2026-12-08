@@ -86,3 +86,21 @@ secrets/
 
 # CodeGraph index, rebuilt per machine.
 .codegraph/
+
+# Local AI assistant instructions, working notes, and release-README scratch copies
+/AGENTS.md
+/CLAUDE.md
+/docs/DESIGN.md
+/docs/PERFORMANCE.md
+/docs/RECORDING.md
+/docs/release-readme/
+
+# Local marketing, cover, and brand vector source assets (keep build-required icons under assets/brand/)
+/assets/cover/
+/assets/social/
+/assets/brand/GUIDELINES.md
+/assets/brand/svg/
+
+# Local manual hardware probe / smoke tools (not part of builds or acceptance checks)
+/windows/tests/Secondo.SmartHomeScan/
+/mobile/tool/

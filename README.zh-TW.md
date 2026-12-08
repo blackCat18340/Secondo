@@ -9,8 +9,7 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 - **目前版本**：`1.1.0`（Android build `86`）
 - **公開發佈倉庫**：
   [blackCat18340/Secondo-Release](https://github.com/blackCat18340/Secondo-Release)
-  （公開版使用者 README 來源位於
-  [docs/release-readme/](docs/release-readme/README.zh-TW.md)；**原始碼絕不推送至公開倉庫**）
+  （**原始碼絕不推送至公開倉庫**，僅放安裝檔、`THIRD_PARTY_NOTICES.md`、`assets/banner*.webp` 與使用者版 README）
 
 ## 功能
 
@@ -83,13 +82,13 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 | `windows/src/` | Windows 受控程式與函式庫：WPF 主介面（`Secondo.App`）、串流／工作階段宿主（`Secondo.Host`）、通訊協定（`Secondo.Protocol`），以及音訊、硬體監控與顯示代理程式（`Secondo.Audio`、`Secondo.AudioAgent`、`Secondo.DisplayAgent`、`Secondo.Monitoring`、`Secondo.MonitorAgent`、`Secondo.Windows`、`Secondo.DeckPluginSdk`） |
 | `windows/driver/` | 虛擬螢幕驅動程式（`SecondoIdd`，IddCx）與虛擬 HID 輸入驅動程式（`SecondoInput`） |
 | `windows/native/` | 原生 C++ DXGI + NVENC/AMF/QSV 擷取編碼器（`Secondo.Capture`）、麥克風 APO（`Secondo.MicApo`）與原生輔助程式（`Secondo.Native`） |
-| `windows/tests/` | 自動化驗證與介面預覽測試工具（`Secondo.DisplayCheck`、`Secondo.DeckPreview`、`Secondo.AudioCheck`、`Secondo.SpotifyCheck`、`Secondo.SmartHomeScan`） |
+| `windows/tests/` | 自動化驗證與介面預覽測試工具（`Secondo.DisplayCheck`、`Secondo.DeckPreview`、`Secondo.AudioCheck`、`Secondo.SpotifyCheck`） |
 | `mobile/` | Flutter 接收端（`lib/`）、Android Java/Kotlin/C++ 解碼與 VSync 排程／CPU 拓樸／JCA 加密（`android/`）、iOS 專案（`ios/`），以及 Dart／JVM 單元測試（`test/`、`android/app/src/test/`） |
 | `rust/secondo-spotify/` | 本機 Spotify client-protocol 整合用 Rust 輔助程式 |
 | `protocol/` | 通訊協定規格文件（[PROTOCOL.md](protocol/PROTOCOL.md)） |
 | `installer/` 與 `scripts/` | Inno Setup 安裝腳本（`Secondo.iss`）及建置、簽章、驅動安裝、驗收等 PowerShell 腳本 |
-| `assets/` | 應用程式圖示、控制台圖示定義、品牌規範與封面橫幅（`assets/banner*.webp`） |
-| `docs/` | 系統架構、建置流程、設計決策、效能紀錄、錄製指南、版本說明與公開 README 來源（`docs/release-readme/`） |
+| `assets/` | 應用程式圖示、控制台圖示定義、媒體面板預設版面與封面橫幅（`assets/banner*.webp`） |
+| `docs/` | 系統架構、建置流程與版本說明 |
 
 以下為 `.gitignore` 忽略之本機開發目錄：
 
@@ -169,21 +168,16 @@ Android JVM 單元測試位於 `mobile/android/app/src/test/java/com/secondo/cli
 | [docs/ARCHITECTURE.zh-TW.md](docs/ARCHITECTURE.zh-TW.md) · [English](docs/ARCHITECTURE.md) | 系統架構、處理程序分工、傳輸機制、驅動與智慧家庭本機路徑 |
 | [docs/BUILDING.zh-TW.md](docs/BUILDING.zh-TW.md) · [English](docs/BUILDING.md) | 工具鏈、簽章、封裝、本機部署與版本更新檢查清單 |
 | [protocol/PROTOCOL.md](protocol/PROTOCOL.md) | 通訊協定規格（TCP 控制、UDP 視訊／FEC、配對與遙測） |
-| [docs/DESIGN.md](docs/DESIGN.md) | UI/UX 設計偏好與產品決策紀錄 |
-| [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | 原生解析度串流原則與歷次效能實測紀錄 |
-| [docs/RECORDING.md](docs/RECORDING.md) | 裝置端實機錄製與封面素材製作指南 |
 | [docs/RELEASE_NOTES.zh-TW.md](docs/RELEASE_NOTES.zh-TW.md) · [English](docs/RELEASE_NOTES.md) | 版本更新紀錄與實機效能對照表 |
 | [mobile/README.md](mobile/README.md) | Flutter 行動接收端建置與 iOS／Codemagic 說明 |
-| [docs/release-readme/README.zh-TW.md](docs/release-readme/README.zh-TW.md) · [English](docs/release-readme/README.md) | 同步至公開倉庫 `Secondo-Release` 的使用者版 README 來源 |
-| [AGENTS.md](AGENTS.md) | 專案協作規範、保留的 ScreenBridge 舊版相容名稱與約束 |
 
 ## 發佈新版本流程
 
 1. 依 [docs/BUILDING.zh-TW.md](docs/BUILDING.zh-TW.md#更新版本) 同步所有版本欄位（只要接收端有更動，務必遞增 Android build 碼）。
-2. 更新 `README.md`、`README.zh-TW.md`、`docs/RELEASE_NOTES*.md` 與公開版 README 來源 [docs/release-readme/](docs/release-readme/README.zh-TW.md)。
+2. 更新 `README.md`、`README.zh-TW.md` 與 `docs/RELEASE_NOTES*.md`。
 3. 執行測試並建置 `artifacts\installer\Secondo-<版本>-win-x64-setup.exe`。
 4. 在此私人倉庫（`blackCat18340/Secondo`）提交並建立 `v<版本>` 標籤。
-5. **僅複製** `docs/release-readme/README.md`、`docs/release-readme/README.zh-TW.md`、`THIRD_PARTY_NOTICES.md` 與 `assets/banner*.webp` 至公開倉庫 `blackCat18340/Secondo-Release`，並建立 `v<版本>` Release 上傳安裝檔。
+5. 在公開倉庫 `blackCat18340/Secondo-Release` **僅更新**使用者版 `README.md` / `README.zh-TW.md`、`THIRD_PARTY_NOTICES.md` 與 `assets/banner*.webp`，並建立 `v<版本>` Release 上傳安裝檔。
 
 ## 授權
 

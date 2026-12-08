@@ -1609,13 +1609,13 @@ internal static partial class Program
                 "spotify:album:1", string.Empty, "album", 0,
                 "Original Broadway Cast"),
             new("\u4e0a\u73ed\u9017\u9663", "spotify:playlist:2",
-                string.Empty, "playlist", 128, "bymin"),
+                string.Empty, "playlist", 128, "testuser"),
             new("Focus", "spotify:playlist:3", string.Empty, "playlist", 42,
                 "Spotify"),
             new("EPIC: The Ithaca Saga", "spotify:album:4", string.Empty,
                 "album", 0, "Jorge Rivera-Herrans"),
             new("\u9a0e\u8eca\u6e05\u55ae", "spotify:playlist:5",
-                string.Empty, "playlist", 1, "bymin"),
+                string.Empty, "playlist", 1, "testuser"),
         ];
         RenderWindow(new VirtualDeckPlaylistWindow(rows), output);
     }
