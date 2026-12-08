@@ -52,10 +52,10 @@ secrets/
 *.etl
 
 # Local probe output
-/rust/**/err.txt
-/rust/**/lib.json
-/rust/**/liberr.txt
-/rust/**/out.json
+/windows/native/secondo-spotify/err.txt
+/windows/native/secondo-spotify/lib.json
+/windows/native/secondo-spotify/liberr.txt
+/windows/native/secondo-spotify/out.json
 
 # Local reference screenshots
 /image.png

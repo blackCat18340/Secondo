@@ -122,7 +122,7 @@ Source: <https://github.com/home-assistant/brands>
 
 ## librespot
 
-The Spotify client-protocol helper in `rust/secondo-spotify` is built
+The Spotify client-protocol helper in `windows/native/secondo-spotify` is built
 on librespot (<https://github.com/librespot-org/librespot>), licensed under
 the MIT License. librespot is an independent reimplementation of the Spotify
 client protocol and is not affiliated with or endorsed by Spotify AB.

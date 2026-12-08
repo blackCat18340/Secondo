@@ -98,10 +98,9 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 |---|---|
 | `windows/src/` | Windows 受控程式與函式庫：WPF 主介面（`Secondo.App`）、串流／工作階段宿主（`Secondo.Host`）、通訊協定（`Secondo.Protocol`），以及音訊、硬體監控與顯示代理程式（`Secondo.Audio`、`Secondo.AudioAgent`、`Secondo.DisplayAgent`、`Secondo.Monitoring`、`Secondo.MonitorAgent`、`Secondo.Windows`、`Secondo.DeckPluginSdk`） |
 | `windows/driver/` | 虛擬螢幕驅動程式（`SecondoIdd`，IddCx）與虛擬 HID 輸入驅動程式（`SecondoInput`） |
-| `windows/native/` | 原生 C++ DXGI + NVENC/AMF/QSV 擷取編碼器（`Secondo.Capture`）、麥克風 APO（`Secondo.MicApo`）與原生輔助程式（`Secondo.Native`） |
+| `windows/native/` | 原生 C++ DXGI + NVENC/AMF/QSV 擷取編碼器（`Secondo.Capture`）、麥克風 APO（`Secondo.MicApo`）、原生輔助程式（`Secondo.Native`）與本機 Spotify client-protocol 用 Rust 輔助程式（`secondo-spotify`） |
 | `windows/tests/` | 自動化驗證與介面預覽測試工具（`Secondo.DisplayCheck`、`Secondo.DeckPreview`、`Secondo.AudioCheck`、`Secondo.SpotifyCheck`） |
 | `mobile/` | Flutter 接收端（`lib/`）、Android Java/Kotlin/C++ 解碼與 VSync 排程／CPU 拓樸／JCA 加密（`android/`）、iOS 專案（`ios/`），以及 Dart／JVM 單元測試（`test/`、`android/app/src/test/`） |
-| `rust/secondo-spotify/` | 本機 Spotify client-protocol 整合用 Rust 輔助程式 |
 | `installer/` 與 `scripts/` | Inno Setup 安裝腳本（`Secondo.iss`）及建置、簽章、驅動安裝、驗收等 PowerShell 腳本 |
 | `assets/` | 應用程式圖示、控制台圖示定義、媒體面板預設版面與封面橫幅（`assets/banner*.webp`） |
 | `docs/` | 系統架構、建置流程與通訊協定規格 |
@@ -148,7 +147,7 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 .\scripts\build-android.ps1 -Release
 
 # 僅建置 Rust Spotify 輔助程式
-cargo build --release --locked --manifest-path .\rust\secondo-spotify\Cargo.toml
+cargo build --release --locked --manifest-path .\windows\native\secondo-spotify\Cargo.toml
 ```
 
 部署至 `C:\Program Files\Secondo` 請一律透過安裝程式執行，以確保五個 .NET 程式共用

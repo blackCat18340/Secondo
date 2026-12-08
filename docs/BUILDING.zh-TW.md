@@ -104,7 +104,7 @@ APK 分別輸出至 `mobile/build/app/outputs/flutter-apk/app-debug.apk` 與
 使用版本控制內的相依套件鎖定檔，只建置 Spotify 輔助程式：
 
 ```powershell
-cargo build --release --locked --manifest-path .\rust\secondo-spotify\Cargo.toml
+cargo build --release --locked --manifest-path .\windows\native\secondo-spotify\Cargo.toml
 ```
 
 ## 選用檢查

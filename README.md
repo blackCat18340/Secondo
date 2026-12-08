@@ -118,10 +118,9 @@ Client ID in Secondo's **Connect Spotify** dialog.
 |---|---|
 | `windows/src/` | Managed Windows apps and libraries: WPF UI (`Secondo.App`), streaming/session host (`Secondo.Host`), wire protocol (`Secondo.Protocol`), audio/monitoring/display libraries & agents (`Secondo.Audio`, `Secondo.AudioAgent`, `Secondo.DisplayAgent`, `Secondo.Monitoring`, `Secondo.MonitorAgent`, `Secondo.Windows`, `Secondo.DeckPluginSdk`) |
 | `windows/driver/` | Virtual display driver (`SecondoIdd`, IddCx) and virtual HID input driver (`SecondoInput`) |
-| `windows/native/` | Native C++ DXGI + NVENC/AMF/QSV capture (`Secondo.Capture`), microphone APO (`Secondo.MicApo`), and native helpers (`Secondo.Native`) |
+| `windows/native/` | Native C++ DXGI + NVENC/AMF/QSV capture (`Secondo.Capture`), microphone APO (`Secondo.MicApo`), native helpers (`Secondo.Native`), and the Rust Spotify client-protocol helper (`secondo-spotify`) |
 | `windows/tests/` | Automated checks and UI preview harnesses (`Secondo.DisplayCheck`, `Secondo.DeckPreview`, `Secondo.AudioCheck`, `Secondo.SpotifyCheck`) |
 | `mobile/` | Flutter receiver (`lib/`), Android Java/Kotlin/C++ decoder, VSync pacing, CPU topology & JCA crypto (`android/`), iOS runner (`ios/`), and Dart/JVM tests (`test/`, `android/app/src/test/`) |
-| `rust/secondo-spotify/` | Rust helper for local Spotify client-protocol integration |
 | `installer/` & `scripts/` | Inno Setup definition (`Secondo.iss`) and build, signing, driver, install, and verification scripts |
 | `assets/` | App icons, deck icon definitions, media panel presets, and cover banners (`assets/banner*.webp`) |
 | `docs/` | Architecture, build workflow, and wire protocol specification |
@@ -169,7 +168,7 @@ Bootstrap the local Android and Flutter toolchains once:
 .\scripts\build-android.ps1 -Release
 
 # Rust Spotify helper only
-cargo build --release --locked --manifest-path .\rust\secondo-spotify\Cargo.toml
+cargo build --release --locked --manifest-path .\windows\native\secondo-spotify\Cargo.toml
 ```
 
 Always deploy to `C:\Program Files\Secondo` via the installer so all five .NET

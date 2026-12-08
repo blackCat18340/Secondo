@@ -60,7 +60,7 @@ if ([string]::IsNullOrWhiteSpace($cargo)) {
 $fontCatalog = Get-Content -LiteralPath (Join-Path $projectRoot 'assets\fonts\catalog.json') -Raw -Encoding utf8 | ConvertFrom-Json
 
 $spotifyManifest = Join-Path $projectRoot `
-    'rust\secondo-spotify\Cargo.toml'
+    'windows\native\secondo-spotify\Cargo.toml'
 & $cargo build --release --locked --manifest-path $spotifyManifest
 if ($LASTEXITCODE -ne 0) {
     throw 'Spotify client-protocol helper build failed.'
@@ -275,7 +275,7 @@ Copy-Item -LiteralPath (
 # The librespot helper reads the playlists the Spotify Web API refuses to
 # list. It is built above as part of this package, then copied beside the host.
 $spotifyHelper = Join-Path $projectRoot `
-    "rust/secondo-spotify/target/release/secondo-spotify.exe"
+    "windows/native/secondo-spotify/target/release/secondo-spotify.exe"
 if (-not (Test-Path -LiteralPath $spotifyHelper)) {
     throw 'The Spotify client-protocol helper build produced no executable.'
 }

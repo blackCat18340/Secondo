@@ -35,7 +35,7 @@ function Remove-SecondoBuildIntermediates {
         'mobile\build',
         'mobile\android\.gradle',
         'mobile\android\.kotlin',
-        'rust\secondo-spotify\target',
+        'windows\native\secondo-spotify\target',
         'windows\driver\x64',
         'windows\driver\SecondoIdd\x64',
         'windows\driver\SecondoInput\x64',

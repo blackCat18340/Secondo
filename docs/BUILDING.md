@@ -118,7 +118,7 @@ the mobile build guide describes unsigned compilation and TestFlight signing.
 Build only the Spotify helper, using the checked-in dependency lock:
 
 ```powershell
-cargo build --release --locked --manifest-path .\rust\secondo-spotify\Cargo.toml
+cargo build --release --locked --manifest-path .\windows\native\secondo-spotify\Cargo.toml
 ```
 
 
