@@ -169,14 +169,6 @@ Android JVM 單元測試位於 `mobile/android/app/src/test/java/com/secondo/cli
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | 通訊協定規格（TCP 控制、UDP 視訊／FEC、配對與遙測） |
 | [mobile/README.md](mobile/README.md) | Flutter 行動接收端建置與 iOS／Codemagic 說明 |
 
-## 發佈新版本流程
-
-1. 依 [docs/BUILDING.zh-TW.md](docs/BUILDING.zh-TW.md#更新版本) 同步所有版本欄位（只要接收端有更動，務必遞增 Android build 碼）。
-2. 視變動更新 `README.md`、`README.zh-TW.md` 與技術文件。
-3. 執行測試並建置 `artifacts\installer\Secondo-<版本>-win-x64-setup.exe`。
-4. 在此私人倉庫（`blackCat18340/Secondo`）提交、建立 `v<版本>` 標籤並發佈 `v<版本>` GitHub Release（附版本說明與安裝檔）。
-5. 在公開倉庫 `blackCat18340/Secondo-Release` **僅更新**使用者版 `README.md` / `README.zh-TW.md`、`THIRD_PARTY_NOTICES.md` 與 `assets/banner*.webp`，並發佈 `v<版本>` Release（附版本說明與安裝檔）。
-
 ## 授權
 
 Secondo 保留所有權利。第三方元件與授權條款列於 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

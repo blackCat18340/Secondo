@@ -189,19 +189,6 @@ Android JVM unit tests live under `mobile/android/app/src/test/java/com/secondo/
 | [docs/PROTOCOL.md](docs/PROTOCOL.md) | Wire protocol specification (TCP control, UDP video/FEC, pairing, telemetry) |
 | [mobile/README.md](mobile/README.md) | Flutter mobile receiver build and iOS/Codemagic notes |
 
-## Publishing a Release
-
-1. Align versions across all files listed in [docs/BUILDING.md](docs/BUILDING.md#updating-the-version)
-   (always increment the Android build code when the receiver changes).
-2. Update `README.md`, `README.zh-TW.md`, and technical docs as needed.
-3. Run tests and build `artifacts\installer\Secondo-<version>-win-x64-setup.exe`.
-4. Commit, tag `v<version>`, and publish GitHub Release `v<version>` (with
-   release notes and installer) in this private repo (`blackCat18340/Secondo`).
-5. Update **only** the user-facing `README.md` / `README.zh-TW.md`,
-   `THIRD_PARTY_NOTICES.md`, and `assets/banner*.webp` in
-   `blackCat18340/Secondo-Release`, then publish GitHub Release `v<version>`
-   with release notes and the installer executable.
-
 ## License
 
 All rights reserved. Third-party components and licenses are listed in
