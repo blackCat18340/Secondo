@@ -2,11 +2,11 @@
 
 <p align="center">
   <a href="https://github.com/blackCat18340/Secondo/releases/latest">
-    <img src="assets/readme/download-zh.svg" height="36" alt="下載">
+    <img src="assets/readme/download-zh.svg" height="44" alt="下載">
   </a>
   &nbsp;&nbsp;
   <a href="README.md">
-    <img src="assets/readme/lang-en.svg" height="36" alt="English">
+    <img src="assets/readme/lang-en.svg" height="44" alt="English">
   </a>
 </p>
 
