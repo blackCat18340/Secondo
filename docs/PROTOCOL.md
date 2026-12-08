@@ -128,8 +128,6 @@ sb-ecdh-p256-aes256-gcm-v2
 sb-psk-aes256-gcm-v2
 ```
 
-
-
 ## Wi-Fi Receiver Update
 
 An updater-capable receiver accepts a `Hello` packet with purpose `update`
@@ -322,8 +320,6 @@ Only enabled, known, confirmed states produce an ON/OFF indication. Pending
 shows `…`; unknown/stale/unavailable shows `—`. Local press and seek previews
 do not change the underlying confirmed state. Producer-side read generations
 prevent a pre-command asynchronous read from overwriting a newer command.
-
-
 
 A Virtual Deck connection uses `Hello.purpose` set to `deck`. Android returns
 `virtualDeckProtocol: 3` in `Capabilities`, along with

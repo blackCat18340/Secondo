@@ -92,6 +92,13 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 > [!IMPORTANT]
 > 虛擬螢幕（`SecondoIdd`）與虛擬輸入（`SecondoInput`）驅動程式使用測試簽署。安裝程式會將 Secondo 驅動憑證加入「受信任的根憑證授權單位」與「受信任的發行者」，解除安裝時會一併移除。
 
+## 疑難排解
+
+- **Android App 顯示「啟動失敗，請重試」：** 有其他程式佔用了它的網路埠（TCP 28183、UDP 28182），例如舊版 ScreenBridge App。強制停止或解除安裝後重新開啟 Secondo。
+- **Wi-Fi 找不到裝置：** 讓 Android App 停在前景，並確認兩台裝置連在同一個區域網路（訪客網路通常會隔離裝置）。
+- **USB 接上後沒有出現裝置：** 使用可傳輸資料的線，開啟 USB 偵錯並在裝置上允許授權。
+- **其他問題：** 開啟 **設定 › 診斷日誌 › 檢視日誌**，可篩選與匯出診斷日誌。
+
 ## 目錄結構
 
 | 路徑 | 用途 |
@@ -108,7 +115,7 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 以下為 `.gitignore` 忽略之本機開發目錄：
 
 - `.tools/` — 專案專用 Android SDK（`setup-android.ps1`）、固定版 Flutter SDK（`setup-flutter.ps1`）、pub cache 與隨附字型
-- `secrets/` — Android 發行簽章金鑰（`screenbridge-release.jks`）與 `secrets/android/signing.properties`
+- `secrets/` — Android 發行簽章金鑰與 `secrets/android/signing.properties`
 - `artifacts/` — 建置封裝、安裝程式、manifest、測試截圖與效能報告
 
 ## 建置與本機安裝

@@ -31,9 +31,9 @@ The Windows installer includes a signed Android release APK. Before building
 it, create `secrets/android/signing.properties` next to your own keystore:
 
 ```properties
-storeFile=screenbridge-release.jks
+storeFile=<your-keystore>.jks
 storePassword=<keystore password>
-keyAlias=screenbridge
+keyAlias=<key-alias>
 keyPassword=<key password>
 ```
 
@@ -184,11 +184,11 @@ Run acceptance checks separately after installation:
   `adb install -r "C:\Program Files\Secondo\android\Secondo-Android.apk"`.
 - `flutter test` renders with Skia, while phones use Impeller, whose blurs and
   per-frame costs differ. Judge rendering changes on a device: the
-  DeckPreview scenario `panel-snapshot` draws the owner's live media panel the
+  DeckPreview scenario `panel-snapshot` draws your current media panel the
   editor's way for comparison with `adb exec-out screencap`, and
   `dumpsys SurfaceFlinger --latency` on the receiver's `SurfaceView` layer
   gives the phone's frame times. Reinstalling the receiver ends a running
-  media panel; the owner restarts it.
+  media panel, so restart it afterwards.
 
 ## Updating the version
 
@@ -201,6 +201,7 @@ Keep these values aligned before building a release:
 | `mobile/pubspec.yaml`                                   | `version`: name and incremented build code  |
 | `windows/src/Secondo.App/AndroidPairingService.cs` | Packaged receiver version name and code     |
 | `scripts/build-installer.ps1`                           | Default installer version                   |
+| `scripts/build-package.ps1`                             | Default package version                     |
 | `scripts/install-local.ps1`                             | Default installer filename                  |
 | `installer/Secondo.iss`                            | Default `MyAppVersion`                      |
 

@@ -112,6 +112,19 @@ Client ID in Secondo's **Connect Spotify** dialog.
 > test-signed. Setup installs the Secondo driver certificate into Trusted Root
 > and Trusted Publishers, and uninstalling Secondo removes it.
 
+## Troubleshooting
+
+- **The Android app says "Could not start. Please retry.":** Another app holds
+  its network ports (TCP 28183, UDP 28182), such as an older ScreenBridge
+  install. Force-stop or uninstall it, then open Secondo again.
+- **Windows does not find the device over Wi-Fi:** Keep the Android app in the
+  foreground and put both devices on the same network. Guest networks usually
+  isolate clients from each other.
+- **A USB device does not appear:** Use a data cable, enable USB debugging, and
+  accept the USB debugging prompt on the device.
+- **Anything else:** Open **Settings › Diagnostic logs › View logs** to filter
+  and export logs.
+
 ## Repository Layout
 
 | Path | Responsibility |
@@ -128,7 +141,7 @@ Client ID in Secondo's **Connect Spotify** dialog.
 Git-ignored local directories created during development:
 
 - `.tools/` — repository-local Android SDK (`setup-android.ps1`), pinned Flutter SDK (`setup-flutter.ps1`), pub cache, and bundled fonts
-- `secrets/` — Android release keystore (`screenbridge-release.jks`) and `secrets/android/signing.properties`
+- `secrets/` — Android release keystore and `secrets/android/signing.properties`
 - `artifacts/` — packaged builds, installers, manifests, test renders, and benchmark reports
 
 ## Build & Local Install

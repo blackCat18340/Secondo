@@ -27,9 +27,9 @@ Windows 安裝程式包含已簽署的 Android Release APK。建置前，在自�
 旁建立 `secrets/android/signing.properties`：
 
 ```properties
-storeFile=screenbridge-release.jks
+storeFile=<your-keystore>.jks
 storePassword=<keystore password>
-keyAlias=screenbridge
+keyAlias=<key-alias>
 keyPassword=<key password>
 ```
 
@@ -119,7 +119,7 @@ cargo build --release --locked --manifest-path .\windows\native\secondo-spotify\
 
 ```powershell
 .\scripts\verify-acceptance.ps1 `
-  -Installer artifacts\installer\Secondo-1.0.0-win-x64-setup.exe `
+  -Installer artifacts\installer\Secondo-1.1.0-win-x64-setup.exe `
   -Installed 'C:\Program Files\Secondo'
 ```
 
@@ -174,6 +174,7 @@ cargo build --release --locked --manifest-path .\windows\native\secondo-spotify\
 | `mobile/pubspec.yaml` | `version`：版本名稱與遞增的建置碼 |
 | `windows/src/Secondo.App/AndroidPairingService.cs` | 隨附接收端版本名稱與版本碼 |
 | `scripts/build-installer.ps1` | 預設安裝程式版本 |
+| `scripts/build-package.ps1` | 預設封裝版本 |
 | `scripts/install-local.ps1` | 預設安裝檔名稱 |
 | `installer/Secondo.iss` | 預設 `MyAppVersion` |
 
