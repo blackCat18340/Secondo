@@ -1,6 +1,6 @@
 # Secondo Wire Protocol
 
-Applies to **Secondo 1.0.0** (Android version code **74**).
+Applies to **Secondo 1.1.0** (Android version code **86**).
 See [release notes](../docs/RELEASE_NOTES.md). Product and protocol versions
 are independent.
 
@@ -70,9 +70,10 @@ receiver's Android `localabstract` socket. Handshake, configuration, video,
 touch, and pairing packets use the control packet format directly. Every
 active stream owns a separate forwarding rule and Android serial.
 
-`VideoConfig` contains `mime`, `width`, `height`, `fps`, `bitrate`, and
-`annexB`. H.264 SPS/PPS or HEVC VPS/SPS/PPS are repeated in-band before every
-IDR.
+`VideoConfig` contains `mime`, `width`, `height`, `fps`, `bitrate`, `annexB`,
+and the optional boolean `lowLatencyMode` (default `false` selects the 3-frame
+pacing queue; `true` selects the 2-frame low-latency queue). H.264 SPS/PPS or
+HEVC VPS/SPS/PPS are repeated in-band before every IDR.
 
 ## Wi-Fi Discovery
 
@@ -199,6 +200,30 @@ Android keeps a small ordered set of incomplete frames. It waits between 2 and
 After an unrecoverable loss or authentication failure, the receiver drops the
 frame, requests an IDR, and resumes decoder submission from the requested IDR.
 
+### Stream Feedback (`StreamFeedback`)
+
+The receiver periodically sends a JSON `StreamFeedback` packet over the
+encrypted TCP control channel so the Host can adjust FEC parity, pacing, and
+capture cadence:
+
+- **Transport & recovery**: `receivedFragments`, `lostFragments`,
+  `recoveredFragments`, `droppedFrames`, `queueDrops`, `jitterP95Us`,
+  `assemblyP95Us`, `requestKeyFrame`, `senderTimestampUs`, `readyTimestampUs`.
+- **Decoder & pipeline timing**: `decoderName`, `inputLatencyUs`,
+  `decodeLatencyUs`, `presentLatencyUs`.
+- **Playout telemetry (`playout` object)**: `feedbackEpoch`, `feedbackSeq`,
+  `recommendedRatePpm` (clamped by the Host to `[-1000, +1000]` ppm for
+  crystal-rate matching against the panel's true refresh period),
+  `conservationValid`, `decodedOutputFrames`, `releasedOutputFrames`,
+  `droppedOutputFrames`, `overwrittenOutputFrames`, `lateDroppedOutputFrames`,
+  `ageDroppedOutputFrames`, `lifecycleDiscardedFrames`, `releaseFailedFrames`,
+  `queueUnderflows`, `recoveryEvents`, `rebufferEvents`,
+  `effectiveTargetBufferUs`, and `schedulerState`.
+
+The Host accepts `recommendedRatePpm` only when `(feedbackEpoch, feedbackSeq)`
+advances monotonically, and resets rate adjustment back to `0` if feedback
+becomes stale.
+
 ## Touch Frame
 
 `TouchFrame` starts with an action byte (`0` down, `1` move, `2` up,
@@ -245,20 +270,25 @@ layer's height is derived from the decoded asset's own proportions, so
 turning the panel never stretches anything. A layout holds at most 12
 layers, drawn bottom first.
 
-Android reports media protocol version `2` and, in `Capabilities`, a
-`mediaCachedHashes` array naming the assets it already holds. Version `1`
-receivers understand only a single file and are refused with a message
-asking the user to update the Android app.
+Android reports media protocol version `2`, `mediaFonts: 1` when it accepts
+bundled layout fonts, and, in `Capabilities`, a `mediaCachedHashes` array
+naming the assets it already holds. Version `1` receivers understand only a
+single file and are refused with a message asking the user to update the
+Android app.
 
-`MediaConfig` repeats the layout with a per-layer `cached` flag. Windows then
-sends each uncached layer in declared order as ordered `MediaChunk` packets
+`MediaConfig` carries `name`, `orientation`, `designAspect` (the reference
+aspect ratio used by the receiver to fit layers and widgets consistently across
+screen ratios), `backgroundColor`, `layers` (with per-layer `cached`, `fit`,
+`opacity`, and `rotation` fields), `widgets`, and (when `mediaFonts >= 1`)
+`fonts` (`family`, `mime`, `length`, `sha256`, `cached`). Windows then sends
+each uncached layer and font in declared order as ordered `MediaChunk` packets
 followed by an empty `MediaCommit`; the receiver counts commits against the
-uncached layers in that same order. Android accepts JPG, PNG, GIF, WebP, MP4,
-and WebM files up to 512 MiB each, verifies every layer's length and SHA-256
+uncached entries in that same order. Android accepts JPG, PNG, GIF, WebP, MP4,
+and WebM files up to 512 MiB each, verifies every entry's length and SHA-256
 hash, activates the whole composition at once, and returns a single
-`MediaResult`. Assets are cached by content hash, so a sticker shared between
-layouts transfers only once. `SessionEnd` closes the media panel session and
-returns the receiver to its waiting state.
+`MediaResult`. Assets and fonts are cached by content hash, so an asset shared
+between layouts transfers only once. `SessionEnd` closes the media panel
+session and returns the receiver to its waiting state.
 
 A layout may also carry monitoring widgets, which name the hardware readings
 they display rather than referencing a file. When at least one non-text widget
@@ -355,7 +385,8 @@ falls back to the single group. Built-in actions cover
 hotkeys, text, application, file and URL launching, media and volume keys,
 system actions, sound, HTTP webhooks, OBS WebSocket requests, and delays;
 retained Secondo Deck plugins can add more. The plugin manager button is
-hidden in 1.0.0, and DRM-protected Marketplace packages are unsupported.
+currently hidden in the UI, and DRM-protected Marketplace packages are
+unsupported.
 Page and back actions are local to the receiver.
 
 Controls declare `control` as `key`, `dial`, `fader`, `color`, or `trackList`. A fader or

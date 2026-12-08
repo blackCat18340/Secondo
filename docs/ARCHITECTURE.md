@@ -2,7 +2,7 @@
 
 **English** | [繁體中文](ARCHITECTURE.zh-TW.md)
 
-Applies to **Secondo 1.0.0**. See [release notes](RELEASE_NOTES.md).
+Applies to **Secondo 1.1.0**. See [release notes](RELEASE_NOTES.md).
 
 Secondo presents Android devices to Windows as independent IddCx
 displays. Each active display has an isolated capture, encode, transport,
@@ -94,6 +94,11 @@ monitor identity for that slot, waits for the display topology to settle, and
 restores the saved display state. Other active Secondo slots retain their
 own monitor objects and streaming sessions.
 
+When adding a virtual display while Wallpaper Engine is running with a stale
+managed monitor map, `WallpaperEngineMonitorGuard` waits briefly for Wallpaper
+Engine to flush its config and, if the new display is still missing, gracefully
+restarts it in `-silent` mode so secondary-display wallpapers stay active.
+
 ## Display State
 
 Secondo stores one record per connector in:
@@ -110,6 +115,7 @@ Each record contains:
 - Native resolution and physical size
 - Encoder bitrate
 - Video codec
+- Low latency mode (`lowLatencyMode`: default Cap 3 vs low-latency Cap 2)
 - Android device assignment
 - Touch setting
 
@@ -120,8 +126,12 @@ device-specific refresh preference are adapted before the monitor is
 reconnected.
 
 Application preferences are stored in
-`%LOCALAPPDATA%\Secondo\application-settings.json`. Windows pairing data
-is stored in `%LOCALAPPDATA%\Secondo\pairing.json`.
+`%LOCALAPPDATA%\Secondo\application-settings.json`. Windows pairing metadata is
+stored in `%LOCALAPPDATA%\Secondo\pairing.json`, while the pairing tokens
+themselves are stored in Windows Credential Manager (`CredentialVault`);
+legacy plaintext tokens migrate automatically on startup. Unreadable or
+version-mismatched settings files are quarantined rather than silently
+overwritten.
 
 Media panel definitions are stored in
 `%LOCALAPPDATA%\Secondo\media-panel-settings.json`. Imported content is
@@ -153,8 +163,10 @@ One `Secondo.Host` process is created for every active stream.
    authenticates the complete frame, and submits it to MediaCodec. Touch
    packets travel in the reverse control direction.
 10. Receiver feedback reports loss, recovery, jitter, assembly time, queue
-    drops, and keyframe demand. The network sender smooths pacing from queue
-    and jitter pressure, while parity follows actual transport loss.
+    drops, keyframe demand, and playout telemetry (including `recommendedRatePpm`
+    for host–device crystal rate matching). The network sender smooths pacing
+    from queue and jitter pressure, while parity follows actual transport loss
+    and capture cadence tracks the panel's true refresh rate (±1000 ppm).
 11. The sender recalculates the encoder bitrate when the active FEC level
     changes and reconfigures the hardware encoder without restarting capture.
 12. Session shutdown cancels capture and closes only the selected stream's
@@ -179,6 +191,7 @@ Encoder selection follows the display adapter:
 | Display GPU | Encoder |
 | --- | --- |
 | NVIDIA | NVENC |
+| AMD | AMF (`AmfEncoder`) |
 | Intel | oneVPL Quick Sync |
 | Other supported adapters | Media Foundation hardware video encoder |
 
@@ -228,11 +241,26 @@ The texture pool keeps resource allocation outside the per-frame path.
   is unchanged.
 - Encoded reference frames remain ordered through the Host and Android
   decoder.
-- Socket and decoder queues are intentionally small to apply backpressure near
-  the source.
-- Android schedules Choreographer callbacks only while decoded output is
-  waiting for presentation.
-- Completed output is presented against the Android display's VSYNC timing.
+- Socket and decoder queues remain bounded to apply backpressure near the
+  source.
+- On Android, `FramePacingScheduler` pre-arms a `Choreographer` callback on an
+  `URGENT_DISPLAY` thread and releases decoded surfaces onto the physical VSync
+  grid. Default mode uses a 3-frame output queue (Cap 3) with adaptive jitter
+  headroom for smooth cadence; enabling the per-display **Low latency** toggle
+  uses a 2-frame queue (Cap 2) for lower interactive latency.
+- `PlayoutTelemetry` tracks the panel's actual VSync period and sends
+  `recommendedRatePpm` (±1000 ppm) back in `StreamFeedback`; `NativeCaptureSource`
+  forwards `rate_ppm` adjustments to `Secondo.Capture` to eliminate long-term
+  clock drift.
+- `CpuTopologyScheduler` (backed by JNI `cpu_affinity.cpp`) inspects sysfs CPU
+  topology and `cpuset` at runtime to pin decoder, MediaCodec, and VSync
+  threads to non-Prime big cores without device-specific tables, and restores
+  every thread's affinity when the session stops.
+- For 60 FPS streams, Android prefers a 2× integer refresh multiple (120 Hz)
+  when supported by the panel to avoid tight 60 Hz latch stalls at high
+  resolutions.
+- Android control-channel AES-256-GCM encryption runs through platform JCA
+  (`ControlChannelCrypto` / `AndroidOpenSSL` ARMv8 Crypto) instead of pure Dart.
 
 ### Foreground Workload Coexistence
 
@@ -391,12 +419,14 @@ and automatic-start setting. A physical Android device can belong to only one
 panel and cannot be shared with an active display or touchpad session.
 
 Imported JPG, PNG, GIF, WebP, MP4, and WebM files are copied into the local
-media library and limited to 512 MiB. The Host sends the asset descriptor and
-SHA-256 hash during the handshake. Android reuses a matching cached asset or
-accepts the file in bounded protocol packets, verifies its length and hash,
-and then presents it in a dedicated full-screen media view. Media transfer
-does not start desktop capture, D3D11 conversion, hardware encoding, or the
-Secondo low-latency video decoder.
+media library and limited to 512 MiB. The Host sends the asset descriptor,
+`designAspect`, fonts (when supported), and SHA-256 hashes during configuration.
+The receiver fits layers and widgets inside `designAspect` so layouts stay
+aligned across screens with different aspect ratios, reuses matching cached
+assets or receives uncached files in bounded protocol packets, verifies lengths
+and hashes, and presents the composition in a dedicated full-screen media view.
+Media transfer does not start desktop capture, D3D11 conversion, hardware
+encoding, or the Secondo low-latency video decoder.
 
 A layout can also carry monitoring widgets, which draw live hardware readings
 instead of a file. While such a panel runs, the Host samples the requested

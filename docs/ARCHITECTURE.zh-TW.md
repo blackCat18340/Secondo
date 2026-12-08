@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md) | **繁體中文**
 
-適用版本：**Secondo 1.0.0**。變更內容見[版本說明](RELEASE_NOTES.zh-TW.md)。
+適用版本：**Secondo 1.1.0**。變更內容見[版本說明](RELEASE_NOTES.zh-TW.md)。
 
 Secondo 將 Android 裝置呈現為獨立的 Windows IddCx 顯示器。每個執行中的
 顯示器都有隔離的擷取、編碼、傳輸、解碼與輸入工作階段。串流可使用 ADB USB
@@ -88,6 +88,10 @@ DisplayConfig 將該顯示器連接到延伸桌面。
 不同，UI 會替換該插槽的顯示器身分、等待顯示拓撲穩定，再還原已儲存的顯示狀態。
 其他執行中的 Secondo 插槽會保留自己的顯示器物件與串流工作階段。
 
+新增虛擬螢幕時，若偵測到 Wallpaper Engine 正在執行且其受管螢幕對照表未包含新螢幕，
+`WallpaperEngineMonitorGuard` 會短暫等待其寫回設定；若仍未更新，則以 `-silent`
+模式優雅重啟 Wallpaper Engine，讓副螢幕桌布維持正常運作。
+
 ## 顯示器狀態
 
 Secondo 會為每個 connector 在下列檔案儲存一筆記錄：
@@ -104,6 +108,7 @@ Secondo 會為每個 connector 在下列檔案儲存一筆記錄：
 - 原生解析度與實體尺寸
 - 編碼器碼率
 - 影像編碼格式
+- 低延遲模式（`lowLatencyMode`：預設 Cap 3 或低延遲 Cap 2）
 - Android 裝置指派
 - 觸控設定
 
@@ -112,7 +117,9 @@ Secondo 會為每個 connector 在下列檔案儲存一筆記錄：
 偏好，再重新連接顯示器。
 
 應用程式偏好儲存在 `%LOCALAPPDATA%\Secondo\application-settings.json`；
-Windows 配對資料儲存在 `%LOCALAPPDATA%\Secondo\pairing.json`。
+Windows 配對中繼資料儲存在 `%LOCALAPPDATA%\Secondo\pairing.json`，配對 token
+本身則存於 Windows 認證管理員（`CredentialVault`），舊版明文會在啟動時自動遷移並
+清除。無法解析或版本不符的設定檔會被隔離保留，而非靜默覆寫。
 
 媒體面板定義儲存在 `%LOCALAPPDATA%\Secondo\media-panel-settings.json`。
 匯入內容會複製到 `%LOCALAPPDATA%\Secondo\media-library`，因此移動原始檔案
@@ -135,8 +142,10 @@ Windows 配對資料儲存在 `%LOCALAPPDATA%\Secondo\pairing.json`。
    unit 加密一次、切成 UDP shard，並加入自適應 Reed-Solomon parity。
 9. Android 在有界期限內重排並修復網路 shard，驗證完整影格後送入 MediaCodec。
    觸控封包則沿控制通道反向傳送。
-10. 接收端回饋遺失、修復、jitter、組合時間、queue drop 與關鍵影格需求。網路傳送端
-    依 queue 與 jitter 壓力平滑控制節奏，parity 則跟隨實際傳輸遺失率。
+10. 接收端回饋遺失、修復、jitter、組合時間、queue drop、關鍵影格需求與播放遙測
+    （含晶振速率同步用的 `recommendedRatePpm`）。網路傳送端依 queue 與 jitter
+    壓力平滑控制節奏，parity 跟隨實際傳輸遺失率，擷取節拍則以 ±1000 ppm 鎖定面板
+    真實刷新率。
 11. FEC 等級改變時，傳送端重新計算編碼器碼率，並在不重啟擷取的情況下重新設定
     硬體編碼器。
 12. 工作階段結束時取消擷取，並只關閉該串流使用的傳輸資源。
@@ -158,6 +167,7 @@ Host 會解析所選虛擬顯示器所屬的 DXGI adapter。`Secondo.Capture` �
 | 顯示 GPU | 編碼器 |
 | --- | --- |
 | NVIDIA | NVENC |
+| AMD | AMF（`AmfEncoder`） |
 | Intel | oneVPL Quick Sync |
 | 其他支援的 adapter | Media Foundation 硬體影像編碼器 |
 
@@ -197,9 +207,21 @@ NVENC 則直接註冊 D3D11 input resource。texture pool 讓資源配置不出�
 - 每個 IDR 前都會重送 H.264 SPS/PPS 或 HEVC VPS/SPS/PPS。
 - 設定 FPS 是上限；輸出沒有變化時編碼器保持閒置。
 - 已編碼的參考影格在 Host 與 Android decoder 中維持順序。
-- Socket 與 decoder queue 刻意保持小容量，使背壓靠近來源。
-- 只有在已解碼輸出等待呈現時，Android 才安排 Choreographer callback。
-- 完成的輸出依 Android 顯示器 VSYNC 時序呈現。
+- Socket 與 decoder queue 保持有界容量，使背壓靠近來源。
+- Android 端由 `FramePacingScheduler` 在 `URGENT_DISPLAY` 執行緒預掛
+  `Choreographer` VSync，並將解碼後的畫面釋放至物理 VSync 格點。預設模式採用 3 幀
+  輸出佇列（Cap 3）與自適應防抖緩衝以維持零掉格節奏；開啟單一副螢幕的**低延遲**開關
+  時則改用 2 幀佇列（Cap 2）以縮短操作反應時間。
+- `PlayoutTelemetry` 會持續估算面板真實 VSync 週期，並透過 `StreamFeedback` 回傳
+  `recommendedRatePpm`（±1000 ppm）；`NativeCaptureSource` 將 `rate_ppm` 傳給
+  `Secondo.Capture` 微調擷取頻率，消除長時鐘飄。
+- `CpuTopologyScheduler`（搭配 JNI `cpu_affinity.cpp`）於執行期讀取 sysfs CPU 拓樸
+  與 `cpuset`，將解碼、MediaCodec 與 VSync 執行緒固定在非 Prime 大核上，不對機型寫死，
+  並於工作階段結束時完整還原親和性。
+- 串流目標為 60 FPS 且裝置面板支援時，Android 優先選用 2× 整數倍頻（120 Hz）面板模式，
+  避免高解析度下受限於 60 Hz 緊迫的鎖存視窗而掉格。
+- Android 控制通道的 AES-256-GCM 加解密透過平台 JCA（`ControlChannelCrypto` /
+  `AndroidOpenSSL` ARMv8 硬體指令）執行，取代純 Dart 實作。
 
 ### 與前景工作負載共存
 
@@ -317,9 +339,20 @@ Windows UI 可儲存多個具名稱的媒體面板。每個面板都有自己的
 一個面板，也不能與執行中的顯示器或觸控板共用。
 
 匯入的 JPG、PNG、GIF、WebP、MP4 與 WebM 檔案會複製到本機媒體庫，單檔上限
-512 MiB。Host 會在握手時傳送素材描述與 SHA-256 hash。Android 會重用 hash 相符的
-快取素材，或以有界協定封包接收檔案，驗證長度與 hash 後在專用全螢幕媒體畫面呈現。
-媒體傳輸不會啟動桌面擷取、D3D11 轉換、硬體編碼或 Secondo 低延遲影像解碼器。
+512 MiB。Host 會在設定階段傳送素材描述、`designAspect`、字型（若接收端支援）與
+SHA-256 hash。接收端依版面的 `designAspect` 定位圖層與元件，確保在不同螢幕長寬比
+裝置上維持對齊，並重用 hash 相符的快取素材或以有界協定封包接收未快取檔案，驗證長度
+與 hash 後在專用全螢幕媒體畫面呈現。媒體傳輸不會啟動桌面擷取、D3D11 轉換、硬體編碼
+或 Secondo 低延遲影像解碼器。
+
+版面也可包含硬體監控元件，用來即時顯示感測器數值而非媒體檔案。當版面含有監控元件時，
+Host 每秒取樣一次並透過 `MediaMetrics` 傳送。大部分讀數由 Host 自身取得；需要 ring-0
+權限的 CPU 溫度、功耗、時脈與儲存指標，則由 Host 提權啟動 `Secondo.MonitorAgent`，
+透過驗證過用戶端身分的每工作階段 named pipe 取得，並隨面板關閉而結束。只有版面實際
+需要這些指標時才會觸發提權提示。
+
+所有感測器皆視為選用：機器未提供、讀取失敗、拒絕提權或代理程式中途結束時，該數值會以
+缺漏處理並在接收端顯示為破折號（`—`）。監控永遠不會中斷面板，也不會重複送出過期讀數。
 
 已指派面板可在 USB 裝置出現時啟動。啟動只會在有界次數內重試；手動停止面板後，
 目前應用程式執行期間不會再自動重新啟動。
@@ -337,6 +370,15 @@ Windows UI 可儲存多個具名稱的媒體面板。每個面板都有自己的
 網格與按鍵；按鍵可跨越多格、固定於各分頁，並依每個動作的 `press` 欄位分成短按、
 連按兩下與長按群組。Host 以自己的版面解析按鍵 ID，再執行符合條件的動作。
 Android 只繪製控制台並回傳操作，不提供可執行命令或本機路徑。
+
+前景程式、音訊與硬體感測器監視器會透過與輸入迴圈共用的序列化封包寫入器發出
+`VirtualDeckState` 更新，調整作用中情境或按鍵的標題、啟用狀態、作用狀態、圖示、
+顏色、即時數值、範圍、單位與趨勢歷史。硬體監控按鍵會探索 LibreHardwareMonitor
+公開的所有感測器，而不限於媒體面板的固定指標清單；單一收集器服務該工作階段中的所有
+監控按鍵，缺漏讀數只會停用對應按鍵，絕不重播過期數值。編輯器預設先列出免提權可用的
+感測器，僅在使用者明確執行完整掃描時才請隔離的 `MonitorAgent` 回報需 ring-0 權限的
+完整清單，主介面本身保持非提權執行。PNG、JPEG、SVG、動畫 GIF 與動畫 WebP 素材與
+媒體面板共用內容雜湊快取，啟用前會驗證長度與 SHA-256。
 
 桌面控制台沿用同一份版面、監控與動作執行器。**Key Size** 會同時改變開啟時的
 桌面視窗與按鍵尺寸，不影響編輯器縮放或 Android 版面。
