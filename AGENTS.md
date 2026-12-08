@@ -2,8 +2,9 @@
 
 A Windows 11 app and an Android receiver (Flutter, `mobile/`) that turn a
 phone or tablet into a display, a virtual deck, a media panel or a touchpad.
-`README.md` is the developer/source guide for this repository; the user-facing
-README synced to `Secondo-Release` lives in `docs/release-readme/`.
+`README.md` combines the product overview and developer/source guide for this
+repository; the user-facing README synced to `Secondo-Release` lives in
+`docs/release-readme/`.
 
 ## Where things are
 
