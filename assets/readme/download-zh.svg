@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="36" viewBox="0 0 96 36" role="img" aria-label="下載">
+  <rect x="0.5" y="0.5" width="95" height="35" rx="17.5" fill="#2A8767" stroke="#369E7A" stroke-width="1"/>
+  <g transform="translate(20, 10)" fill="none" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 2v9"/>
+    <path d="M4.5 7.5 8 11l3.5-3.5"/>
+    <path d="M2.5 13.5h11"/>
+  </g>
+  <text x="45" y="18.2" dominant-baseline="central" fill="#FFFFFF" font-family="'Segoe UI', 'Microsoft JhengHei', 'PingFang TC', 'Noto Sans TC', sans-serif" font-size="14" font-weight="600">下載</text>
+</svg>

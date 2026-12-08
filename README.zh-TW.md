@@ -1,6 +1,14 @@
 <img src="assets/banner.zh-TW.webp" alt="Secondo：一台 Android 裝置，四種接上電腦的方式" width="100%">
 
-[下載](https://github.com/blackCat18340/Secondo/releases/latest) · [English](README.md)
+<p align="center">
+  <a href="https://github.com/blackCat18340/Secondo/releases/latest">
+    <img src="assets/readme/download-zh.svg" height="36" alt="下載">
+  </a>
+  &nbsp;&nbsp;
+  <a href="README.md">
+    <img src="assets/readme/lang-en.svg" height="36" alt="English">
+  </a>
+</p>
 
 **Secondo** 是 Windows 11 主程式搭配 Flutter 行動 App（`Android`、`iOS`），可以把手機或平板當成
 Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦和裝置透過 USB 或區域網路直接連線，
