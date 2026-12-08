@@ -36,49 +36,37 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 
 ## 效能
 
-以下數據以 **Secondo 1.1.0** 在 NVIDIA GeForce RTX 5080（NVENC、HEVC、50 Mbps）
-搭配 Lenovo TB373FU 平板（Android 16，原生 `2944 × 1840 @ 144 Hz`）透過 Wi-Fi 實測。
-實測 FPS 與掉幀率取自 OS 層 `SurfaceFlinger --latency`（`PresentFence`），UDP 零遺失；
-解碼與顯示延遲為中位數（P50，自幀送入解碼至 VSync 呈現）。
+以下數據以 Secondo 1.1.0 在 NVIDIA GeForce RTX 5080（NVENC、HEVC、50 Mbps）
+搭配 Lenovo TB373FU 平板（原生 2944 × 1840、144 Hz）透過 Wi-Fi 實測。每格顯示
+Android SurfaceFlinger 實測面板 FPS 與平板端解碼至呈現的中位數（P50）延遲，測試期間
+UDP 零遺失。
 
-<table>
-  <thead>
-    <tr>
-      <th rowspan="2" align="left">解析度</th>
-      <th rowspan="2" align="right">目標</th>
-      <th colspan="3" align="center">預設模式（Cap 3）</th>
-      <th colspan="3" align="center">低延遲模式（Cap 2）</th>
-    </tr>
-    <tr>
-      <th align="right">FPS</th>
-      <th align="right">掉幀</th>
-      <th align="right">延遲</th>
-      <th align="right">FPS</th>
-      <th align="right">掉幀</th>
-      <th align="right">延遲</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr><td rowspan="3"><strong>1920&nbsp;×&nbsp;1080</strong></td><td align="right">60&nbsp;Hz</td><td align="right">60.0</td><td align="right">0.27%</td><td align="right">29.7&nbsp;ms</td><td align="right">59.5</td><td align="right">0.82%</td><td align="right">20.8&nbsp;ms</td></tr>
-    <tr><td align="right">120&nbsp;Hz</td><td align="right">119.2</td><td align="right">0.68%</td><td align="right">22.8&nbsp;ms</td><td align="right">116.6</td><td align="right">2.90%</td><td align="right">15.5&nbsp;ms</td></tr>
-    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.6</td><td align="right">0.23%</td><td align="right">22.1&nbsp;ms</td><td align="right">142.9</td><td align="right">0.68%</td><td align="right">17.5&nbsp;ms</td></tr>
-    <tr><td rowspan="3"><strong>2560&nbsp;×&nbsp;1440</strong></td><td align="right">60&nbsp;Hz</td><td align="right">60.0</td><td align="right">0.00%</td><td align="right">27.9&nbsp;ms</td><td align="right">59.6</td><td align="right">0.68%</td><td align="right">21.7&nbsp;ms</td></tr>
-    <tr><td align="right">120&nbsp;Hz</td><td align="right">116.6</td><td align="right">2.85%</td><td align="right">24.5&nbsp;ms</td><td align="right">117.6</td><td align="right">2.04%</td><td align="right">15.2&nbsp;ms</td></tr>
-    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.4</td><td align="right">0.34%</td><td align="right">22.8&nbsp;ms</td><td align="right">142.9</td><td align="right">0.68%</td><td align="right">17.5&nbsp;ms</td></tr>
-    <tr><td rowspan="3"><strong>2944&nbsp;×&nbsp;1840</strong><br><sub>原生</sub></td><td align="right">60&nbsp;Hz</td><td align="right">59.9</td><td align="right">0.27%</td><td align="right">30.1&nbsp;ms</td><td align="right">59.1</td><td align="right">1.49%</td><td align="right">23.1&nbsp;ms</td></tr>
-    <tr><td align="right">120&nbsp;Hz</td><td align="right">118.0</td><td align="right">1.70%</td><td align="right">24.2&nbsp;ms</td><td align="right">118.8</td><td align="right">1.01%</td><td align="right">21.9&nbsp;ms</td></tr>
-    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.9</td><td align="right">0.00%</td><td align="right">24.2&nbsp;ms</td><td align="right">141.2</td><td align="right">1.87%</td><td align="right">15.2&nbsp;ms</td></tr>
-    <tr><td rowspan="3"><strong>3840&nbsp;×&nbsp;2160</strong></td><td align="right">60&nbsp;Hz</td><td align="right">60.1</td><td align="right">0.00%</td><td align="right">34.5&nbsp;ms</td><td align="right">59.7</td><td align="right">0.81%</td><td align="right">24.1&nbsp;ms</td></tr>
-    <tr><td align="right">120&nbsp;Hz</td><td align="right">118.2</td><td align="right">1.55%</td><td align="right">25.4&nbsp;ms</td><td align="right">118.5</td><td align="right">1.28%</td><td align="right">20.3&nbsp;ms</td></tr>
-    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.6</td><td align="right">0.17%</td><td align="right">24.5&nbsp;ms</td><td align="right">143.2</td><td align="right">0.51%</td><td align="right">17.3&nbsp;ms</td></tr>
-  </tbody>
-</table>
+### 預設模式
 
-<sub>延遲為平板端解碼至呈現中位數（P50）。</sub>
+3 幀排程緩衝，以穩定節奏與零掉格為優先（全 12 組平均掉幀 0.67%；原生 2944 × 1840
+144 Hz 與 4K 60 Hz 皆為 0.00%）。
 
-- **預設模式**（Cap 3 排程緩衝）：全 12 組平均面板掉幀僅 **0.67%**，原生 `2944 × 1840 @ 144 FPS` 與 `4K @ 60 FPS` 達 **0.00%** 零掉幀，144 FPS 下 P99 幀間隔抖動僅 `0.38–0.66 ms`。
-- **低延遲模式**（Cap 2 緩衝）：解碼至顯示延遲壓低至 144 FPS **15.2–17.5 ms**、60 FPS **20.8–24.1 ms**（支援時自動以 120 Hz 整數倍頻呈現），全 12 組平均掉幀 **1.23%**。
-- 電腦端 NVENC 編碼約 **0.7–1.8 ms**（1080p 至 4K），Wi-Fi 往返時間約 **4 ms**。
+| 解析度 | 60 Hz | 120 Hz | 144 Hz |
+|---|---:|---:|---:|
+| **1920 × 1080** | 60.0 FPS · 29.7 ms | 119.2 FPS · 22.8 ms | 143.6 FPS · 22.1 ms |
+| **2560 × 1440** | 60.0 FPS · 27.9 ms | 116.6 FPS · 24.5 ms | 143.4 FPS · 22.8 ms |
+| **2944 × 1840**（原生） | 59.9 FPS · 30.1 ms | 118.0 FPS · 24.2 ms | 143.9 FPS · 24.2 ms |
+| **3840 × 2160** | 60.1 FPS · 34.5 ms | 118.2 FPS · 25.4 ms | 143.6 FPS · 24.5 ms |
+
+### 低延遲模式
+
+2 幀緩衝，可在顯示設定中為每個副螢幕獨立開啟以縮短操作反應時間（全 12 組平均掉幀
+1.23%）。
+
+| 解析度 | 60 Hz | 120 Hz | 144 Hz |
+|---|---:|---:|---:|
+| **1920 × 1080** | 59.5 FPS · 20.8 ms | 116.6 FPS · 15.5 ms | 142.9 FPS · 17.5 ms |
+| **2560 × 1440** | 59.6 FPS · 21.7 ms | 117.6 FPS · 15.2 ms | 142.9 FPS · 17.5 ms |
+| **2944 × 1840**（原生） | 59.1 FPS · 23.1 ms | 118.8 FPS · 21.9 ms | 141.2 FPS · 15.2 ms |
+| **3840 × 2160** | 59.7 FPS · 24.1 ms | 118.5 FPS · 20.3 ms | 143.2 FPS · 17.3 ms |
+
+電腦端 NVENC 編碼約 0.7–1.8 ms（1080p 至 4K），Wi-Fi 往返時間約 4 ms。支援 120 Hz
+以上的面板在 60 FPS 串流時會自動以 120 Hz 整數倍頻呈現。
 
 ## 安裝
 

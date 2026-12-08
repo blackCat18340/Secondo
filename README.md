@@ -44,55 +44,38 @@ Windows gestures.
 
 ## Performance
 
-Measured on **Secondo 1.1.0** with an NVIDIA GeForce RTX 5080 (NVENC, HEVC,
-50 Mbps) streaming to a Lenovo TB373FU tablet (Android 16, native
-`2944 × 1840 @ 144 Hz`) over Wi-Fi. Panel FPS and drop rates come from OS-level
-`SurfaceFlinger --latency` (`PresentFence`) with zero lost UDP fragments; decode
-and display times are medians (P50) from frame enqueue to VSync present.
+Measured on Secondo 1.1.0 with an NVIDIA GeForce RTX 5080 (NVENC, HEVC, 50 Mbps)
+streaming to a Lenovo TB373FU tablet (native 2944 × 1840, 144 Hz) over Wi-Fi.
+Each cell shows measured panel FPS and median (P50) decode-to-display latency on
+the tablet, recorded via Android SurfaceFlinger with zero lost UDP packets.
 
-<table>
-  <thead>
-    <tr>
-      <th rowspan="2" align="left">Resolution</th>
-      <th rowspan="2" align="right">Target</th>
-      <th colspan="3" align="center">Default (Cap 3)</th>
-      <th colspan="3" align="center">Low latency (Cap 2)</th>
-    </tr>
-    <tr>
-      <th align="right">FPS</th>
-      <th align="right">Drops</th>
-      <th align="right">Latency</th>
-      <th align="right">FPS</th>
-      <th align="right">Drops</th>
-      <th align="right">Latency</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr><td rowspan="3"><strong>1920&nbsp;×&nbsp;1080</strong></td><td align="right">60&nbsp;Hz</td><td align="right">60.0</td><td align="right">0.27%</td><td align="right">29.7&nbsp;ms</td><td align="right">59.5</td><td align="right">0.82%</td><td align="right">20.8&nbsp;ms</td></tr>
-    <tr><td align="right">120&nbsp;Hz</td><td align="right">119.2</td><td align="right">0.68%</td><td align="right">22.8&nbsp;ms</td><td align="right">116.6</td><td align="right">2.90%</td><td align="right">15.5&nbsp;ms</td></tr>
-    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.6</td><td align="right">0.23%</td><td align="right">22.1&nbsp;ms</td><td align="right">142.9</td><td align="right">0.68%</td><td align="right">17.5&nbsp;ms</td></tr>
-    <tr><td rowspan="3"><strong>2560&nbsp;×&nbsp;1440</strong></td><td align="right">60&nbsp;Hz</td><td align="right">60.0</td><td align="right">0.00%</td><td align="right">27.9&nbsp;ms</td><td align="right">59.6</td><td align="right">0.68%</td><td align="right">21.7&nbsp;ms</td></tr>
-    <tr><td align="right">120&nbsp;Hz</td><td align="right">116.6</td><td align="right">2.85%</td><td align="right">24.5&nbsp;ms</td><td align="right">117.6</td><td align="right">2.04%</td><td align="right">15.2&nbsp;ms</td></tr>
-    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.4</td><td align="right">0.34%</td><td align="right">22.8&nbsp;ms</td><td align="right">142.9</td><td align="right">0.68%</td><td align="right">17.5&nbsp;ms</td></tr>
-    <tr><td rowspan="3"><strong>2944&nbsp;×&nbsp;1840</strong><br><sub>native</sub></td><td align="right">60&nbsp;Hz</td><td align="right">59.9</td><td align="right">0.27%</td><td align="right">30.1&nbsp;ms</td><td align="right">59.1</td><td align="right">1.49%</td><td align="right">23.1&nbsp;ms</td></tr>
-    <tr><td align="right">120&nbsp;Hz</td><td align="right">118.0</td><td align="right">1.70%</td><td align="right">24.2&nbsp;ms</td><td align="right">118.8</td><td align="right">1.01%</td><td align="right">21.9&nbsp;ms</td></tr>
-    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.9</td><td align="right">0.00%</td><td align="right">24.2&nbsp;ms</td><td align="right">141.2</td><td align="right">1.87%</td><td align="right">15.2&nbsp;ms</td></tr>
-    <tr><td rowspan="3"><strong>3840&nbsp;×&nbsp;2160</strong></td><td align="right">60&nbsp;Hz</td><td align="right">60.1</td><td align="right">0.00%</td><td align="right">34.5&nbsp;ms</td><td align="right">59.7</td><td align="right">0.81%</td><td align="right">24.1&nbsp;ms</td></tr>
-    <tr><td align="right">120&nbsp;Hz</td><td align="right">118.2</td><td align="right">1.55%</td><td align="right">25.4&nbsp;ms</td><td align="right">118.5</td><td align="right">1.28%</td><td align="right">20.3&nbsp;ms</td></tr>
-    <tr><td align="right">144&nbsp;Hz</td><td align="right">143.6</td><td align="right">0.17%</td><td align="right">24.5&nbsp;ms</td><td align="right">143.2</td><td align="right">0.51%</td><td align="right">17.3&nbsp;ms</td></tr>
-  </tbody>
-</table>
+### Default mode
 
-<sub>Latency is median (P50) decode-to-display time on the tablet.</sub>
+3-frame pacing buffer for smooth cadence (0.67% average drops across all 12
+modes; 0.00% at native 2944 × 1840, 144 Hz and 4K, 60 Hz).
 
-- **Default mode** (Cap 3 pacing buffer): **0.67%** average panel drops across
-  all 12 points, **0.00%** drops at native `2944 × 1840 @ 144 FPS` and
-  `4K @ 60 FPS`, and `0.38–0.66 ms` P99 frame-time jitter at 144 FPS.
-- **Low latency mode** (Cap 2 buffer): **15.2–17.5 ms** decode-to-display at
-  144 FPS and **20.8–24.1 ms** at 60 FPS (using 120 Hz panel cadence when
-  supported), with **1.23%** average panel drops.
-- PC-side NVENC encoding takes about **0.7–1.8 ms** (1080p to 4K) and Wi-Fi
-  round trip is about **4 ms**.
+| Resolution | 60 Hz | 120 Hz | 144 Hz |
+|---|---:|---:|---:|
+| **1920 × 1080** | 60.0 FPS · 29.7 ms | 119.2 FPS · 22.8 ms | 143.6 FPS · 22.1 ms |
+| **2560 × 1440** | 60.0 FPS · 27.9 ms | 116.6 FPS · 24.5 ms | 143.4 FPS · 22.8 ms |
+| **2944 × 1840** (native) | 59.9 FPS · 30.1 ms | 118.0 FPS · 24.2 ms | 143.9 FPS · 24.2 ms |
+| **3840 × 2160** | 60.1 FPS · 34.5 ms | 118.2 FPS · 25.4 ms | 143.6 FPS · 24.5 ms |
+
+### Low latency mode
+
+2-frame buffer enabled per display in Display Settings for faster response
+(1.23% average drops across all 12 modes).
+
+| Resolution | 60 Hz | 120 Hz | 144 Hz |
+|---|---:|---:|---:|
+| **1920 × 1080** | 59.5 FPS · 20.8 ms | 116.6 FPS · 15.5 ms | 142.9 FPS · 17.5 ms |
+| **2560 × 1440** | 59.6 FPS · 21.7 ms | 117.6 FPS · 15.2 ms | 142.9 FPS · 17.5 ms |
+| **2944 × 1840** (native) | 59.1 FPS · 23.1 ms | 118.8 FPS · 21.9 ms | 141.2 FPS · 15.2 ms |
+| **3840 × 2160** | 59.7 FPS · 24.1 ms | 118.5 FPS · 20.3 ms | 143.2 FPS · 17.3 ms |
+
+PC-side NVENC encoding takes 0.7–1.8 ms (1080p to 4K), and Wi-Fi round trip is
+about 4 ms. When supported by the panel, 60 FPS streams use 120 Hz integer
+cadence.
 
 ## Install
 
