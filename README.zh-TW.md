@@ -28,7 +28,7 @@ Windows 的副螢幕、虛擬控制台、USB 媒體面板或觸控板。電腦�
 - 開啟程式、輸入文字、送出快捷鍵與控制 OBS
 - 控制 Spotify 播放與音量
 - 播放音效，亦可透過麥克風 APO 混入現有麥克風
-- 本機區域網路控制智慧燈具（開關、亮度、色溫、顏色）
+- 控制智慧燈具與家電（開關、亮度、色溫、顏色等；支援 TP-Link Kasa、Yeelight、WiZ、LIFX、Shelly、Tasmota、小米與 SwitchBot，優先透過區域網路連線）
 - 顯示即時 CPU、GPU 等硬體感測器數值
 
 亦可在 Windows 桌面上以置頂視窗開啟控制台。
