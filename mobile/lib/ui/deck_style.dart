@@ -57,16 +57,14 @@ class DeckGeometry {
         );
     origin = Offset(
       place(size.width, gridWidth, safe.left, safe.right),
-      paged
-          ? math.max(
-              safe.top + margin,
-              size.height - safe.bottom - margin - gridHeight - bar,
-            )
-          : place(size.height, gridHeight, safe.top, safe.bottom),
+      place(size.height, gridHeight, safe.top, safe.bottom + bar),
     );
     navigation = Rect.fromLTWH(
       origin.dx,
-      origin.dy + gridHeight + bar - DeckStyle.navigationTarget,
+      math.max(
+        origin.dy + gridHeight + bar - DeckStyle.navigationTarget,
+        size.height - safe.bottom - margin - DeckStyle.navigationTarget,
+      ),
       gridWidth,
       DeckStyle.navigationTarget,
     );

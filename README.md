@@ -1,6 +1,6 @@
 <img src="assets/banner.webp" alt="Secondo: one Android device, four ways to use it" width="100%">
 
-[Download](https://github.com/blackCat18340/Secondo/releases/latest) · [Releases](https://github.com/blackCat18340/Secondo/releases) · [繁體中文](README.zh-TW.md)
+[Download](https://github.com/blackCat18340/Secondo/releases/latest) · [繁體中文](README.zh-TW.md)
 
 **Secondo** is a Windows 11 app with a Flutter companion app (`Android`, `iOS`)
 that turns a phone or tablet into a Windows display, a virtual deck, a USB media

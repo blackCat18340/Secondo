@@ -1,6 +1,6 @@
 # Secondo Wire Protocol
 
-Applies to **Secondo 1.1.0** (Android version code **86**).
+Applies to **Secondo 1.1.0** (Android version code **87**).
 See [GitHub Releases](https://github.com/blackCat18340/Secondo/releases). Product and protocol versions
 are independent.
 

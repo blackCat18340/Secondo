@@ -698,6 +698,15 @@ void main() {
     expect(deck.navigation.top, greaterThanOrEqualTo(deck.key({'row': 2}).bottom));
   });
 
+  test('a paged tablet deck centers its keys and keeps navigation at the foot', () {
+    final deck = DeckGeometry(const Size(1472, 920), 8, 3, true);
+    final top = deck.key({'column': 0, 'row': 0}).top;
+    final bottom = deck.key({'column': 0, 'row': 2}).bottom;
+    expect((top + bottom) / 2, closeTo(920 / 2, .01));
+    expect(deck.navigation.bottom, closeTo(920 - 8, .01));
+    expect(deck.navigation.top, greaterThan(bottom + 8));
+  });
+
   testWidgets('media panel widgets are sized and styled like the receiver', (
     tester,
   ) async {
