@@ -39,6 +39,16 @@ final class ReceiverController extends ChangeNotifier
   bool _orientationLocked = false;
   @visibleForTesting
   Duration orientationUnlockDelay = const Duration(milliseconds: 120);
+  @visibleForTesting
+  bool? useNativeMdns;
+  @visibleForTesting
+  bool? enableUdpDiscovery;
+  @visibleForTesting
+  int udpDiscoveryPort = 28182;
+  @visibleForTesting
+  int? get activeUdpDiscoveryPort => _discovery?.port;
+  bool get _useNativeMdns => useNativeMdns ?? Platform.isAndroid;
+  bool get _enableUdpDiscovery => enableUdpDiscovery ?? Platform.isAndroid;
   String host = '', error = '', discoveryError = '';
   bool ready = false, _starting = false;
   bool get chinese => text(
@@ -91,35 +101,9 @@ final class ReceiverController extends ChangeNotifier
       );
       if (Platform.isAndroid) {
         await native.startUsbBridge(28183, _bridgeKey);
-        _discovery = await RawDatagramSocket.bind(
-          InternetAddress.anyIPv4,
-          28182,
-        );
-        _discovery!.listen((event) {
-          if (event != RawSocketEvent.read) return;
-          Datagram? packet;
-          while ((packet = _discovery!.receive()) != null) {
-            final request = utf8
-                .decode(packet!.data, allowMalformed: true)
-                .split(' ');
-            if (request.length != 2 ||
-                request[0] != 'SECONDO_DISCOVER_V2' ||
-                request[1].length > 128) {
-              continue;
-            }
-            _discovery!.send(
-              utf8.encode(
-                jsonEncode({
-                  ...advertisement,
-                  'nonce': request[1],
-                  'protocol': 2,
-                }),
-              ),
-              packet.address,
-              packet.port,
-            );
-          }
-        });
+      }
+      if (_enableUdpDiscovery) {
+        await _startUdpDiscovery();
       }
       ready = true;
       await retryDiscovery();
@@ -127,8 +111,7 @@ final class ReceiverController extends ChangeNotifier
       error = '$failure';
       await _server?.close();
       _server = null;
-      _discovery?.close();
-      _discovery = null;
+      _stopUdpDiscovery();
       await native.stopUsbBridge();
     } finally {
       _starting = false;
@@ -147,12 +130,74 @@ final class ReceiverController extends ChangeNotifier
     'streaming': mode != ReceiverMode.waiting,
   };
 
+  Future<void> _startUdpDiscovery() async {
+    if (!_foreground || _discovery != null) return;
+    final socket = await RawDatagramSocket.bind(
+      InternetAddress.anyIPv4,
+      udpDiscoveryPort,
+    );
+    if (!_foreground || _discovery != null) {
+      socket.close();
+      return;
+    }
+    _discovery = socket;
+    socket.listen((event) {
+      if (event != RawSocketEvent.read) return;
+      Datagram? packet;
+      while ((packet = socket.receive()) != null) {
+        if (!_foreground) continue;
+        final request = utf8
+            .decode(packet!.data, allowMalformed: true)
+            .split(' ');
+        if (request.length != 2 ||
+            request[0] != 'SECONDO_DISCOVER_V2' ||
+            request[1].length > 128) {
+          continue;
+        }
+        socket.send(
+          utf8.encode(
+            jsonEncode({
+              ...advertisement,
+              'nonce': request[1],
+              'protocol': 2,
+            }),
+          ),
+          packet.address,
+          packet.port,
+        );
+      }
+    });
+  }
+
+  void _stopUdpDiscovery() {
+    final socket = _discovery;
+    _discovery = null;
+    socket?.close();
+  }
+
+  Future<void> _stopMdns() async {
+    if (_useNativeMdns) {
+      try {
+        await native.stopMdnsBroadcast();
+      } catch (_) {}
+    }
+    final current = _bonjour;
+    _bonjour = null;
+    if (current != null) {
+      try {
+        await current.stop();
+      } catch (_) {}
+    }
+  }
+
   Future<void> retryDiscovery() =>
       _discoveryWrites = _discoveryWrites.then((_) async {
-        if (!_foreground) return;
+        if (!_foreground) {
+          await _stopMdns();
+          return;
+        }
         discoveryError = '';
         try {
-          await _bonjour?.stop();
           final attributes = <String, String>{
             for (final entry in advertisement.entries)
               if (entry.value is String ||
@@ -160,17 +205,43 @@ final class ReceiverController extends ChangeNotifier
                   entry.value is bool)
                 entry.key: '${entry.value}',
           };
-          _bonjour = BonsoirBroadcast(
-            printLogs: false,
-            service: BonsoirService(
-              name: text(info['deviceName'], 'Secondo'),
+          final serviceName = text(info['deviceName'], 'Secondo');
+          if (_useNativeMdns) {
+            await native.startMdnsBroadcast(
+              name: serviceName,
               type: '_secondo._tcp',
               port: 28183,
               attributes: attributes,
-            ),
-          );
-          await _bonjour!.initialize();
-          await _bonjour!.start();
+            );
+            if (!_foreground) {
+              await native.stopMdnsBroadcast();
+            }
+          } else {
+            await _bonjour?.stop();
+            _bonjour = null;
+            if (!_foreground) return;
+            final broadcast = BonsoirBroadcast(
+              printLogs: false,
+              service: BonsoirService(
+                name: serviceName,
+                type: '_secondo._tcp',
+                port: 28183,
+                attributes: attributes,
+              ),
+            );
+            _bonjour = broadcast;
+            await broadcast.initialize();
+            if (!_foreground) {
+              await broadcast.stop();
+              if (_bonjour == broadcast) _bonjour = null;
+              return;
+            }
+            await broadcast.start();
+            if (!_foreground) {
+              await broadcast.stop();
+              if (_bonjour == broadcast) _bonjour = null;
+            }
+          }
         } catch (failure) {
           discoveryError = '$failure';
         }
@@ -182,19 +253,32 @@ final class ReceiverController extends ChangeNotifier
     _foreground = false;
     _orientationUnlock?.cancel();
     _orientationUnlock = null;
+    _stopUdpDiscovery();
+    await _stopMdns();
+    if (_foreground) return;
     await disconnect();
+    if (_foreground) return;
     if (_orientationLocked) {
       _orientationLocked = false;
       unawaited(SystemChrome.setPreferredOrientations([]));
     }
     await _discoveryWrites;
-    await _bonjour?.stop();
-    _bonjour = null;
+    if (!_foreground) {
+      await _stopMdns();
+    }
   }
 
   Future<void> resume() async {
     _foreground = true;
     if (ready) {
+      if (_enableUdpDiscovery) {
+        try {
+          await _startUdpDiscovery();
+        } catch (failure) {
+          discoveryError = '$failure';
+          notifyListeners();
+        }
+      }
       await retryDiscovery();
     } else {
       await start();

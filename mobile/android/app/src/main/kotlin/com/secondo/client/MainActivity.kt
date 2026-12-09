@@ -52,6 +52,17 @@ class MainActivity : FlutterActivity() {
     private var usb: LocalServerSocket? = null
     private val SHELL_UID = 2000
     private val usbPeers = java.util.concurrent.CopyOnWriteArrayList<java.io.Closeable>()
+    private val mdns by lazy { MdnsBroadcaster(applicationContext) }
+
+    override fun onStart() {
+        super.onStart()
+        mdns.setAllowed(true)
+    }
+
+    override fun onStop() {
+        mdns.setAllowed(false)
+        super.onStop()
+    }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -178,6 +189,21 @@ class MainActivity : FlutterActivity() {
                 }
                     catch (e: Exception) { result.error("usb", e.message, null) }
                 "stopUsbBridge" -> { stopUsb(); result.success(null) }
+                "startMdnsBroadcast" -> try {
+                    val name = call.argument<String>("name") ?: "Secondo"
+                    val type = call.argument<String>("type") ?: "_secondo._tcp"
+                    val port = call.argument<Int>("port") ?: 28183
+                    val rawAttributes = call.argument<Map<*, *>>("attributes") ?: emptyMap<Any, Any>()
+                    val attributes = HashMap<String, String>(rawAttributes.size)
+                    for ((key, value) in rawAttributes) {
+                        if (key is String && value != null) attributes[key] = value.toString()
+                    }
+                    mdns.start(name, type, port, attributes)
+                    result.success(null)
+                } catch (e: Exception) {
+                    result.error("mdns", e.message, null)
+                }
+                "stopMdnsBroadcast" -> { mdns.stop(); result.success(null) }
                 "installUpdate" -> worker.execute {
                     val reason = UpdateInstaller.install(
                         applicationContext,
@@ -481,6 +507,7 @@ class MainActivity : FlutterActivity() {
         usbPeers.forEach { runCatching { it.close() } }; usbPeers.clear()
     }
     override fun onDestroy() {
+        mdns.setAllowed(false)
         setGameState(false)
         resetDisplayMode()
         stopUsb()

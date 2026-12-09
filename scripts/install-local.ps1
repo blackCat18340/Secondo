@@ -9,7 +9,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'delivery-integrity.ps1')
 if ([string]::IsNullOrWhiteSpace($Installer)) {
-    $Installer = Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts/installer/Secondo-1.1.0-win-x64-setup.exe'
+    $Installer = Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts/installer/Secondo-1.1.1-win-x64-setup.exe'
 }
 $installerPath = [IO.Path]::GetFullPath($Installer)
 $manifestPath = if ($Package) { Join-Path $Package 'package-manifest.json' } else { $installerPath + '.manifest.json' }

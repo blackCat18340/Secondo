@@ -14,6 +14,18 @@ final class ReceiverNative {
   Future<void> startUsbBridge(int port, Uint8List key) =>
       channel.invokeMethod('startUsbBridge', {'port': port, 'key': key});
   Future<void> stopUsbBridge() => channel.invokeMethod('stopUsbBridge');
+  Future<void> startMdnsBroadcast({
+    required String name,
+    required String type,
+    required int port,
+    required Map<String, String> attributes,
+  }) => channel.invokeMethod('startMdnsBroadcast', {
+    'name': name,
+    'type': type,
+    'port': port,
+    'attributes': attributes,
+  });
+  Future<void> stopMdnsBroadcast() => channel.invokeMethod('stopMdnsBroadcast');
   Future<void> setAwake(bool enabled) =>
       channel.invokeMethod('setAwake', {'enabled': enabled});
 

@@ -2,7 +2,7 @@
 
 [English](ARCHITECTURE.md) | **繁體中文**
 
-適用版本：**Secondo 1.1.0**。變更內容見 [GitHub Releases](https://github.com/blackCat18340/Secondo/releases)。
+適用版本：**Secondo 1.1.1**。變更內容見 [GitHub Releases](https://github.com/blackCat18340/Secondo/releases)。
 
 Secondo 將 Android 裝置呈現為獨立的 Windows IddCx 顯示器。每個執行中的
 顯示器都有隔離的擷取、編碼、傳輸、解碼與輸入工作階段。串流可使用 ADB USB

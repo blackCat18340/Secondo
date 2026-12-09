@@ -2,7 +2,7 @@
 
 **English** | [繁體中文](BUILDING.zh-TW.md)
 
-Windows and mobile source version: **1.1.0**. Flutter receiver build: **88**.
+Windows and mobile source version: **1.1.1**. Flutter receiver build: **89**.
 Run the commands below from the repository root on Windows 11 x64.
 
 ## Prerequisites
@@ -43,7 +43,7 @@ same signing key for subsequent APK updates.
 ## Build the Windows installer
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 1.1.0
+.\scripts\build-installer.ps1 -Version 1.1.1
 ```
 
 This builds the Windows applications and agents, native capture and
@@ -55,9 +55,9 @@ themselves; nothing depends on a .NET install on the user's machine.
 Output:
 
 ```text
-artifacts\installer\Secondo-1.1.0-win-x64-setup.exe
-artifacts\installer\Secondo-1.1.0-win-x64-setup.exe.json
-artifacts\installer\Secondo-1.1.0-win-x64-setup.exe.manifest.json
+artifacts\installer\Secondo-1.1.1-win-x64-setup.exe
+artifacts\installer\Secondo-1.1.1-win-x64-setup.exe.json
+artifacts\installer\Secondo-1.1.1-win-x64-setup.exe.manifest.json
 ```
 
 The JSON files record the installer hash and packaged file hashes. Keep them
@@ -92,7 +92,7 @@ signing.
 Create the application package under `artifacts/Secondo`:
 
 ```powershell
-.\scripts\build-package.ps1 -Version 1.1.0 -Configuration Release
+.\scripts\build-package.ps1 -Version 1.1.1 -Configuration Release
 ```
 
 The package contains `app/`, `android/`, `driver/`, `scripts/`, `licenses/`,
@@ -135,7 +135,7 @@ Run acceptance checks separately after installation:
 
 ```powershell
 .\scripts\verify-acceptance.ps1 `
-  -Installer artifacts\installer\Secondo-1.1.0-win-x64-setup.exe `
+  -Installer artifacts\installer\Secondo-1.1.1-win-x64-setup.exe `
   -Installed 'C:\Program Files\Secondo'
 ```
 

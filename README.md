@@ -178,14 +178,14 @@ Bootstrap the local Android and Flutter toolchains once:
 
 ```powershell
 # Full Windows installer (bundles all Windows apps, drivers, native/Rust helpers, and signed Android APK)
-.\scripts\build-installer.ps1 -Version 1.1.0
+.\scripts\build-installer.ps1 -Version 1.1.1
 
 # Install locally and verify installed files against the manifest (prompts for UAC)
 .\scripts\install-local.ps1
 .\scripts\install-local.ps1 -VerifyOnly
 
 # Application package only (artifacts/Secondo)
-.\scripts\build-package.ps1 -Version 1.1.0 -Configuration Release
+.\scripts\build-package.ps1 -Version 1.1.1 -Configuration Release
 
 # Android receiver only (debug / signed release)
 .\scripts\build-android.ps1

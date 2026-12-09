@@ -2,7 +2,7 @@
 
 [English](BUILDING.md) | **繁體中文**
 
-Windows 與行動端原始碼版本：**1.1.0**；Flutter 接收端版本碼：**88**。
+Windows 與行動端原始碼版本：**1.1.1**；Flutter 接收端版本碼：**89**。
 以下命令皆在 Windows 11 x64 的專案根目錄執行。
 
 ## 建置環境
@@ -38,7 +38,7 @@ keystore 與簽署設定不得納入版本控制。後續 APK 更新須沿用相
 ## 建置 Windows 安裝程式
 
 ```powershell
-.\scripts\build-installer.ps1 -Version 1.1.0
+.\scripts\build-installer.ps1 -Version 1.1.1
 ```
 
 腳本會建置 Windows 應用程式與代理、原生擷取及麥克風 APO、顯示與輸入驅動程式、
@@ -47,9 +47,9 @@ Rust Spotify 輔助程式及 Android 接收端。受控應用程式以自包含 
 輸出位置：
 
 ```text
-artifacts\installer\Secondo-1.1.0-win-x64-setup.exe
-artifacts\installer\Secondo-1.1.0-win-x64-setup.exe.json
-artifacts\installer\Secondo-1.1.0-win-x64-setup.exe.manifest.json
+artifacts\installer\Secondo-1.1.1-win-x64-setup.exe
+artifacts\installer\Secondo-1.1.1-win-x64-setup.exe.json
+artifacts\installer\Secondo-1.1.1-win-x64-setup.exe.manifest.json
 ```
 
 兩份 JSON 記錄安裝檔及套件內檔案的雜湊值，請與安裝程式一起保留，供安裝驗證使用。
@@ -80,7 +80,7 @@ artifacts\installer\Secondo-1.1.0-win-x64-setup.exe.manifest.json
 建立應用程式套件，輸出至 `artifacts/Secondo`：
 
 ```powershell
-.\scripts\build-package.ps1 -Version 1.1.0 -Configuration Release
+.\scripts\build-package.ps1 -Version 1.1.1 -Configuration Release
 ```
 
 套件包含 `app/`、`android/`、`driver/`、`scripts/`、`licenses/` 及
@@ -119,7 +119,7 @@ cargo build --release --locked --manifest-path .\windows\native\secondo-spotify\
 
 ```powershell
 .\scripts\verify-acceptance.ps1 `
-  -Installer artifacts\installer\Secondo-1.1.0-win-x64-setup.exe `
+  -Installer artifacts\installer\Secondo-1.1.1-win-x64-setup.exe `
   -Installed 'C:\Program Files\Secondo'
 ```
 

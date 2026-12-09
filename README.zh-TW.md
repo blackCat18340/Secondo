@@ -156,14 +156,14 @@ UDP 零遺失。
 
 ```powershell
 # 建置完整 Windows 安裝檔（含所有 Windows 程式、驅動、原生/Rust 輔助程式與簽章 Android APK）
-.\scripts\build-installer.ps1 -Version 1.1.0
+.\scripts\build-installer.ps1 -Version 1.1.1
 
 # 執行本機安裝並依 manifest 驗證已安裝檔案（會觸發 UAC）
 .\scripts\install-local.ps1
 .\scripts\install-local.ps1 -VerifyOnly
 
 # 僅建置應用程式封裝（artifacts/Secondo）
-.\scripts\build-package.ps1 -Version 1.1.0 -Configuration Release
+.\scripts\build-package.ps1 -Version 1.1.1 -Configuration Release
 
 # 僅建置 Android 接收端（Debug / 簽章 Release）
 .\scripts\build-android.ps1
