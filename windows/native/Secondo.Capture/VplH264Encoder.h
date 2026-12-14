@@ -14,4 +14,5 @@ std::unique_ptr<IVideoEncoder> CreateVplVideoEncoder(
     uint32_t height,
     uint32_t fps,
     uint32_t bitrateMbps,
-    bool hevc);
+    bool hevc,
+    bool fullRange = true);

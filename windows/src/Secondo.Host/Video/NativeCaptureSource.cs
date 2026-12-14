@@ -116,6 +116,17 @@ internal sealed class NativeCaptureSource : IAsyncDisposable
                     CaptureLogContext);
                 return;
             }
+            if (eventArgs.Data.StartsWith("encoder: ", StringComparison.Ordinal)
+                || eventArgs.Data.StartsWith("vpl: ", StringComparison.Ordinal)
+                || eventArgs.Data.StartsWith("video-proc: ", StringComparison.Ordinal)
+                || eventArgs.Data.StartsWith("capture-device: ", StringComparison.Ordinal))
+            {
+                DiagnosticLog.Info(
+                    "CaptureEncoder",
+                    eventArgs.Data,
+                    CaptureLogContext);
+                return;
+            }
             lock (_errorGate)
             {
                 _errorTail.Enqueue(eventArgs.Data);

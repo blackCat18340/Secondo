@@ -1320,6 +1320,136 @@ public:
         return true;
     }
 
+    bool AcquireDesktopForDirectConvert(
+        IDXGIOutputDuplication* duplication,
+        const DXGI_OUTDUPL_FRAME_INFO& frameInfo,
+        IDXGIResource* resource,
+        ID3D11Texture2D* stageTexture,
+        ID3D11RenderTargetView* stageView,
+        ComPtr<ID3D11Texture2D>& directDesktopOut)
+    {
+        directDesktopOut.Reset();
+        if (stageTexture == nullptr || stageView == nullptr)
+        {
+            throw std::invalid_argument(
+                "DDA cursor compositor requires a staging output texture.");
+        }
+
+        const bool cursorUpdated =
+            frameInfo.LastMouseUpdateTime.QuadPart != 0
+            || frameInfo.PointerShapeBufferSize != 0;
+        const bool desktopUpdated =
+            frameInfo.LastPresentTime.QuadPart != 0
+            || frameInfo.AccumulatedFrames != 0;
+        if (frameInfo.PointerShapeBufferSize != 0)
+        {
+            ReadCursorShape(
+                duplication,
+                frameInfo.PointerShapeBufferSize);
+        }
+        if (frameInfo.LastMouseUpdateTime.QuadPart != 0)
+        {
+            if (frameInfo.PointerPosition.Visible != FALSE)
+            {
+                _cursorLeft =
+                    frameInfo.PointerPosition.Position.x;
+                _cursorTop =
+                    frameInfo.PointerPosition.Position.y;
+                _cursorVisible = true;
+            }
+            else
+            {
+                POINT cursorPosition{};
+                _cursorVisible =
+                    GetCursorPos(&cursorPosition)
+                    && cursorPosition.x
+                        >= _desktopCoordinates.left
+                    && cursorPosition.x
+                        < _desktopCoordinates.right
+                    && cursorPosition.y
+                        >= _desktopCoordinates.top
+                    && cursorPosition.y
+                        < _desktopCoordinates.bottom;
+                if (_cursorVisible)
+                {
+                    _cursorLeft =
+                        cursorPosition.x
+                        - _desktopCoordinates.left;
+                    _cursorTop =
+                        cursorPosition.y
+                        - _desktopCoordinates.top;
+                }
+            }
+        }
+
+        if (!desktopUpdated && !cursorUpdated && _haveDesktop)
+        {
+            return false;
+        }
+
+        ComPtr<ID3D11Texture2D> source;
+        auto getSource = [&]() -> ID3D11Texture2D*
+        {
+            if (source)
+            {
+                return source.Get();
+            }
+            if (resource == nullptr)
+            {
+                throw std::runtime_error(
+                    "Desktop Duplication returned no desktop texture.");
+            }
+            CheckHr(
+                "IDXGIResource::QueryInterface(ID3D11Texture2D)",
+                resource->QueryInterface(IID_PPV_ARGS(&source)));
+            ValidateDesktopTexture(source.Get());
+            return source.Get();
+        };
+
+        const bool compositeCursor =
+            _cursorVisible
+            && (_cursorAlphaView || _cursorXorView);
+        if (desktopUpdated)
+        {
+            ID3D11Texture2D* desktop = getSource();
+            if (!compositeCursor)
+            {
+                directDesktopOut = desktop;
+                _haveDesktop = false;
+                return true;
+            }
+            _context->CopyResource(
+                _desktopTexture.Get(),
+                desktop);
+            _haveDesktop = true;
+        }
+        else if (!_haveDesktop)
+        {
+            ID3D11Texture2D* desktop = getSource();
+            if (!compositeCursor)
+            {
+                directDesktopOut = desktop;
+                return true;
+            }
+            _context->CopyResource(
+                _desktopTexture.Get(),
+                desktop);
+            _haveDesktop = true;
+        }
+
+        if (!compositeCursor)
+        {
+            directDesktopOut = _desktopTexture;
+            return true;
+        }
+
+        _context->CopyResource(
+            stageTexture,
+            _desktopTexture.Get());
+        CompositeCursor(stageView);
+        return true;
+    }
+
 private:
     struct UvTransform
     {
@@ -2105,8 +2235,10 @@ public:
                     continue;
                 }
 
+                const int64_t waitStarted = Ticks();
                 std::optional<size_t> surfaceIndex =
                     WaitForLatestCaptureSurface();
+                const int64_t waitTicks = Ticks() - waitStarted;
                 if (!surfaceIndex)
                 {
                     if (RecoverCaptureWorkerIfNeeded())
@@ -2116,31 +2248,87 @@ public:
                     continue;
                 }
 
-                try
+                int64_t convertTicks = 0;
+                ID3D11Texture2D* directNv12Texture = nullptr;
+                bool surfaceReleased = false;
+                auto releaseSurface = [&]() noexcept
                 {
-                    Convert(_captureSurfaces[*surfaceIndex]);
-                }
-                catch (...)
+                    if (!surfaceReleased)
+                    {
+                        ReleaseCaptureSurface(*surfaceIndex);
+                        surfaceReleased = true;
+                    }
+                };
+                if (_directNv12CaptureMode)
                 {
-                    ReleaseCaptureSurface(*surfaceIndex);
-                    throw;
+                    const CaptureSurface& surface =
+                        _captureSurfaces[*surfaceIndex];
+                    convertTicks = surface.ConvertTicks;
+                    if (_activeEncoder == EncoderKind::Vpl)
+                    {
+                        directNv12Texture = surface.DirectNv12Texture.Get();
+                    }
+                    else
+                    {
+                        const int64_t copyStarted = Ticks();
+                        _encodeContext->CopyResource(
+                            _nv12Texture.Get(),
+                            surface.DirectNv12Texture.Get());
+                        convertTicks += Ticks() - copyStarted;
+                        releaseSurface();
+                    }
                 }
-                ReleaseCaptureSurface(*surfaceIndex);
+                else
+                {
+                    const int64_t convertStarted = Ticks();
+                    try
+                    {
+                        Convert(_captureSurfaces[*surfaceIndex]);
+                    }
+                    catch (...)
+                    {
+                        releaseSurface();
+                        throw;
+                    }
+                    convertTicks = Ticks() - convertStarted;
+                    releaseSurface();
+                }
 
-                ApplyRequestedBitrate();
+                if (_directNv12CaptureMode)
+                {
+                    std::lock_guard gpuLock(_intelDirectGpuMutex);
+                    ApplyRequestedBitrate();
+                }
+                else
+                {
+                    ApplyRequestedBitrate();
+                }
                 EncodedPacket packet;
                 const bool keyFrame =
                     _encoderNeedsKeyFrame
                     || ConsumeKeyFrameRequest()
                     || totalFrames == 0
-                    || totalFrames % (_options.Fps * 2ULL) == 0;
+                    || (_activeEncoder != EncoderKind::Vpl
+                        && totalFrames % (_options.Fps * 2ULL) == 0);
                 const int64_t encodeStarted = Ticks();
                 try
                 {
-                    packet = _encoder->Encode(totalFrames, keyFrame);
+                    if (directNv12Texture != nullptr)
+                    {
+                        std::lock_guard gpuLock(_intelDirectGpuMutex);
+                        packet = _encoder->EncodeTexture(
+                            directNv12Texture,
+                            totalFrames,
+                            keyFrame);
+                    }
+                    else
+                    {
+                        packet = _encoder->Encode(totalFrames, keyFrame);
+                    }
                 }
                 catch (const std::exception& error)
                 {
+                    releaseSurface();
                     std::fprintf(
                         stderr,
                         "encoder %s failed, falling back: %s\n",
@@ -2150,8 +2338,16 @@ public:
                     CreateEncoder();
                     continue;
                 }
+                catch (...)
+                {
+                    releaseSurface();
+                    throw;
+                }
+                releaseSurface();
                 _encoderNeedsKeyFrame = false;
                 ReportEncode(
+                    waitTicks,
+                    convertTicks,
                     Ticks() - encodeStarted,
                     keyFrame,
                     packet.Data.size());
@@ -2190,16 +2386,29 @@ private:
         return frequency;
     }
 
-    void ReportEncode(int64_t ticks, bool keyFrame, size_t bytes)
+    void ReportEncode(
+        int64_t waitTicks,
+        int64_t convertTicks,
+        int64_t encodeTicks,
+        bool keyFrame,
+        size_t bytes)
     {
-        const double milliseconds = ticks * 1000.0 / TickFrequency();
-        _encodeSamples.push_back(milliseconds);
+        const double tickFrequency = TickFrequency();
+        const double waitMilliseconds =
+            waitTicks * 1000.0 / tickFrequency;
+        const double convertMilliseconds =
+            convertTicks * 1000.0 / tickFrequency;
+        const double encodeMilliseconds =
+            encodeTicks * 1000.0 / tickFrequency;
+        _waitSamples.push_back(waitMilliseconds);
+        _convertSamples.push_back(convertMilliseconds);
+        _encodeSamples.push_back(encodeMilliseconds);
         _encodeBytes += bytes;
         if (keyFrame)
         {
             ++_encodeKeyFrames;
             _encodeKeyFrameMs =
-                std::max(_encodeKeyFrameMs, milliseconds);
+                std::max(_encodeKeyFrameMs, encodeMilliseconds);
         }
         const int64_t now = Ticks();
         if (_encodeReported == 0)
@@ -2207,7 +2416,7 @@ private:
             _encodeReported = now;
             return;
         }
-        if (now - _encodeReported < static_cast<int64_t>(TickFrequency()))
+        if (now - _encodeReported < static_cast<int64_t>(tickFrequency))
         {
             return;
         }
@@ -2222,26 +2431,65 @@ private:
             ? 0
             : static_cast<size_t>(
                 std::ceil((sorted.size() - 1) * 0.95));
+
+        std::vector<double> sortedConvert = _convertSamples;
+        std::sort(sortedConvert.begin(), sortedConvert.end());
+        const double totalConvert = std::accumulate(
+            sortedConvert.begin(),
+            sortedConvert.end(),
+            0.0);
+        const size_t convertIndex = sortedConvert.empty()
+            ? 0
+            : static_cast<size_t>(
+                std::ceil((sortedConvert.size() - 1) * 0.95));
+
+        const double totalWait = std::accumulate(
+            _waitSamples.begin(),
+            _waitSamples.end(),
+            0.0);
+        const uint64_t noFrames = _captureNoFrames.exchange(
+            0,
+            std::memory_order_relaxed);
+        const uint64_t recycled = _captureRecycled.exchange(
+            0,
+            std::memory_order_relaxed);
+
         std::fprintf(
             stderr,
             "stats encode frames=%zu avg=%.2f p95=%.2f max=%.2f "
+            "convAvg=%.2f convP95=%.2f convMax=%.2f "
+            "waitAvg=%.2f noFrame=%llu drop=%llu "
             "idr=%zu idrMax=%.2f kbytes=%zu ratePpm=%d\n",
             sorted.size(),
             sorted.empty() ? 0.0 : total / sorted.size(),
             sorted.empty() ? 0.0 : sorted[index],
             sorted.empty() ? 0.0 : sorted.back(),
+            sortedConvert.empty()
+                ? 0.0
+                : totalConvert / sortedConvert.size(),
+            sortedConvert.empty() ? 0.0 : sortedConvert[convertIndex],
+            sortedConvert.empty() ? 0.0 : sortedConvert.back(),
+            _waitSamples.empty() ? 0.0 : totalWait / _waitSamples.size(),
+            static_cast<unsigned long long>(noFrames),
+            static_cast<unsigned long long>(recycled),
             _encodeKeyFrames,
             _encodeKeyFrameMs,
             _encodeBytes / 1024,
             _control->RequestedRatePpm.load(std::memory_order_relaxed));
         std::fflush(stderr);
+        _waitSamples.clear();
         _encodeSamples.clear();
+        _convertSamples.clear();
         _encodeKeyFrames = 0;
         _encodeKeyFrameMs = 0.0;
         _encodeBytes = 0;
     }
 
+    std::vector<double> _waitSamples;
     std::vector<double> _encodeSamples;
+    std::vector<double> _convertSamples;
+    std::atomic<uint64_t> _captureNoFrames{0};
+    std::atomic<uint64_t> _captureRecycled{0};
     size_t _encodeKeyFrames = 0;
     size_t _encodeBytes = 0;
     double _encodeKeyFrameMs = 0.0;
@@ -2255,8 +2503,24 @@ private:
         {
             return;
         }
-        _encoder->SetBitrateMbps(requested);
-        _options.BitrateMbps = requested;
+        try
+        {
+            _encoder->SetBitrateMbps(requested);
+            _options.BitrateMbps = requested;
+        }
+        catch (const std::exception& error)
+        {
+            std::fprintf(
+                stderr,
+                "encoder %s bitrate change to %u Mbps failed: %s\n",
+                EncoderName(_activeEncoder),
+                requested,
+                error.what());
+            std::fflush(stderr);
+            _control->RequestedBitrate.store(
+                _options.BitrateMbps,
+                std::memory_order_relaxed);
+        }
     }
 
     bool ConsumeKeyFrameRequest() const noexcept
@@ -2274,6 +2538,9 @@ private:
         ComPtr<ID3D11Texture2D> EncodeTexture;
         ComPtr<ID3D11VideoProcessorInputView> VideoInputView;
         ComPtr<IDXGIKeyedMutex> EncodeMutex;
+        ComPtr<ID3D11Texture2D> DirectNv12Texture;
+        ComPtr<ID3D11VideoProcessorOutputView> DirectNv12OutputView;
+        int64_t ConvertTicks = 0;
     };
 
     enum class EncoderKind
@@ -2286,6 +2553,7 @@ private:
 
     enum class CaptureAcquireResult
     {
+        Timeout,
         NoFrame,
         Frame,
         Reinitialize,
@@ -2380,12 +2648,15 @@ private:
     void RecyclePublishedCaptureSurface(size_t index)
     {
         CaptureSurface& surface = _captureSurfaces[index];
-        CheckHr(
-            "IDXGIKeyedMutex::AcquireSync(recycle)",
-            surface.CaptureMutex->AcquireSync(1, INFINITE));
-        CheckHr(
-            "IDXGIKeyedMutex::ReleaseSync(recycle)",
-            surface.CaptureMutex->ReleaseSync(0));
+        if (surface.CaptureMutex)
+        {
+            CheckHr(
+                "IDXGIKeyedMutex::AcquireSync(recycle)",
+                surface.CaptureMutex->AcquireSync(1, INFINITE));
+            CheckHr(
+                "IDXGIKeyedMutex::ReleaseSync(recycle)",
+                surface.CaptureMutex->ReleaseSync(0));
+        }
         ReleaseCaptureSurface(index);
     }
 
@@ -2403,6 +2674,7 @@ private:
                 if (_latestCaptureSurface)
                 {
                     recycle = *_latestCaptureSurface;
+                    _captureRecycled.fetch_add(1, std::memory_order_relaxed);
                 }
                 _latestCaptureSurface = index;
             }
@@ -2470,6 +2742,13 @@ private:
             HighPrecisionTimer frameTimer;
             const double nominalPeriodNs =
                 1'000'000'000.0 / static_cast<double>(_options.Fps);
+            // Wake slightly before the nominal frame deadline so AcquireNextFrame
+            // can arm on the next DWM VSync when display Hz == capture FPS,
+            // preventing phase-beat frame slips while still gating publish time.
+            const auto acquireLead = std::chrono::nanoseconds(
+                std::min<int64_t>(
+                    1'000'000,
+                    static_cast<int64_t>(nominalPeriodNs * 0.15)));
             auto nextCaptureTime =
                 std::chrono::steady_clock::now();
             bool pacingStarted = false;
@@ -2482,7 +2761,7 @@ private:
                 }
                 if (pacingStarted)
                 {
-                    frameTimer.SleepUntil(nextCaptureTime);
+                    frameTimer.SleepUntil(nextCaptureTime - acquireLead);
                     if (CaptureStopRequested())
                     {
                         return;
@@ -2517,13 +2796,9 @@ private:
                             ReleaseCaptureSurface(*surfaceIndex);
                             return;
                         }
+                        now = std::chrono::steady_clock::now();
                     }
                     PublishCaptureSurface(*surfaceIndex);
-                    if (!pacingStarted)
-                    {
-                        pacingStarted = true;
-                    }
-                    now = std::chrono::steady_clock::now();
                     const int32_t ppm = std::clamp<int32_t>(
                         _control->RequestedRatePpm.load(
                             std::memory_order_relaxed),
@@ -2533,17 +2808,31 @@ private:
                         static_cast<int64_t>(std::llround(
                             nominalPeriodNs
                             / (1.0 + static_cast<double>(ppm) * 1e-6))));
-                    nextCaptureTime += effectiveInterval;
-                    if (nextCaptureTime <= now)
+                    if (!pacingStarted)
                     {
+                        pacingStarted = true;
                         nextCaptureTime = now + effectiveInterval;
                     }
+                    else
+                    {
+                        nextCaptureTime += effectiveInterval;
+                        if (nextCaptureTime + effectiveInterval <= now)
+                        {
+                            nextCaptureTime = now + effectiveInterval;
+                        }
+                    }
+                }
+                else if (result == CaptureAcquireResult::Timeout)
+                {
+                    ReleaseCaptureSurface(*surfaceIndex);
                 }
                 else
                 {
+                    _captureNoFrames.fetch_add(1, std::memory_order_relaxed);
                     ReleaseCaptureSurface(*surfaceIndex);
-                    std::this_thread::sleep_for(
-                        std::chrono::milliseconds(10));
+                    frameTimer.SleepUntil(
+                        std::chrono::steady_clock::now()
+                        + std::chrono::milliseconds(1));
                 }
             }
         }
@@ -2654,7 +2943,8 @@ private:
                 _options.Height,
                 _options.Fps,
                 _options.BitrateMbps,
-                _options.Codec == VideoCodec::Hevc);
+                _options.Codec == VideoCodec::Hevc,
+                _nv12FullRange);
         default:
             return CreateMfVideoEncoder(
                 _encodeDevice.Get(),
@@ -2687,6 +2977,7 @@ private:
                     stderr,
                     "encoder: using %s\n",
                     EncoderName(kind));
+                std::fflush(stderr);
                 return;
             }
             catch (const std::exception& error)
@@ -2869,29 +3160,49 @@ private:
                     continue;
                 }
 
+                const bool singleDevice =
+                    adapterDescription.VendorId == 0x8086;
                 ComPtr<ID3D11Device> candidateEncodeDevice;
                 ComPtr<ID3D11DeviceContext> candidateEncodeContext;
-                HRESULT encodeDeviceResult = CreateD3D11Device(
-                    adapter.Get(),
-                    candidateEncodeDevice,
-                    candidateEncodeContext);
-                if (FAILED(encodeDeviceResult))
+                if (singleDevice)
                 {
-                    lastResult = encodeDeviceResult;
-                    continue;
+                    candidateEncodeDevice = candidateDevice;
+                    candidateEncodeContext = candidateContext;
+                }
+                else
+                {
+                    HRESULT encodeDeviceResult = CreateD3D11Device(
+                        adapter.Get(),
+                        candidateEncodeDevice,
+                        candidateEncodeContext);
+                    if (FAILED(encodeDeviceResult))
+                    {
+                        lastResult = encodeDeviceResult;
+                        continue;
+                    }
                 }
 
                 ConfigureD3D11Device(candidateDevice.Get());
-                ConfigureD3D11Device(candidateEncodeDevice.Get());
+                if (!singleDevice)
+                {
+                    ConfigureD3D11Device(candidateEncodeDevice.Get());
+                }
                 _captureDevice = std::move(candidateDevice);
                 _captureContext = std::move(candidateContext);
                 _encodeDevice = std::move(candidateEncodeDevice);
                 _encodeContext = std::move(candidateEncodeContext);
+                _singleDeviceMode = singleDevice;
                 _output = output;
                 _captureAdapterVendorId =
                     adapterDescription.VendorId;
                 _captureAdapterLuid =
                     adapterDescription.AdapterLuid;
+                std::fprintf(
+                    stderr,
+                    "capture-device: vendor=0x%04x mode=%s\n",
+                    _captureAdapterVendorId,
+                    _singleDeviceMode ? "single-device" : "dual-device");
+                std::fflush(stderr);
                 return;
             }
         }
@@ -2956,6 +3267,9 @@ private:
         _encoder.reset();
         _outputView.Reset();
         _nv12Texture.Reset();
+        _ddaStageInputView.Reset();
+        _ddaStageRtv.Reset();
+        _ddaStageTexture.Reset();
         {
             std::lock_guard lock(_captureQueueMutex);
             _latestCaptureSurface.reset();
@@ -2971,6 +3285,10 @@ private:
         _encodeDevice.Reset();
         _captureContext.Reset();
         _captureDevice.Reset();
+        _singleDeviceMode = false;
+        _directNv12CaptureMode = false;
+        _ddaDirectVpivSupported = true;
+        _loggedDdaDirectVpiv = false;
         _captureAdapterVendorId = 0;
         _captureAdapterLuid = {};
         _encoderNeedsKeyFrame = true;
@@ -3017,7 +3335,7 @@ private:
 
     CaptureAcquireResult TryAcquireDesktopDuplicationFrame(
         UINT timeoutMilliseconds,
-        const CaptureSurface& surface)
+        CaptureSurface& surface)
     {
         ReleaseDesktopDuplicationFrame();
 
@@ -3034,7 +3352,7 @@ private:
             &resource);
         if (result == DXGI_ERROR_WAIT_TIMEOUT)
         {
-            return CaptureAcquireResult::NoFrame;
+            return CaptureAcquireResult::Timeout;
         }
         if (IsRecoverableCaptureError(result))
         {
@@ -3055,22 +3373,128 @@ private:
         bool surfaceLocked = false;
         try
         {
-            CheckHr(
-                "IDXGIKeyedMutex::AcquireSync(capture)",
-                surface.CaptureMutex->AcquireSync(0, INFINITE));
-            surfaceLocked = true;
-            frameAvailable = _ddaCursorCompositor->ProcessFrame(
-                _duplication.Get(),
-                frameInfo,
-                resource.Get(),
-                surface.CaptureTexture.Get(),
-                surface.CaptureRenderTargetView.Get());
-            CheckHr(
-                "IDXGIKeyedMutex::ReleaseSync(capture)",
-                surface.CaptureMutex->ReleaseSync(
-                    frameAvailable ? 1 : 0));
-            surfaceLocked = false;
-            ReleaseDesktopDuplicationFrame();
+            if (_directNv12CaptureMode)
+            {
+                std::lock_guard gpuLock(_intelDirectGpuMutex);
+                ComPtr<ID3D11Texture2D> directDesktop;
+                frameAvailable =
+                    _ddaCursorCompositor->AcquireDesktopForDirectConvert(
+                        _duplication.Get(),
+                        frameInfo,
+                        resource.Get(),
+                        _ddaStageTexture.Get(),
+                        _ddaStageRtv.Get(),
+                        directDesktop);
+                if (frameAvailable)
+                {
+                    const int64_t convertStarted = Ticks();
+                    ComPtr<ID3D11VideoProcessorInputView> directInputView;
+                    ID3D11VideoProcessorInputView* activeInputView =
+                        _ddaStageInputView.Get();
+                    if (directDesktop)
+                    {
+                        if (_ddaDirectVpivSupported)
+                        {
+                            D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC input{};
+                            input.FourCC = 0;
+                            input.ViewDimension =
+                                D3D11_VPIV_DIMENSION_TEXTURE2D;
+                            input.Texture2D.MipSlice = 0;
+                            input.Texture2D.ArraySlice = 0;
+                            HRESULT vpivHr =
+                                _videoDevice->CreateVideoProcessorInputView(
+                                    directDesktop.Get(),
+                                    _videoEnumerator.Get(),
+                                    &input,
+                                    &directInputView);
+                            if (SUCCEEDED(vpivHr))
+                            {
+                                activeInputView = directInputView.Get();
+                                if (!_loggedDdaDirectVpiv)
+                                {
+                                    _loggedDdaDirectVpiv = true;
+                                    std::fprintf(
+                                        stderr,
+                                        "video-proc: dda-direct-vpiv=1\n");
+                                    std::fflush(stderr);
+                                }
+                            }
+                            else
+                            {
+                                _ddaDirectVpivSupported = false;
+                                if (!_loggedDdaDirectVpiv)
+                                {
+                                    _loggedDdaDirectVpiv = true;
+                                    std::fprintf(
+                                        stderr,
+                                        "video-proc: dda-direct-vpiv=0 "
+                                        "hr=0x%08lx\n",
+                                        static_cast<unsigned long>(vpivHr));
+                                    std::fflush(stderr);
+                                }
+                                _captureContext->CopyResource(
+                                    _ddaStageTexture.Get(),
+                                    directDesktop.Get());
+                            }
+                        }
+                        else
+                        {
+                            _captureContext->CopyResource(
+                                _ddaStageTexture.Get(),
+                                directDesktop.Get());
+                        }
+                    }
+
+                    D3D11_VIDEO_PROCESSOR_STREAM stream{};
+                    stream.Enable = TRUE;
+                    stream.OutputIndex = 0;
+                    stream.InputFrameOrField = 0;
+                    stream.PastFrames = 0;
+                    stream.FutureFrames = 0;
+                    stream.pInputSurface = activeInputView;
+                    CheckHr(
+                        "ID3D11VideoContext::VideoProcessorBlt(direct)",
+                        _videoContext->VideoProcessorBlt(
+                            _videoProcessor.Get(),
+                            surface.DirectNv12OutputView.Get(),
+                            0,
+                            1,
+                            &stream));
+                    // Release views referencing DDA texture before ReleaseFrame,
+                    // and flush immediately so VEBOX begins running in parallel
+                    // with VDBOX encoding of any prior frame.
+                    directInputView.Reset();
+                    _encodeContext->Flush();
+                    surface.ConvertTicks = Ticks() - convertStarted;
+                }
+                directDesktop.Reset();
+                ReleaseDesktopDuplicationFrame();
+            }
+            else
+            {
+                if (surface.CaptureMutex)
+                {
+                    CheckHr(
+                        "IDXGIKeyedMutex::AcquireSync(capture)",
+                        surface.CaptureMutex->AcquireSync(0, INFINITE));
+                    surfaceLocked = true;
+                }
+                frameAvailable = _ddaCursorCompositor->ProcessFrame(
+                    _duplication.Get(),
+                    frameInfo,
+                    resource.Get(),
+                    surface.CaptureTexture.Get(),
+                    surface.CaptureRenderTargetView.Get());
+                if (surfaceLocked)
+                {
+                    CheckHr(
+                        "IDXGIKeyedMutex::ReleaseSync(capture)",
+                        surface.CaptureMutex->ReleaseSync(
+                            frameAvailable ? 1 : 0));
+                    surfaceLocked = false;
+                }
+                ReleaseDesktopDuplicationFrame();
+            }
         }
         catch (...)
         {
@@ -3132,8 +3556,12 @@ private:
                 &_videoProcessor));
 
         D3D11_TEXTURE2D_DESC texture{};
-        texture.Width = _options.Width;
-        texture.Height = _options.Height;
+        texture.Width = _captureAdapterVendorId == 0x8086
+            ? ((_options.Width + 15U) & ~15U)
+            : _options.Width;
+        texture.Height = _captureAdapterVendorId == 0x8086
+            ? ((_options.Height + 15U) & ~15U)
+            : _options.Height;
         texture.MipLevels = 1;
         texture.ArraySize = 1;
         texture.Format = DXGI_FORMAT_NV12;
@@ -3145,7 +3573,7 @@ private:
         if (_captureAdapterVendorId == 0x8086)
         {
             texture.BindFlags |= D3D11_BIND_VIDEO_ENCODER;
-            texture.MiscFlags = D3D11_RESOURCE_MISC_SHARED;
+            texture.MiscFlags = 0;
         }
         CheckHr(
             "ID3D11Device::CreateTexture2D(NV12)",
@@ -3185,26 +3613,111 @@ private:
             _videoProcessor.Get(),
             TRUE,
             &rectangle);
+        _videoContext->VideoProcessorSetStreamAutoProcessingMode(
+            _videoProcessor.Get(),
+            0,
+            FALSE);
+
+        ConfigureVideoProcessorColorSpace();
 
         CreateCaptureSurfacePool();
     }
 
+    void ConfigureVideoProcessorColorSpace()
+    {
+        // On Intel iGPU (Iris Xe / Gen12), DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709
+        // stays on the fixed-function VEBOX fast path (~0.85 ms faster per frame than
+        // YCBCR_FULL_G22_LEFT_P709) and pairs cleanly with VPL VUI VideoFullRange=0.
+        // Non-Intel GPUs (NVIDIA NVENC / AMD AMF) prefer full range to match NVENC VUI.
+        const bool preferStudioRange = (_captureAdapterVendorId == 0x8086);
+        _nv12FullRange = !preferStudioRange;
+
+        ComPtr<ID3D11VideoContext1> videoContext1;
+        ComPtr<ID3D11VideoProcessorEnumerator1> videoEnumerator1;
+        if (SUCCEEDED(_videoContext.As(&videoContext1))
+            && SUCCEEDED(_videoEnumerator.As(&videoEnumerator1)))
+        {
+            auto trySetRange = [&](bool fullRange) -> bool
+            {
+                const DXGI_COLOR_SPACE_TYPE outputSpace = fullRange
+                    ? DXGI_COLOR_SPACE_YCBCR_FULL_G22_LEFT_P709
+                    : DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709;
+                BOOL supported = FALSE;
+                if (FAILED(
+                        videoEnumerator1->CheckVideoProcessorFormatConversion(
+                            DXGI_FORMAT_B8G8R8A8_UNORM,
+                            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+                            DXGI_FORMAT_NV12,
+                            outputSpace,
+                            &supported))
+                    || !supported)
+                {
+                    return false;
+                }
+                videoContext1->VideoProcessorSetStreamColorSpace1(
+                    _videoProcessor.Get(),
+                    0,
+                    DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+                videoContext1->VideoProcessorSetOutputColorSpace1(
+                    _videoProcessor.Get(),
+                    outputSpace);
+                _nv12FullRange = fullRange;
+                std::fprintf(
+                    stderr,
+                    "video-proc: autoProc=0 colorspace=BT709 range=%s "
+                    "api=dxgi1\n",
+                    fullRange ? "full" : "limited");
+                std::fflush(stderr);
+                return true;
+            };
+
+            if (trySetRange(!preferStudioRange)
+                || trySetRange(preferStudioRange))
+            {
+                return;
+            }
+        }
+
+        D3D11_VIDEO_PROCESSOR_COLOR_SPACE streamColor{};
+        streamColor.Usage = 0;
+        streamColor.RGB_Range = 0;
+        streamColor.YCbCr_Matrix = 1;
+        streamColor.YCbCr_xvYCC = 0;
+        streamColor.Nominal_Range =
+            D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255;
+        _videoContext->VideoProcessorSetStreamColorSpace(
+            _videoProcessor.Get(),
+            0,
+            &streamColor);
+
+        D3D11_VIDEO_PROCESSOR_COLOR_SPACE outputColor{};
+        outputColor.Usage = 0;
+        outputColor.RGB_Range = 0;
+        outputColor.YCbCr_Matrix = 1;
+        outputColor.YCbCr_xvYCC = 0;
+        outputColor.Nominal_Range = preferStudioRange
+            ? D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_16_235
+            : D3D11_VIDEO_PROCESSOR_NOMINAL_RANGE_0_255;
+        _videoContext->VideoProcessorSetOutputColorSpace(
+            _videoProcessor.Get(),
+            &outputColor);
+        _nv12FullRange = !preferStudioRange;
+        std::fprintf(
+            stderr,
+            "video-proc: autoProc=0 colorspace=BT709 range=%s api=legacy\n",
+            _nv12FullRange ? "full" : "limited");
+        std::fflush(stderr);
+    }
+
     void CreateCaptureSurfacePool()
     {
-        D3D11_TEXTURE2D_DESC texture{};
-        texture.Width = _options.Width;
-        texture.Height = _options.Height;
-        texture.MipLevels = 1;
-        texture.ArraySize = 1;
-        texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
-        texture.SampleDesc.Count = 1;
-        texture.Usage = D3D11_USAGE_DEFAULT;
-        texture.BindFlags =
-            D3D11_BIND_RENDER_TARGET
-            | D3D11_BIND_SHADER_RESOURCE;
-        texture.MiscFlags =
-            D3D11_RESOURCE_MISC_SHARED_NTHANDLE
-            | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX;
+        _directNv12CaptureMode =
+            _singleDeviceMode && _captureAdapterVendorId == 0x8086;
+        _ddaDirectVpivSupported = true;
+        _loggedDdaDirectVpiv = false;
+        _ddaStageInputView.Reset();
+        _ddaStageRtv.Reset();
+        _ddaStageTexture.Reset();
 
         D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC input{};
         input.FourCC = 0;
@@ -3213,70 +3726,182 @@ private:
         input.Texture2D.MipSlice = 0;
         input.Texture2D.ArraySlice = 0;
 
-        ComPtr<ID3D11Device1> encodeDevice;
-        CheckHr(
-            "ID3D11Device::QueryInterface(ID3D11Device1)",
-            _encodeDevice.As(&encodeDevice));
-
         std::vector<CaptureSurface> surfaces;
         surfaces.reserve(CaptureSurfaceCount);
-        for (size_t index = 0;
-             index < CaptureSurfaceCount;
-             ++index)
-        {
-            CaptureSurface surface;
-            CheckHr(
-                "ID3D11Device::CreateTexture2D(capture pool)",
-                _captureDevice->CreateTexture2D(
-                    &texture,
-                    nullptr,
-                    &surface.CaptureTexture));
-            CheckHr(
-                "ID3D11Device::CreateRenderTargetView(capture pool)",
-                _captureDevice->CreateRenderTargetView(
-                    surface.CaptureTexture.Get(),
-                    nullptr,
-                    &surface.CaptureRenderTargetView));
-            CheckHr(
-                "ID3D11Texture2D::QueryInterface"
-                "(capture keyed mutex)",
-                surface.CaptureTexture.As(
-                    &surface.CaptureMutex));
 
-            ComPtr<IDXGIResource1> sharedResource;
+        if (_directNv12CaptureMode)
+        {
+            D3D11_TEXTURE2D_DESC stageDesc{};
+            stageDesc.Width = _options.Width;
+            stageDesc.Height = _options.Height;
+            stageDesc.MipLevels = 1;
+            stageDesc.ArraySize = 1;
+            stageDesc.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            stageDesc.SampleDesc.Count = 1;
+            stageDesc.Usage = D3D11_USAGE_DEFAULT;
+            stageDesc.BindFlags =
+                D3D11_BIND_RENDER_TARGET
+                | D3D11_BIND_SHADER_RESOURCE;
+            stageDesc.MiscFlags = 0;
             CheckHr(
-                "ID3D11Texture2D::QueryInterface"
-                "(shared resource)",
-                surface.CaptureTexture.As(&sharedResource));
-            HANDLE sharedHandle = nullptr;
-            CheckHr(
-                "IDXGIResource1::CreateSharedHandle",
-                sharedResource->CreateSharedHandle(
+                "ID3D11Device::CreateTexture2D(DDA cursor stage)",
+                _captureDevice->CreateTexture2D(
+                    &stageDesc,
                     nullptr,
-                    DXGI_SHARED_RESOURCE_READ,
+                    &_ddaStageTexture));
+            CheckHr(
+                "ID3D11Device::CreateRenderTargetView(DDA cursor stage)",
+                _captureDevice->CreateRenderTargetView(
+                    _ddaStageTexture.Get(),
                     nullptr,
-                    &sharedHandle));
-            HRESULT openResult = encodeDevice->OpenSharedResource1(
-                sharedHandle,
-                IID_PPV_ARGS(&surface.EncodeTexture));
-            CloseHandle(sharedHandle);
-            CheckHr(
-                "ID3D11Device1::OpenSharedResource1",
-                openResult);
-            CheckHr(
-                "ID3D11Texture2D::QueryInterface"
-                "(encode keyed mutex)",
-                surface.EncodeTexture.As(
-                    &surface.EncodeMutex));
+                    &_ddaStageRtv));
             CheckHr(
                 "ID3D11VideoDevice::CreateVideoProcessorInputView"
-                "(capture pool)",
+                "(DDA cursor stage)",
                 _videoDevice->CreateVideoProcessorInputView(
-                    surface.EncodeTexture.Get(),
+                    _ddaStageTexture.Get(),
                     _videoEnumerator.Get(),
                     &input,
-                    &surface.VideoInputView));
-            surfaces.push_back(std::move(surface));
+                    &_ddaStageInputView));
+
+            D3D11_TEXTURE2D_DESC nv12Desc{};
+            nv12Desc.Width = (_options.Width + 15U) & ~15U;
+            nv12Desc.Height = (_options.Height + 15U) & ~15U;
+            nv12Desc.MipLevels = 1;
+            nv12Desc.ArraySize = 1;
+            nv12Desc.Format = DXGI_FORMAT_NV12;
+            nv12Desc.SampleDesc.Count = 1;
+            nv12Desc.Usage = D3D11_USAGE_DEFAULT;
+            nv12Desc.BindFlags =
+                D3D11_BIND_RENDER_TARGET
+                | D3D11_BIND_SHADER_RESOURCE
+                | D3D11_BIND_VIDEO_ENCODER;
+            nv12Desc.MiscFlags = 0;
+
+            D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC output{};
+            output.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
+            output.Texture2D.MipSlice = 0;
+
+            for (size_t index = 0;
+                 index < CaptureSurfaceCount;
+                 ++index)
+            {
+                CaptureSurface surface;
+                CheckHr(
+                    "ID3D11Device::CreateTexture2D(direct NV12 pool)",
+                    _encodeDevice->CreateTexture2D(
+                        &nv12Desc,
+                        nullptr,
+                        &surface.DirectNv12Texture));
+                CheckHr(
+                    "ID3D11VideoDevice::CreateVideoProcessorOutputView"
+                    "(direct NV12 pool)",
+                    _videoDevice->CreateVideoProcessorOutputView(
+                        surface.DirectNv12Texture.Get(),
+                        _videoEnumerator.Get(),
+                        &output,
+                        &surface.DirectNv12OutputView));
+                surfaces.push_back(std::move(surface));
+            }
+            std::fprintf(
+                stderr,
+                "video-proc: pool=direct-nv12 count=%zu aligned=%ux%u\n",
+                CaptureSurfaceCount,
+                nv12Desc.Width,
+                nv12Desc.Height);
+            std::fflush(stderr);
+        }
+        else
+        {
+            D3D11_TEXTURE2D_DESC texture{};
+            texture.Width = _options.Width;
+            texture.Height = _options.Height;
+            texture.MipLevels = 1;
+            texture.ArraySize = 1;
+            texture.Format = DXGI_FORMAT_B8G8R8A8_UNORM;
+            texture.SampleDesc.Count = 1;
+            texture.Usage = D3D11_USAGE_DEFAULT;
+            texture.BindFlags =
+                D3D11_BIND_RENDER_TARGET
+                | D3D11_BIND_SHADER_RESOURCE;
+            texture.MiscFlags = _singleDeviceMode
+                ? 0
+                : (D3D11_RESOURCE_MISC_SHARED_NTHANDLE
+                   | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX);
+
+            ComPtr<ID3D11Device1> encodeDevice;
+            if (!_singleDeviceMode)
+            {
+                CheckHr(
+                    "ID3D11Device::QueryInterface(ID3D11Device1)",
+                    _encodeDevice.As(&encodeDevice));
+            }
+
+            for (size_t index = 0;
+                 index < CaptureSurfaceCount;
+                 ++index)
+            {
+                CaptureSurface surface;
+                CheckHr(
+                    "ID3D11Device::CreateTexture2D(capture pool)",
+                    _captureDevice->CreateTexture2D(
+                        &texture,
+                        nullptr,
+                        &surface.CaptureTexture));
+                CheckHr(
+                    "ID3D11Device::CreateRenderTargetView(capture pool)",
+                    _captureDevice->CreateRenderTargetView(
+                        surface.CaptureTexture.Get(),
+                        nullptr,
+                        &surface.CaptureRenderTargetView));
+                if (_singleDeviceMode)
+                {
+                    surface.EncodeTexture = surface.CaptureTexture;
+                }
+                else
+                {
+                    CheckHr(
+                        "ID3D11Texture2D::QueryInterface"
+                        "(capture keyed mutex)",
+                        surface.CaptureTexture.As(
+                            &surface.CaptureMutex));
+
+                    ComPtr<IDXGIResource1> sharedResource;
+                    CheckHr(
+                        "ID3D11Texture2D::QueryInterface"
+                        "(shared resource)",
+                        surface.CaptureTexture.As(&sharedResource));
+                    HANDLE sharedHandle = nullptr;
+                    CheckHr(
+                        "IDXGIResource1::CreateSharedHandle",
+                        sharedResource->CreateSharedHandle(
+                            nullptr,
+                            DXGI_SHARED_RESOURCE_READ,
+                            nullptr,
+                            &sharedHandle));
+                    HRESULT openResult = encodeDevice->OpenSharedResource1(
+                        sharedHandle,
+                        IID_PPV_ARGS(&surface.EncodeTexture));
+                    CloseHandle(sharedHandle);
+                    CheckHr(
+                        "ID3D11Device1::OpenSharedResource1",
+                        openResult);
+                    CheckHr(
+                        "ID3D11Texture2D::QueryInterface"
+                        "(encode keyed mutex)",
+                        surface.EncodeTexture.As(
+                            &surface.EncodeMutex));
+                }
+                CheckHr(
+                    "ID3D11VideoDevice::CreateVideoProcessorInputView"
+                    "(capture pool)",
+                    _videoDevice->CreateVideoProcessorInputView(
+                        surface.EncodeTexture.Get(),
+                        _videoEnumerator.Get(),
+                        &input,
+                        &surface.VideoInputView));
+                surfaces.push_back(std::move(surface));
+            }
         }
 
         std::lock_guard lock(_captureQueueMutex);
@@ -3296,16 +3921,20 @@ private:
     {
         if (!surface.EncodeTexture
             || !surface.VideoInputView
-            || !surface.EncodeMutex)
+            || (!_singleDeviceMode && !surface.EncodeMutex))
         {
             throw std::runtime_error(
                 "The capture surface pool is not initialized.");
         }
 
-        CheckHr(
-            "IDXGIKeyedMutex::AcquireSync(encode)",
-            surface.EncodeMutex->AcquireSync(1, INFINITE));
-        bool surfaceLocked = true;
+        bool surfaceLocked = false;
+        if (surface.EncodeMutex)
+        {
+            CheckHr(
+                "IDXGIKeyedMutex::AcquireSync(encode)",
+                surface.EncodeMutex->AcquireSync(1, INFINITE));
+            surfaceLocked = true;
+        }
         try
         {
             D3D11_VIDEO_PROCESSOR_STREAM stream{};
@@ -3324,10 +3953,13 @@ private:
                     0,
                     1,
                     &stream));
-            CheckHr(
-                "IDXGIKeyedMutex::ReleaseSync(encode)",
-                surface.EncodeMutex->ReleaseSync(0));
-            surfaceLocked = false;
+            if (surfaceLocked)
+            {
+                CheckHr(
+                    "IDXGIKeyedMutex::ReleaseSync(encode)",
+                    surface.EncodeMutex->ReleaseSync(0));
+                surfaceLocked = false;
+            }
         }
         catch (...)
         {
@@ -3353,6 +3985,7 @@ private:
     ComPtr<ID3D11DeviceContext> _captureContext;
     ComPtr<ID3D11Device> _encodeDevice;
     ComPtr<ID3D11DeviceContext> _encodeContext;
+    bool _singleDeviceMode = false;
     UINT _captureAdapterVendorId = 0;
     LUID _captureAdapterLuid{};
     ComPtr<ID3D11VideoDevice> _videoDevice;
@@ -3361,6 +3994,13 @@ private:
     ComPtr<ID3D11VideoProcessor> _videoProcessor;
     ComPtr<ID3D11Texture2D> _nv12Texture;
     ComPtr<ID3D11VideoProcessorOutputView> _outputView;
+    ComPtr<ID3D11Texture2D> _ddaStageTexture;
+    ComPtr<ID3D11RenderTargetView> _ddaStageRtv;
+    ComPtr<ID3D11VideoProcessorInputView> _ddaStageInputView;
+    bool _directNv12CaptureMode = false;
+    bool _ddaDirectVpivSupported = true;
+    bool _loggedDdaDirectVpiv = false;
+    bool _nv12FullRange = true;
     std::unique_ptr<IVideoEncoder> _encoder;
     EncoderKind _activeEncoder = EncoderKind::MediaFoundation;
     std::set<EncoderKind> _failedEncoders;
@@ -3370,6 +4010,7 @@ private:
     std::vector<size_t> _freeCaptureSurfaces;
     std::optional<size_t> _latestCaptureSurface;
     std::mutex _captureQueueMutex;
+    std::mutex _intelDirectGpuMutex;
     std::condition_variable _captureQueueCondition;
     std::exception_ptr _captureFailure;
     bool _captureStop = true;
