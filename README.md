@@ -35,7 +35,7 @@ double press, and can:
 - play sound effects, optionally mixed into your microphone via the Mic APO
 - control smart lights and home devices (power, brightness, color temperature, color, and more — local-first across TP-Link Kasa, Yeelight, WiZ, LIFX, Shelly, Tasmota, Xiaomi, and SwitchBot)
 - display live CPU, GPU, and other hardware sensor readings
-
+ 
 The deck can also run on the Windows desktop as an always-on-top window.
 
 ### Media Panel
