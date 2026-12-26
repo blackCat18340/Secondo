@@ -22,7 +22,7 @@ local network — no account, no cloud service.
 Adds the Android device as a Windows display, up to four of them. It runs at the
 device's native resolution and up to 165 FPS depending on the device's screen,
 with a per-display **Low latency** toggle when you prefer faster interactive
-response over a deeper smoothing buffer. Direct touch input maps back to Windows.
+response over a deeper smoothing buffer. Direct touch input maps back to Windows. 
 
 ### Virtual Deck
 
